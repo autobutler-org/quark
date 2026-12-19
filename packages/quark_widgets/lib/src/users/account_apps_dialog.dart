@@ -8,8 +8,9 @@ import 'account_apps_picker.dart';
 import 'landing_app_picker.dart';
 
 /// Asks which apps an account can open (#4118) and optionally which granted
-/// app it opens on by default (#4120): used when approving a pending request
-/// and when editing an existing account's granted apps.
+/// app it opens on by default (#4120): used when approving a pending request,
+/// when editing an existing account's granted apps, and, with
+/// [showLandingApp] false, when changing the Quark's default apps (#5132).
 ///
 /// It does not close itself. [onSubmit] receives an [AccountAppsSelection] and
 /// [onCancel] fires on the cancel button; the caller pops the dialog once the
@@ -46,6 +47,7 @@ class AccountAppsDialog extends StatefulWidget {
     this.isSubmitting = false,
     this.error,
     this.keyPrefix = 'account_apps',
+    this.showLandingApp = true,
     super.key,
   });
 
@@ -77,6 +79,10 @@ class AccountAppsDialog extends StatefulWidget {
 
   /// Key prefix shared by the picker and action buttons.
   final String keyPrefix;
+
+  /// Whether to ask which app the account opens on. False leaves the
+  /// opening-app picker out, for a set of apps that is not one account's.
+  final bool showLandingApp;
 
   @override
   State<AccountAppsDialog> createState() => _AccountAppsDialogState();
@@ -138,20 +144,22 @@ class _AccountAppsDialogState extends State<AccountAppsDialog> {
                         }
                       }),
               ),
-              SizedBox(height: tokens.spacingMd),
-              LandingAppPicker(
-                availableApps: _apps,
-                selected: _landingApp,
-                labelText: 'Opens on',
-                fieldKey: ValueKey('${prefix}_landing_app'),
-                helperText: _landingHelperText(),
-                onChanged: widget.isSubmitting
-                    ? null
-                    : (app) => setState(() {
-                        _landingApp = app;
-                        _landingAppChanged = true;
-                      }),
-              ),
+              if (widget.showLandingApp) ...[
+                SizedBox(height: tokens.spacingMd),
+                LandingAppPicker(
+                  availableApps: _apps,
+                  selected: _landingApp,
+                  labelText: 'Opens on',
+                  fieldKey: ValueKey('${prefix}_landing_app'),
+                  helperText: _landingHelperText(),
+                  onChanged: widget.isSubmitting
+                      ? null
+                      : (app) => setState(() {
+                          _landingApp = app;
+                          _landingAppChanged = true;
+                        }),
+                ),
+              ],
               if (error != null) ...[
                 SizedBox(height: tokens.spacingSm),
                 Text(error, style: TextStyle(color: tokens.error)),

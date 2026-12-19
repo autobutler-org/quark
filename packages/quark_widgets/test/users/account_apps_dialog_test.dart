@@ -65,6 +65,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testBothViewports(
+    'leaves the opening app out with showLandingApp false (#5132)',
+    (tester, size) async {
+      final submitted = <AccountAppsSelection>[];
+      await pumpAt(
+        tester,
+        AccountAppsDialog(
+          title: 'Default apps',
+          submitLabel: 'Save',
+          initialApps: const {GrantableApp.files},
+          showLandingApp: false,
+          keyPrefix: 'default_apps',
+          onSubmit: submitted.add,
+          onCancel: () {},
+        ),
+        size: size,
+      );
+
+      expect(
+        find.byKey(const ValueKey('default_apps_landing_app')),
+        findsNothing,
+      );
+      expect(find.text('Opens on'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('default_apps_submit')));
+      await tester.pump();
+
+      expect(submitted.single.apps, {GrantableApp.files});
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('allows submitting an empty set', (tester) async {
     final submitted = <AccountAppsSelection>[];
     await pumpAt(

@@ -266,6 +266,28 @@ void main() {
     },
   );
 
+  test(
+    'setApps without apps sends only the landing app, so a follower keeps following (#5132)',
+    () async {
+      answer(200, {
+        'apps': ['files', 'vault'],
+        'appsCustomized': false,
+        'landingApp': 'vault',
+      });
+
+      final saved = await UsersService.setApps(
+        'bob',
+        null,
+        updateLandingApp: true,
+        landingApp: 'vault',
+      );
+
+      expect(saved, ['files', 'vault']);
+      expect(requests.single.method, 'PUT');
+      expect(jsonDecode(requests.single.body), {'landingApp': 'vault'});
+    },
+  );
+
   test('replaces an account granted apps through setApps (#4118)', () async {
     answer(200, {
       'apps': ['files', 'vault'],
@@ -300,6 +322,53 @@ void main() {
           'unknown app id',
         ),
       ),
+    );
+  });
+
+  // #5132: the Quark-wide default apps and putting an account back on them.
+  test('reads and saves the default apps', () async {
+    answer(200, {
+      'apps': ['files', 'chat'],
+    });
+    expect(await UsersService.defaultApps(), ['files', 'chat']);
+    expect(requests.single.method, 'GET');
+    expect(requests.single.url.path, '/api/v0/admin/apps/default');
+
+    requests.clear();
+    answer(200, {
+      'apps': ['files', 'vault'],
+    });
+    expect(await UsersService.setDefaultApps(const ['vault', 'files']), [
+      'files',
+      'vault',
+    ]);
+    expect(requests.single.method, 'PUT');
+    expect(requests.single.url.path, '/api/v0/admin/apps/default');
+    expect(jsonDecode(requests.single.body), {
+      'apps': ['vault', 'files'],
+    });
+  });
+
+  test('resets an account to the default apps', () async {
+    answer(200, {'apps': <String>[], 'appsCustomized': false});
+
+    await UsersService.resetApps('bob.smith');
+
+    expect(requests.single.method, 'DELETE');
+    expect(requests.single.url.path, '/api/v0/admin/users/bob.smith/apps');
+  });
+
+  test('reads appsCustomized, false when an older Quark leaves it out', () {
+    expect(
+      UserAccount.fromJson(const {
+        'username': 'a',
+        'appsCustomized': true,
+      }).appsCustomized,
+      isTrue,
+    );
+    expect(
+      UserAccount.fromJson(const {'username': 'b'}).appsCustomized,
+      isFalse,
     );
   });
 

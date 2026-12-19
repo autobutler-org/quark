@@ -18,11 +18,13 @@ typedef ApproveRequestFn =
 typedef SetUserAppsFn =
     Future<List<String>> Function(
       String username,
-      List<String> apps, {
+      List<String>? apps, {
       bool updateLandingApp,
       String? landingApp,
     });
 typedef DeleteUserFn = Future<int> Function(String username);
+typedef ReadDefaultAppsFn = Future<List<String>> Function();
+typedef SetDefaultAppsFn = Future<List<String>> Function(List<String> apps);
 typedef ReadAccessRequestsFn = Future<bool> Function();
 typedef SetAccessRequestsFn = Future<bool> Function(bool enabled);
 typedef OpenDirectMessageFn =
@@ -51,6 +53,9 @@ class UsersController extends ChangeNotifier with SafeNotifier {
     AccountActionFn demoteUser = UsersService.demote,
     ApproveRequestFn approveRequest = UsersService.approve,
     SetUserAppsFn setUserApps = UsersService.setApps,
+    AccountActionFn resetUserApps = UsersService.resetApps,
+    ReadDefaultAppsFn readDefaultApps = UsersService.defaultApps,
+    SetDefaultAppsFn setDefaultApps = UsersService.setDefaultApps,
     AccountActionFn denyRequest = UsersService.deny,
     AccountActionFn disableUser = UsersService.disable,
     AccountActionFn enableUser = UsersService.enable,
@@ -71,6 +76,9 @@ class UsersController extends ChangeNotifier with SafeNotifier {
        _demoteUser = demoteUser,
        _approveRequest = approveRequest,
        _setUserApps = setUserApps,
+       _resetUserApps = resetUserApps,
+       _readDefaultApps = readDefaultApps,
+       _setDefaultApps = setDefaultApps,
        _denyRequest = denyRequest,
        _disableUser = disableUser,
        _enableUser = enableUser,
@@ -90,6 +98,9 @@ class UsersController extends ChangeNotifier with SafeNotifier {
   final AccountActionFn _demoteUser;
   final ApproveRequestFn _approveRequest;
   final SetUserAppsFn _setUserApps;
+  final AccountActionFn _resetUserApps;
+  final ReadDefaultAppsFn _readDefaultApps;
+  final SetDefaultAppsFn _setDefaultApps;
   final AccountActionFn _denyRequest;
   final AccountActionFn _disableUser;
   final AccountActionFn _enableUser;
@@ -106,6 +117,7 @@ class UsersController extends ChangeNotifier with SafeNotifier {
   bool _isSavingAccessRequests = false;
   bool? _sharedScreensEnabled;
   bool _isSavingSharedScreens = false;
+  Set<GrantableApp>? _defaultApps;
   bool _isCreating = false;
   Object? _createError;
   bool _hasLoaded = false;
@@ -154,6 +166,11 @@ class UsersController extends ChangeNotifier with SafeNotifier {
   /// Whether a change to [sharedScreensEnabled] is being saved.
   bool get isSavingSharedScreens => _isSavingSharedScreens;
 
+  /// The Quark's default apps (#5132), which every account that is not
+  /// customized can open. Null until the first load, and while they cannot be
+  /// read, so the page leaves the default apps row out rather than guess.
+  Set<GrantableApp>? get defaultApps => _defaultApps;
+
   /// Whether an account is being created.
   bool get isCreating => _isCreating;
 
@@ -181,6 +198,7 @@ class UsersController extends ChangeNotifier with SafeNotifier {
     },
     shortRecoveryPhrase: user.shortRecoveryPhrase,
     apps: GrantableApp.fromIds(user.apps),
+    appsCustomized: user.appsCustomized,
     landingApp: user.landingApp == null
         ? null
         : GrantableApp.byId(user.landingApp!),
@@ -206,9 +224,10 @@ class UsersController extends ChangeNotifier with SafeNotifier {
     return null;
   }
 
-  /// Fetches the accounts, the access-requests setting and the shared frame
-  /// setting. A newer load supersedes this one. The shared frame setting
-  /// failing to load hides its switch but not the accounts.
+  /// Fetches the accounts, the access-requests setting, the shared frame
+  /// setting and the default apps. A newer load supersedes this one. The
+  /// shared frame setting or the default apps failing to load hides its row
+  /// but not the accounts.
   Future<void> load() async {
     final generation = ++_generation;
     notifyListeners();
@@ -217,11 +236,19 @@ class UsersController extends ChangeNotifier with SafeNotifier {
         _listUsers(),
         _readAccessRequests(),
         _readSharedScreens().then<bool?>((on) => on, onError: (_) => null),
+        _readDefaultApps().then<List<String>?>(
+          (apps) => apps,
+          onError: (_) => null,
+        ),
       ]);
       if (!_isCurrent(generation)) return;
       _users = results[0] as List<UserAccount>;
       _accessRequestsEnabled = results[1] as bool;
       _sharedScreensEnabled = results[2] as bool?;
+      final defaultApps = results[3] as List<String>?;
+      _defaultApps = defaultApps == null
+          ? null
+          : GrantableApp.fromIds(defaultApps);
       _error = null;
       _hasLoaded = true;
     } catch (error) {
@@ -243,7 +270,8 @@ class UsersController extends ChangeNotifier with SafeNotifier {
       _act(username, () => _demoteUser(username));
 
   /// Approves the request from [username] with optional [apps] and
-  /// [landingApp]. Null on success, otherwise the failure.
+  /// [landingApp]. Apps equal to [defaultApps] are left out, so the account
+  /// follows the default (#5132). Null on success, otherwise the failure.
   Future<Object?> approve(
     String username, {
     Set<GrantableApp>? apps,
@@ -252,27 +280,66 @@ class UsersController extends ChangeNotifier with SafeNotifier {
     username,
     () => _approveRequest(
       username,
-      apps: apps == null ? null : GrantableApp.toIds(apps),
+      apps: _unlessDefault(apps),
       landingApp: landingApp?.id,
     ),
   );
 
   /// Replaces [username]'s granted [apps] (#4118), and when [updateLandingApp]
-  /// is true updates or clears its landing app (#4120). Null on success,
-  /// otherwise the failure.
+  /// is true updates or clears its landing app (#4120). An account that
+  /// follows the default apps and is given exactly them keeps following: only
+  /// a changed landing app is sent, and nothing when that is unchanged too
+  /// (#5132). Null on success, otherwise the failure.
   Future<Object?> setApps(
     String username,
     Set<GrantableApp> apps, {
     bool updateLandingApp = false,
     GrantableApp? landingApp,
-  }) => _act(username, () async {
-    await _setUserApps(
-      username,
-      GrantableApp.toIds(apps),
-      updateLandingApp: updateLandingApp,
-      landingApp: landingApp?.id,
-    );
-  });
+  }) async {
+    final defaults = _defaultApps;
+    final keepsFollowing =
+        defaults != null &&
+        setEquals(apps, defaults) &&
+        _users.any((u) => u.username == username && !u.appsCustomized);
+    if (keepsFollowing && !updateLandingApp) return null;
+    return _act(username, () async {
+      await _setUserApps(
+        username,
+        keepsFollowing ? null : GrantableApp.toIds(apps),
+        updateLandingApp: updateLandingApp,
+        landingApp: landingApp?.id,
+      );
+    });
+  }
+
+  /// Has [username] follow the default apps again (#5132). Null on success,
+  /// otherwise the failure.
+  Future<Object?> resetApps(String username) =>
+      _act(username, () => _resetUserApps(username));
+
+  /// Replaces the Quark's default apps (#5132), which every account that
+  /// follows them can open from then on. Null on success, otherwise the
+  /// failure, in which case they are left as they were.
+  Future<Object?> setDefaultApps(Set<GrantableApp> apps) async {
+    try {
+      final saved = await _setDefaultApps(GrantableApp.toIds(apps));
+      if (!isDisposed) _defaultApps = GrantableApp.fromIds(saved);
+      await load();
+      return null;
+    } catch (error) {
+      return error;
+    }
+  }
+
+  /// [apps] as ids, or null when they are the [defaultApps]: a new account
+  /// given exactly the default follows it rather than keeping a copy (#5132).
+  List<String>? _unlessDefault(Set<GrantableApp>? apps) {
+    final defaults = _defaultApps;
+    if (apps == null || (defaults != null && setEquals(apps, defaults))) {
+      return null;
+    }
+    return GrantableApp.toIds(apps);
+  }
 
   /// Denies the request from [username]. Null on success, otherwise the
   /// failure.
@@ -301,8 +368,10 @@ class UsersController extends ChangeNotifier with SafeNotifier {
     return channel.id;
   }
 
-  /// Creates the account [input] describes (#1873). True when it was created
-  /// and the list reloaded; false when [createError] now says why not.
+  /// Creates the account [input] describes (#1873). Apps equal to
+  /// [defaultApps] are left out, so the account follows the default (#5132).
+  /// True when it was created and the list reloaded; false when
+  /// [createError] now says why not.
   /// Ignored while another create is in flight.
   Future<bool> create(CreateUserInput input) async {
     if (_isCreating) return false;
@@ -313,7 +382,7 @@ class UsersController extends ChangeNotifier with SafeNotifier {
       await _createUser(
         username: input.username,
         password: input.password,
-        apps: GrantableApp.toIds(input.apps),
+        apps: _unlessDefault(input.apps),
         landingApp: input.landingApp?.id,
       );
       await load();

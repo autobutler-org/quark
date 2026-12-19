@@ -20,7 +20,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// One list, in four sections: **Requests**,
 /// the account requests waiting for approval and whether the Quark takes
 /// requests at all; **People**, every account on the Quark with what an
-/// admin can do to each and adding one; **Groups** (#1910), creating,
+/// admin can do to each, the Quark's default apps (#5132) and adding one;
+/// **Groups** (#1910), creating,
 /// renaming and deleting one and who is in each; and **Recent decisions**,
 /// the requests admins recently approved or denied (#2730).
 ///
@@ -124,6 +125,8 @@ class _PeopleTabState extends State<PeopleTab>
     required String submitLabel,
     required Set<GrantableApp> initialApps,
     GrantableApp? initialLandingApp,
+    bool showLandingApp = true,
+    String keyPrefix = 'account_apps',
     required String failureAction,
     required Future<Object?> Function(AccountAppsSelection selection) onConfirm,
   }) async {
@@ -141,6 +144,8 @@ class _PeopleTabState extends State<PeopleTab>
             submitLabel: submitLabel,
             initialApps: initialApps,
             initialLandingApp: initialLandingApp,
+            showLandingApp: showLandingApp,
+            keyPrefix: keyPrefix,
             isSubmitting: submitting.value,
             error: errorText.value,
             onCancel: () => Navigator.of(dialogContext).pop(),
@@ -173,7 +178,7 @@ class _PeopleTabState extends State<PeopleTab>
     final approved = await _openAppsDialog(
       title: 'Approve $username',
       submitLabel: 'Approve',
-      initialApps: GrantableApp.all,
+      initialApps: _controller.defaultApps ?? GrantableApp.all,
       failureAction: "approve $username's request",
       onConfirm: (selection) => _decide(
         _controller.approve(
@@ -206,6 +211,20 @@ class _PeopleTabState extends State<PeopleTab>
     );
   }
 
+  /// Opens the dialog that changes the Quark's default apps (#5132), the same
+  /// picker an account's apps use, without an opening app.
+  Future<void> _openDefaultAppsDialog(Set<GrantableApp> current) async {
+    await _openAppsDialog(
+      title: 'Default apps',
+      submitLabel: 'Save',
+      initialApps: current,
+      showLandingApp: false,
+      keyPrefix: 'default_apps',
+      failureAction: 'save the default apps',
+      onConfirm: (selection) => _controller.setDefaultApps(selection.apps),
+    );
+  }
+
   /// Opens the add-account dialog. It rebuilds with the controller, so a
   /// refusal such as a taken name shows in the open dialog, and it closes
   /// once the account exists.
@@ -218,6 +237,7 @@ class _PeopleTabState extends State<PeopleTab>
         builder: (dialogContext, _) {
           final error = _controller.createError;
           return CreateUserDialog(
+            initialApps: _controller.defaultApps ?? GrantableApp.all,
             isSubmitting: _controller.isCreating,
             error: error == null ? null : Errors.message(error, 'add the user'),
             onCancel: () => Navigator.of(dialogContext).pop(),
@@ -426,25 +446,42 @@ class _PeopleTabState extends State<PeopleTab>
                   label: const Text('Add user'),
                 ),
               ],
-              child: UserList(
-                users: c.accounts,
-                selfUsername: c.selfUsername,
-                isLoading: isLoading,
-                error: shownError,
-                busyUsernames: c.busyUsernames,
-                onMessage: AppSettings.instance.hasApp(AppId.chat)
-                    ? _message
-                    : null,
-                onEditApps: _openEditAppsDialog,
-                onPromote: (username) =>
-                    _report(c.promote(username), 'make $username an admin'),
-                onDemote: (username) =>
-                    _report(c.demote(username), 'remove $username as an admin'),
-                onDisable: (username) =>
-                    _report(c.disable(username), 'disable $username'),
-                onEnable: (username) =>
-                    _report(c.enable(username), 'enable $username'),
-                onDelete: _confirmDelete,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (c.defaultApps case final defaults?)
+                    DefaultAppsTile(
+                      apps: defaults,
+                      onEdit: () => _openDefaultAppsDialog(defaults),
+                    ),
+                  UserList(
+                    users: c.accounts,
+                    selfUsername: c.selfUsername,
+                    isLoading: isLoading,
+                    error: shownError,
+                    busyUsernames: c.busyUsernames,
+                    onMessage: AppSettings.instance.hasApp(AppId.chat)
+                        ? _message
+                        : null,
+                    onEditApps: _openEditAppsDialog,
+                    onResetApps: (username) => _report(
+                      c.resetApps(username),
+                      'reset the apps for $username',
+                      success: '$username uses the default apps now.',
+                    ),
+                    onPromote: (username) =>
+                        _report(c.promote(username), 'make $username an admin'),
+                    onDemote: (username) => _report(
+                      c.demote(username),
+                      'remove $username as an admin',
+                    ),
+                    onDisable: (username) =>
+                        _report(c.disable(username), 'disable $username'),
+                    onEnable: (username) =>
+                        _report(c.enable(username), 'enable $username'),
+                    onDelete: _confirmDelete,
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 24),
