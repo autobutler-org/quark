@@ -127,6 +127,18 @@ jobs:
       upload: true
     secrets: inherit
 
+  nixos-ota-publish:
+    needs: release
+    if: success() && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/nixos-ota-publish.yml
+    with:
+      release_version: ${{ github.ref_name }}
+      board: all
+      dry_run: false
+    secrets: inherit
+
   release-docker:
     needs: release
     if: success() && startsWith(github.ref, 'refs/tags/v')

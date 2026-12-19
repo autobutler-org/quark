@@ -11,10 +11,10 @@ on:
         required: false
         type: string
       board:
-        description: "NixOS appliance board configuration to build and publish"
+        description: "NixOS appliance board configuration to build and publish (all, or a single board such as rpi4b)"
         required: false
         type: string
-        default: rpi4b
+        default: all
       dry_run:
         description: "Build and sign with ephemeral keys without uploading to Azure Blob Storage or DigitalOcean Spaces"
         required: false
@@ -28,7 +28,7 @@ on:
       board:
         required: false
         type: string
-        default: rpi4b
+        default: all
       dry_run:
         required: false
         type: boolean
@@ -45,16 +45,58 @@ on:
       SPACES_SECRET_ACCESS_KEY:
         required: false
 
-concurrency:
-  group: ${{ github.workflow }}-${{ inputs.board || 'rpi4b' }}
-  cancel-in-progress: false
-
 jobs:
+  resolve-boards:
+    name: Resolve NixOS OTA boards and version
+    runs-on: ubuntu-latest
+    outputs:
+      boards: ${{ steps.resolve.outputs.boards }}
+      version: ${{ steps.resolve.outputs.version }}
+    steps:
+      - name: Resolve board matrix and version
+        id: resolve
+        env:
+          INPUT_BOARD: ${{ inputs.board }}
+          INPUT_VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+
+          BOARD="${INPUT_BOARD:-all}"
+          if [ "${BOARD}" = "all" ]; then
+            BOARDS='["rpi4b","odroidn2","odroidc4","odroidm1s"]'
+          else
+            if [[ ! "${BOARD}" =~ ^[a-z0-9-]+$ ]]; then
+              echo "Invalid board name: ${BOARD}" >&2
+              exit 1
+            fi
+            BOARDS="$(jq -cn --arg b "${BOARD}" '[$b]')"
+          fi
+
+          if [ -n "${INPUT_VERSION}" ]; then
+            VERSION="${INPUT_VERSION#refs/tags/}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="dev-${GITHUB_SHA::12}"
+          fi
+
+          echo "boards=${BOARDS}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved boards=${BOARDS} version=${VERSION}"
+
   publish-ota:
-    name: Build and publish signed NixOS OTA closure
+    name: Build and publish signed NixOS OTA closure (${{ matrix.board }})
+    needs: resolve-boards
+    concurrency:
+      group: nixos-ota-publish-${{ matrix.board }}
+      cancel-in-progress: false
     # errand: group errand, label errand-arm-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        board: ${{ fromJson(needs.resolve-boards.outputs.boards) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,37 +109,13 @@ jobs:
         with:
           use-flakehub: false
 
-      - name: Resolve version and validate board
-        id: meta
-        env:
-          INPUT_VERSION: ${{ inputs.release_version }}
-          INPUT_BOARD: ${{ inputs.board }}
-        run: |
-          set -euo pipefail
-
-          BOARD="${INPUT_BOARD:-rpi4b}"
-          if [[ ! "${BOARD}" =~ ^[a-z0-9-]+$ ]]; then
-            echo "Invalid board name: ${BOARD}" >&2
-            exit 1
-          fi
-
-          if [ -n "${INPUT_VERSION}" ]; then
-            VERSION="${INPUT_VERSION#refs/tags/}"
-          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            VERSION="${GITHUB_REF_NAME}"
-          else
-            VERSION="dev-${GITHUB_SHA::12}"
-          fi
-
-          echo "board=${BOARD}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Resolved board=${BOARD} version=${VERSION}"
-
       - name: Build NixOS appliance toplevel
         id: build
+        env:
+          BOARD: ${{ matrix.board }}
         run: |
           set -euo pipefail
-          TOPLEVEL="$(nix build --no-link --print-out-paths ".#nixosConfigurations.${{ steps.meta.outputs.board }}.config.system.build.toplevel")"
+          TOPLEVEL="$(nix build --no-link --print-out-paths ".#nixosConfigurations.${BOARD}.config.system.build.toplevel")"
           if [[ ! "${TOPLEVEL}" =~ ^/nix/store/[a-z0-9]{32}-nixos-system- ]]; then
             echo "Unexpected toplevel path: ${TOPLEVEL}" >&2
             exit 1
@@ -107,8 +125,8 @@ jobs:
 
       - name: Sign binary cache and board manifest
         env:
-          BOARD: ${{ steps.meta.outputs.board }}
-          VERSION: ${{ steps.meta.outputs.version }}
+          BOARD: ${{ matrix.board }}
+          VERSION: ${{ needs.resolve-boards.outputs.version }}
           TOPLEVEL: ${{ steps.build.outputs.toplevel }}
           DRY_RUN: ${{ inputs.dry_run }}
           NIX_OTA_CACHE_SIGNING_KEY: ${{ secrets.NIX_OTA_CACHE_SIGNING_KEY }}
@@ -176,7 +194,7 @@ jobs:
       - name: Upload signed cache and manifest to Azure Blob Storage
         if: inputs.dry_run != true
         env:
-          BOARD: ${{ steps.meta.outputs.board }}
+          BOARD: ${{ matrix.board }}
           AZURE_STORAGE_ACCOUNT: quarkrelease
           AZURE_STORAGE_SAS_TOKEN: ${{ secrets.AZURE_STORAGE_SAS_TOKEN }}
         run: |
@@ -213,7 +231,7 @@ jobs:
       - name: Upload signed cache and manifest to DigitalOcean Spaces
         if: inputs.dry_run != true
         env:
-          BOARD: ${{ steps.meta.outputs.board }}
+          BOARD: ${{ matrix.board }}
           AWS_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: nyc3
