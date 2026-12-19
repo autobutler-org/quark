@@ -202,4 +202,4 @@ AGENTS.md makes a table the last resort, and nothing here needs one. A snapshot 
 on disk next to the file it copies, where it shares the file's device, backups, trash and moves. A row would
 have to be kept in step with all of those. The index is small and only ever read per file, so a JSON file
 beside the snapshots answers every query the API makes. Deleting the store directory removes the history
-completely, with nothing left behind in SQLite.
+completely, with nothing left behind in the database.

@@ -4,7 +4,8 @@ Get Quark running locally in about 10 minutes.
 
 ## Prerequisites
 
-You need: Go, Flutter, Make, [air](https://github.com/air-verse/air), sqlc, swag.
+You need: Go, Flutter, Make, [air](https://github.com/air-verse/air), sqlc, swag, and Docker with the Compose
+plugin for the development database.
 
 The Makefile installs most of these for you:
 
@@ -44,6 +45,17 @@ annotation change. The CI will fail if you forget — it checks for a clean work
 generate`.
 
 ## Run the backend
+
+The backend needs a PostgreSQL database. Start the development one first:
+
+```bash
+make serve/postgres
+```
+
+It runs in the background, in Docker, and keeps its data between runs. The Makefile hands the server its URL
+(`QUARK_DATABASE_URL`), and every target that starts or tests the backend checks that it is up and names
+`make serve/postgres` when it is not. [PostgreSQL for local development](architecture/postgres-dev.md) has the
+rest.
 
 There are two modes, and they differ in both scheme and port. Pick one explicitly:
 
@@ -209,29 +221,27 @@ the pre-commit hook runs the shorter `make check/fast` on the staged files.
 
 ## Database changes
 
-Quark uses SQLite with golang-migrate for schema migrations and sqlc for query generation.
+Quark uses PostgreSQL, with an embedded migration runner (`internal/db/migrate.go`) and sqlc for query
+generation.
 
-1. Add a migration file in `internal/db/migrations/` (name it `NNN_description.up.sql` and `NNN_description.down.sql`)
+1. Add a migration pair in `internal/db/migrations/` (`NNN_description.up.sql` and `NNN_description.down.sql`)
 2. Add queries to `sql/queries/`
-3. Run `make generate` to regenerate `internal/db/*.sql.go`
+3. Run `make generate/backend` to regenerate `internal/db/*.sql.go`
 4. Commit the generated files
 
 Don't edit the generated files by hand — they'll be overwritten by `make generate`.
 
 ### PostgreSQL
 
-SQLite is the default and needs nothing. To run against PostgreSQL instead, with Docker installed:
-
 ```bash
-make serve/postgres                      # start the development database
-make serve/backend DB_BACKEND=postgres   # or watch/backend
+make serve/postgres        # start the development database
+make clean/postgres        # stop it; the data stays
+make clean/postgres/data   # stop it and delete the data
 ```
 
-The server then runs on PostgreSQL. A few features answer `501` there for now; the
-[list](architecture/data.md#what-does-not-work-on-postgresql-yet) names each with its issue.
-
-[PostgreSQL for local development](architecture/postgres-dev.md) has the rest: the `DB_BACKEND` switch,
-resetting the database, `psql`, and running both backends side by side.
+[PostgreSQL for local development](architecture/postgres-dev.md) has the image and port settings, `psql`, and
+the database tests. A data directory from a build that ran on SQLite holds a `quark.db`, which `quark serve`
+moves into PostgreSQL on its first start ([Moving to PostgreSQL](architecture/postgres-move.md)).
 
 ## Project structure
 

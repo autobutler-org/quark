@@ -148,12 +148,12 @@ CREATE VIRTUAL TABLE music_tracks_fts USING fts5(
 - **Album identity** is `album_key`. Including the folder splits two different albums both called "Greatest
   Hits" by the same artist. It also splits one album copied into two folders, which is what a user who did that
   expects to see.
-- **Search** is FTS5 with column filters, so `artist:nina` works, ranking, and `snippet()`. It reuses
+- **Search** is full-text with column filters, so `artist:nina` works, ranked with `ts_rank` and excerpted
+  with `ts_headline`. It reuses
   `searchutil`'s sanitizer (exported for the purpose) and its access-filtered paging.
-- **PostgreSQL:** the table and every browse query are shared sqlc queries and run on both engines. Search is
-  raw FTS5 behind `db.RequireSQLite(..., "Music search", 2958)`, exactly like content search, and is added to
-  the not-on-PostgreSQL list in [data.md](data.md#what-does-not-work-on-postgresql-yet). When #2958 gives
-  content search a `tsvector`, music search follows the same pattern.
+- **PostgreSQL:** the table and every browse query are sqlc queries. Search uses the `music_search` text search
+  configuration and GIN `tsvector` index of `066_music_search` (`internal/db/music_search.go`), the same pattern
+  as content search.
 - **Size:** about 300 B a row plus the FTS index. A 20,000-track library is around 10 MB on disk, 0 bytes of
   resident heap.
 - **Cost:** a migration pair in each engine's set, one `sql/queries/music.sql`, regenerated `internal/db`.

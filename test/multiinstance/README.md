@@ -56,6 +56,6 @@ make test/multiinstance
 | --- | --- |
 | `QUARK_BINARY` | The build under test (the Makefile passes `build/quark`) |
 | `QUARK_PREVIOUS_BINARY` | The release the rolling upgrade starts from. Unset, that case skips; CI downloads the latest release |
-| `QUARK_DB_BACKEND`, `QUARK_DATABASE_URL` | The PostgreSQL every instance shares; the Makefile sets both |
+| `QUARK_DATABASE_URL` | The PostgreSQL every instance shares; the Makefile sets it |
 
 A failing test prints the last 40 lines of every instance's log.
