@@ -230,15 +230,41 @@ to the server log with the admin, the drive's serial and the run.
 
 - **It restores only into an empty chat.** A chat with any message, or any channel other than the `general` a new
   install starts with, is refused with `ErrChatNotEmpty`, a 409; there is no merge.
-- What an empty chat does hold is cleared with `DELETE FROM chat_servers`, and the tables are restored with
-  `pg_restore --data-only --disable-triggers --single-transaction`, so a restore that fails changes no chat row. When
-  the dump was taken in another schema, the rows are extracted as SQL, the schema names rewritten, and the script
-  applied with `psql --single-transaction` (`importPostgresDumpAcrossSchemas`). Identity sequences are then moved past
-  the restored ids (`db.AdvancePostgresIdentities`).
-- Rows come back with their ids and their `user_id`s exactly as the dump holds them: server, channel, key-version
-  and message ids unchanged, because a ciphertext is bound to its channel id and key version, and message ids are
-  what paging walks. Accounts are not matched by username, and `UnmatchedUsers` is always empty, so the restore
-  lines up with the accounts here only when they have the ids they had when the backup was taken.
+- The restore is staged as the vault restore is (#5150): the chat tables, `users` and `groups` are restored into a
+  staging schema (`quark_restore_<random>`), checked and pruned there, and copied into the live tables in one
+  transaction, with the foreign keys on. `pg_restore` runs without `--disable-triggers`, which needs a superuser, so
+  the restore works for the appliance's role. In that transaction `DELETE FROM chat_servers` clears what an empty chat
+  holds, a matched account's live `user_chat_keys` row gives way to the backup's, identity sequences are moved past
+  the restored ids (`db.AdvancePostgresIdentities`; a `setval` is not rolled back, which at worst leaves a sequence
+  ahead), and a restore that fails changes no chat row.
+- **Staging schemas never outlive a restore.** The staging schema holds password hashes and chat rows, and is
+  dropped when the restore ends, however it ends. A restore that crashed before that leaves it behind, so every
+  chat, library and vault restore first takes a session advisory lock (`lockStagedRestore`), which serializes
+  restores across every Quark process on the database, and then drops every `quark_restore_*` and
+  `quark_vault_restore_*` schema in the database. No staging schema exists outside the lock, so the sweep never drops
+  one in use, and a crashed process's lock goes with its session.
+- **Same accounts only.** Rows come back with their ids and their `user_id`s exactly as the dump holds them: server,
+  channel, key-version and message ids unchanged, because a ciphertext is bound to its channel id and key version,
+  message ids are what paging walks, and a key grant's signature covers its recipient's user id. So a backup account
+  is the account here with the same id and the same username. When an account here has the id of a different
+  account in the backup, or the username of one with another id, or is the backup's account but still `pending`
+  approval (approving it would hand someone's chat to whoever registered under that name), the whole restore is
+  refused with `ErrBackupAccountMismatch`, a 409 naming the backup's usernames. A `disabled` account is a real account
+  an admin switched off, and matches. An account deleted and made again with the same id and username cannot be told
+  apart from the old one, and is taken as it: only one made again under another id, or renamed, is refused. Every
+  backup account counts, whether or not it has rows.
+- **Same groups only.** `users` and `groups` are the only tables outside the restore the restored rows point at; the
+  catalog shows no other foreign key, and the only other ids are pseudonyms and event payloads, which carry the
+  group's or account's name and grant nothing. A channel shared with a group (`chat_channel_members.group_id`) goes
+  back onto the group here with the same id and the same name. When a group a restored row names has its id or its
+  name on a different group here, the restore is refused with `ErrBackupGroupMismatch`, a 409 naming the backup's
+  groups. A group no restored row names does not count: nothing restored is shared with it, so it changes no one's
+  access.
+- **An account deleted since the backup** (its id is no account here) is reported in `UnmatchedUsers`, and its rows
+  go the way deleting it here would have taken them, read from each foreign key's `ON DELETE`: a message, channel or
+  event keeps no author (`SET NULL`), and its memberships, reactions, poll answers, attachments and chat key are left
+  out. A row whose parent was left out goes with it (`pruneOrphans`), and so does a membership of a group this Quark
+  does not have.
 
 A restored account's chat identity replaces the one a sign-in on the new install generated, so the user unlocks it
 with the password or recovery phrase they had when the backup was taken. Once the restore commits, every channel's
@@ -288,16 +314,25 @@ and phrase back as sign-in credentials.
 `ImportLibrary` restores the thirteen library tables (`libraryTables`: `photo_albums`, `photo_album_items`,
 `photo_album_exclusions`, `photo_favorites`, `photo_visibility`, `photo_tags`, `photo_tag_items`, `photo_captions`,
 `photo_key_frames`, `user_settings`, `photo_backup_devices`, `photo_backup_uploads`, `photo_imports`) from the dump
-exactly as the chat restore does (`restorePostgresTables`).
+through the same staged restore as the chat (`restorePostgresTables`), onto the same accounts: a mismatched or pending account,
+as for the chat, refuses the restore with `ErrBackupAccountMismatch`, a 409, and a deleted account's albums, favorites, marks, tags,
+key photos, settings and photo backup devices are left out and its username reported in `UnmatchedUsers`.
 
 - **It restores only onto an empty library.** If any account has an album of its own, a favorite, an archived or
   private photo, a tag, a caption or a key photo, the restore is refused with `ErrLibraryNotEmpty`, a 409; there is
   no merge. The empty system Favorites album each account starts with does not count: `DELETE FROM photo_albums`
   clears it before the rows are restored, so every album keeps its id, which its items and its sub-albums name.
-- **Rows keep their `user_id`s and drive serials.** Accounts are not matched by username, and a row naming a drive
-  serial is restored as it is; `UnmatchedUsers` is always empty and `UnattachedDriveItems` always 0. Built-in storage
-  is the serial `""` on every Quark.
-- **Settings are replaced.** An account's `user_settings` row becomes the backup's.
+- **Rows keep their `user_id`s and drive serials.** A row naming a drive serial is restored as it is; no serial is
+  rewritten. `UnattachedDriveItems` counts the restored favorites, album items and archived or private marks whose
+  drive is not attached when the restore ends (`StorageService.GetManagedRoots`). Built-in storage is the serial `""`
+  on every Quark.
+- **Per-account rows are replaced.** An account's `user_settings` row, and a `photo_imports` row it has both here
+  and in the backup (same photo), become the backup's. A backup row whose id a kept live row already has is given a
+  new id, and the rows pointing at it follow (`renumberCollidingIDs`).
+- **A phone backup device here wins.** A `photo_backup_devices` row an account has both here and in the backup (same
+  client id) keeps the live row and its `photo_backup_uploads`, and the backup's row and uploads are dropped
+  (`keepKeys`). The uploads are what the phone has already sent; the live ones are newer than the backup, and
+  replacing them would lose what the phone recorded since and make it send those photos again.
 
 ### Which tables a snapshot carries
 

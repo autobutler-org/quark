@@ -264,3 +264,23 @@ func TestRestoreSnapshotChat_Refusals(t *testing.T) {
 		})
 	}
 }
+
+// A backup whose user ids name other accounts here is a 409 that changes
+// nothing (#5150): bob was renamed mallory since the backup, so bob's id is
+// another person's.
+func TestRestoreSnapshotChat_RefusesMismatchedAccounts(t *testing.T) {
+	driveDir := t.TempDir()
+	live := chatQuark(t)
+	snapshot(t, live, driveDir)
+	wipeChat(t, live)
+	exec(t, live, `UPDATE users SET username = 'mallory' WHERE username = 'bob'`)
+	before := dumpChatState(t, live)
+
+	w := restoreChat(newRestoreEngine(t, live, driveDir), backupSerial)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "bob") {
+		t.Errorf("restore = %d %s, want 409 naming bob", w.Code, w.Body.String())
+	}
+	if after := dumpChatState(t, live); !slices.Equal(after, before) {
+		t.Errorf("a refused restore changed the chat\n got %q\nwant %q", after, before)
+	}
+}

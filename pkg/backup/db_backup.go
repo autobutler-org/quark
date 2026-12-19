@@ -37,6 +37,17 @@ var (
 	// write, or one modified since it was written.
 	ErrBackupNotFromThisQuark = errors.New("this Quark did not write this backup file, so nothing was restored")
 
+	// ErrBackupAccountMismatch reports a chat or library backup whose
+	// accounts are not this Quark's: an account here has the id of a
+	// different account in the backup, or the username of one with another
+	// id, or is still waiting for approval (#5150). It is wrapped with the
+	// accounts it names.
+	ErrBackupAccountMismatch = errors.New("nothing was restored, because a backup goes back only onto the accounts it was taken from")
+	// ErrBackupGroupMismatch reports a chat backup with a channel shared
+	// with a group whose id or name another group has here. It is wrapped
+	// with the groups it names.
+	ErrBackupGroupMismatch = errors.New("nothing was restored, because a backup shares channels only with the groups it was taken from")
+
 	// Chat restore errors.
 	ErrChatNotEmpty            = errors.New("chat already has channels or messages")
 	ErrChatBackupVersion       = errors.New("chat backup was written by a different version of Quark")
@@ -112,20 +123,22 @@ func exportDatabaseDump(ctx context.Context, liveDB *sql.DB, targetDir string, k
 }
 
 // ImportChat restores chat tables from postgres_backup.dump in backupDir into
-// liveDB.
+// liveDB, onto the accounts the backup was taken from (#5150).
 func ImportChat(ctx context.Context, liveDB *sql.DB, backupDir string) (ChatImportResult, error) {
-	counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
+	res, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
 		tables:      chatTables,
 		occupiedSQL: `SELECT EXISTS (SELECT 1 FROM chat_messages) OR EXISTS (SELECT 1 FROM chat_channels WHERE is_default = 0)`,
 		errOccupied: ErrChatNotEmpty,
 		clearTable:  "chat_servers",
+		replaceKeys: map[string][]string{"user_chat_keys": {"user_id"}},
 	})
 	if err != nil {
 		return ChatImportResult{}, err
 	}
 	return ChatImportResult{
-		Channels: int(counts["chat_channels"]),
-		Messages: int(counts["chat_messages"]),
+		Channels:       int(res.counts["chat_channels"]),
+		Messages:       int(res.counts["chat_messages"]),
+		UnmatchedUsers: res.unmatched,
 	}, nil
 }
 
@@ -169,9 +182,9 @@ func RestoreVault(params RestoreVaultParams) (VaultImportResult, error) {
 
 // ImportLibrary restores albums, favorites, visibility marks, tags, captions,
 // key photos (#4159) and user settings from postgres_backup.dump in backupDir
-// into liveDB.
+// into liveDB, onto the accounts the backup was taken from (#5150).
 func ImportLibrary(ctx context.Context, liveDB *sql.DB, backupDir string) (LibraryImportResult, error) {
-	counts, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
+	res, err := restorePostgresTables(ctx, liveDB, backupDir, postgresSubsystem{
 		tables: libraryTables,
 		occupiedSQL: `SELECT EXISTS (SELECT 1 FROM photo_albums WHERE smart_type IS NULL OR rules IS NOT NULL)
 			OR EXISTS (SELECT 1 FROM photo_favorites)
@@ -181,6 +194,13 @@ func ImportLibrary(ctx context.Context, liveDB *sql.DB, backupDir string) (Libra
 			OR EXISTS (SELECT 1 FROM photo_key_frames)`,
 		errOccupied: ErrLibraryNotEmpty,
 		clearTable:  "photo_albums",
+		replaceKeys: map[string][]string{
+			"user_settings": {"user_id"},
+			"photo_imports": {"user_id", "device_serial", "rel_path"},
+		},
+		// A phone that backed up here since keeps the uploads it recorded,
+		// so it does not send them again.
+		keepKeys: map[string][]string{"photo_backup_devices": {"user_id", "client_id"}},
 	})
 	if err != nil {
 		return LibraryImportResult{}, err
@@ -191,10 +211,11 @@ func ImportLibrary(ctx context.Context, liveDB *sql.DB, backupDir string) (Libra
 		return LibraryImportResult{}, fmt.Errorf("count restored albums: %w", err)
 	}
 	return LibraryImportResult{
-		Albums:     albums,
-		AlbumItems: int(counts["photo_album_items"]),
-		Favorites:  int(counts["photo_favorites"]),
-		Settings:   int(counts["user_settings"]),
+		Albums:         albums,
+		AlbumItems:     int(res.counts["photo_album_items"]),
+		Favorites:      int(res.counts["photo_favorites"]),
+		Settings:       int(res.counts["user_settings"]),
+		UnmatchedUsers: res.unmatched,
 	}, nil
 }
 
@@ -212,7 +233,37 @@ func RestoreLibrary(params RestoreLibraryParams) (LibraryImportResult, error) {
 		return LibraryImportResult{}, err
 	}
 	result.Run = run.Folder
+	result.UnattachedDriveItems = countUnattachedDriveItems(params.Ctx, params.LiveDB, params.Storage)
 	return result, nil
+}
+
+// countUnattachedDriveItems counts the favorites, album items and
+// visibility marks naming a drive that is not attached. The restore has
+// just written every such row, the occupied check having found none. It is
+// 0 when storage is nil or its drives cannot be listed: the restore is
+// committed, and the count only informs.
+func countUnattachedDriveItems(ctx context.Context, liveDB *sql.DB, storage *storageutil.StorageService) int {
+	if storage == nil {
+		return 0
+	}
+	roots, err := storage.GetManagedRoots()
+	if err != nil {
+		return 0
+	}
+	attached := []string{""}
+	for _, d := range roots {
+		if d.UsbInfo != nil {
+			attached = append(attached, d.UsbInfo.GetSerial())
+		}
+	}
+	var n int
+	if err := liveDB.QueryRowContext(ctx, `
+		SELECT (SELECT COUNT(*) FROM photo_favorites WHERE device_serial <> ALL($1))
+			+ (SELECT COUNT(*) FROM photo_album_items WHERE device_serial <> ALL($1))
+			+ (SELECT COUNT(*) FROM photo_visibility WHERE device_serial <> ALL($1))`, attached).Scan(&n); err != nil {
+		return 0
+	}
+	return n
 }
 
 // extractBoundDBFromDrive validates the backup drive role, resolves the target
