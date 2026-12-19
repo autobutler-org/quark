@@ -76,7 +76,7 @@ func ExportPostgres(ctx context.Context, liveDB *sql.DB, targetDir string) (stri
 // ImportPostgres restores postgres_backup.dump from backupDir into liveDB
 // using pg_restore in a single transaction.
 func ImportPostgres(ctx context.Context, liveDB *sql.DB, backupDir string) error {
-	return importPostgresDump(ctx, liveDB, filepath.Join(backupDir, backupPostgresFilename), nil)
+	return importPostgresDump(ctx, liveDB, filepath.Join(backupDir, backupPostgresFilename), nil, "")
 }
 
 // RestorePostgres restores the full PostgreSQL backup a snapshot wrote to the
@@ -115,21 +115,13 @@ func pgDumpArgs(info db.PostgresConnInfo, outPath string, tables []string) []str
 
 // pgRestoreArgs builds the argument list for pg_restore. Password is never
 // placed in arguments; callers supply it via pgCommandEnv.
-func pgRestoreArgs(info db.PostgresConnInfo, dumpPath string, tables []string) []string {
+func pgRestoreArgs(info db.PostgresConnInfo, dumpPath string) []string {
 	args := []string{"--no-owner", "--no-acl", "--single-transaction", "--exit-on-error"}
 	args = appendPGConnArgs(args, info)
 	if info.Schema != "" {
 		args = append(args, "--schema="+info.Schema)
 	}
-	if len(tables) > 0 {
-		args = append(args, "--data-only", "--disable-triggers")
-		for _, table := range tables {
-			args = append(args, "--table="+table)
-		}
-	} else {
-		args = append(args, "--clean", "--if-exists")
-	}
-	return append(args, dumpPath)
+	return append(args, "--clean", "--if-exists", dumpPath)
 }
 
 func appendPGConnArgs(args []string, info db.PostgresConnInfo) []string {
@@ -216,8 +208,10 @@ func checkPostgresDumpExists(backupDir string) (string, error) {
 	return dumpPath, nil
 }
 
-// importPostgresDump runs pg_restore on dumpPath against liveDB.
-func importPostgresDump(ctx context.Context, liveDB *sql.DB, dumpPath string, tables []string) error {
+// importPostgresDump runs pg_restore on dumpPath against liveDB. With tables,
+// it restores only their data and first empties clearTable (when set) in the
+// same transaction, so a failed restore leaves the live rows in place (#5133).
+func importPostgresDump(ctx context.Context, liveDB *sql.DB, dumpPath string, tables []string, clearTable string) error {
 	filename := filepath.Base(dumpPath)
 	if _, err := os.Stat(dumpPath); err != nil {
 		if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
@@ -237,17 +231,18 @@ func importPostgresDump(ctx context.Context, liveDB *sql.DB, dumpPath string, ta
 		return err
 	}
 
-	if len(tables) > 0 && info.Schema != "" {
+	if len(tables) > 0 {
 		dumpSchema, err := inspectPostgresDumpSchema(ctx, pgRestoreBin, dumpPath)
 		if err != nil {
 			return fmt.Errorf("inspect %s: %w", filename, err)
 		}
-		if dumpSchema != "" && dumpSchema != info.Schema {
-			return importPostgresDumpAcrossSchemas(ctx, pgRestoreBin, info, dumpPath, dumpSchema, tables)
+		if dumpSchema == "" {
+			dumpSchema = info.Schema
 		}
+		return runPostgresRewrittenRestore(ctx, pgRestoreBin, info, dumpPath, dumpSchema, info.Schema, tables, clearTable, false)
 	}
 
-	args := pgRestoreArgs(info, dumpPath, tables)
+	args := pgRestoreArgs(info, dumpPath)
 	if output, err := pgRunner.run(ctx, pgRestoreBin, args, pgCommandEnv(info)); err != nil {
 		msg := strings.TrimSpace(string(output))
 		if msg != "" {
@@ -290,19 +285,12 @@ func parsePostgresDumpSchema(toc []byte) string {
 	return ""
 }
 
-// importPostgresDumpAcrossSchemas restores selected tables from a dump taken
-// from dumpSchema into info.Schema by emitting a data-only SQL script with
-// triggers disabled, rewriting schema qualifiers outside COPY payloads, and
-// applying it via psql in a single transaction.
-func importPostgresDumpAcrossSchemas(ctx context.Context, pgRestoreBin string, info db.PostgresConnInfo, dumpPath, dumpSchema string, tables []string) error {
-	return runPostgresRewrittenRestore(ctx, pgRestoreBin, info, dumpPath, dumpSchema, info.Schema, tables, false)
-}
-
 // runPostgresRewrittenRestore extracts tables from dumpPath in srcSchema as a
-// data-only SQL script, rewrites schema qualifiers to dstSchema, and applies
-// it in a single psql transaction. When staging is true, triggers are left
+// data-only SQL script, rewrites schema qualifiers to dstSchema, and streams
+// it to psql in one transaction that first deletes every row of clearTable in
+// dstSchema when clearTable is set. When staging is true, triggers are left
 // enabled and pg_catalog.setval calls are omitted.
-func runPostgresRewrittenRestore(ctx context.Context, pgRestoreBin string, info db.PostgresConnInfo, dumpPath, srcSchema, dstSchema string, tables []string, staging bool) error {
+func runPostgresRewrittenRestore(ctx context.Context, pgRestoreBin string, info db.PostgresConnInfo, dumpPath, srcSchema, dstSchema string, tables []string, clearTable string, staging bool) error {
 	filename := filepath.Base(dumpPath)
 	psqlBin, err := pgRunner.lookPath("psql")
 	if err != nil {
@@ -338,16 +326,41 @@ func runPostgresRewrittenRestore(ctx context.Context, pgRestoreBin string, info 
 	if err != nil {
 		return fmt.Errorf("read temp restore script: %w", err)
 	}
-	var script bytes.Buffer
-	rewriteErr := rewritePostgresSQL(&script, srcFile, srcSchema, dstSchema, staging)
-	srcFile.Close()
-	if rewriteErr != nil {
-		return fmt.Errorf("rewrite restore script: %w", rewriteErr)
-	}
+	defer srcFile.Close()
 
-	psqlArgs := []string{"--single-transaction", "--set", "ON_ERROR_STOP=1"}
-	psqlArgs = appendPGConnArgs(psqlArgs, info)
-	if output, err := pgRunner.runStdin(ctx, psqlBin, psqlArgs, pgCommandEnv(info), &script); err != nil {
+	// The script streams to psql. BEGIN and COMMIT are written here rather
+	// than through --single-transaction, which commits at end of input: a
+	// rewrite that fails partway ends the stream with no COMMIT, and psql's
+	// disconnect rolls back the delete and every row before it.
+	pr, pw := io.Pipe()
+	rewriteErr := make(chan error, 1)
+	go func() {
+		prelude := "BEGIN;\n"
+		if clearTable != "" {
+			prelude += "DELETE FROM " + quotePGIdent(dstSchema) + "." + quotePGIdent(clearTable) + ";\n"
+		}
+		bw := bufio.NewWriter(pw)
+		_, err := bw.WriteString(prelude)
+		if err == nil {
+			err = rewritePostgresSQL(bw, srcFile, srcSchema, dstSchema, staging)
+		}
+		if err == nil {
+			_, err = bw.WriteString("COMMIT;\n")
+		}
+		if err == nil {
+			err = bw.Flush()
+		}
+		rewriteErr <- err
+		pw.CloseWithError(err)
+	}()
+
+	psqlArgs := appendPGConnArgs([]string{"--set", "ON_ERROR_STOP=1"}, info)
+	output, err := pgRunner.runStdin(ctx, psqlBin, psqlArgs, pgCommandEnv(info), pr)
+	pr.CloseWithError(io.ErrClosedPipe) // unblock the writer if psql stopped reading
+	if wErr := <-rewriteErr; wErr != nil && !errors.Is(wErr, io.ErrClosedPipe) {
+		return fmt.Errorf("rewrite restore script: %w", wErr)
+	}
+	if err != nil {
 		msg := strings.TrimSpace(string(output))
 		if msg != "" {
 			return fmt.Errorf("psql restore %s failed: %s (%w)", filename, msg, err)
@@ -364,11 +377,11 @@ func quotePGIdent(ident string) string {
 // rewritePostgresDataSQL copies a pg_restore --data-only SQL stream from src
 // to dst, rewriting srcSchema qualifiers to dstSchema on non-comment SQL
 // statement lines while leaving COPY ... \. data blocks untouched.
-func rewritePostgresDataSQL(dst *bytes.Buffer, src io.Reader, srcSchema, dstSchema string) error {
+func rewritePostgresDataSQL(dst io.StringWriter, src io.Reader, srcSchema, dstSchema string) error {
 	return rewritePostgresSQL(dst, src, srcSchema, dstSchema, false)
 }
 
-func rewritePostgresSQL(dst *bytes.Buffer, src io.Reader, srcSchema, dstSchema string, staging bool) error {
+func rewritePostgresSQL(dst io.StringWriter, src io.Reader, srcSchema, dstSchema string, staging bool) error {
 	reader := bufio.NewReader(src)
 	inCopy := false
 	srcPrefix := srcSchema + "."
@@ -382,24 +395,25 @@ func rewritePostgresSQL(dst *bytes.Buffer, src io.Reader, srcSchema, dstSchema s
 		}
 		if line != "" {
 			trimmed := strings.TrimRight(line, "\r\n")
+			out := line
 			switch {
 			case inCopy:
-				dst.WriteString(line)
 				if trimmed == `\.` {
 					inCopy = false
 				}
 			case strings.HasPrefix(trimmed, "--"):
-				dst.WriteString(line)
 			case staging && strings.HasPrefix(strings.TrimSpace(trimmed), "SELECT pg_catalog.setval("):
 				// Staging tables are created without identity sequences.
-				continue
+				out = ""
 			default:
 				if strings.HasPrefix(trimmed, "COPY ") && strings.HasSuffix(trimmed, " FROM stdin;") {
 					inCopy = true
 				}
-				rewritten := strings.ReplaceAll(line, quotedSrc, quotedDst)
-				rewritten = strings.ReplaceAll(rewritten, srcPrefix, dstPrefix)
-				dst.WriteString(rewritten)
+				out = strings.ReplaceAll(line, quotedSrc, quotedDst)
+				out = strings.ReplaceAll(out, srcPrefix, dstPrefix)
+			}
+			if _, err := dst.WriteString(out); err != nil {
+				return err
 			}
 		}
 		if errors.Is(err, io.EOF) {
@@ -413,7 +427,7 @@ type postgresSubsystem struct {
 	tables      []string
 	occupiedSQL string
 	errOccupied error
-	clearSQL    string
+	clearTable  string
 }
 
 func restorePostgresTables(ctx context.Context, liveDB *sql.DB, backupDir string, sub postgresSubsystem) (map[string]int64, error) {
@@ -433,13 +447,7 @@ func restorePostgresTables(ctx context.Context, liveDB *sql.DB, backupDir string
 		return nil, sub.errOccupied
 	}
 
-	if sub.clearSQL != "" {
-		if _, err := liveDB.ExecContext(ctx, sub.clearSQL); err != nil {
-			return nil, fmt.Errorf("clear seeded tables for %s: %w", backupPostgresFilename, err)
-		}
-	}
-
-	if err := importPostgresDump(ctx, liveDB, dumpPath, sub.tables); err != nil {
+	if err := importPostgresDump(ctx, liveDB, dumpPath, sub.tables, sub.clearTable); err != nil {
 		return nil, err
 	}
 	if err := db.AdvancePostgresIdentities(ctx, liveDB, sub.tables); err != nil {

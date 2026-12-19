@@ -312,3 +312,73 @@ func TestImportVault_PreservesUnrelatedLiveKeyAndReportsOnlyRestoredAccounts(t *
 		t.Errorf("carol live key = %x, want %x", gotCarolKey, carolKey)
 	}
 }
+
+// A restore that fails partway leaves the chat and library that were there
+// (#5133): the clear and the restore commit together or not at all.
+func TestImportChatLibrary_FailedRestoreKeepsExistingRows(t *testing.T) {
+	ctx := context.Background()
+	live := dbtest.NewDB(t)
+	addTestUsers(t, live.Db, "alice")
+	if _, err := live.Db.Exec(`INSERT INTO chat_channels (server_id, name, created_by)
+		SELECT 1, 'design', id FROM users WHERE username = 'alice'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.Db.Exec(`INSERT INTO chat_channel_keys (channel_id, version, created_by)
+		SELECT c.id, 1, u.id FROM chat_channels AS c, users AS u
+		WHERE c.name = 'design' AND u.username = 'alice'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.Db.Exec(`INSERT INTO chat_messages (channel_id, author_id, key_version, ciphertext, nonce)
+		SELECT c.id, u.id, 1, '\xcafe'::bytea, '\xbabe'::bytea FROM chat_channels AS c, users AS u
+		WHERE c.name = 'design' AND u.username = 'alice'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.Db.Exec(`INSERT INTO photo_favorites (user_id, device_serial, rel_path)
+		SELECT id, 'DRIVE-1', 'img/trail.jpg' FROM users WHERE username = 'alice'`); err != nil {
+		t.Fatal(err)
+	}
+	dumpDir := t.TempDir()
+	if _, err := ExportDatabaseDump(ctx, live.Db, dumpDir); err != nil {
+		t.Fatalf("ExportDatabaseDump: %v", err)
+	}
+
+	// Empty the subsystems so the restores pass their occupied checks, keep a
+	// smart album the library clear deletes, then add constraints the dumped rows break so each restore fails after its
+	// clear.
+	if _, err := live.Db.Exec(`
+		DELETE FROM chat_messages; DELETE FROM chat_channels WHERE is_default = 0;
+		DELETE FROM photo_favorites;
+		INSERT INTO photo_albums (name, user_id, smart_type)
+			SELECT 'Recent', id, 'recent' FROM users WHERE username = 'alice';
+		ALTER TABLE chat_messages ADD CONSTRAINT test_reject CHECK (false) NOT VALID;
+		ALTER TABLE photo_favorites ADD CONSTRAINT test_reject CHECK (false) NOT VALID;`); err != nil {
+		t.Fatal(err)
+	}
+	count := func(query string) int {
+		t.Helper()
+		var n int
+		if err := live.Db.QueryRow(query).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	const chatQuery = `SELECT COUNT(*) FROM chat_servers JOIN chat_channels ON chat_channels.server_id = chat_servers.id`
+	const albumQuery = `SELECT COUNT(*) FROM photo_albums`
+	chatBefore, albumsBefore := count(chatQuery), count(albumQuery)
+	if chatBefore == 0 || albumsBefore == 0 {
+		t.Fatalf("seeded chat channels = %d, albums = %d; want both nonzero", chatBefore, albumsBefore)
+	}
+
+	if _, err := ImportChat(ctx, live.Db, dumpDir); err == nil {
+		t.Fatal("ImportChat succeeded; want the constraint to fail it")
+	}
+	if got := count(chatQuery); got != chatBefore {
+		t.Errorf("chat channels after failed restore = %d, want %d", got, chatBefore)
+	}
+	if _, err := ImportLibrary(ctx, live.Db, dumpDir); err == nil {
+		t.Fatal("ImportLibrary succeeded; want the constraint to fail it")
+	}
+	if got := count(albumQuery); got != albumsBefore {
+		t.Errorf("albums after failed restore = %d, want %d", got, albumsBefore)
+	}
+}

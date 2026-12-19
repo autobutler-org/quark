@@ -69,7 +69,7 @@ func TestPGRestoreArgs(t *testing.T) {
 		Schema:   "public",
 	}
 
-	fullPublic := pgRestoreArgs(base, "/tmp/in.dump", nil)
+	fullPublic := pgRestoreArgs(base, "/tmp/in.dump")
 	wantPublic := []string{
 		"--no-owner", "--no-acl", "--single-transaction", "--exit-on-error",
 		"--host=127.0.0.1", "--port=5432", "--username=quark", "--dbname=quark",
@@ -82,18 +82,6 @@ func TestPGRestoreArgs(t *testing.T) {
 
 	if slices.Contains(fullPublic, "--disable-triggers") {
 		t.Errorf("pgRestoreArgs(full) unexpectedly includes --disable-triggers: %v", fullPublic)
-	}
-
-	customSchema := base
-	customSchema.Schema = "quark_test_abc"
-	subset := pgRestoreArgs(customSchema, "/tmp/in.dump", []string{"vault_keys", "vault_items"})
-	if slices.Contains(subset, "--clean") {
-		t.Errorf("pgRestoreArgs(subset) unexpectedly includes --clean: %v", subset)
-	}
-	for _, want := range []string{"--data-only", "--disable-triggers", "--schema=quark_test_abc", "--table=vault_keys", "--table=vault_items"} {
-		if !slices.Contains(subset, want) {
-			t.Errorf("pgRestoreArgs(subset) = %v, want %q", subset, want)
-		}
 	}
 }
 
@@ -235,7 +223,7 @@ func TestImportPostgresDump_MissingFileAndMissingBinary(t *testing.T) {
 		},
 	})
 
-	err := importPostgresDump(context.Background(), nil, filepath.Join(dir, backupPostgresFilename), nil)
+	err := importPostgresDump(context.Background(), nil, filepath.Join(dir, backupPostgresFilename), nil, "")
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("missing dump err = %v, want fs.ErrNotExist", err)
 	}
@@ -258,7 +246,7 @@ func TestImportPostgresDump_MissingFileAndMissingBinary(t *testing.T) {
 			return nil, nil
 		},
 	})
-	if err := importPostgresDump(context.Background(), nil, dumpPath, nil); !errors.Is(err, ErrPostgresToolsNotFound) {
+	if err := importPostgresDump(context.Background(), nil, dumpPath, nil, ""); !errors.Is(err, ErrPostgresToolsNotFound) {
 		t.Fatalf("missing pg_restore err = %v, want ErrPostgresToolsNotFound", err)
 	}
 }
@@ -288,7 +276,7 @@ func TestImportPostgresDump_Success(t *testing.T) {
 		},
 	})
 
-	if err := importPostgresDump(context.Background(), nil, dumpPath, nil); err != nil {
+	if err := importPostgresDump(context.Background(), nil, dumpPath, nil, ""); err != nil {
 		t.Fatalf("importPostgresDump: %v", err)
 	}
 	if gotName != "/usr/bin/pg_restore" {
@@ -394,11 +382,14 @@ func TestImportPostgresDump_AcrossSchemas(t *testing.T) {
 		},
 	})
 
-	if err := importPostgresDump(context.Background(), nil, dumpPath, []string{"vault_keys"}); err != nil {
+	if err := importPostgresDump(context.Background(), nil, dumpPath, []string{"vault_keys"}, "vault_keys"); err != nil {
 		t.Fatalf("importPostgresDump across schemas: %v", err)
 	}
-	if !slices.Contains(psqlArgs, "--single-transaction") || !slices.Contains(psqlArgs, "ON_ERROR_STOP=1") {
+	if !slices.Contains(psqlArgs, "ON_ERROR_STOP=1") {
 		t.Errorf("unexpected psql args: %v", psqlArgs)
+	}
+	if !strings.HasPrefix(psqlStdin, "BEGIN;\nDELETE FROM \"quark_test_dst\".\"vault_keys\";\n") || !strings.HasSuffix(psqlStdin, "COMMIT;\n") {
+		t.Errorf("psql stdin is not one transaction that clears first:\n%s", psqlStdin)
 	}
 	if !slices.Contains(psqlEnv, "PGPASSWORD=pw") {
 		t.Errorf("psql env missing PGPASSWORD: %v", psqlEnv)

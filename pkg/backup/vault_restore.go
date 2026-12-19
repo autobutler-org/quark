@@ -78,7 +78,7 @@ func importPostgresVault(ctx context.Context, liveDB *sql.DB, backupDir string) 
 		}
 	}
 
-	if err := runPostgresRewrittenRestore(ctx, pgRestoreBin, info, dumpPath, dumpSchema, stageSchema, stageTables, true); err != nil {
+	if err := runPostgresRewrittenRestore(ctx, pgRestoreBin, info, dumpPath, dumpSchema, stageSchema, stageTables, "", true); err != nil {
 		return VaultImportResult{}, err
 	}
 

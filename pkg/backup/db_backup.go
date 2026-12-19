@@ -118,7 +118,7 @@ func ImportChat(ctx context.Context, liveDB *sql.DB, backupDir string) (ChatImpo
 		tables:      chatTables,
 		occupiedSQL: `SELECT EXISTS (SELECT 1 FROM chat_messages) OR EXISTS (SELECT 1 FROM chat_channels WHERE is_default = 0)`,
 		errOccupied: ErrChatNotEmpty,
-		clearSQL:    `DELETE FROM chat_servers`,
+		clearTable:  "chat_servers",
 	})
 	if err != nil {
 		return ChatImportResult{}, err
@@ -180,7 +180,7 @@ func ImportLibrary(ctx context.Context, liveDB *sql.DB, backupDir string) (Libra
 			OR EXISTS (SELECT 1 FROM photo_captions)
 			OR EXISTS (SELECT 1 FROM photo_key_frames)`,
 		errOccupied: ErrLibraryNotEmpty,
-		clearSQL:    `DELETE FROM photo_albums`,
+		clearTable:  "photo_albums",
 	})
 	if err != nil {
 		return LibraryImportResult{}, err
