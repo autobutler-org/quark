@@ -107,6 +107,13 @@ func Cmd() *cobra.Command {
 				if migration.Action != db.AutoMigrateNoOp {
 					fmt.Println(migration.Summary())
 				}
+				granted, err := db.RepairSkippedAppGrants(ctx, dbCfg.PostgresURL)
+				if err != nil {
+					return fmt.Errorf("failed to repair app grants after the move to PostgreSQL: %w", err)
+				}
+				if granted > 0 {
+					fmt.Printf("Granted every app to every account (%d grants): the move from SQLite left them with none\n", granted)
+				}
 			}
 			if err := server.StartServer(nil, startOpts); err != nil {
 				return fmt.Errorf("failed to start server: %w", err)

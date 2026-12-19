@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -256,7 +257,14 @@ func readPostgresMigrationReceipt(ctx context.Context, postgresURL string) (*SQL
 	config.RuntimeParams["timezone"] = "UTC"
 	pool := openPostgresPool(*config)
 	defer pool.Close()
+	return migrationReceiptIn(ctx, pool)
+}
 
+// migrationReceiptIn is readPostgresMigrationReceipt over an open pool or
+// transaction.
+func migrationReceiptIn(ctx context.Context, pool interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}) (*SQLiteMigrationReceipt, error) {
 	var hasSettings bool
 	if err := pool.QueryRowContext(ctx,
 		`SELECT to_regclass(quote_ident(current_schema()) || '.settings') IS NOT NULL`,
@@ -268,7 +276,7 @@ func readPostgresMigrationReceipt(ctx context.Context, postgresURL string) (*SQL
 	}
 
 	var raw string
-	err = pool.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = $1`, SQLiteMigrationReceiptSettingKey).Scan(&raw)
+	err := pool.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = $1`, SQLiteMigrationReceiptSettingKey).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -284,6 +292,58 @@ func readPostgresMigrationReceipt(ctx context.Context, postgresURL string) (*SQL
 		return nil, errors.New("PostgreSQL migration receipt is missing sourceFingerprint")
 	}
 	return &receipt, nil
+}
+
+// RepairSkippedAppGrants grants every app in AppsGrantedOnUpgrade to every
+// account when PostgreSQL holds a migration receipt listing user_app_grants as
+// skipped and no account holds any grant: an install that moved from SQLite
+// before the move learned to backfill the table (#5122, #5127). Otherwise it
+// changes nothing. It returns how many grants it added. Once it has run,
+// grants exist, so later starts do nothing.
+func RepairSkippedAppGrants(ctx context.Context, postgresURL string) (int64, error) {
+	config, err := pgx.ParseConfig(postgresURL)
+	if err != nil {
+		return 0, fmt.Errorf("not a PostgreSQL connection URL: %w", err)
+	}
+	config.RuntimeParams["timezone"] = "UTC"
+	pool := openPostgresPool(*config)
+	defer pool.Close()
+
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("failed to start the app grant repair: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	receipt, err := migrationReceiptIn(ctx, tx)
+	if err != nil || receipt == nil {
+		return 0, err
+	}
+	if !slices.ContainsFunc(receipt.Tables, func(t MovedTableReceipt) bool {
+		return t.Table == "user_app_grants" && t.Skipped
+	}) {
+		return 0, nil
+	}
+	var held bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM user_app_grants)`).Scan(&held); err != nil {
+		return 0, fmt.Errorf("failed to check app grants: %w", err)
+	}
+	if held {
+		return 0, nil
+	}
+	backfill := missingTableBackfills["user_app_grants"]
+	result, err := tx.ExecContext(ctx, backfill.query, backfill.args...)
+	if err != nil {
+		return 0, fmt.Errorf("failed to grant every app to every account: %w", err)
+	}
+	granted, err := result.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("failed to count app grants: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("failed to commit the app grant repair: %w", err)
+	}
+	return granted, nil
 }
 
 func buildMigrationReceipt(sourcePath, fingerprint, archivedPath string, tables []MovedTable, migratedAt time.Time) SQLiteMigrationReceipt {
