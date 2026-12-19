@@ -72,6 +72,7 @@ void main() {
     void Function(bool seen)? onSaveTipsSeen,
     DateTime Function() clock = DateTime.now,
     List<bool>? wakelockEvents,
+    List<List<DeviceOrientation>>? orientationCalls,
     List<QuarkDocumentBlock> Function(int index) chapter = _chapter,
     SearchBookFn? searchBook,
     void Function(Uri uri)? openExternal,
@@ -86,7 +87,7 @@ void main() {
     UploadBookNotesFn? uploadBytes,
     List<({Book book, bool finished})>? finishedCalls,
     Object? finishError,
-    BookReadingMode readingMode = BookReadingMode.paged,
+    BookReadingMode? readingMode,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
@@ -127,7 +128,11 @@ void main() {
               deviceName: deviceName ?? '',
             );
           },
-      loadReaderSettings: () => stored,
+      loadReaderSettings: () => readingMode == null
+          ? stored
+          : (stored ?? const ReaderSettings()).copyWith(
+              readingMode: readingMode,
+            ),
       clock: clock,
       keepScreenOn: (on) => wakelockEvents?.add(on),
       saveReaderSettings: (settings) async => kept?.add(settings),
@@ -156,7 +161,8 @@ void main() {
         if (finishError != null) throw finishError;
         finishedCalls?.add((book: book, finished: finished));
       },
-      readingMode: readingMode,
+      setOrientations: (orientations) async =>
+          orientationCalls?.add(orientations),
     );
     addTearDown(controller.dispose);
     final router = GoRouter(
@@ -2238,6 +2244,8 @@ void main() {
           size: size,
           clock: () => now,
           wakelockEvents: wakelock,
+          // Only hands-free reading holds the screen here.
+          stored: const ReaderSettings(keepScreenOn: false),
         );
 
         expect(topBarButton, findsOneWidget);
@@ -2296,6 +2304,8 @@ void main() {
         clock: () => now,
         kept: kept,
         wakelockEvents: wakelock,
+        // Only hands-free reading holds the screen here.
+        stored: const ReaderSettings(keepScreenOn: false),
       );
 
       await tester.tap(aaButton);
@@ -2340,6 +2350,8 @@ void main() {
         size: const Size(360, 640),
         clock: () => now,
         wakelockEvents: wakelock,
+        // Only hands-free reading holds the screen here.
+        stored: const ReaderSettings(keepScreenOn: false),
       );
 
       expect(find.text('Chapter 1'), findsOneWidget);
@@ -2361,6 +2373,156 @@ void main() {
 
       await tester.tap(stopButton);
       await tester.pump();
+    });
+  });
+
+  group('Page turning choices (#4864)', () {
+    final aaButton = find.byKey(const ValueKey('reader_settings'));
+
+    Future<void> tapInPanel(WidgetTester tester, String key) async {
+      final finder = find.byKey(ValueKey(key));
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('switching to Scrolling keeps the place and hides the '
+        'choices only pages have', (tester) async {
+      final kept = <ReaderSettings?>[];
+      final (router: _, :controller) = await pumpReader(tester, kept: kept);
+      final place = controller.currentLocator;
+      expect(
+        tester.widget<QuarkBookView>(find.byType(QuarkBookView)).mode,
+        BookReadingMode.paged,
+      );
+
+      await tester.tap(aaButton);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reader_tap_layout_standard')),
+        findsOneWidget,
+      );
+      await tapInPanel(tester, 'reader_mode_scrolling');
+
+      expect(kept.last?.readingMode, BookReadingMode.scrolling);
+      expect(
+        tester.widget<QuarkBookView>(find.byType(QuarkBookView)).mode,
+        BookReadingMode.scrolling,
+      );
+      expect(controller.currentLocator, place);
+      expect(
+        find.byKey(const ValueKey('reader_tap_layout_standard')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('reader_page_animation_slide')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('picking Left-handed redraws the tap areas and the page '
+        'turns that way; the middle still shows the bars', (tester) async {
+      final kept = <ReaderSettings?>[];
+      final (router: _, :controller) = await pumpReader(
+        tester,
+        kept: kept,
+        size: const Size(1280, 800),
+      );
+      await tester.tap(aaButton);
+      await tester.pumpAndSettle();
+      await tapInPanel(tester, 'reader_tap_layout_leftHanded');
+
+      expect(kept.last?.tapLayout, ReaderTapLayout.leftHanded);
+      expect(
+        tester.widget<QuarkBookView>(find.byType(QuarkBookView)).tapLayout,
+        ReaderTapLayout.leftHanded,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('reader_tap_diagram_left')),
+          matching: find.text('Next'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(aaButton);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(find.byType(QuarkBookView));
+      final start = controller.currentLocator;
+      // The left side now goes forward.
+      await tester.tapAt(Offset(rect.left + 20, rect.center.dy));
+      await tester.pumpAndSettle();
+      expect(controller.currentLocator, isNot(start));
+      // The middle hides the bars and turns nothing.
+      final before = controller.currentLocator;
+      await tester.tapAt(Offset(rect.center.dx, rect.bottom - 60));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsNothing);
+      expect(controller.currentLocator, before);
+    });
+
+    testWidgets('under reduced motion the panel shows None and says why', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(reduceMotion: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpReader(tester);
+      await tester.tap(aaButton);
+      await tester.pumpAndSettle();
+      final note = find.byKey(
+        const ValueKey('reader_page_animation_reduced_note'),
+      );
+      await tester.ensureVisible(note);
+      expect(note, findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey('reader_page_animation_none')),
+            )
+            .onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('the volume buttons turn pages once turned on', (tester) async {
+      final (router: _, :controller) = await pumpReader(
+        tester,
+        stored: const ReaderSettings(volumeKeysTurnPages: true),
+      );
+      final start = controller.currentLocator;
+      final handled = await simulateKeyDownEvent(
+        LogicalKeyboardKey.audioVolumeDown,
+      );
+      await simulateKeyUpEvent(LogicalKeyboardKey.audioVolumeDown);
+      await tester.pumpAndSettle();
+      expect(handled, isTrue, reason: 'the volume does not change too');
+      expect(controller.currentLocator, isNot(start));
+
+      await simulateKeyDownEvent(LogicalKeyboardKey.audioVolumeUp);
+      await simulateKeyUpEvent(LogicalKeyboardKey.audioVolumeUp);
+      await tester.pumpAndSettle();
+      expect(controller.currentLocator, start);
+    });
+
+    testWidgets('the screen stays on and is held upright while the book is '
+        'open', (tester) async {
+      final wakelock = <bool>[];
+      final orientations = <List<DeviceOrientation>>[];
+      await pumpReader(
+        tester,
+        wakelockEvents: wakelock,
+        orientationCalls: orientations,
+        stored: const ReaderSettings(rotationLock: ReaderRotationLock.portrait),
+      );
+      expect(wakelock, [true]);
+      expect(orientations.last, [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
     });
   });
 

@@ -12,12 +12,14 @@ import '../models/book_highlight.dart';
 import '../models/book_highlight_color.dart';
 import '../models/book_locator.dart';
 import '../models/book_locator_range.dart';
+import '../models/book_page_animation.dart';
 import '../models/book_page_metrics.dart';
 import '../models/book_reader_style.dart';
 import '../models/book_reading_mode.dart';
 import '../models/book_scroll_step_status.dart';
 import '../models/book_selection.dart';
 import '../models/book_selection_action.dart';
+import '../models/reader_tap_layout.dart';
 import '../models/reading_ruler.dart';
 import '../theme/quark_reader_palette.dart';
 import 'quark_book_view/book_paged_view.dart';
@@ -97,14 +99,19 @@ class QuarkBookViewController {
 /// rest: a long book costs what a few chapters cost.
 ///
 /// In paged mode, chapters are paginated lazily from line metrics in short
-/// frame-chunked slices and cached per chapter, style, and page size. Tapping
-/// the right third, swiping left, or pressing Right, Space, or Page Down turns
-/// forward; tapping the left third, swiping right, or pressing Left,
-/// Shift+Space, or Page Up turns back. At [twoPageBreakpoint] wide and above,
-/// two pages sit side by side. Setting [showPageControls] shows visible
-/// previous and next buttons over the bottom corners. Page turns animate with
-/// a short slide; under reduced motion (`MediaQuery.disableAnimationsOf` or
-/// platform `reduceMotion`), the page switches immediately without motion.
+/// frame-chunked slices and cached per chapter, style, and page size. Swiping
+/// left or pressing Right, Space, or Page Down turns forward; swiping right or
+/// pressing Left, Shift+Space, or Page Up turns back. A tap on a side area,
+/// each [tapEdgeFraction] of the width, turns the way [tapLayout] says
+/// (#4864): with [ReaderTapLayout.standard] the left goes back and the right
+/// forward, [ReaderTapLayout.leftHanded] mirrors that, and
+/// [ReaderTapLayout.forwardAnywhere] goes forward on either side. The middle
+/// never turns a page. At [twoPageBreakpoint] wide and above, two pages sit
+/// side by side. Setting [showPageControls] shows visible previous and next
+/// buttons over the bottom corners. Page turns move as [pageAnimation] says: a
+/// short slide that follows a swiping finger, a fade, or none; under reduced
+/// motion (`MediaQuery.disableAnimationsOf` or platform `reduceMotion`), the
+/// page switches immediately without motion whatever is chosen.
 ///
 /// Everything about the page's look comes from [style] and the theme's
 /// tokens. Sizes scale with the system text size. The locator at the top of
@@ -148,6 +155,9 @@ class QuarkBookView extends StatefulWidget {
     this.mode = BookReadingMode.paged,
     this.showPageControls = false,
     this.tapToTurn = true,
+    this.tapLayout = ReaderTapLayout.standard,
+    this.tapEdgeFraction = defaultTapEdgeFraction,
+    this.pageAnimation = BookPageAnimation.slide,
     this.style = BookReaderStyle.standard,
     this.readingRuler = ReadingRulerSettings.off,
     this.palette,
@@ -208,7 +218,10 @@ class QuarkBookView extends StatefulWidget {
   /// How long scrolling has to rest before the top locator is reported.
   static const Duration settleDelay = Duration(milliseconds: 300);
 
-  /// The duration of the horizontal slide between pages when reduced motion is
+  /// The share of the width each side tap area takes unless told otherwise.
+  static const double defaultTapEdgeFraction = 1 / 3;
+
+  /// The duration of the slide or fade between pages when reduced motion is
   /// off.
   static const Duration turnDuration = Duration(milliseconds: 220);
 
@@ -229,6 +242,17 @@ class QuarkBookView extends StatefulWidget {
   /// mode; disabled while hands-free auto-advance uses page taps to pause and
   /// resume (#4915).
   final bool tapToTurn;
+
+  /// Which way a tap on each side area turns the page in paged mode.
+  final ReaderTapLayout tapLayout;
+
+  /// The share of the width each side tap area takes, between 0 and one half;
+  /// the middle is left for the caller (to show the bars).
+  final double tapEdgeFraction;
+
+  /// How the page moves when it turns in paged mode; ignored under reduced
+  /// motion, where it never moves.
+  final BookPageAnimation pageAnimation;
 
   /// How the page looks.
   final BookReaderStyle style;
@@ -476,6 +500,9 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       style: widget.style,
       showPageControls: widget.showPageControls,
       tapToTurn: widget.tapToTurn,
+      tapLayout: widget.tapLayout,
+      tapEdgeFraction: widget.tapEdgeFraction,
+      pageAnimation: widget.pageAnimation,
       initialLocator: _currentLocator,
       onLocatorChanged: _handleLocatorChanged,
       onVisibleRangeChanged: widget.onVisibleRangeChanged,

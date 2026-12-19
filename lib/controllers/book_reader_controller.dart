@@ -2,6 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart'
+    show
+        DeviceOrientation,
+        KeyDownEvent,
+        KeyEvent,
+        LogicalKeyboardKey,
+        SystemChrome;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
@@ -42,6 +49,11 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 /// Turns the device's screen stay-awake lock on or off; [WakelockPlus.toggle]
 /// by default (#4915).
 typedef KeepScreenOnFn = void Function(bool on);
+
+/// Holds the screen to [orientations], or lets it turn freely when empty;
+/// [SystemChrome.setPreferredOrientations] by default (#4864).
+typedef SetOrientationsFn =
+    Future<void> Function(List<DeviceOrientation> orientations);
 
 /// Whether hands-free automatic page turning or scrolling is idle, running, or
 /// paused (#4915).
@@ -254,6 +266,16 @@ class BookNote {
 /// The page color (#4859) is [readerPalette]. With Dark at night on, a timer
 /// wakes the page when the night starts or ends by [clock].
 ///
+/// How pages turn (#4864) is part of [readerSettings]: [readingMode], the
+/// animation, the tap areas, and three things about the device in hand.
+/// While a book is open and **Keep the screen on** is set, the screen stays
+/// awake through [keepScreenOn] until [keepScreenOnIdleTimeout] passes with
+/// no page turn or scroll, and is let go when the book closes. Hands-free
+/// reading keeps it awake while it runs whatever the setting. On a phone or
+/// tablet ([canLockRotation]) the screen is held as [ReaderRotationLock] says
+/// and freed again on close. Where the device has volume buttons the app can
+/// use ([hasVolumeKeys], Android), [handleVolumeKey] turns pages with them.
+///
 /// Moving around the book (#4846) goes through [view]: the table of
 /// [contents], the scrubber's [goToFraction] and [goToChapter], and a link
 /// inside the book. Each jump remembers where the reader was, so [goBack]
@@ -320,15 +342,20 @@ class BookReaderController extends ChangeNotifier
     this.annotationRetryAttempts = BookReaderConfig.annotationRetryAttempts,
     this.clock = DateTime.now,
     this.keepScreenOn = _defaultKeepScreenOn,
+    this.keepScreenOnIdleTimeout = ReaderConfig.keepScreenOnIdleTimeout,
+    this.setOrientations = SystemChrome.setPreferredOrientations,
+    bool? canLockRotation,
+    bool? hasVolumeKeys,
     QuarkBookViewController? view,
     this.retryBase = BookReaderConfig.saveRetryBase,
     this.retryCap = BookReaderConfig.saveRetryCap,
     this.now = DateTime.now,
     Stream<void>? onReachable,
-    this.readingMode = BookReadingMode.paged,
     ReadingPaceEstimator? paceEstimator,
     ReadingTimeTracker? readingTime,
-  }) : view = view ?? QuarkBookViewController(),
+  }) : canLockRotation = canLockRotation ?? _isPhoneOrTablet,
+       hasVolumeKeys = hasVolumeKeys ?? _isAndroid,
+       view = view ?? QuarkBookViewController(),
        _onReachable = onReachable,
        paceEstimator = paceEstimator ?? ReadingPaceEstimator() {
     _readingTime =
@@ -343,6 +370,12 @@ class BookReaderController extends ChangeNotifier
         );
     _listenForReachability();
   }
+
+  static bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  static bool get _isPhoneOrTablet =>
+      _isAndroid || (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
 
   static bool get _hasSignedInSession =>
       AppSettings.instance.activeHost != null &&
@@ -456,9 +489,22 @@ class BookReaderController extends ChangeNotifier
   @override
   final DateTime Function() clock;
 
-  /// Keeps the screen awake while hands-free auto-advance is running (#4915);
-  /// a test passes a fake to avoid platform channels.
+  /// Keeps the screen awake while reading (#4864) and while hands-free
+  /// auto-advance is running (#4915); a test passes a fake to avoid platform
+  /// channels.
   final KeepScreenOnFn keepScreenOn;
+
+  /// How long the screen stays on with no page turn or scroll (#4864).
+  final Duration keepScreenOnIdleTimeout;
+
+  /// Holds the screen upright or sideways; a test passes a fake (#4864).
+  final SetOrientationsFn setOrientations;
+
+  /// Whether this device can hold the screen one way: a phone or tablet.
+  final bool canLockRotation;
+
+  /// Whether this device's volume buttons reach the app: Android.
+  final bool hasVolumeKeys;
 
   /// Moves the book's view; the page hands it to `QuarkBookView`.
   final QuarkBookViewController view;
@@ -472,8 +518,9 @@ class BookReaderController extends ChangeNotifier
   /// Clock used for local timestamps; defaults to [DateTime.now].
   final DateTime Function() now;
 
-  /// Whether the reader lays out pages or a continuous vertical scroll.
-  final BookReadingMode readingMode;
+  /// Whether the reader lays out pages or a continuous vertical scroll, as
+  /// the person picked (#4864).
+  BookReadingMode get readingMode => readerSettings.readingMode;
 
   /// On-device reading pace estimator driving time-left estimates (#4851).
   final ReadingPaceEstimator paceEstimator;
@@ -573,6 +620,10 @@ class BookReaderController extends ChangeNotifier
   Duration _turnElapsed = Duration.zero;
   double _scrollStepAccumulatorPx = 0;
   bool _wakelockHeld = false;
+  // Whether a recent page turn keeps the screen awake (#4864).
+  bool _screenAwake = false;
+  Timer? _screenIdleTimer;
+  ReaderRotationLock? _heldRotation;
 
   /// The device's own text size, as a multiple of the standard size. The
   /// page keeps it current; it sets where the text size starts until the
@@ -1344,6 +1395,106 @@ class BookReaderController extends ChangeNotifier
   void setStopAtChapterEnd(bool stop) =>
       _choose(readerSettings.copyWith(stopAtChapterEnd: stop));
 
+  /// Reads in pages or one long scroll (#4864). The view keeps the place;
+  /// hands-free reading stops, since it moves differently in each.
+  void setReadingMode(BookReadingMode mode) {
+    if (mode == readingMode) return;
+    stopAutoAdvance();
+    _choose(readerSettings.copyWith(readingMode: mode));
+  }
+
+  /// Sets how pages move when they turn (#4864).
+  void setPageAnimation(BookPageAnimation animation) =>
+      _choose(readerSettings.copyWith(pageAnimation: animation));
+
+  /// Sets which way a tap on each side of the page turns it (#4864).
+  void setTapLayout(ReaderTapLayout layout) =>
+      _choose(readerSettings.copyWith(tapLayout: layout));
+
+  /// Turns paging with the volume buttons on or off (#4864).
+  void setVolumeKeysTurnPages(bool on) =>
+      _choose(readerSettings.copyWith(volumeKeysTurnPages: on));
+
+  /// Turns keeping the screen on while reading on or off (#4864).
+  void setKeepScreenOn(bool on) =>
+      _choose(readerSettings.copyWith(keepScreenOn: on));
+
+  /// Holds the screen upright, sideways, or lets it turn (#4864).
+  void setRotationLock(ReaderRotationLock lock) =>
+      _choose(readerSettings.copyWith(rotationLock: lock));
+
+  /// Turns a page for a volume button when the person asked for it (#4864):
+  /// volume down goes forward and volume up goes back. Returns whether the
+  /// event was used, so the volume does not change as well; a held button
+  /// turns one page.
+  bool handleVolumeKey(KeyEvent event) {
+    final key = event.logicalKey;
+    final bool forward;
+    if (key == LogicalKeyboardKey.audioVolumeDown) {
+      forward = true;
+    } else if (key == LogicalKeyboardKey.audioVolumeUp) {
+      forward = false;
+    } else {
+      return false;
+    }
+    if (!hasVolumeKeys ||
+        !readerSettings.volumeKeysTurnPages ||
+        readingMode != BookReadingMode.paged ||
+        _manifest == null ||
+        _error != null) {
+      return false;
+    }
+    if (event is KeyDownEvent) {
+      forward ? view.nextPage() : view.previousPage();
+    }
+    return true;
+  }
+
+  /// Takes the screen's stay-awake lock and, with no page turn or scroll for
+  /// [keepScreenOnIdleTimeout], lets it go (#4864).
+  void _wakeScreen() {
+    if (isDisposed || _manifest == null || !readerSettings.keepScreenOn) {
+      return;
+    }
+    _screenAwake = true;
+    _screenIdleTimer?.cancel();
+    _screenIdleTimer = Timer(keepScreenOnIdleTimeout, () {
+      _screenAwake = false;
+      _updateWakelock();
+    });
+    _updateWakelock();
+  }
+
+  /// Applies what [readerSettings] asks of the device: the screen held one
+  /// way, and the screen kept on or not (#4864).
+  void _applyDeviceSettings() {
+    if (_manifest == null) return;
+    final lock = readerSettings.rotationLock;
+    if (canLockRotation && lock != _heldRotation) {
+      _heldRotation = lock;
+      unawaited(
+        setOrientations(switch (lock) {
+          ReaderRotationLock.followDevice => const [],
+          ReaderRotationLock.portrait => const [
+            DeviceOrientation.portraitUp,
+            DeviceOrientation.portraitDown,
+          ],
+          ReaderRotationLock.landscape => const [
+            DeviceOrientation.landscapeLeft,
+            DeviceOrientation.landscapeRight,
+          ],
+        }),
+      );
+    }
+    if (readerSettings.keepScreenOn) {
+      _wakeScreen();
+    } else {
+      _screenAwake = false;
+      _screenIdleTimer?.cancel();
+      _updateWakelock();
+    }
+  }
+
   /// Updates whether reduced motion is active on this device (#4915). Under
   /// reduced motion, scrolling mode steps one line at a time rather than
   /// gliding.
@@ -1468,6 +1619,10 @@ class BookReaderController extends ChangeNotifier
     return metrics.chapter >= chapterCount - 1 && metrics.isLastPageInChapter;
   }
 
+  /// Holds the stay-awake lock while hands-free reading runs or a recent page
+  /// turn keeps the screen on.
+  void _updateWakelock() => _setWakelock(autoAdvanceRunning || _screenAwake);
+
   void _setWakelock(bool enable) {
     if (_wakelockHeld == enable) return;
     _wakelockHeld = enable;
@@ -1510,7 +1665,7 @@ class BookReaderController extends ChangeNotifier
     _turnElapsed = Duration.zero;
     _scrollStepAccumulatorPx = 0;
     _autoAdvanceLastTickAt = clock();
-    _setWakelock(true);
+    _updateWakelock();
     _startAutoAdvanceTimer();
     notifyListeners();
   }
@@ -1540,7 +1695,7 @@ class BookReaderController extends ChangeNotifier
     _stopAutoAdvanceTimer();
     _autoAdvanceLastTickAt = null;
     _autoAdvanceState = BookAutoAdvanceState.paused;
-    _setWakelock(false);
+    _updateWakelock();
     notifyListeners();
   }
 
@@ -1549,7 +1704,7 @@ class BookReaderController extends ChangeNotifier
     if (_autoAdvanceState != BookAutoAdvanceState.paused) return;
     _autoAdvanceState = BookAutoAdvanceState.running;
     _autoAdvanceLastTickAt = clock();
-    _setWakelock(true);
+    _updateWakelock();
     _startAutoAdvanceTimer();
     notifyListeners();
   }
@@ -1582,7 +1737,7 @@ class BookReaderController extends ChangeNotifier
     _turnDuration = Duration.zero;
     _turnElapsed = Duration.zero;
     _scrollStepAccumulatorPx = 0;
-    _setWakelock(false);
+    _updateWakelock();
     notifyListeners();
   }
 
@@ -1690,7 +1845,10 @@ class BookReaderController extends ChangeNotifier
   /// time: the default font and boldness, and the text size of
   /// [systemTextScale].
   void resetReaderSettings() {
+    final mode = readingMode;
     _chosen = null;
+    if (readingMode != mode) stopAutoAdvance();
+    _applyDeviceSettings();
     _activeStyleId = null;
     _styleError = null;
     _autoAdvanceSpeedCustomized = false;
@@ -1707,6 +1865,7 @@ class BookReaderController extends ChangeNotifier
   void _choose(ReaderSettings settings) {
     if (_chosen == settings) return;
     _chosen = settings;
+    _applyDeviceSettings();
     _scheduleNight();
     _scheduleClock();
     notifyListeners();
@@ -2554,6 +2713,7 @@ class BookReaderController extends ChangeNotifier
       await font;
       if (generation != _generation || isDisposed) return;
       _manifest = manifest;
+      _applyDeviceSettings();
       _chapterNames = null;
       _here = null;
       _history.clear();
@@ -3056,7 +3216,10 @@ class BookReaderController extends ChangeNotifier
   }
 
   /// Notes a scroll or page turn for active reading time (#4918).
-  void recordReadingActivity() => _readingTime.recordActivity();
+  void recordReadingActivity() {
+    _readingTime.recordActivity();
+    _wakeScreen();
+  }
 
   /// The reader is now at [locator]: updates progress and reading pace on this
   /// device, records it in the device-local cache at once, and saves it to the
@@ -3084,6 +3247,7 @@ class BookReaderController extends ChangeNotifier
       _currentLocator = locator;
       _lastPaceLocator = locator;
       _lastPaceAt = at;
+      _wakeScreen();
     }
     _here = locator;
     final landing = _landing;
@@ -3347,11 +3511,16 @@ class BookReaderController extends ChangeNotifier
       _watchingConnection = false;
     }
     // Closing the book saves where it was left, flushes active reading time,
-    // and releases any wakelock.
+    // releases any wakelock, and lets the screen turn again.
     unawaited(flush());
     unawaited(_readingTime.dispose());
     _stopAutoAdvanceTimer();
+    _screenIdleTimer?.cancel();
     _setWakelock(false);
+    if (_heldRotation case final held?
+        when held != ReaderRotationLock.followDevice) {
+      unawaited(setOrientations(const []));
+    }
     _nightTimer?.cancel();
     _searchDebounceTimer?.cancel();
     _searchGeneration++;

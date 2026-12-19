@@ -656,6 +656,187 @@ void main() {
     expect(reported.last, const BookLocator(chapter: 0, block: 0, offset: 0));
   });
 
+  group('tap layouts (#4864)', () {
+    // Which way each side goes, per layout: -1 back, 1 forward.
+    const expected = {
+      ReaderTapLayout.standard: (left: -1, right: 1),
+      ReaderTapLayout.forwardAnywhere: (left: 1, right: 1),
+      ReaderTapLayout.leftHanded: (left: 1, right: -1),
+    };
+    int compare(BookLocator a, BookLocator b) => a.chapter != b.chapter
+        ? a.chapter.compareTo(b.chapter)
+        : a.block != b.block
+        ? a.block.compareTo(b.block)
+        : a.offset.compareTo(b.offset);
+
+    for (final MapEntry(key: layout, value: sides) in expected.entries) {
+      testWidgets('${layout.name}: sides turn as laid out and the middle '
+          'always shows the bars', (tester) async {
+        final controller = QuarkBookViewController();
+        final reported = <BookLocator>[];
+        var centerTaps = 0;
+        await pumpAt(
+          tester,
+          QuarkBookTapRegion(
+            onCenterTap: () => centerTaps++,
+            child: QuarkBookView(
+              chapterCount: 2,
+              chapterBuilder: (c) => BookChapterLoaded(_chapterBlocks(c)),
+              controller: controller,
+              tapLayout: layout,
+              onLocatorChanged: reported.add,
+            ),
+          ),
+          size: narrowViewport,
+        );
+        await tester.pumpAndSettle();
+        // Two pages in, so a step back has somewhere to go.
+        controller.nextPage();
+        await tester.pumpAndSettle();
+        controller.nextPage();
+        await tester.pumpAndSettle();
+        final rect = tester.getRect(find.byType(QuarkBookView));
+
+        Future<int> tapAndMeasure(Offset at) async {
+          final before = reported.last;
+          final count = reported.length;
+          await tester.tapAt(at);
+          await tester.pumpAndSettle();
+          if (reported.length == count) return 0;
+          return compare(reported.last, before).sign;
+        }
+
+        expect(await tapAndMeasure(rect.center), 0);
+        expect(centerTaps, 1);
+        expect(
+          await tapAndMeasure(Offset(rect.left + 20, rect.center.dy)),
+          sides.left,
+        );
+        expect(
+          await tapAndMeasure(Offset(rect.right - 20, rect.center.dy)),
+          sides.right,
+        );
+        expect(await tapAndMeasure(rect.center), 0);
+        expect(centerTaps, 2, reason: 'the middle never turns a page');
+      });
+    }
+
+    testWidgets('forward anywhere still goes back on a swipe', (tester) async {
+      final controller = QuarkBookViewController();
+      final reported = <BookLocator>[];
+      await pumpAt(
+        tester,
+        QuarkBookView(
+          chapterCount: 2,
+          chapterBuilder: (c) => BookChapterLoaded(_chapterBlocks(c)),
+          controller: controller,
+          tapLayout: ReaderTapLayout.forwardAnywhere,
+          onLocatorChanged: reported.add,
+        ),
+        size: narrowViewport,
+      );
+      await tester.pumpAndSettle();
+      controller.nextPage();
+      await tester.pumpAndSettle();
+
+      await tester.fling(find.byType(QuarkBookView), const Offset(200, 0), 800);
+      await tester.pumpAndSettle();
+      expect(reported.last, const BookLocator(chapter: 0, block: 0, offset: 0));
+    });
+
+    testWidgets('a narrower edge widens the middle on the page and the region '
+        'alike', (tester) async {
+      final reported = <BookLocator>[];
+      var centerTaps = 0;
+      await pumpAt(
+        tester,
+        QuarkBookTapRegion(
+          edgeFraction: 0.2,
+          onCenterTap: () => centerTaps++,
+          child: QuarkBookView(
+            chapterCount: 2,
+            chapterBuilder: (c) => BookChapterLoaded(_chapterBlocks(c)),
+            tapEdgeFraction: 0.2,
+            onLocatorChanged: reported.add,
+          ),
+        ),
+        size: narrowViewport,
+      );
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(find.byType(QuarkBookView));
+
+      // 70% across: the right third by default, the middle at 0.2.
+      await tester.tapAt(Offset(rect.left + rect.width * 0.7, rect.center.dy));
+      await tester.pumpAndSettle();
+      expect(reported, isEmpty);
+      expect(centerTaps, 1);
+
+      await tester.tapAt(Offset(rect.left + rect.width * 0.9, rect.center.dy));
+      await tester.pumpAndSettle();
+      expect(reported, hasLength(1));
+      expect(centerTaps, 1);
+    });
+  });
+
+  group('page animation (#4864)', () {
+    Future<QuarkBookViewController> pumpWith(
+      WidgetTester tester,
+      BookPageAnimation animation,
+    ) async {
+      final controller = QuarkBookViewController();
+      await pumpAt(
+        tester,
+        QuarkBookView(
+          chapterCount: 2,
+          chapterBuilder: (c) => BookChapterLoaded(_chapterBlocks(c)),
+          controller: controller,
+          pageAnimation: animation,
+        ),
+        size: narrowViewport,
+      );
+      await tester.pumpAndSettle();
+      return controller;
+    }
+
+    testWidgets('fade cross-fades the pages without moving them', (
+      tester,
+    ) async {
+      final controller = await pumpWith(tester, BookPageAnimation.fade);
+      controller.nextPage();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.hasRunningAnimations, isTrue);
+      final fading = find.descendant(
+        of: find.byType(QuarkBookView),
+        matching: find.byType(Opacity),
+      );
+      expect(fading, findsAtLeast(2));
+      expect(
+        find.descendant(
+          of: find.byType(QuarkBookView),
+          matching: find.byType(FractionalTranslation),
+        ),
+        findsNothing,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('none changes the page at once', (tester) async {
+      final controller = await pumpWith(tester, BookPageAnimation.none);
+      controller.nextPage();
+      await tester.pump();
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('reduced motion overrides a fade', (tester) async {
+      reduceMotion(tester);
+      final controller = await pumpWith(tester, BookPageAnimation.fade);
+      controller.nextPage();
+      await tester.pump();
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+  });
+
   testWidgets(
     'tapping a link in the right third follows the link without turning',
     (tester) async {

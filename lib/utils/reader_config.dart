@@ -3,14 +3,17 @@ import 'package:quark_icons/quark_icons.dart' show QuarkIcons;
 import 'package:quark_widgets/quark_widgets.dart'
     show
         BookFont,
+        BookPageAnimation,
         BookParagraphStyle,
         BookProgressDisplay,
+        BookReadingMode,
         BookTextAlign,
+        ReaderRotationLock,
         ReaderTapLayout,
         ReaderTipArea,
         ReadingRulerSettings;
 
-/// The book reader's "Text and page" choices (#4853, #4856, #4859): each setting's
+/// The book reader's "Text and page" choices (#4853, #4856, #4859, #4864): each setting's
 /// steps and where it starts. `ReaderSettings` holds a reader's picks; this
 /// class says what there is to pick from.
 abstract final class ReaderConfig {
@@ -128,6 +131,31 @@ abstract final class ReaderConfig {
 
   /// The tap-area layout a book opens with (#4864, #4916).
   static const ReaderTapLayout defaultTapLayout = ReaderTapLayout.standard;
+
+  /// The share of the page's width each side tap area takes; the middle,
+  /// which shows the bars, is what is left (#4864).
+  static const double tapEdgeFraction = 1 / 3;
+
+  /// Whether a book opens in pages or one long scroll (#4864).
+  static const BookReadingMode defaultReadingMode = BookReadingMode.paged;
+
+  /// How pages move when they turn until the reader picks otherwise (#4864).
+  static const BookPageAnimation defaultPageAnimation = BookPageAnimation.slide;
+
+  /// Whether the volume buttons turn pages until the reader turns it on;
+  /// off, so the buttons keep changing the volume as people expect (#4864).
+  static const bool defaultVolumeKeysTurnPages = false;
+
+  /// Whether the screen stays on while reading (#4864).
+  static const bool defaultKeepScreenOn = true;
+
+  /// How long the screen stays on with no page turn, so a reader who falls
+  /// asleep does not drain the battery (#4864).
+  static const Duration keepScreenOnIdleTimeout = Duration(minutes: 10);
+
+  /// Which way the screen is held until the reader picks (#4864).
+  static const ReaderRotationLock defaultRotationLock =
+      ReaderRotationLock.followDevice;
 
   /// The areas shown by `QuarkReaderTips` when a reader opens a PDF for the
   /// first time (#4916).

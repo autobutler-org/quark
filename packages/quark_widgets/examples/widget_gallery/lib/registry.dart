@@ -2944,24 +2944,86 @@ final List<GalleryEntry> registry = [
   GalleryEntry(
     name: 'QuarkReaderPageTurningControl',
     group: 'Books',
+    // Every row, then the reduced-motion variant where the animation is None
+    // and the panel says why.
     build: (context, log) {
       var active = false;
       var stopAtChapterEnd = false;
+      var mode = BookReadingMode.paged;
+      var animation = BookPageAnimation.slide;
+      var tapLayout = ReaderTapLayout.standard;
+      var volumeKeys = false;
+      var keepScreenOn = true;
+      var rotation = ReaderRotationLock.followDevice;
       return StatefulBuilder(
-        builder: (context, setState) => QuarkReaderPageTurningControl(
-          active: active,
-          stopAtChapterEnd: stopAtChapterEnd,
-          wordsPerMinute: 250,
-          onToggleAutoAdvance: () {
-            setState(() => active = !active);
-            log('QuarkReaderPageTurningControl.onToggleAutoAdvance -> $active');
-          },
-          onStopAtChapterEndChanged: (value) {
-            setState(() => stopAtChapterEnd = value);
-            log(
-              'QuarkReaderPageTurningControl.onStopAtChapterEndChanged $value',
-            );
-          },
+        builder: (context, setState) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 32,
+          children: [
+            for (final reduced in const [false, true])
+              QuarkReaderPageTurningControl(
+                active: active,
+                stopAtChapterEnd: stopAtChapterEnd,
+                wordsPerMinute: 250,
+                mode: mode,
+                onModeChanged: (value) {
+                  setState(() => mode = value);
+                  log('QuarkReaderPageTurningControl.onModeChanged $value');
+                },
+                animation: animation,
+                reducedMotion: reduced,
+                onAnimationChanged: (value) {
+                  setState(() => animation = value);
+                  log(
+                    'QuarkReaderPageTurningControl.onAnimationChanged $value',
+                  );
+                },
+                tapLayout: tapLayout,
+                onTapLayoutChanged: (value) {
+                  setState(() => tapLayout = value);
+                  log(
+                    'QuarkReaderPageTurningControl.onTapLayoutChanged $value',
+                  );
+                },
+                volumeKeysTurnPages: volumeKeys,
+                onVolumeKeysChanged: (value) {
+                  setState(() => volumeKeys = value);
+                  log(
+                    'QuarkReaderPageTurningControl.onVolumeKeysChanged $value',
+                  );
+                },
+                keepScreenOn: keepScreenOn,
+                onKeepScreenOnChanged: (value) {
+                  setState(() => keepScreenOn = value);
+                  log(
+                    'QuarkReaderPageTurningControl.onKeepScreenOnChanged '
+                    '$value',
+                  );
+                },
+                rotationLock: rotation,
+                onRotationLockChanged: (value) {
+                  setState(() => rotation = value);
+                  log(
+                    'QuarkReaderPageTurningControl.onRotationLockChanged '
+                    '$value',
+                  );
+                },
+                onToggleAutoAdvance: () {
+                  setState(() => active = !active);
+                  log(
+                    'QuarkReaderPageTurningControl.onToggleAutoAdvance -> '
+                    '$active',
+                  );
+                },
+                onStopAtChapterEndChanged: (value) {
+                  setState(() => stopAtChapterEnd = value);
+                  log(
+                    'QuarkReaderPageTurningControl.onStopAtChapterEndChanged '
+                    '$value',
+                  );
+                },
+              ),
+          ],
         ),
       );
     },

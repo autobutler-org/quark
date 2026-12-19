@@ -17,7 +17,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// be shown, and otherwise a [QuarkBookView] fed from [controller], opening at
 /// the reader's saved place, inside a [QuarkBookTapRegion] that shows and
 /// hides the bars, with a quiet [BookResumeNotice] when picked up from another
-/// device.
+/// device. Pages or scrolling, the tap areas and the page animation follow the
+/// reader's settings (#4864); the middle of the page always shows the bars.
 ///
 /// The page is drawn in the reader's own text size (#4853), which already
 /// starts from the device's text size, so the view does not scale it again.
@@ -195,6 +196,7 @@ class BookReaderBody extends StatelessWidget {
           ? null
           : onToggleBars,
       shouldIgnoreTap: controller.view.hitTestsInteractiveMark,
+      edgeFraction: ReaderConfig.tapEdgeFraction,
       onTap: reading && autoAdvance && !hasSelection
           ? controller.toggleAutoAdvancePause
           : null,
@@ -208,6 +210,9 @@ class BookReaderBody extends StatelessWidget {
           mode: controller.readingMode,
           showPageControls: barsVisible && !autoAdvance,
           tapToTurn: !autoAdvance,
+          tapLayout: controller.readerSettings.tapLayout,
+          tapEdgeFraction: ReaderConfig.tapEdgeFraction,
+          pageAnimation: controller.readerSettings.pageAnimation,
           style: controller.readerStyle,
           readingRuler: controller.readerSettings.readingRuler,
           palette: palette,

@@ -5,11 +5,14 @@ import 'package:quark/utils/reader_config.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show
         BookFont,
+        BookPageAnimation,
         BookParagraphStyle,
         BookProgressDisplay,
+        BookReadingMode,
         BookTextAlign,
         QuarkReaderPalette,
         QuarkReaderPalettes,
+        ReaderRotationLock,
         ReaderTapLayout,
         ReadingRulerColor,
         ReadingRulerSettings,
@@ -316,6 +319,36 @@ void main() {
           'stopAtChapterEnd': 'yes',
         }).stopAtChapterEnd,
         ReaderConfig.defaultStopAtChapterEnd,
+      );
+    });
+  });
+
+  group('page-turning choices (#4864)', () {
+    test('new settings start at their defaults and read back what was '
+        'stored', () {
+      const fresh = ReaderSettings();
+      expect(fresh.readingMode, BookReadingMode.paged);
+      expect(fresh.pageAnimation, BookPageAnimation.slide);
+      expect(fresh.volumeKeysTurnPages, isFalse);
+      expect(fresh.keepScreenOn, isTrue);
+      expect(fresh.rotationLock, ReaderRotationLock.followDevice);
+
+      const picked = ReaderSettings(
+        readingMode: BookReadingMode.scrolling,
+        pageAnimation: BookPageAnimation.fade,
+        volumeKeysTurnPages: true,
+        keepScreenOn: false,
+        rotationLock: ReaderRotationLock.landscape,
+      );
+      expect(ReaderSettings.fromJson(picked.toJson()), picked);
+      expect(
+        ReaderSettings.fromJson(const {
+          'readingMode': 'sideways',
+          'pageAnimation': 7,
+          'keepScreenOn': 'yes',
+          'rotationLock': 'upsideDown',
+        }),
+        fresh,
       );
     });
   });

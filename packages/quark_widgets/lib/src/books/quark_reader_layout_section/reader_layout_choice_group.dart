@@ -23,8 +23,8 @@ class ReaderLayoutChoice {
   /// Whether this option is currently active.
   final bool selected;
 
-  /// Called when the option is tapped.
-  final VoidCallback onTap;
+  /// Called when the option is tapped; null shows it disabled.
+  final VoidCallback? onTap;
 
   /// Visual sample or icon drawn inside the button.
   final Widget child;

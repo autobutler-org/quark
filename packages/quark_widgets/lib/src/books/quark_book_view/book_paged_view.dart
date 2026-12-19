@@ -16,10 +16,12 @@ import '../../models/book_highlight.dart';
 import '../../models/book_highlight_color.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
+import '../../models/book_page_animation.dart';
 import '../../models/book_page_metrics.dart';
 import '../../models/book_reader_style.dart';
 import '../../models/book_selection.dart';
 import '../../models/book_selection_action.dart';
+import '../../models/reader_tap_layout.dart';
 import '../../models/reading_ruler.dart';
 import '../../theme/quark_reader_palette.dart';
 import '../../theme/quark_tokens.dart';
@@ -100,8 +102,9 @@ class _PageMetrics {
 
 /// The paged reading surface of `QuarkBookView`: cuts chapters lazily in
 /// frame-chunked slices, shows two pages side by side past
-/// [QuarkBookView.twoPageBreakpoint], turns pages by tap, swipe, keyboard, or
-/// visible buttons, and honors reduced motion.
+/// [QuarkBookView.twoPageBreakpoint], turns pages by tap (as [tapLayout]
+/// says), swipe, keyboard, or visible buttons, moves them as [pageAnimation]
+/// says, and honors reduced motion.
 class BookPagedView extends StatefulWidget {
   /// Creates a paged book surface.
   const BookPagedView({
@@ -112,6 +115,9 @@ class BookPagedView extends StatefulWidget {
     required this.onActionsRegistered,
     required this.selectionController,
     this.tapToTurn = true,
+    this.tapLayout = ReaderTapLayout.standard,
+    this.tapEdgeFraction = QuarkBookView.defaultTapEdgeFraction,
+    this.pageAnimation = BookPageAnimation.slide,
     this.highlights = const [],
     this.bookmarks = const [],
     this.selectionActionsBuilder,
@@ -148,9 +154,18 @@ class BookPagedView extends StatefulWidget {
   /// Whether visible Previous and Next page buttons are shown.
   final bool showPageControls;
 
-  /// Whether tapping the left or right third of the page turns pages; disabled
-  /// while hands-free auto-advance uses page taps to pause and resume (#4915).
+  /// Whether tapping a side area of the page turns pages; disabled while
+  /// hands-free auto-advance uses page taps to pause and resume (#4915).
   final bool tapToTurn;
+
+  /// Which way a tap on each side area turns the page.
+  final ReaderTapLayout tapLayout;
+
+  /// The share of the width each side tap area takes.
+  final double tapEdgeFraction;
+
+  /// How the page moves when it turns; reduced motion overrides it.
+  final BookPageAnimation pageAnimation;
 
   /// Registers controller callbacks with the parent `QuarkBookView`.
   final void Function(BookPagedActions? actions) onActionsRegistered;
@@ -891,7 +906,10 @@ class _BookPagedViewState extends State<BookPagedView>
     required bool focusFirstItem,
     required bool animate,
   }) {
-    final reduced = !animate || reduceMotionOf(context);
+    final reduced =
+        !animate ||
+        widget.pageAnimation == BookPageAnimation.none ||
+        reduceMotionOf(context);
     final snapshot = reduced ? null : _captureCurrentSpread(metrics);
     _slideController.stop();
     _focusInPageControls = false;
@@ -909,7 +927,10 @@ class _BookPagedViewState extends State<BookPagedView>
       _resolvedSpreadSize = metrics.spreadSize;
     });
     if (!reduced) {
-      _slideController.value = startFraction.clamp(0.0, 0.99);
+      // A fade starts from the old page whatever a swipe had dragged.
+      _slideController.value = _followsFinger
+          ? startFraction.clamp(0.0, 0.99)
+          : 0;
       _slideController.forward();
     }
     if (focusFirstItem) {
@@ -965,11 +986,20 @@ class _BookPagedViewState extends State<BookPagedView>
     if (!widget.tapToTurn) return;
     final metrics = _metrics;
     if (metrics == null) return;
-    final third = metrics.viewportWidth / 3;
+    final edge = metrics.viewportWidth * widget.tapEdgeFraction;
     final x = details.localPosition.dx;
-    if (x < third) {
+    final bool forward;
+    if (x < edge) {
+      forward = widget.tapLayout != ReaderTapLayout.standard;
+    } else if (x > metrics.viewportWidth - edge) {
+      forward = widget.tapLayout != ReaderTapLayout.leftHanded;
+    } else {
+      // The middle belongs to the caller, to show or hide the bars.
+      return;
+    }
+    if (!forward) {
       _previousPage();
-    } else if (x > third * 2) {
+    } else {
       if (widget.readingRuler.enabled && _rulerLines.isNotEmpty) {
         final next = nextRulerIndex(
           _rulerLines,
@@ -1082,7 +1112,7 @@ class _BookPagedViewState extends State<BookPagedView>
     if (next > 0 && !_canGoPrevious) next = 0;
     if (next < 0 && !_canGoNext(metrics)) next = 0;
     _dragOffset = next;
-    if (!reduceMotionOf(context)) {
+    if (_followsFinger) {
       setState(() {});
     }
   }
@@ -1101,7 +1131,7 @@ class _BookPagedViewState extends State<BookPagedView>
     final width = math.max(1.0, metrics.viewportWidth);
     final threshold = width * 0.2;
     final fraction = (dx.abs() / width).clamp(0.0, 0.95);
-    final reduced = reduceMotionOf(context);
+    final reduced = !_followsFinger;
 
     if ((vx < -300 || dx < -threshold) && _canGoNext(metrics)) {
       _nextPage(startFraction: reduced ? 0 : fraction);
@@ -1111,6 +1141,12 @@ class _BookPagedViewState extends State<BookPagedView>
       setState(() {});
     }
   }
+
+  /// Whether the page slides with a swiping finger: only a slide does, and
+  /// never under reduced motion.
+  bool get _followsFinger =>
+      widget.pageAnimation == BookPageAnimation.slide &&
+      !reduceMotionOf(context);
 
   void _onHorizontalDragCancel() {
     if (_dragOffset != 0) {
@@ -1483,6 +1519,20 @@ class _BookPagedViewState extends State<BookPagedView>
                     final t = Curves.easeOutCubic.transform(
                       _slideController.value,
                     );
+                    if (widget.pageAnimation == BookPageAnimation.fade) {
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Opacity(
+                            opacity: 1 - t,
+                            child: ExcludeSemantics(
+                              child: IgnorePointer(child: outgoingWidget),
+                            ),
+                          ),
+                          Opacity(opacity: t, child: currentSpread),
+                        ],
+                      );
+                    }
                     return Stack(
                       fit: StackFit.expand,
                       children: [
@@ -1501,7 +1551,7 @@ class _BookPagedViewState extends State<BookPagedView>
                   },
                 ),
               );
-            } else if (_dragOffset != 0) {
+            } else if (_dragOffset != 0 && _followsFinger) {
               surface = ClipRect(
                 child: Transform.translate(
                   offset: Offset(_dragOffset, 0),
