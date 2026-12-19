@@ -64,6 +64,7 @@ let
   cfg = minimalSystem.config;
   otaCfg = otaSystem.config;
   otaStaticTimerCfg = otaStaticTimerSystem.config;
+  fastfetchConfig = cfg.environment.etc."xdg/fastfetch/config.jsonc".text;
 
   boards = [
     "rpi4b"
@@ -105,6 +106,10 @@ assert cfg.services.udisks2.enable;
 assert cfg.services.avahi.enable;
 assert nixpkgs.lib.hasInfix "<type>_quark._tcp</type>" cfg.services.avahi.extraServiceFiles.quark;
 assert cfg.systemd.paths.quark-avahi-hostname-sync.pathConfig.PathChanged == "/etc/hostname";
+assert builtins.elem "fastfetch-unwrapped" (map nixpkgs.lib.getName cfg.environment.systemPackages);
+assert nixpkgs.lib.hasInfix "quark-logo.txt" fastfetchConfig;
+assert nixpkgs.lib.hasInfix "/bin/fastfetch" cfg.programs.bash.loginShellInit;
+assert nixpkgs.lib.hasInfix "$- == *i*" cfg.programs.bash.loginShellInit;
 assert cfg.services.quark-appliance.enforcePatentFreeClosure;
 assert
   cfg.system.forbiddenDependenciesRegexes == [

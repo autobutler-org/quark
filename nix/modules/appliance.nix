@@ -151,6 +151,52 @@ in
     # /etc/systemd/system symlinks via EnableUnitFiles/DisableUnitFiles.
     systemd.services.sshd.unitConfig.ConditionPathExists = "/var/lib/quark/ssh-enabled";
 
+    # fastfetch prints the Quark logo beside the board details (#5141).
+    # fastfetch-unwrapped loads its optional libraries only when present, which
+    # keeps the wrapped package's imagemagick (and libheif) out of the closure.
+    # Every module reads /proc, /sys or disk usage: none spawns a process or touches
+    # the network, and none names the household (user, hostname, address, tailnet).
+    environment.systemPackages = [ pkgs.fastfetch-unwrapped ];
+    environment.etc."xdg/fastfetch/config.jsonc".text = builtins.toJSON {
+      logo = {
+        type = "file";
+        source = "${./quark-logo.txt}";
+        color = {
+          "1" = "magenta";
+          "2" = "blue";
+          "3" = "cyan";
+        };
+        padding.right = 2;
+      };
+      display.color = "cyan";
+      modules = [
+        {
+          type = "custom";
+          format = "Quark ${lib.getVersion cfg.package}";
+          outputColor = "cyan";
+        }
+        "separator"
+        "host"
+        "kernel"
+        "uptime"
+        "memory"
+        {
+          type = "disk";
+          key = "Disk";
+          folders = "/";
+          format = "{size-used} / {size-total} ({size-percentage})";
+        }
+        "cpu"
+      ];
+    };
+    # Login shells only, and only with a terminal on both ends: scp, sftp,
+    # rsync and `ssh host command` never see the output.
+    programs.bash.loginShellInit = ''
+      if [[ $- == *i* && -t 0 && -t 1 ]]; then
+        ${lib.getExe pkgs.fastfetch-unwrapped}
+      fi
+    '';
+
     services.postgresql = {
       enable = true;
       package = cfg.postgresql.package;
