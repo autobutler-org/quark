@@ -1,11 +1,21 @@
 # Hardkernel ODROID-M1S (Rockchip RK3566) board profile.
-{ self, pkgs, ... }:
+{
+  self,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   uboot = self.packages.${pkgs.stdenv.hostPlatform.system}.uboot-odroidm1s;
 in
 {
   imports = [ ./odroid-common.nix ];
+
+  services.quark-appliance.ota = {
+    enable = lib.mkDefault true;
+    board = lib.mkDefault "odroidm1s";
+  };
 
   hardware.deviceTree.name = "rockchip/rk3566-odroid-m1s.dtb";
   boot.kernelParams = [ "console=ttyS2,1500000n8" ];

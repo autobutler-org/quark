@@ -2,7 +2,13 @@
 { lib, ... }:
 
 {
-  services.quark-appliance.enable = true;
+  services.quark-appliance = {
+    enable = true;
+    ota = {
+      enable = lib.mkDefault true;
+      board = lib.mkDefault "rpi4b";
+    };
+  };
 
   sdImage.compressImage = true;
   hardware.enableRedistributableFirmware = true;

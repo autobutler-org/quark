@@ -1,11 +1,21 @@
 # Hardkernel ODROID-C4 (Amlogic S905X3 / SM1) board profile.
-{ self, pkgs, ... }:
+{
+  self,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   uboot = self.packages.${pkgs.stdenv.hostPlatform.system}.uboot-odroidc4;
 in
 {
   imports = [ ./odroid-common.nix ];
+
+  services.quark-appliance.ota = {
+    enable = lib.mkDefault true;
+    board = lib.mkDefault "odroidc4";
+  };
 
   hardware.deviceTree.name = "amlogic/meson-sm1-odroid-c4.dtb";
   boot.kernelParams = [ "console=ttyAML0,115200n8" ];
