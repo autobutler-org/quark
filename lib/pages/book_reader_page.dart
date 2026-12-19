@@ -10,6 +10,7 @@ import 'package:quark/models/book.dart';
 import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/book_notebook_actions.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/book_selection_actions.dart';
 import 'package:quark/utils/clipboard_utils.dart';
@@ -22,7 +23,6 @@ import 'package:quark/widgets/book_reader/book_reader_body.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
 import 'package:quark/widgets/book_reader/reader_style_name_dialog.dart';
-import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark/widgets/layout/file_route_chrome.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -336,15 +336,10 @@ class _BookReaderPageState extends State<BookReaderPage>
     BuildContext dialogHostContext,
     BookSelection selection,
   ) async {
-    final note = await showDialog<String>(
-      context: dialogHostContext,
-      builder: (dialogContext) => QuarkBookNoteDialog(
-        excerpt: selection.text,
-        highlightColor: _controller.lastHighlightColor,
-        maxLength: ReadingAnnotation.maxNoteChars,
-        onSave: (value) => Navigator.of(dialogContext).pop(value),
-        onCancel: () => Navigator.of(dialogContext).pop(),
-      ),
+    final note = await showBookNoteDialog(
+      dialogHostContext,
+      excerpt: selection.text,
+      highlightColor: _controller.lastHighlightColor,
     );
     if (note == null || !mounted) return;
     unawaited(_controller.addHighlight(selection, note: note));
@@ -354,43 +349,14 @@ class _BookReaderPageState extends State<BookReaderPage>
     BuildContext dialogHostContext,
     BookHighlight highlight,
   ) async {
-    final note = await showDialog<String>(
-      context: dialogHostContext,
-      builder: (dialogContext) => QuarkBookNoteDialog(
-        excerpt: highlight.text,
-        initialNote: highlight.note,
-        highlightColor: highlight.color,
-        maxLength: ReadingAnnotation.maxNoteChars,
-        onSave: (value) => Navigator.of(dialogContext).pop(value),
-        onCancel: () => Navigator.of(dialogContext).pop(),
-      ),
+    final note = await showBookNoteDialog(
+      dialogHostContext,
+      excerpt: highlight.text,
+      initialNote: highlight.note,
+      highlightColor: highlight.color,
     );
     if (note == null || !mounted) return;
     unawaited(_controller.updateHighlightNote(highlight.id, note));
-  }
-
-  Future<void> _copyAllNotes(BuildContext hostContext) =>
-      copyToClipboard(hostContext, _controller.notebookMarkdown);
-
-  Future<void> _saveNotesToFile(BuildContext hostContext) async {
-    if (_controller.isExportingNotes ||
-        !AppSettings.instance.hasApp(AppId.files)) {
-      return;
-    }
-    final folder = await showChatSaveFolderPicker(
-      hostContext,
-      title: 'Save notes to Files',
-      listFiles: _controller.listFiles,
-    );
-    if (folder == null || !mounted) return;
-    try {
-      final fileName = await _controller.exportNotesToFolder(folder);
-      if (!mounted) return;
-      showMessage(context, 'Saved as $fileName');
-    } catch (e) {
-      if (!mounted) return;
-      showMessage(context, Errors.message(e, 'save your notes'));
-    }
   }
 
   Future<void> _markFinished() async {
@@ -659,12 +625,20 @@ class _BookReaderPageState extends State<BookReaderPage>
                                 ),
                               ),
                               onClose: _controller.closeNotebook,
-                              onCopyAll: () =>
-                                  unawaited(_copyAllNotes(themedContext)),
+                              onCopyAll: () => unawaited(
+                                copyToClipboard(
+                                  themedContext,
+                                  _controller.notebookMarkdown,
+                                ),
+                              ),
                               onSaveToFile:
                                   AppSettings.instance.hasApp(AppId.files)
                                   ? () => unawaited(
-                                      _saveNotesToFile(themedContext),
+                                      saveBookNotebookToFiles(
+                                        themedContext,
+                                        _controller,
+                                        listFiles: _controller.listFiles,
+                                      ),
                                     )
                                   : null,
                               isLoading: _controller.annotationsLoading,

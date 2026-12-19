@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/controllers/reading_annotations_mixin.dart';
 import 'package:quark/controllers/reading_time_tracker.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_filters.dart';
@@ -32,7 +32,6 @@ import 'package:quark/utils/book_annotation_anchoring.dart';
 import 'package:quark/utils/book_notebook_export.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/utils/reading_device_name.dart';
 import 'package:quark/utils/reading_pace_estimator.dart';
@@ -284,7 +283,8 @@ class BookNote {
 /// reading API, which marks the book finished (#4978). [finished] tracks
 /// whether the book is already marked finished, and [markFinished] marks it
 /// finished explicitly through [setFinished].
-class BookReaderController extends ChangeNotifier with SafeNotifier {
+class BookReaderController extends ChangeNotifier
+    with SafeNotifier, ReadingAnnotationsMixin {
   BookReaderController({
     required this.path,
     this.serial,
@@ -399,9 +399,11 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       FilesService.getFiles(path);
 
   /// The book's files-relative path.
+  @override
   final String path;
 
   /// The drive the book is on, null for the internal drive.
+  @override
   final String? serial;
 
   final LoadBookManifestFn loadManifest;
@@ -423,11 +425,15 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final String Function()? generateStyleId;
   final ListBooksFn listBooks;
   final LoadBookFontFn loadFont;
+  @override
   final ListAnnotationsFn listAnnotations;
+  @override
   final SaveAnnotationFn saveAnnotation;
+  @override
   final DeleteAnnotationFn deleteAnnotation;
   final GenerateAnnotationIdFn generateId;
   final ListBookExportFilesFn listFiles;
+  @override
   final UploadBookNotesFn uploadBytes;
   final SetBookFinishedFn setFinished;
 
@@ -438,13 +444,16 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   final Duration searchDebounce;
 
   /// How long to wait before retrying a failed annotation save or delete.
+  @override
   final Duration annotationRetryDelay;
 
   /// How many automatic retries run after a failed annotation save or delete.
+  @override
   final int annotationRetryAttempts;
 
   /// The device's clock, which Dark at night, the footer clock, and
   /// auto-advance timing follow; a test passes its own.
+  @override
   final DateTime Function() clock;
 
   /// Keeps the screen awake while hands-free auto-advance is running (#4915);
@@ -551,16 +560,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   Timer? _searchDebounceTimer;
 
   // Bookmarks and highlights (#4870), with re-anchoring and optimistic retries.
-  List<ReadingAnnotation> _annotations = const [];
   final _anchors = <String, ResolvedHighlightAnchor>{};
-  final _annotationMutations = <String, int>{};
-  int _mutationSeq = 0;
   BookLocatorRange? _visibleRange;
-  String? _annotationError;
-  bool _annotationsLoading = false;
-  Object? _annotationsLoadError;
-  BookNotebookFilter _notebookFilter = BookNotebookFilter.all;
-  bool _isExportingNotes = false;
 
   BookAutoAdvanceState _autoAdvanceState = BookAutoAdvanceState.idle;
   int? _autoAdvanceWpm;
@@ -678,18 +679,6 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// Whether the notebook panel is open (#4871).
   bool get notebookOpen => _panel == _Panel.notebook;
-
-  /// Active filter chip in the notebook panel (#4871).
-  BookNotebookFilter get notebookFilter => _notebookFilter;
-
-  /// Whether annotations are currently loading.
-  bool get annotationsLoading => _annotationsLoading;
-
-  /// Error from loading this book's annotations, or null when loaded cleanly.
-  Object? get annotationsLoadError => _annotationsLoadError;
-
-  /// Whether exporting the notebook to a file in Files is currently running.
-  bool get isExportingNotes => _isExportingNotes;
 
   /// How the person likes their books to look: what they picked, or the
   /// starting settings for [systemTextScale].
@@ -1049,13 +1038,6 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// Closes the notebook panel (#4871).
   void closeNotebook() => _close(_Panel.notebook);
-
-  /// Sets the active filter chip in the notebook panel (#4871).
-  void setNotebookFilter(BookNotebookFilter filter) {
-    if (_notebookFilter == filter) return;
-    _notebookFilter = filter;
-    notifyListeners();
-  }
 
   // One panel at a time: opening one closes the other, and any open note.
   void _toggle(_Panel panel) {
@@ -1861,20 +1843,17 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// The last highlight color the reader chose, defaulting to yellow.
   BookHighlightColor get lastHighlightColor => readerSettings.highlightColor;
 
-  /// Every bookmark and highlight stored for this book, in reading order.
-  List<ReadingAnnotation> get annotations => _annotations;
-
   /// Marks formatted for `QuarkBookNotebook` and Markdown export (#4871), in
   /// reading order with chapter headings and unanchored notices.
   List<BookNotebookEntry> get notebookEntries {
     final names = chapterNames;
     return [
-      for (final annotation in _annotations)
+      for (final annotation in annotations)
         _notebookEntryFor(annotation, names),
     ];
   }
 
-  /// The full Markdown export text for this book's notebook (#4871).
+  @override
   String get notebookMarkdown => buildBookNotebookMarkdown(
     title: title,
     authors: authors,
@@ -1882,19 +1861,20 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   );
 
   /// The filename `<book title> - notes.md` used when saving to Files (#4871).
+  @override
   String get notebookFileName => bookNotebookFileName(title);
 
   /// Highlights ready to be drawn by `QuarkBookView` (anchored, re-anchored,
   /// or pending chapter load).
   List<BookHighlight> get highlights => [
-    for (final annotation in _annotations)
+    for (final annotation in annotations)
       if (annotation.kind == ReadingAnnotationKind.highlight)
         ?_highlightFor(annotation),
   ];
 
   /// Bookmark locators ready to be drawn by `QuarkBookView`.
   List<BookLocator> get bookmarks => [
-    for (final annotation in _annotations)
+    for (final annotation in annotations)
       if (annotation.kind == ReadingAnnotationKind.bookmark)
         ?annotation.startBookLocator,
   ];
@@ -1902,7 +1882,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   /// Highlights whose excerpts could not be found in this edition of the book,
   /// kept rather than silently dropped so the notebook can list them.
   List<ReadingAnnotation> get unanchoredAnnotations => [
-    for (final annotation in _annotations)
+    for (final annotation in annotations)
       if (annotation.kind == ReadingAnnotationKind.highlight &&
           anchorStatusOf(annotation.id) == AnnotationAnchorStatus.unanchored)
         annotation,
@@ -1921,7 +1901,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
   ReadingAnnotation? get currentPageBookmark {
     final range = _visibleRange;
     final here = currentLocator;
-    for (final annotation in _annotations) {
+    for (final annotation in annotations) {
       if (annotation.kind != ReadingAnnotationKind.bookmark) continue;
       final loc = annotation.startBookLocator;
       if (loc == null) continue;
@@ -1936,16 +1916,6 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
 
   /// Whether the currently visible page carries a bookmark.
   bool get isCurrentPageBookmarked => currentPageBookmark != null;
-
-  /// Latest user-facing error from an annotation save or delete that failed
-  /// even after automatic retries, or null when none is pending.
-  String? get annotationError => _annotationError;
-
-  /// Clears [annotationError] once the page has surfaced it.
-  void clearAnnotationError() {
-    if (_annotationError == null) return;
-    _annotationError = null;
-  }
 
   /// Records the locator range currently visible on screen so
   /// [isCurrentPageBookmarked] matches the rendered page.
@@ -2003,7 +1973,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       createdAt: now,
       updatedAt: now,
     );
-    await _saveOptimistic(
+    await saveAnnotationOptimistic(
       created,
       previous: null,
       failureAction: 'save your bookmark',
@@ -2043,14 +2013,14 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       createdAt: now,
       updatedAt: now,
     );
-    final ok = await _saveOptimistic(
+    final ok = await saveAnnotationOptimistic(
       created,
       previous: null,
       failureAction: trimmedNote.isNotEmpty
           ? 'save your note'
           : 'save your highlight',
     );
-    return ok ? _findAnnotation(created.id) ?? created : null;
+    return ok ? findAnnotation(created.id) ?? created : null;
   }
 
   /// Changes the color of highlight [id] to [color] and remembers [color] for
@@ -2059,68 +2029,19 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     if (color != readerSettings.highlightColor) {
       _choose(readerSettings.copyWith(highlightColor: color));
     }
-    final existing = _findAnnotation(id);
-    if (existing == null || existing.color == color) return;
-    final updated = existing.copyWith(color: color, updatedAt: clock().toUtc());
-    await _saveOptimistic(
-      updated,
-      previous: existing,
-      failureAction: 'save your highlight',
-    );
+    await saveHighlightColor(id, color);
   }
 
   /// Sets or clears the note on highlight [id] (#4870).
   Future<void> updateHighlightNote(String id, String note) =>
       updateAnnotationNote(id, note);
 
-  /// Sets or clears the note on bookmark or highlight [id] (#4870, #4871).
-  Future<void> updateAnnotationNote(String id, String note) async {
-    final existing = _findAnnotation(id);
-    if (existing == null) return;
-    final trimmed = clampAnnotationRunes(
-      note.trim(),
-      ReadingAnnotation.maxNoteChars,
-    );
-    if (existing.note == trimmed) return;
-    final updated = existing.copyWith(
-      note: trimmed,
-      updatedAt: clock().toUtc(),
-    );
-    await _saveOptimistic(
-      updated,
-      previous: existing,
-      failureAction: 'save your note',
-    );
-  }
-
-  /// Reloads this book's annotations, clearing any prior notebook load error
-  /// (#4871).
-  Future<void> reloadAnnotations() async {
-    final generation = _generation;
-    _annotationsLoading = true;
-    _annotationsLoadError = null;
-    notifyListeners();
-    try {
-      final loaded = List<ReadingAnnotation>.of(
-        await listAnnotations(path, serial: serial),
-      )..sort(_compareAnnotations);
-      if (generation != _generation) return;
-      _annotations = loaded;
-      _resolveAllAnchors();
-    } catch (e) {
-      if (generation != _generation) return;
-      _annotationsLoadError = e;
-    }
-    _annotationsLoading = false;
-    notifyListeners();
-  }
-
   /// Jumps to annotation [id] from the notebook, closing the panel and pushing
   /// the current location onto the back-chip history (#4871).
   ///
   /// Does nothing if [id] is unknown or unanchored in this edition.
   Future<void> goToAnnotation(String id) async {
-    final annotation = _findAnnotation(id);
+    final annotation = findAnnotation(id);
     if (annotation == null) return;
     if (_isUnanchored(annotation)) return;
     final target = _effectiveStartLocator(annotation);
@@ -2140,165 +2061,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     });
   }
 
-  /// Writes the book's exported Markdown notes into [folder] in Files through
-  /// [uploadBytes], returning the final saved file name (#4871).
-  Future<String> exportNotesToFolder(String folder) async {
-    _isExportingNotes = true;
-    notifyListeners();
-    try {
-      final fileName = notebookFileName;
-      final bytes = utf8.encode(notebookMarkdown);
-      final landed = await uploadBytes(
-        toRootDir(folder),
-        fileName,
-        bytes,
-        keepBoth: true,
-      );
-      return (landed.isEmpty ? fileName : landed.first).split('/').last;
-    } finally {
-      _isExportingNotes = false;
-      notifyListeners();
-    }
-  }
-
-  /// Removes bookmark or highlight [id] optimistically, retrying automatically
-  /// on failure (#4870).
-  Future<void> removeAnnotation(String id) async {
-    final existing = _findAnnotation(id);
-    if (existing == null) return;
-    final generation = _generation;
-    final version = ++_mutationSeq;
-    _annotationMutations[id] = version;
-
-    _annotations = [
-      for (final item in _annotations)
-        if (item.id != id) item,
-    ];
-    _anchors.remove(id);
-    notifyListeners();
-
-    final action = existing.kind == ReadingAnnotationKind.bookmark
-        ? 'remove your bookmark'
-        : 'remove your highlight';
-    try {
-      await _withRetry(
-        () async {
-          try {
-            await deleteAnnotation(id);
-          } on ApiException catch (e) {
-            // Already deleted on another device: treat as gone.
-            if (e.statusCode != 404) rethrow;
-          }
-        },
-        generation: generation,
-        annotationId: id,
-        version: version,
-      );
-    } catch (e) {
-      if (generation != _generation || _annotationMutations[id] != version) {
-        return;
-      }
-      _upsertLocal(existing);
-      _annotationError = Errors.message(e, action);
-      notifyListeners();
-    }
-  }
-
-  Future<bool> _saveOptimistic(
-    ReadingAnnotation next, {
-    required ReadingAnnotation? previous,
-    required String failureAction,
-  }) async {
-    final generation = _generation;
-    final version = ++_mutationSeq;
-    _annotationMutations[next.id] = version;
-    _upsertLocal(next);
-    notifyListeners();
-
-    try {
-      final stored = await _withRetry(
-        () => saveAnnotation(next),
-        generation: generation,
-        annotationId: next.id,
-        version: version,
-      );
-      if (generation != _generation ||
-          _annotationMutations[next.id] != version) {
-        return true;
-      }
-      _upsertLocal(stored);
-      notifyListeners();
-      return true;
-    } catch (e) {
-      if (generation != _generation ||
-          _annotationMutations[next.id] != version) {
-        return false;
-      }
-      if (previous != null) {
-        _upsertLocal(previous);
-      } else {
-        _annotations = [
-          for (final item in _annotations)
-            if (item.id != next.id) item,
-        ];
-        _anchors.remove(next.id);
-      }
-      _annotationError = Errors.message(e, failureAction);
-      notifyListeners();
-      return false;
-    }
-  }
-
-  Future<T> _withRetry<T>(
-    Future<T> Function() action, {
-    required int generation,
-    required String annotationId,
-    required int version,
-  }) async {
-    final totalAttempts = math.max(1, annotationRetryAttempts + 1);
-    Object? lastError;
-    StackTrace? lastStack;
-    for (var attempt = 0; attempt < totalAttempts; attempt++) {
-      try {
-        return await action();
-      } catch (e, stack) {
-        lastError = e;
-        lastStack = stack;
-        final canRetry =
-            attempt + 1 < totalAttempts &&
-            generation == _generation &&
-            _annotationMutations[annotationId] == version;
-        if (!canRetry) break;
-        if (annotationRetryDelay > Duration.zero) {
-          await Future<void>.delayed(annotationRetryDelay);
-        }
-        if (generation != _generation ||
-            _annotationMutations[annotationId] != version) {
-          break;
-        }
-      }
-    }
-    Error.throwWithStackTrace(lastError!, lastStack!);
-  }
-
-  ReadingAnnotation? _findAnnotation(String id) {
-    for (final item in _annotations) {
-      if (item.id == id) return item;
-    }
-    return null;
-  }
-
-  void _upsertLocal(ReadingAnnotation annotation) {
-    final list = [
-      for (final item in _annotations)
-        if (item.id != annotation.id) item,
-      annotation,
-    ]..sort(_compareAnnotations);
-    _annotations = list;
-    _resolveAnchorFor(annotation);
-  }
-
-  static int _compareAnnotations(ReadingAnnotation a, ReadingAnnotation b) {
+  @override
+  int compareAnnotations(ReadingAnnotation a, ReadingAnnotation b) {
     final aLoc = a.startBookLocator;
     final bLoc = b.startBookLocator;
     if (aLoc != null && bLoc != null) {
@@ -2363,9 +2127,22 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     );
   }
 
+  @override
+  int get annotationGeneration => _generation;
+
+  @override
+  void onAnnotationStored(ReadingAnnotation annotation) =>
+      _resolveAnchorFor(annotation);
+
+  @override
+  void onAnnotationRemoved(String id) => _anchors.remove(id);
+
+  @override
+  void onAnnotationsReplaced() => _resolveAllAnchors();
+
   void _resolveAllAnchors() {
     _anchors.clear();
-    for (final annotation in _annotations) {
+    for (final annotation in annotations) {
       _resolveAnchorFor(annotation);
     }
   }
@@ -2733,13 +2510,9 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     _searchGeneration++;
     _searchQuery = '';
     _resetSearchResults();
-    _annotations = const [];
+    resetAnnotations();
     _anchors.clear();
-    _annotationMutations.clear();
     _visibleRange = null;
-    _annotationError = null;
-    _annotationsLoading = true;
-    _annotationsLoadError = null;
     _finished = false;
     _markingFinished = false;
     _savedProgress = 0;
@@ -2775,8 +2548,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
       final manifest = await loadManifest(path, serial: serial);
       final serverState = await serverFuture;
       final localEntry = await localFuture;
-      final loadedMarks = List<ReadingAnnotation>.of(await marks)
-        ..sort(_compareAnnotations);
+      final loadedMarks = await marks;
       final deviceName = await deviceNameFuture;
       final deviceId = await deviceIdFuture;
       await font;
@@ -2911,9 +2683,7 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
         _pending = null;
         _pendingLocal = null;
       }
-      _annotations = loadedMarks;
-      _annotationsLoadError = marksError;
-      _resolveAllAnchors();
+      setLoadedAnnotations(loadedMarks, marksError);
       _currentLocator = _startLocator ?? const BookLocator(chapter: 0);
       _lastPaceLocator = _currentLocator;
       _lastPaceAt = clock();
@@ -2926,8 +2696,8 @@ class BookReaderController extends ChangeNotifier with SafeNotifier {
     } catch (e) {
       if (generation != _generation || isDisposed) return;
       _error = e;
+      setLoadedAnnotations(const [], null);
     }
-    _annotationsLoading = false;
     _isLoading = false;
     if (_error == null && refusal == null && chapterCount > 0 && !_tipsSeen) {
       _tipsVisible = true;

@@ -10,6 +10,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// and while [showScrubber] is true a [QuarkBookScrubber] along the bottom
 /// that moves page by page.
 ///
+/// [highlightMenu], a [QuarkBookHighlightMenu] for a highlight the reader
+/// tapped (#4906), floats over the pages while there is one.
+///
 /// A loader shows until [reader] has read the saved place, so the pages
 /// open there rather than jumping to it.
 class PdfReaderBody extends StatelessWidget {
@@ -33,6 +36,9 @@ class PdfReaderBody extends StatelessWidget {
   /// taps until the selection clears.
   final bool hasSelection;
 
+  /// The menu for a tapped highlight, anchored over the pages; null for none.
+  final Widget? highlightMenu;
+
   const PdfReaderBody({
     required this.reader,
     required this.viewer,
@@ -40,6 +46,7 @@ class PdfReaderBody extends StatelessWidget {
     this.showScrubber = true,
     this.showBackChip = true,
     this.hasSelection = false,
+    this.highlightMenu,
     super.key,
   });
 
@@ -61,6 +68,7 @@ class PdfReaderBody extends StatelessWidget {
                   child: viewer,
                 ),
               ),
+              if (highlightMenu case final menu?) Positioned.fill(child: menu),
               if (notice != null)
                 Positioned(
                   left: 0,
