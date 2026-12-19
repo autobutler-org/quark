@@ -51,6 +51,8 @@ type MovedTableReceipt struct {
 	Checksum string `json:"checksum,omitempty"`
 	Rebuilt  bool   `json:"rebuilt,omitempty"`
 	Skipped  bool   `json:"skipped,omitempty"`
+	// Backfilled is MovedTable.Backfilled.
+	Backfilled bool `json:"backfilled,omitempty"`
 }
 
 // AutoMigrateAction describes what AutoMigrateSQLiteToPostgres did on startup.
@@ -97,7 +99,7 @@ func (r AutoMigrateResult) Summary() string {
 		if r.Receipt != nil {
 			rows = r.Receipt.TotalRows
 			for _, t := range r.Receipt.Tables {
-				if !t.Rebuilt && !t.Skipped {
+				if !t.Rebuilt && !t.Skipped && !t.Backfilled {
 					verified++
 				}
 			}
@@ -288,7 +290,7 @@ func buildMigrationReceipt(sourcePath, fingerprint, archivedPath string, tables 
 	var totalRows int64
 	entries := make([]MovedTableReceipt, 0, len(tables))
 	for _, t := range tables {
-		if !t.Rebuilt && !t.Skipped {
+		if !t.Rebuilt && !t.Skipped && !t.Backfilled {
 			totalRows += t.Rows
 		}
 		entries = append(entries, MovedTableReceipt(t))

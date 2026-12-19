@@ -6,8 +6,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -355,6 +357,7 @@ func legacySQLiteFile(t *testing.T, dir string) string {
 		`CREATE TABLE vfs_metadata (namespace TEXT NOT NULL, path TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL)`,
 		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin, created_at)
 			VALUES (4, 'legacy_ada', 'p', 'r', 1, '2025-05-01 10:20:30')`,
+		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash) VALUES (5, 'legacy_bob', 'p', 'r')`,
 		`INSERT INTO sessions (token, user_id, expires_at) VALUES ('legacy-tok', 4, '2026-12-31 00:00:00')`,
 		`INSERT INTO photo_albums (id, name, user_id) VALUES (9, 'old-trips', 4)`,
 		`INSERT INTO photo_hashes (device_serial, rel_path, taken_checked) VALUES ('', 'legacy.jpg', 1)`,
@@ -467,7 +470,7 @@ func TestMoveToPostgres_CopiesEveryRow(t *testing.T) {
 	for _, table := range result.Tables {
 		counts[table.Table] = table.Rows
 		checksums[table.Table] = table.Checksum
-		if !table.Rebuilt && !table.Skipped && len(table.Checksum) != 64 {
+		if !table.Rebuilt && !table.Skipped && !table.Backfilled && len(table.Checksum) != 64 {
 			t.Errorf("%s: expected 64-char SHA-256 checksum, got %q", table.Table, table.Checksum)
 		}
 		if table.Rebuilt && table.Checksum != "" {
@@ -604,6 +607,79 @@ func TestMoveToPostgres_MigratesLegacySQLiteSchema(t *testing.T) {
 	var installCount int64
 	if err := pg.Db.QueryRow(`SELECT COUNT(*) FROM install`).Scan(&installCount); err != nil || installCount != 1 {
 		t.Errorf("install seed count = %d, %v; want 1", installCount, err)
+	}
+
+	// A SQLite file from before migration 080 has no user_app_grants, and the
+	// migration's backfill ran before any account arrived, so the move grants
+	// every app to every account itself (#5122). Migration 088's backfill of
+	// calendar_link_keys is the same shape.
+	var grants, grantedUsers int64
+	if err := pg.Db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT user_id) FROM user_app_grants`).Scan(&grants, &grantedUsers); err != nil {
+		t.Fatal(err)
+	}
+	if want := int64(2 * len(db.AppsGrantedOnUpgrade)); grants != want || grantedUsers != 2 {
+		t.Errorf("user_app_grants = %d rows over %d users, want %d over 2", grants, grantedUsers, want)
+	}
+	var linkKeys int64
+	if err := pg.Db.QueryRow(`SELECT COUNT(*) FROM calendar_link_keys WHERE selector IS NULL`).Scan(&linkKeys); err != nil || linkKeys != 2 {
+		t.Errorf("calendar_link_keys = %d, %v; want 2 rows without a key", linkKeys, err)
+	}
+	for _, table := range res.Receipt.Tables {
+		if table.Table == "user_app_grants" && (!table.Backfilled || table.Skipped || table.Rows != grants) {
+			t.Errorf("receipt for user_app_grants = %+v, want backfilled with %d rows", table, grants)
+		}
+	}
+}
+
+// TestMoveToPostgres_KeepsAppGrantsFromSQLite copies a source that has
+// user_app_grants as it is, an account an admin left with none included
+// (#5122).
+func TestMoveToPostgres_KeepsAppGrantsFromSQLite(t *testing.T) {
+	databaseURL := dbtest.PostgresURL(t)
+	path := sqliteFileForMove(t,
+		`CREATE TABLE user_app_grants (
+			user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			app_id TEXT NOT NULL,
+			PRIMARY KEY (user_id, app_id)
+		)`,
+		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash, is_admin) VALUES (7, 'ada', 'p', 'r', 1)`,
+		`INSERT INTO users (id, username, password_hash, recovery_phrase_hash) VALUES (8, 'eve', 'p', 'r')`,
+		`INSERT INTO user_app_grants (user_id, app_id) VALUES (7, 'files')`,
+	)
+	result, err := db.MoveToPostgres(context.Background(), db.MoveToPostgresParams{SQLitePath: path, PostgresURL: databaseURL})
+	if err != nil {
+		t.Fatalf("MoveToPostgres: %v", err)
+	}
+	pg, err := db.ConnectToPostgres(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pg.Db.Close() })
+
+	rows, err := pg.Db.Query(`SELECT user_id, app_id FROM user_app_grants ORDER BY user_id, app_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var userID int64
+		var appID string
+		if err := rows.Scan(&userID, &appID); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprintf("%d:%s", userID, appID))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"7:files"}; !slices.Equal(got, want) {
+		t.Errorf("user_app_grants = %v, want %v", got, want)
+	}
+	for _, table := range result.Tables {
+		if table.Table == "user_app_grants" && (table.Backfilled || table.Skipped || len(table.Checksum) != 64) {
+			t.Errorf("user_app_grants = %+v, want copied and verified", table)
+		}
 	}
 }
 
