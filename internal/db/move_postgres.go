@@ -64,6 +64,11 @@ type MovedTable struct {
 	// created it fills it on an upgrade; see missingTableBackfills. Rows is
 	// what it filled.
 	Backfilled bool
+	// Upgraded names the migrations whose update of existing rows the move
+	// repeated on this table's copied rows, because the SQLite database
+	// predates them; see missingColumnUpdates. Checksum verifies the copy
+	// before those updates.
+	Upgraded []string
 }
 
 // AppsGrantedOnUpgrade are the app ids migration 080_user_app_grants grants
@@ -90,6 +95,19 @@ var missingTableBackfills = map[string]struct {
 	},
 	// 088_calendar_link_keys.
 	"calendar_link_keys": {query: `INSERT INTO calendar_link_keys (user_id) SELECT id FROM users ON CONFLICT DO NOTHING`},
+}
+
+// missingColumnUpdates repeat, for a table a legacy SQLite database has but
+// without a column a migration added, the update that migration runs over the
+// rows that exist then. The move runs the migrations on an empty database and
+// copies the rows afterward, so without this they arrive after the update and
+// keep what the older schema meant. Each runs after its table is copied and
+// verified, and only when the source table lacks column.
+var missingColumnUpdates = []struct {
+	table, column, migration, query string
+}{
+	// 061_photo_location: every photo is read again for its position (#5124).
+	{"photo_hashes", "latitude", "061_photo_location", `UPDATE photo_hashes SET taken_checked = FALSE`},
 }
 
 // MoveToPostgresResult reports what MoveToPostgres copied and verified.
@@ -624,10 +642,16 @@ func copyTables(ctx context.Context, source *sql.Tx, sourceTables map[string]boo
 				table, sourceChecksum, targetChecksum)
 		}
 
+		upgraded, err := upgradeCopiedRows(ctx, source, conn, table)
+		if err != nil {
+			return nil, err
+		}
+
 		moved = append(moved, MovedTable{
 			Table:    table,
 			Rows:     targetCount,
 			Checksum: targetChecksum,
+			Upgraded: upgraded,
 		})
 		copiedTables = append(copiedTables, table)
 	}
@@ -637,6 +661,32 @@ func copyTables(ctx context.Context, source *sql.Tx, sourceTables map[string]boo
 	}
 
 	return moved, nil
+}
+
+// upgradeCopiedRows runs each of table's missingColumnUpdates whose column the
+// SQLite table lacks, and returns the migrations it repeated.
+func upgradeCopiedRows(ctx context.Context, source *sql.Tx, conn *sql.Conn, table string) ([]string, error) {
+	var upgraded []string
+	var sqliteCols map[string]bool
+	for _, update := range missingColumnUpdates {
+		if update.table != table {
+			continue
+		}
+		if sqliteCols == nil {
+			var err error
+			if sqliteCols, err = sqliteTableColumns(ctx, source, table); err != nil {
+				return nil, fmt.Errorf("failed to read SQLite columns of %s: %w", table, err)
+			}
+		}
+		if sqliteCols[update.column] {
+			continue
+		}
+		if _, err := conn.ExecContext(ctx, update.query); err != nil {
+			return nil, fmt.Errorf("failed to update %s as %s does: %w", table, update.migration, err)
+		}
+		upgraded = append(upgraded, update.migration)
+	}
+	return upgraded, nil
 }
 
 // computeTruncateTables returns every table in pgTables that must be truncated

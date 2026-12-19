@@ -53,6 +53,8 @@ type MovedTableReceipt struct {
 	Skipped  bool   `json:"skipped,omitempty"`
 	// Backfilled is MovedTable.Backfilled.
 	Backfilled bool `json:"backfilled,omitempty"`
+	// Upgraded is MovedTable.Upgraded.
+	Upgraded []string `json:"upgraded,omitempty"`
 }
 
 // AutoMigrateAction describes what AutoMigrateSQLiteToPostgres did on startup.
