@@ -78,13 +78,15 @@ and start it with sudo systemctl start quark.
 // and what the verification proves: copied tables match SQLite in both row
 // count and canonical checksum, rebuilt tables were left empty on purpose, and
 // tables absent from a legacy SQLite schema kept PostgreSQL defaults or were
-// filled for the copied accounts.
+// filled for the copied accounts, and copied tables a legacy schema predates a
+// migration's update of were updated as that migration does.
 func printSummary(w io.Writer, result db.MoveToPostgresResult) {
 	var total int64
 	var copied int
 	var rebuilt []string
 	var skipped []string
 	var backfilled []string
+	var upgraded []string
 	for _, table := range result.Tables {
 		switch {
 		case table.Rebuilt:
@@ -101,11 +103,16 @@ func printSummary(w io.Writer, result db.MoveToPostgresResult) {
 			if len(sum) > 12 {
 				sum = sum[:12]
 			}
+			line := fmt.Sprintf("  %-28s %8d", table.Table, table.Rows)
 			if sum != "" {
-				_, _ = fmt.Fprintf(w, "  %-28s %8d  sha256:%s\n", table.Table, table.Rows, sum)
-			} else {
-				_, _ = fmt.Fprintf(w, "  %-28s %8d\n", table.Table, table.Rows)
+				line += "  sha256:" + sum
 			}
+			if len(table.Upgraded) > 0 {
+				line += "  [then updated by " + strings.Join(table.Upgraded, ", ") + "]"
+				upgraded = append(upgraded, fmt.Sprintf("%s was copied and verified, then updated by %s as on an upgrade, "+
+					"because the legacy SQLite database is older.", table.Table, strings.Join(table.Upgraded, " and ")))
+			}
+			_, _ = fmt.Fprintln(w, line)
 			total += table.Rows
 			copied++
 		}
@@ -123,5 +130,8 @@ func printSummary(w io.Writer, result db.MoveToPostgresResult) {
 	if len(backfilled) > 0 {
 		_, _ = fmt.Fprintf(w, "%s did not exist in the legacy SQLite database and was filled for the copied accounts, "+
 			"as its migration fills it on an upgrade.\n", strings.Join(backfilled, ", "))
+	}
+	for _, line := range upgraded {
+		_, _ = fmt.Fprintln(w, line)
 	}
 }

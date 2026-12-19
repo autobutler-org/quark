@@ -183,6 +183,8 @@ func sqliteFileForMove(t *testing.T, seed ...string) string {
 			device_serial TEXT NOT NULL DEFAULT '',
 			rel_path TEXT NOT NULL,
 			taken_checked BOOLEAN NOT NULL DEFAULT 0,
+			latitude REAL,
+			longitude REAL,
 			PRIMARY KEY (device_serial, rel_path)
 		)`,
 		`CREATE TABLE music_tracks (
@@ -518,9 +520,16 @@ func TestMoveToPostgres_CopiesEveryRow(t *testing.T) {
 	if emptyPassword == nil || len(emptyPassword) != 0 || emptyPhrase == nil || len(emptyPhrase) != 0 {
 		t.Errorf("empty blobs read back as %#v, %#v; want empty bytea, not NULL", emptyPassword, emptyPhrase)
 	}
+	// The source has migration 061's location columns, so its photos were
+	// read for their position already and stay checked (#5124).
 	var takenChecked bool
 	if err := target.Db.QueryRow(`SELECT taken_checked FROM photo_hashes`).Scan(&takenChecked); err != nil || !takenChecked {
 		t.Errorf("photo_hashes.taken_checked = %v, %v; want true", takenChecked, err)
+	}
+	for _, table := range result.Tables {
+		if table.Table == "photo_hashes" && len(table.Upgraded) != 0 {
+			t.Errorf("photo_hashes = %+v, want copied without an upgrade", table)
+		}
 	}
 
 	sqliteDB, err := sql.Open("sqlite", sqliteTestDSN("file:"+path+"?mode=ro"))
@@ -627,6 +636,20 @@ func TestMoveToPostgres_MigratesLegacySQLiteSchema(t *testing.T) {
 	for _, table := range res.Receipt.Tables {
 		if table.Table == "user_app_grants" && (!table.Backfilled || table.Skipped || table.Rows != grants) {
 			t.Errorf("receipt for user_app_grants = %+v, want backfilled with %d rows", table, grants)
+		}
+	}
+
+	// A SQLite file from before migration 061 has no location columns, and
+	// the migration's reset of taken_checked ran before any photo arrived,
+	// so the move resets it itself and the photo is read for its position
+	// (#5124).
+	var takenChecked bool
+	if err := pg.Db.QueryRow(`SELECT taken_checked FROM photo_hashes WHERE rel_path = 'legacy.jpg'`).Scan(&takenChecked); err != nil || takenChecked {
+		t.Errorf("photo_hashes.taken_checked = %v, %v; want false", takenChecked, err)
+	}
+	for _, table := range res.Receipt.Tables {
+		if table.Table == "photo_hashes" && (!slices.Equal(table.Upgraded, []string{"061_photo_location"}) || len(table.Checksum) != 64) {
+			t.Errorf("receipt for photo_hashes = %+v, want copied, verified and upgraded by 061_photo_location", table)
 		}
 	}
 }
