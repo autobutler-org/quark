@@ -940,11 +940,6 @@ build/frontend/web: internal/server/public/stub.txt generate/frontend/sbom ## Bu
 	cp -R ./build/web/. ./internal/server/public/
 	$(MAKE) check/frontend/web/offline
 
-.PHONY: build/provisioning
-build/provisioning: ## Build provisioning service
-	mkdir -p ./build
-	$(GO) build -o ./build/quark-provisioning ./cmd/provisioning/
-
 # The image downloads a published release rather than building from source, so it can only
 # be built for a version that has actually been tagged and released. Override with
 # BUILD_NAME=X.Y.Z. The release workflow builds the multi-arch image and pushes it; this
