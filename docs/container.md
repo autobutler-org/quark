@@ -335,6 +335,12 @@ Ensure the host `tailscaled` daemon grants access to the container user (for exa
 `tailscale set --operator=...` on Linux hosts where the user exists). Leave the socket unmounted if
 remote access is terminated outside Quark.
 
+The daemon, not Quark, owns the UDP port that phones reach directly: 41641 by default. With the host's
+daemon there is nothing to publish from the Quark container; allow UDP 41641 through the host firewall.
+A sidecar daemon on bridge networking needs the port published (`-p 41641:41641/udp` on the sidecar), or
+phones fall back to a relay. If the home router offers no UPnP, NAT-PMP or PCP, forward UDP 41641 to the
+host.
+
 ## Storage and external drives
 
 Host USB drive discovery and mounting now use `udisks2` over the system D-Bus (built for
