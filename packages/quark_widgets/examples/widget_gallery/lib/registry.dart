@@ -8585,6 +8585,51 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkSettingsHub',
+    group: 'Settings',
+    build: (context, log) => SizedBox(
+      height: 480,
+      child: QuarkSettingsHub(
+        title: 'Settings',
+        groups: const [
+          SettingsHubGroup(
+            title: 'For you',
+            items: [
+              SettingsHubItem(
+                id: 'general',
+                icon: QuarkIcons.tune,
+                title: 'General',
+                description: 'Theme, this device and your apps',
+              ),
+              SettingsHubItem(
+                id: 'account',
+                icon: QuarkIcons.person_outline,
+                title: 'Account',
+                description: 'Password, recovery phrase and sign-in',
+              ),
+            ],
+          ),
+          SettingsHubGroup(
+            title: 'This Quark',
+            note: 'Changes here apply to the whole household.',
+            items: [
+              SettingsHubItem(
+                id: 'health',
+                icon: QuarkIcons.monitor_heart_outlined,
+                title: 'Health',
+                description: 'How the Quark is doing right now',
+              ),
+            ],
+          ),
+        ],
+        selectedId: 'account',
+        onSelect: (id) => log('QuarkSettingsHub.onSelect($id)'),
+        onBack: () => log('QuarkSettingsHub.onBack'),
+        contentBuilder: (context, id) => Center(child: Text('The $id section')),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'LookBackSetting',
     group: 'Settings',
     build: (context, log) => LookBackSetting(
