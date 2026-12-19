@@ -268,7 +268,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Approve an account request',
-    description: 'Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with the optional apps grant set (every grantable app when omitted), optional landingApp (empty when omitted; non-empty must be in apps), optional pinnedApps (empty when omitted; every id must be in apps), and a one-time copy of the calling admin\'s own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.',
+    description: 'Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with the optional apps grant set (the default apps, which the account then follows, when omitted; a list customizes the account), optional landingApp (empty when omitted; non-empty must be in apps), optional pinnedApps (empty when omitted; every id must be in apps), and a one-time copy of the calling admin\'s own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'username',
@@ -281,7 +281,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'body',
         location: ApiParameterLocation.body,
         type: 'object',
-        description: 'Optional list of grantable app ids (defaults to every app when omitted), optional landingApp, and optional pinnedApps',
+        description: 'Optional list of grantable app ids (the default apps, which the account then follows, when omitted; a list customizes the account), optional landingApp, and optional pinnedApps',
       ),
     ],
     requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_ApproveUserBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":"array"},"landingApp":{"type":"string"},"pinnedApps":{"items":{"type":"string"},"type":"array"}},"type":"object"}',
@@ -317,6 +317,81 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['UsersService.approve'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/admin/apps/default',
+    inSwagger: true,
+    tags: ['admin'],
+    summary: 'Get the default apps',
+    description: 'Returns the Quark-wide default apps (#5132): the grantable app ids every account that is not customized can open. Every app until an admin sets them. Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_DefaultAppsBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]}},"required":["apps"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/admin/apps/default',
+    inSwagger: true,
+    tags: ['admin'],
+    summary: 'Set the default apps',
+    description: 'Replaces the Quark-wide default apps (#5132). Every account that follows the default can open exactly these apps from now on; customized accounts keep their own. An account\'s landingApp and pinnedApps are kept: GET /auth/status leaves out pinned apps it can no longer open, and the app falls back from a landing app it cannot open. Publishes account_changed. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The default list of grantable app ids (an empty array is allowed)',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_DefaultAppsBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]}},"required":["apps"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_DefaultAppsBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]}},"required":["apps"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'PUT',
@@ -941,12 +1016,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'List all users',
-    description: 'Returns all registered users, including each account\'s granted apps, preferred landingApp (or null), and pinnedApps. Admin-only. shortRecoveryPhrase is true for an account whose recovery key\'s phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.',
+    description: 'Returns all registered users, including each account\'s granted apps, appsCustomized (false while it follows the default apps), preferred landingApp (or null), and pinnedApps. Admin-only. shortRecoveryPhrase is true for an account whose recovery key\'s phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_UserSummary.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"isAdmin":{"type":"boolean"},"landingApp":{"type":["string","null"]},"pinnedApps":{"items":{"type":"string"},"type":["array","null"]},"shortRecoveryPhrase":{"type":"boolean"},"status":{"type":"string"},"username":{"type":"string"}},"required":["id","username","isAdmin","status","createdAt","shortRecoveryPhrase","apps","landingApp","pinnedApps"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_UserSummary.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"appsCustomized":{"type":"boolean"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"isAdmin":{"type":"boolean"},"landingApp":{"type":["string","null"]},"pinnedApps":{"items":{"type":"string"},"type":["array","null"]},"shortRecoveryPhrase":{"type":"boolean"},"status":{"type":"string"},"username":{"type":"string"}},"required":["id","username","isAdmin","status","createdAt","shortRecoveryPhrase","apps","appsCustomized","landingApp","pinnedApps"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '401',
@@ -972,7 +1047,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Add an account',
-    description: 'Creates an active account with authKey: the standard base64 of the 32-byte key the admin\'s client derived from the password and the salt GET /auth/salt returned for the new username. Optionally accepts apps naming which grantable apps the account can open (defaults to every app when omitted), landingApp (must be empty or present in apps), and pinnedApps (every id must be in apps). A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account\'s client gives it one on its first sign-in. The account\'s home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin\'s own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.',
+    description: 'Creates an active account with authKey: the standard base64 of the 32-byte key the admin\'s client derived from the password and the salt GET /auth/salt returned for the new username. Optionally accepts apps naming which grantable apps the account can open (the default apps, which the account then follows, when omitted; a list customizes the account), landingApp (must be empty or present in apps), and pinnedApps (every id must be in apps). A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account\'s client gives it one on its first sign-in. The account\'s home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin\'s own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -987,7 +1062,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '201',
         description: 'Created',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_UserSummary.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"isAdmin":{"type":"boolean"},"landingApp":{"type":["string","null"]},"pinnedApps":{"items":{"type":"string"},"type":["array","null"]},"shortRecoveryPhrase":{"type":"boolean"},"status":{"type":"string"},"username":{"type":"string"}},"required":["id","username","isAdmin","status","createdAt","shortRecoveryPhrase","apps","landingApp","pinnedApps"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_UserSummary.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"appsCustomized":{"type":"boolean"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"isAdmin":{"type":"boolean"},"landingApp":{"type":["string","null"]},"pinnedApps":{"items":{"type":"string"},"type":["array","null"]},"shortRecoveryPhrase":{"type":"boolean"},"status":{"type":"string"},"username":{"type":"string"}},"required":["id","username","isAdmin","status","createdAt","shortRecoveryPhrase","apps","appsCustomized","landingApp","pinnedApps"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1083,7 +1158,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Set an account\'s granted apps',
-    description: 'Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. Optionally updates landingApp and/or pinnedApps when explicitly present (leaving omitted fields untouched). Publishes account_changed. Admin-only.',
+    description: 'Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. The account is then customized: it stops following the default apps until DELETE /admin/users/{username}/apps. Optionally updates landingApp and/or pinnedApps when explicitly present (leaving omitted fields untouched). With apps omitted, only landingApp and/or pinnedApps change, checked against the apps the account can open now, and an account that follows the default apps keeps following them; at least one of the three is required. Publishes account_changed. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'username',
@@ -1097,15 +1172,15 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.body,
         required: true,
         type: 'object',
-        description: 'The replacement list of grantable app ids (empty array revokes all grantable apps) and optional landingApp / pinnedApps',
+        description: 'The replacement list of grantable app ids (empty array revokes all grantable apps; omitted keeps the account\'s apps) and optional landingApp / pinnedApps',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_SetUserAppsBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"landingApp":{"type":["string","null"]},"pinnedApps":{"items":{"type":"string"},"type":["array","null"]}},"required":["apps"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_SetUserAppsBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":"array"},"landingApp":{"type":["string","null"]},"pinnedApps":{"items":{"type":"string"},"type":["array","null"]}},"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_SetUserAppsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"landingApp":{"type":["string","null"]},"pinnedApps":{"items":{"type":"string"},"type":["array","null"]}},"required":["apps","landingApp","pinnedApps"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_SetUserAppsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"appsCustomized":{"type":"boolean"},"landingApp":{"type":["string","null"]},"pinnedApps":{"items":{"type":"string"},"type":["array","null"]}},"required":["apps","appsCustomized","landingApp","pinnedApps"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -1134,6 +1209,50 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['UsersService.setApps'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/admin/users/{username}/apps',
+    inSwagger: true,
+    tags: ['admin'],
+    summary: 'Reset an account\'s apps to the default',
+    description: 'Has the named account follow the Quark-wide default apps again (#5132): it can open exactly the default apps now and follows every later change to them. Its landingApp and pinnedApps are kept; the response leaves out pinned apps it can no longer open. Publishes account_changed. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'username',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Username to reset',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_SetUserAppsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"appsCustomized":{"type":"boolean"},"landingApp":{"type":["string","null"]},"pinnedApps":{"items":{"type":"string"},"type":["array","null"]}},"required":["apps","appsCustomized","landingApp","pinnedApps"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -2929,7 +3048,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['auth'],
     summary: 'Check auth setup status',
-    description: 'Returns whether initial setup has been completed and, once it has, accessRequestsEnabled: whether the sign-in page may offer to request an account. For a caller with a valid session it also returns that caller\'s username, userId, isAdmin flag, apps (the grantable app ids the account can open: files, photos, calendar, docs, sheets, slides, books, chat, vault), landingApp (the chosen landing app id, or null for automatic order), pinnedApps (ordered grantable app ids pinned to the top of the drawer), shortRecoveryPhrase, true when the account has a recovery key whose phrase had fewer than 16 words or an unknown count (one stored before #3183), so the app prompts for a new phrase through PUT /auth/recovery-key, and avatarUpdatedAt (Unix milliseconds) when they have a profile picture.',
+    description: 'Returns whether initial setup has been completed and, once it has, accessRequestsEnabled: whether the sign-in page may offer to request an account. For a caller with a valid session it also returns that caller\'s username, userId, isAdmin flag, apps (the grantable app ids the account can open: files, photos, calendar, docs, sheets, slides, books, chat, vault), appsCustomized (false while the account follows the Quark-wide default apps, true when an admin gave it its own), landingApp (the chosen landing app id, or null for automatic order), pinnedApps (ordered grantable app ids pinned to the top of the drawer), shortRecoveryPhrase, true when the account has a recovery key whose phrase had fewer than 16 words or an unknown count (one stored before #3183), so the app prompts for a new phrase through PUT /auth/recovery-key, and avatarUpdatedAt (Unix milliseconds) when they have a profile picture.',
     responses: [
       ApiResponse(
         status: '200',

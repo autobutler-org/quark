@@ -299,9 +299,13 @@ func migrationReceiptIn(ctx context.Context, pool interface {
 // RepairSkippedAppGrants grants every app in AppsGrantedOnUpgrade to every
 // account when PostgreSQL holds a migration receipt listing user_app_grants as
 // skipped and no account holds any grant: an install that moved from SQLite
-// before the move learned to backfill the table (#5122, #5127). Otherwise it
-// changes nothing. It returns how many grants it added. Once it has run,
-// grants exist, so later starts do nothing.
+// before the move learned to backfill the table (#5122, #5127), and no admin
+// has set the default apps since (#5132). Otherwise it changes nothing. Every
+// app is the default until one is set, and every account it grants follows
+// it: migration 104 marked these accounts customized for holding no app, and
+// on a schema that predates 104 the migration finds every app held. It
+// returns how many grants it added. Once it has run, grants exist, so later
+// starts do nothing.
 func RepairSkippedAppGrants(ctx context.Context, postgresURL string) (int64, error) {
 	config, err := pgx.ParseConfig(postgresURL)
 	if err != nil {
@@ -326,12 +330,34 @@ func RepairSkippedAppGrants(ctx context.Context, postgresURL string) (int64, err
 	}) {
 		return 0, nil
 	}
+	// The table exists, so the lock every writer of the grants takes keeps
+	// the check below true until this commits (#5132).
+	if err := New(tx).LockAppGrants(ctx); err != nil {
+		return 0, fmt.Errorf("failed to lock app grants: %w", err)
+	}
+	// Once an admin has set the default apps, no grant at all can be what
+	// they chose (#5132): an empty default.
 	var held bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM user_app_grants)`).Scan(&held); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM user_app_grants)
+		OR EXISTS (SELECT 1 FROM settings WHERE key = $1)`, DefaultAppsSettingKey).Scan(&held); err != nil {
 		return 0, fmt.Errorf("failed to check app grants: %w", err)
 	}
 	if held {
 		return 0, nil
+	}
+	// Serve runs this before the migrations, so on the first start after
+	// upgrading the schema may predate 104 and users.apps_customized. Then
+	// there is nothing to clear: 104 counts the nine grants added below and
+	// has every account follow the default.
+	var hasCustomized bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'apps_customized')`).Scan(&hasCustomized); err != nil {
+		return 0, fmt.Errorf("failed to check for users.apps_customized: %w", err)
+	}
+	if hasCustomized {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET apps_customized = FALSE`); err != nil {
+			return 0, fmt.Errorf("failed to have every account follow the default apps: %w", err)
+		}
 	}
 	backfill := missingTableBackfills["user_app_grants"]
 	result, err := tx.ExecContext(ctx, backfill.query, backfill.args...)

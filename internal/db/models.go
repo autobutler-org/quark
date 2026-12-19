@@ -753,6 +753,7 @@ type User struct {
 	RecoveryPhraseWords int64
 	LandingApp          sql.NullString
 	PinnedApps          string
+	AppsCustomized      bool
 }
 
 type UserAppGrant struct {

@@ -63,6 +63,7 @@ func (r *router) getAuthStatus(c *gin.Context) *serverutil.Response {
 		body["isAdmin"] = status.IsAdmin
 		body["shortRecoveryPhrase"] = status.ShortRecoveryPhrase
 		body["apps"] = status.Apps
+		body["appsCustomized"] = status.AppsCustomized
 		body["landingApp"] = status.LandingApp
 		body["pinnedApps"] = status.PinnedApps
 		// Left out rather than failing the status call, which gates sign-in:

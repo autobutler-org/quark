@@ -90,14 +90,91 @@ func orderApps(apps []string) []string {
 	return orderedAppSet(seen)
 }
 
-func resolveApps(apps *[]string) ([]string, error) {
-	if apps == nil {
+// DefaultApps returns the Quark-wide default apps in canonical order: what
+// every account that is not customized can open (#5132). Every app until an
+// admin sets them.
+func DefaultApps(ctx context.Context, q db.Querier) ([]string, error) {
+	raw, err := q.GetSetting(ctx, db.DefaultAppsSettingKey)
+	if errors.Is(err, sql.ErrNoRows) {
 		return AllApps(), nil
 	}
-	return ValidateApps(*apps)
+	if err != nil {
+		return nil, fmt.Errorf("read default apps: %w", err)
+	}
+	var apps []string
+	if err := json.Unmarshal([]byte(raw), &apps); err != nil {
+		return nil, fmt.Errorf("parse default apps: %w", err)
+	}
+	return orderApps(apps), nil
 }
 
-func replaceUserAppsTx(ctx context.Context, q db.Querier, userID int64, apps []string) error {
+// SetDefaultApps stores the Quark-wide default apps and grants exactly them
+// to every account that follows the default, in one transaction (#5132).
+// Customized accounts keep their own apps. It returns the saved set in
+// canonical order, or ErrInvalidApp on an unknown id.
+//
+// Landing and pinned apps are left as they are: a reader drops one the
+// account can no longer open.
+func SetDefaultApps(ctx context.Context, database *db.DatabaseSqlc, apps []string) ([]string, error) {
+	ordered, err := ValidateApps(apps)
+	if err != nil {
+		return nil, err
+	}
+	if database == nil {
+		return nil, errors.New("database not initialized")
+	}
+	encoded := db.MarshalStringList(ordered)
+	err = db.InTx(ctx, database.Db, func(q db.Querier) error {
+		if err := q.LockAppGrants(ctx); err != nil {
+			return fmt.Errorf("lock app grants: %w", err)
+		}
+		if err := q.SetSetting(ctx, db.SetSettingParams{Key: db.DefaultAppsSettingKey, Value: encoded}); err != nil {
+			return fmt.Errorf("save default apps: %w", err)
+		}
+		if err := q.DeleteDefaultAppGrants(ctx); err != nil {
+			return fmt.Errorf("clear default app grants: %w", err)
+		}
+		if err := q.GrantDefaultApps(ctx, encoded); err != nil {
+			return fmt.Errorf("grant default apps: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ordered, nil
+}
+
+// resolveApps returns the apps a new account starts with, and its validated
+// landing and pinned apps: apps when the admin chose them, which customizes
+// the account, or the default apps when apps is nil, which the account then
+// follows (#5132). Run it under LockAppGrants, so the default it reads cannot
+// change before the account commits.
+func resolveApps(ctx context.Context, q db.Querier, apps *[]string, landing *string, pinned []string) (resolved []string, customized bool, landingApp *string, pinnedApps []string, err error) {
+	if apps == nil {
+		resolved, err = DefaultApps(ctx, q)
+	} else {
+		resolved, err = ValidateApps(*apps)
+	}
+	if err != nil {
+		return nil, false, nil, nil, err
+	}
+	if landingApp, err = ValidateLandingApp(landing, resolved); err != nil {
+		return nil, false, nil, nil, err
+	}
+	if pinnedApps, err = ValidatePinnedApps(pinned, resolved); err != nil {
+		return nil, false, nil, nil, err
+	}
+	return resolved, apps != nil, landingApp, pinnedApps, nil
+}
+
+// replaceUserAppsTx gives userID exactly apps, and records whether they are
+// its own (customized) or the default it follows (#5132). Every account's
+// grants are stored either way, so readers never need the default.
+func replaceUserAppsTx(ctx context.Context, q db.Querier, userID int64, apps []string, customized bool) error {
+	if err := q.SetUserAppsCustomized(ctx, db.SetUserAppsCustomizedParams{ID: userID, AppsCustomized: customized}); err != nil {
+		return fmt.Errorf("mark app grants customized: %w", err)
+	}
 	if err := q.DeleteUserAppGrants(ctx, userID); err != nil {
 		return fmt.Errorf("clear app grants: %w", err)
 	}
@@ -119,9 +196,9 @@ func HasAnyApp(ctx context.Context, queries db.Querier, userID int64, apps ...st
 	if len(apps) == 0 {
 		return false, nil
 	}
-	granted, err := queries.ListUserAppGrants(ctx, userID)
+	granted, err := ListUserApps(ctx, queries, userID)
 	if err != nil {
-		return false, fmt.Errorf("list user app grants: %w", err)
+		return false, err
 	}
 	for _, app := range granted {
 		if slices.Contains(apps, app) {
@@ -131,7 +208,11 @@ func HasAnyApp(ctx context.Context, queries db.Querier, userID int64, apps ...st
 	return false, nil
 }
 
-// ListUserApps returns the grantable apps granted to userID in canonical order.
+// ListUserApps returns the grantable apps userID can open in canonical order:
+// its effective apps, which every per-account reader goes through
+// (ListAllUserApps is the bulk form for the accounts list). They are stored
+// for every account, the default copied in for one that follows it, so
+// reading them never needs the default (#5132).
 func ListUserApps(ctx context.Context, queries db.Querier, userID int64) ([]string, error) {
 	rows, err := queries.ListUserAppGrants(ctx, userID)
 	if err != nil {
@@ -474,9 +555,13 @@ func SetUserLandingApp(ctx context.Context, params SetUserLandingAppParams) (Set
 // SetUserAppsParams replaces Username's granted apps (#4116), and optionally
 // updates its preferred landing app (#4120) and pinned drawer apps (#4662).
 type SetUserAppsParams struct {
-	Database      *db.DatabaseSqlc
-	Username      string
-	Apps          []string
+	Database *db.DatabaseSqlc
+	Username string
+	Apps     []string
+	// KeepApps ignores Apps and leaves the account's apps, and whether it
+	// follows the default apps, as they are: only the landing and pinned
+	// apps change, validated against what it can open now (#5132).
+	KeepApps      bool
 	SetLandingApp bool
 	LandingApp    *string
 	SetPinnedApps bool
@@ -486,20 +571,27 @@ type SetUserAppsParams struct {
 // SetUserAppsResult names the updated account, its canonical granted apps, its
 // stored landing app id, and its stored pinned app ids.
 type SetUserAppsResult struct {
-	UserID     int64
-	Apps       []string
-	LandingApp *string
-	PinnedApps []string
+	UserID int64
+	Apps   []string
+	// AppsCustomized is true after SetUserApps and false after ResetUserApps
+	// (#5132).
+	AppsCustomized bool
+	LandingApp     *string
+	PinnedApps     []string
 }
 
 // SetUserApps replaces the named account's app grants without altering its
-// admin role. When SetLandingApp / SetPinnedApps is true, it validates against
+// admin role, which customizes the account: it stops following the default
+// apps (#5132). When SetLandingApp / SetPinnedApps is true, it validates against
 // the replacement Apps list and updates users.landing_app / users.pinned_apps
 // atomically; when false, those columns are left untouched even if an app was
 // revoked (#4120, #4662). Returns ErrInvalidApp on unknown app ids,
 // ErrLandingAppNotGranted / ErrPinnedAppNotGranted when an explicit preference
 // is absent from Apps, and ErrUserNotFound when no account has that username.
 func SetUserApps(ctx context.Context, params SetUserAppsParams) (SetUserAppsResult, error) {
+	if params.KeepApps {
+		return setKeptUserAppPrefs(ctx, params)
+	}
 	ordered, err := ValidateApps(params.Apps)
 	if err != nil {
 		return SetUserAppsResult{}, err
@@ -526,6 +618,9 @@ func SetUserApps(ctx context.Context, params SetUserAppsParams) (SetUserAppsResu
 	var finalLanding *string
 	var finalPinned []string
 	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		if err := q.LockAppGrants(ctx); err != nil {
+			return fmt.Errorf("lock app grants: %w", err)
+		}
 		user, err := q.GetUserByUsername(ctx, params.Username)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrUserNotFound
@@ -534,7 +629,7 @@ func SetUserApps(ctx context.Context, params SetUserAppsParams) (SetUserAppsResu
 			return fmt.Errorf("look up %q: %w", params.Username, err)
 		}
 		userID = user.ID
-		if err := replaceUserAppsTx(ctx, q, user.ID, ordered); err != nil {
+		if err := replaceUserAppsTx(ctx, q, user.ID, ordered, true); err != nil {
 			return err
 		}
 		if params.SetLandingApp {
@@ -553,9 +648,87 @@ func SetUserApps(ctx context.Context, params SetUserAppsParams) (SetUserAppsResu
 		return SetUserAppsResult{}, err
 	}
 	return SetUserAppsResult{
-		UserID:     userID,
-		Apps:       ordered,
-		LandingApp: finalLanding,
-		PinnedApps: finalPinned,
+		UserID:         userID,
+		Apps:           ordered,
+		AppsCustomized: true,
+		LandingApp:     finalLanding,
+		PinnedApps:     finalPinned,
 	}, nil
+}
+
+// setKeptUserAppPrefs is SetUserApps with KeepApps: it changes only the
+// named account's landing and pinned apps (#5132).
+func setKeptUserAppPrefs(ctx context.Context, params SetUserAppsParams) (SetUserAppsResult, error) {
+	if params.Database == nil {
+		return SetUserAppsResult{}, errors.New("database not initialized")
+	}
+	var result SetUserAppsResult
+	err := db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		// Under the lock, a default change cannot take away an app between
+		// the check against the account's apps and the write.
+		if err := q.LockAppGrants(ctx); err != nil {
+			return fmt.Errorf("lock app grants: %w", err)
+		}
+		user, err := q.GetUserByUsername(ctx, params.Username)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("look up %q: %w", params.Username, err)
+		}
+		prefs, err := setUserAppPrefsTx(ctx, q, user.ID, params.SetLandingApp, params.LandingApp, params.SetPinnedApps, params.PinnedApps)
+		if err != nil {
+			return err
+		}
+		apps, err := ListUserApps(ctx, q, user.ID)
+		if err != nil {
+			return err
+		}
+		result = SetUserAppsResult{UserID: user.ID, Apps: apps, AppsCustomized: user.AppsCustomized,
+			LandingApp: prefs.LandingApp, PinnedApps: prefs.PinnedApps}
+		return nil
+	})
+	if err != nil {
+		return SetUserAppsResult{}, err
+	}
+	return result, nil
+}
+
+// ResetUserApps has the named account follow the default apps again (#5132):
+// it gets exactly the default now, and every later change to it. Its landing
+// and pinned apps are kept; the returned pinned apps leave out what it can no
+// longer open, as GET /auth/status does. Returns ErrUserNotFound when no
+// account has that username.
+func ResetUserApps(ctx context.Context, database *db.DatabaseSqlc, username string) (SetUserAppsResult, error) {
+	if database == nil {
+		return SetUserAppsResult{}, errors.New("database not initialized")
+	}
+	var result SetUserAppsResult
+	err := db.InTx(ctx, database.Db, func(q db.Querier) error {
+		if err := q.LockAppGrants(ctx); err != nil {
+			return fmt.Errorf("lock app grants: %w", err)
+		}
+		user, err := q.GetUserByUsername(ctx, username)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUserNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("look up %q: %w", username, err)
+		}
+		apps, err := DefaultApps(ctx, q)
+		if err != nil {
+			return err
+		}
+		result = SetUserAppsResult{
+			UserID:     user.ID,
+			Apps:       apps,
+			PinnedApps: FilterPinnedApps(ParsePinnedApps(user.PinnedApps), apps),
+		}
+		result.LandingApp = LandingAppFromNull(user.LandingApp)
+		return replaceUserAppsTx(ctx, q, user.ID, apps, false)
+	})
+	if err != nil {
+		return SetUserAppsResult{}, err
+	}
+	return result, nil
 }
