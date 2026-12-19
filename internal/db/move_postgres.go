@@ -173,8 +173,9 @@ type MoveToPostgresResult struct {
 
 // rebuiltTables are derived data that MoveToPostgres leaves empty rather than
 // copies. file_content is the text extracted from every document for content
-// search, and the server's startup backfill (backfillContentIndex) extracts
-// it again from the files themselves, so copying it would only carry over
+// search, and the server's content extractor (contentExtractor in
+// internal/server/ingestion.go) extracts it again from the files themselves
+// as the startup scan walks each device, so copying it would only carry over
 // what the index looked like on SQLite. Its search_vector on PostgreSQL is a
 // generated column, which copyTable never writes, and SQLite's FTS5 tables
 // over it and over music_tracks are not in the PostgreSQL schema at all.

@@ -162,11 +162,11 @@ one other drive holds files.
 - **Back up now** on the protection card (JN-SD-012) starts the same backup onto every connected backup drive that is
   not already receiving one and is not **Replace soon**, without the dialog. A Replace soon drive is backed up from
   its own card, which asks for the acknowledgment first (JN-SD-013).
-- Each backup is a new folder, `backups/<date> <time>/` on the backup drive, such as `backups/2026-11-08 07.10/`,
-  holding one folder per data drive (`Built-in storage`, `Photos (USB 90C82C65)`). Files unchanged since the last
-  backup are shared with it rather than copied again, except on a FAT or exFAT drive, which gets a full copy every
-  time. A backup that does not finish leaves no folder behind.
-- The drive chips and the backup drive's card read what the backup folders on the drive hold. When the backup drive
+- Each backup is a new snapshot in the encrypted restic repository at `backups/restic` on the backup drive, named
+  after the time it started, such as `2026-11-08 07.10`. It holds every data drive's files and a dump of the
+  database (`postgres_backup.dump`). Files unchanged since an earlier backup are stored once. A backup that does not
+  finish leaves no snapshot behind.
+- The drive chips and the backup drive's card read what the snapshots on the drive hold. When the backup drive
   is unplugged, they read what the Quark found the last time it was attached.
 - A backup onto a drive short of space deletes its oldest backups first (JN-SD-018).
 - A backup the Quark restarted in the middle of is queued again and runs from the start. Only one that was
@@ -177,8 +177,8 @@ one other drive holds files.
 - **Verify** checks the newest backup on the drive and names it: "Verified the backup of Nov 8, 07.10: 1204 files
   OK.", or how many files are missing or corrupted. On a backup drive that has never been backed up onto it says
   there is nothing to verify yet: back up onto this drive first.
-- Backups taken before the dated folders, which sit at the drive's root, are not verified or restored. Take a new
-  backup after upgrading; the old root folders can then be deleted by hand.
+- Backups taken before the restic repository, in folders on the drive, are not verified or restored. Take a new
+  backup after upgrading; the old folders can then be deleted by hand.
 - The backup is also listed on the Jobs tab (JN-JOB-001), with Cancel and Retry. Its name says which drives it copies
   and onto which drive, such as **Back up Quark, Photos onto Built-in storage**; past two drives it counts the rest
   ("and 2 more").
@@ -311,10 +311,9 @@ including one that is not mounted.
   the data drive. Two partitions of one backup disk count once for a drive.
 - A backup drive that is unplugged keeps its copies on record, so the data drives it backed up keep their chips.
 - The live copy that sync keeps on a USB main storage drive is a mirror, not a backup copy, and does not count.
-- Copies are read from the backup folders on each backup drive. Deleting a backup (JN-SD-017) or a backup pruning
-  old ones (JN-SD-018) can move a chip back to **Not backed up** or **Backed up**. Backups in the old layout at a
-  drive's root do not count, so a Quark last backed up before the dated folders reads **Not backed up** until its
-  next backup.
+- Copies are read from the snapshots on each backup drive. Deleting a backup (JN-SD-017) or a backup pruning
+  old ones (JN-SD-018) can move a chip back to **Not backed up** or **Backed up**. Backups in the old folder layouts do
+  not count, so a Quark last backed up before the restic repository reads **Not backed up** until its next backup.
 - Keeping a drive somewhere else is a sentence on the card, not a place the page stores.
 - The page refresh reloads the card and the chips. They also reload when a backup finishes or fails, and when the
   Quark finishes checking a backup drive.
@@ -426,9 +425,9 @@ at least one backup onto it has completed (JN-SD-008).
 
 **Notes:**
 
-- Each backup is a folder under `backups/` on the drive, named after the time it started in the Quark's local time,
-  such as `2026-11-02 09.00`. A second backup started in the same minute reads "Nov 2, 09.00 (2)".
-- A backup still being written is not listed, and neither are backups in the old layout at the drive's root.
+- Each backup is a snapshot in the drive's restic repository, named after the time it started in the Quark's local
+  time, such as `2026-11-02 09.00`. A second backup started in the same minute reads "Nov 2, 09.00 (2)".
+- A backup still being written is not listed, and neither are backups in the old folder layouts.
 - A backup's size counts every file it holds, including the files it shares with other backups, so the sizes can add
   up to more than the drive holds.
 - The list reloads when a backup completes or a backup is deleted, here or elsewhere, and on the page's refresh.
@@ -546,8 +545,8 @@ one other drive holds files.
 
 ### JN-SD-020: Restore albums and favorites from a backup drive
 
-**Preconditions:** The Quark runs on SQLite, a snapshot backup (JN-SD-008) on an attached drive holds
-`library_backup.db`, and the drive has the **Backup drive** role. Nobody on this Quark has an album of their own or
+**Preconditions:** A snapshot backup (JN-SD-008) on an attached drive holds the database dump
+(`postgres_backup.dump`), and the drive has the **Backup drive** role. Nobody on this Quark has an album of their own or
 a favorite yet. The accounts whose albums should come back exist here under the same usernames. The caller is an
 admin.
 
@@ -581,7 +580,6 @@ admin.
 - An album only shows photos whose files are here: restore the files too (JN-SD-015).
 - A drive that was renamed or swapped keeps its photos in their albums when the backup can tell which attached
   drive it is; otherwise they wait for the original drive.
-- On a PostgreSQL-backed install the Quark refuses: albums and favorites are in the operator's database backups.
 - **Restore albums and favorites** is offered only on a drive with the **Backup drive** role, and only to an admin
   (JN-SD-010). It is disabled while any backup runs.
 

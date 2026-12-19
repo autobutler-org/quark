@@ -1,132 +1,111 @@
 # Backup
 
 `pkg/backup` copies a Quark onto a managed device that holds the `snapshot-backup` role. This page covers what a
-snapshot holds, how its runs are listed, deleted and pruned, how a backup drive is backed up onto on a schedule, how a restore or verify picks one, how the chat and vault
-tables get into it and back out, how an admin is reminded to take one, and how protected the files are. How the file copies survive a power cut is in
-[Durability](durability.md).
+snapshot holds, how its runs are listed and deleted, how a backup drive is backed up onto on a schedule, how a restore
+or verify picks one, how the chat, vault and library tables get into it and back out, how an admin is reminded to
+take one, and how protected the files are.
 
 ## What a snapshot holds
 
-Each snapshot is a **run**: one folder under `backups/` at the root of the backup drive's files directory, named
-after the minute it started in the Quark's local time (#4032).
+Each backup drive holds one encrypted [restic](https://restic.net) repository, `backups/restic` at the root of the
+drive's files directory (`ResticRepoDir`), and each snapshot is a **run**: one restic snapshot in that repository
+(#4686). `SnapshotBackup` creates the repository on the first run (`restic init`) and then runs one `restic backup`
+over every source drive and the database dump.
 
 ```text
 backups/
-  2026-11-07 21.57/
-    Built-in storage/
-    Photos (USB 90C82C65)/
-    backup_manifest.json
-    chat_backup.db
-    chat_backup.db.mac
-    library_backup.db
-    library_backup.db.mac
-    vault_items_backup.db
-    vault_items_backup.db.mac
-  2026-11-08 07.10/
+  restic/
+    config
+    data/
+    index/
+    keys/
+    snapshots/
     ...
 ```
 
-| Entry                                             | What it is                                                                                    | Written by       |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------- | ---------------- |
-| `Built-in storage/`, `<name> (USB <serial8>)/`    | each source drive's files, one folder per source drive                                        | `SnapshotBackup` |
-| `chat_backup.db`                                  | the chat tables (SQLite installs only)                                                        | `ExportChat`     |
-| `vault_items_backup.db`                           | every account's vault key and vault items (SQLite installs only)                              | `ExportVault`    |
-| `library_backup.db`                               | every account's albums, favorites, archived and private photos, tags, and settings (SQLite installs only) | `ExportLibrary`  |
-| `chat_backup.db.mac`, `vault_items_backup.db.mac`, `library_backup.db.mac` | the MAC that binds each file above to this Quark ([Binding](#binding-a-backup-to-this-quark)) | `SnapshotBackup` |
-| `backup_manifest.json`                            | when the run completed, which drive each folder holds, and the SHA-256 and size of every file | `WriteManifest`  |
+| What a run holds                     | What it is                                                                         | Written by           |
+| ------------------------------------ | ---------------------------------------------------------------------------------- | -------------------- |
+| each source drive's files directory  | the drive's files, archived from its host path                                     | `SnapshotBackup`     |
+| `postgres_backup.dump`               | a custom-format `pg_dump` of the whole database, every table                       | `ExportDatabaseDump` |
+| `postgres_backup.dump.mac`           | the MAC that binds the dump to this Quark ([Binding](#binding-a-backup-to-this-quark)) | `SnapshotBackup`     |
+| the `meta:` tag                      | the run's name, when it completed, which drive each archived path is, and where the dump sits | `SnapshotBackup`     |
 
-- **Run folder.** `YYYY-MM-DD HH.MM` (`runFolderLayout`). The name has no `:`, so FAT and exFAT take it, and it sorts
-  by time. A second run started in the same minute is `<minute> (2)`, then `(3)`, and so on.
-- **Drive folders.** Built-in storage is `Built-in storage`. Any other drive is its name and the first 8 characters
-  of its serial, as `Photos (USB 90C82C65)` (`driveDirName`). The folder name is for people only: the manifest's
-  `drives` list records each folder's source serial and the drive's name when the run was taken, and restore finds
-  a folder's drive there, never by parsing the name.
-- **The manifest.** `backup_manifest.json` holds `createdAt`, `completedAt`, `drives`, `totalFiles`, `totalBytes`,
-  and then `files`, keyed by path relative to the run's folder. Everything a run is listed by comes before the file
-  list, so `ListRuns` reads each manifest as a stream of tokens and stops at `files`, which grows with the drive.
-- **Partial runs.** A run is written under `backups/.<run>.partial/` and renamed to `backups/<run>/` only once its
-  manifest is written. A run that fails or is canceled deletes its partial folder, and every run first deletes any
-  partial folder a stopped Quark left behind (`removeStalePartials`). Nothing that reads runs (listing, restore,
-  verify, protection) ever sees a partial folder, and one cannot be deleted through the API.
-- **Hard links.** A file whose size matches its copy in the newest complete run holding its drive, and that is not
-  newer than that copy, is hard-linked from it rather than copied (`linkUnchanged`, through `vfs.Linker`). That run
-  need not be the newest, since a run may hold only some drives. Each run is still
-  complete on its own, so deleting any run never breaks another. A drive that cannot link (FAT, exFAT, or a namespace
-  with no `vfs.Linker`) gets a full copy of every file; `linksWork` finds that out once per run by linking the
-  previous run's manifest into the partial folder and removing the link.
-- **Kept originals are copied.** Source walks skip Quark's own hidden folders, with one exception: `.quark-originals`,
-  where an edited photo keeps the file it held before ([Photo edits](photo-edits.md)). `walkBackedUp` visits it,
-  so a run, its manifest, a verify, a restore and the live mirror all carry it, and a restored photo can still be
-  reverted. `.quark-versions` stays out.
-- **`backups/` is never a source.** Every source walk skips a drive's own top-level `backups/` folder
-  (`skipBackupsDir`), so when built-in storage is a backup drive and is later copied onto a USB backup drive, its
-  runs are not copied with its files. Live sync (`SyncWorker`) leaves the folder alone too: nothing in or moved into
-  built-in storage's `backups/` is mirrored onto the default-storage drive.
+- **The repository key.** restic encrypts the repository under the password in `restic.key` in the data directory,
+  32 random bytes written the first time a backup runs (`EnsurePasswordFile`), or the file
+  `QUARK_RESTIC_PASSWORD_FILE` names. The key is not in any snapshot, so the drive alone opens nothing. A Quark
+  rebuilt without that file cannot read its old backup drives.
+- **Run name.** `YYYY-MM-DD HH.MM` (`runFolderLayout`), the minute the run started in the Quark's local time (#4032).
+  It is a name, not a folder: it lives in the snapshot's `run:` and `meta:` tags. A second run started in the same
+  minute is `<minute> (2)`, then `(3)`, and so on (`newRunFolder`). Delete takes that name; restore and verify also take
+  the restic snapshot id.
+- **Drive names.** Built-in storage is `Built-in storage`. Any other drive is its name and the first 8 characters of
+  its serial, as `Photos (USB 90C82C65)` (`driveDirName`). The `meta:` tag records, for each one, the drive's serial,
+  its name when the run was taken, and the host path restic archived, and restore finds a drive there, never by
+  parsing the name.
+- **The database dump.** `stageDatabaseDump` runs `pg_dump --format=custom` into a temp directory
+  (`quark-db-dump-*`), writes its MAC beside it, and hands the directory to the same `restic backup`, so the dump and
+  the files are one snapshot. The temp directory is deleted when the run ends; the snapshot keeps its path in the
+  `meta:` tag (`dbHostDir`, `dbFile`), which is how a restore finds it again. `pg_dump`, `pg_restore` and `psql` come
+  from the PostgreSQL client tools (`ErrPostgresToolsNotFound` when they are missing).
+- **Unchanged files.** restic stores data deduplicated, so a file unchanged since an earlier run costs no new space,
+  on any file system. Each run is still complete on its own, so deleting any run never breaks another.
+- **Kept originals are copied.** restic archives each drive's files directory whole, hidden folders included, so
+  `.quark-originals`, where an edited photo keeps the file it held before ([Photo edits](photo-edits.md)), is in
+  every run and a restored photo can still be reverted.
+- **What is left out.** The backup passes `--exclude=backups`, `--exclude=.quark-versions` and
+  `--exclude=.quark-gdrive-checkpoint.jsonl`. A restic pattern with no `/` matches that name at any depth, not only at
+  a drive's top level. Excluding `backups` keeps a drive's own repository out when built-in storage is a backup drive
+  and is later copied onto a USB backup drive.
 
 The sources are the data drives: every managed device but the target and the other `snapshot-backup` drives
 (`gatherSourceDevices`), so one backup drive never holds a copy of another (#4037). A backup can be given
 `sourceSerials`, the data drives to copy, and then copies only those and is named after them (#3984). Built-in
 storage is the serial `""`, as it is for a target. A named serial that is the target, another backup drive, or not
 attached is refused before the job is queued (`ErrSourceNotDataDrive`, a 400). Empty or absent is every data drive.
-A drive named but unplugged between the start and the run is skipped, as any source is. The rest of `quark.db` is not
-in a snapshot. Accounts, sessions, groups and access grants are lost with
-the internal disk and are set up again by hand, or brought over with `quark bundle export`
-([Which tables a snapshot carries](#which-tables-a-snapshot-carries)).
+A drive named but unplugged between the start and the run is skipped, as any source is.
 
-On PostgreSQL a run holds the drive folders and the manifest only: see [On PostgreSQL](#on-postgresql).
+The dump holds every table, accounts, sessions, groups and access grants included. Only the chat, vault and library
+restores read it back today ([Restoring and verifying a run](#restoring-and-verifying-a-run)); `RestorePostgres`,
+which restores the whole dump, has no route yet. To move a whole Quark, use `quark bundle export`
+([Moving a whole Quark to a new install](bundle.md)).
 
-### Older snapshots in the root layout
+### Older snapshots
 
-Before #4032 a snapshot wrote straight into the root of the backup drive's files directory: an `internal/` folder
-and one `<name>_<serial8>/` folder per drive, with `backup_manifest.json`, `chat_backup.db`,
-`vault_items_backup.db` and their `.mac` files beside them, rewritten in place on every run. **That layout is not
-read.** Restore, verify, the run list and protection status read `backups/` only, and nothing deletes the old
-folders. The release note for this change, which the pull request carries because the repository keeps no
-release-notes file, is:
-
-> Snapshot backups now live in dated folders under `backups/` on the backup drive, one folder per backup. A backup
-> taken before upgrading sits at the drive's root and is no longer read by Restore files, Restore vaults, Restore
-> chat or Verify, so take a new backup after upgrading. Once a new backup exists, the old root folders (`internal/`,
-> each `<name>_<serial>/`, `backup_manifest.json`, `chat_backup.db`, `vault_items_backup.db` and their `.mac` files) can be
-> deleted by hand.
+Two layouts came before the restic repository, and **neither is read.** Before #4032 a snapshot wrote straight into
+the root of the backup drive's files directory (an `internal/` folder and one `<name>_<serial8>/` folder per drive,
+beside `backup_manifest.json`). From #4032 to #4686 each run was a folder, `backups/<run>/`, holding one folder per
+drive, `backup_manifest.json`, and the SQLite exports `chat_backup.db`, `vault_items_backup.db` and
+`library_backup.db` with their `.mac` files. Restore, verify, the run list and protection status read the restic
+repository only (`ListRuns`), and nothing deletes the old folders. Take a new backup after upgrading; the old folders
+can then be deleted by hand.
 
 ## The run lifecycle
 
-The `backups/<run>/` folders are the only record of which backups exist and what each holds (#4044). Deleting a run
-is deleting its folder; no table has to follow. Both routes are admin-only.
+The restic repository is the only record of which backups exist and what each holds (#4044). Deleting a run is
+forgetting its snapshot; no table has to follow. Both routes are admin-only.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Partial : a backup starts, writing backups/.RUN.partial/
-  Partial --> Complete : manifest written, folder renamed to backups/RUN/
-  Partial --> [*] : the backup fails or is canceled, or the next one finds it left over
-  Complete --> [*] : deleted by an admin, or pruned to make room
+  [*] --> Running : a backup starts restic backup
+  Running --> Complete : restic writes the snapshot
+  Running --> [*] : the backup fails or is canceled; no snapshot is written
+  Complete --> [*] : deleted by an admin (restic forget --prune)
 ```
 
 - **Listing.** `GET /api/v0/storage/devices/snapshot-backup/runs?deviceSerial=` (`backup.ListDriveRuns`) lists a
-  backup drive's complete runs, newest first: each run's `folder`, `completedAt`, `drives`, and `sizeBytes`, the
-  manifest's `totalBytes`. A file hard-linked between runs counts in each, so deleting a run can free less than
-  its size. A partial run is not listed. A drive without the `snapshot-backup` role is a 400, and one that is not
-  attached is a 404.
+  backup drive's runs, newest first, from `restic snapshots --tag quark-backup`: each run's `folder` (its name),
+  `completedAt`, `drives`, and `sizeBytes`, restic's `total_bytes_processed` for the snapshot. A file shared between
+  runs counts in each, so deleting a run can free less than its size. A drive with no repository yet has no runs. A
+  drive without the `snapshot-backup` role is a 400, and one that is not attached is a 404.
 - **Deleting.** `DELETE /api/v0/storage/devices/snapshot-backup/runs`, body `{"deviceSerial": ..., "run": ...}`
-  (`backup.DeleteRun`), deletes one listed run through the drive's namespace for good; it does not go to the trash.
-  Every run is complete on its own, so no other run loses a file. Any other name, a partial run or a path out of
-  `backups/` included, is a 404. It is a 409 (`ErrDriveBusy`) while a backup onto the drive is pending or running,
-  because that backup may be linking from any run, and while a restore job reads that run (`GetActiveRestoreJob`;
-  the job's params name its run). Afterwards the drive's `backupRuns:<serial>` row is rewritten, so the protection
-  status reads without the run, and `backup_deleted` is published with the drive's serial and the run. Like the
-  other backup events it reaches admins only.
-- **Pruning.** Before a backup copies anything, it works out how many bytes the run will copy rather than link: every
-  file that is new or changed since its drive's newest complete run, or every file when the drive cannot link. When the
-  drive's free space is less than that, it deletes the oldest complete run, one at a time, reading the free space
-  again after each, because a run sharing hard-linked files frees less than its `sizeBytes` (`makeRoom`). The newest
-  complete run is never pruned, nor any drive's newest copy (the newest run whose manifest's `drives` names that
-  drive, since a run may hold only some drives), nor a run a restore is reading (`prunable`). Each prune publishes
-  `backup_deleted`, and the drive's cache row is rewritten once pruning ends. When even deleting every run pruning
-  may delete would leave too little room, the backup fails before copying with "not enough space on <drive> for
-  this backup: delete old backups or use a bigger drive" (`ErrNotEnoughSpace`), and the app shows that sentence; runs already pruned stay deleted. Free space
-  comes from `vfs.SpaceReporter`, which the disk-backed namespaces implement through `statfs`; a drive that cannot
-  report it is not pruned, and a backup onto it fails only if it runs out of room mid-copy.
+  (`backup.DeleteRun`), runs `restic forget <id> --prune` on one listed run, for good; it does not go to the trash.
+  Every run is complete on its own, so no other run loses a file. Any other name is a 404. It is a 409
+  (`ErrDriveBusy`) while a backup onto the drive is pending or running, and while a restore job reads that run
+  (`GetActiveRestoreJob`; the job's params name its run). Afterwards the drive's `backupRuns:<serial>` row is
+  rewritten, so the protection status reads without the run, and `backup_deleted` is published with the drive's
+  serial and the run. Like the other backup events it reaches admins only.
+- **No pruning.** Nothing deletes a run on its own. A backup onto a drive that runs out of room fails with restic's
+  error, and an admin deletes old runs by hand. The pruning the folder layout had (`makeRoom`) went with it in #4686.
 
 ## Scheduled backups
 
@@ -137,7 +116,7 @@ being unplugged; one left on a drive that loses the role does nothing until the 
 
 - **Due.** A schedule is due when its cadence is not `off` and the newest run on the drive holding any of its sources
   (any run, when every data drive is scheduled) completed longer ago than the cadence, 24 hours, 7 days or 30 days, or
-  there is no such run. The runs are read as protection status reads them (`DriveCopies`): from the folders when the
+  there is no such run. The runs are read as protection status reads them (`DriveCopies`): from the repository when the
   drive is attached, from its `backupRuns:<serial>` row when it is away. "Any" rather than "all" of the sources keeps a
   source that is gone for good from making the drive due again after every run.
 - **Trigger.** `backup.StartDueBackups` runs every 15 minutes, once across instances (`workerutil.RunPeriodically`,
@@ -190,129 +169,88 @@ copy made after the failed check counts until its own check, which follows withi
 ## Restoring and verifying a run
 
 Restore files (`POST /api/v0/storage/devices/snapshot-backup/restore-files`), restore vaults (`.../restore-vault`),
-restore chat (`.../restore-chat`) and verify (`.../verify`) each take an optional `run`, a folder as the run list
-names it. Empty or absent is the newest complete run, and each answer's `run` names the one used. Only a listed run
-is read: an unknown name, a partial run, or a path out of `backups/` is a 404.
+restore chat (`.../restore-chat`), restore albums and favorites (`.../restore-library`) and verify (`.../verify`) each
+take an optional `run`, a run name as the run list gives it or a restic snapshot id. Empty or absent is the newest
+run, and each answer's `run` names the one used. Only a listed run is read: an unknown name is a 404.
 
-- **Restore files** (`backup.StartRestoreFiles`) maps each drive folder in the run to its drive through the manifest's
-  `drives`, never through the folder's name. A drive that is attached gets its files back; a file already there is
+- **Restore files** (`backup.StartRestoreFiles`) maps each drive in the run to its drive through the `meta:` tag's
+  drives, never through the drive's name. restic restores the drive's archived path into a temp directory, and each
+  file is copied from there onto the drive. A drive that is attached gets its files back; a file already there is
   kept as it is. With `missingToBuiltIn`, a drive that is gone has its files put in a folder of the same name on
-  built-in storage; without it, they stay on the backup drive and the answer names them. The job's params record the
-  run, which is what holds a delete of that run off while the restore runs.
-- **Restore vaults** reads `vault_items_backup.db` and its MAC from the run's folder
-  ([Restoring the vault](#restoring-the-vault)).
-- **Restore chat** reads `chat_backup.db` and its MAC from the run's folder ([Restoring chat](#restoring-chat)).
-- **Restore albums and favorites** reads `library_backup.db` and its MAC from the run's folder
-  ([Restoring albums and favorites](#restoring-albums-and-favorites)).
-- **Verify** (`backup.VerifyBackup`) checks the run's files against its manifest: sizes, or hashes with `full`. A
-  drive with no complete run is a 400 with `ErrNoManifest`, "nothing to verify yet: back up onto this drive first".
-  Restore on such a drive is a 404 (`ErrNoSnapshot`), which the app shows as "There are no backups on this drive yet.
-  Back up onto it first."
+  built-in storage; without it, they stay in the backup and the answer names them. The job's params record the run,
+  which is what holds a delete of that run off while the restore runs.
+- **Restore vaults**, **restore chat** and **restore albums and favorites** each read the run's
+  `postgres_backup.dump` ([Restoring from the database dump](#restoring-from-the-database-dump)).
+- **Verify** (`backup.VerifyBackup`) runs `restic check` on the drive's repository, and with `full`,
+  `restic check --read-data`, which reads every pack. A drive with no run is a 400 with `ErrNoManifest`, "nothing to
+  verify yet: back up onto this drive first". Restore on such a drive is a 404 (`ErrNoSnapshot`), which the app shows
+  as "There are no backups on this drive yet. Back up onto it first."
 
-In the app, the restore dialogs name the run they read ("From the backup of Nov 2, 09.00.", the run folder in the
+In the app, the restore dialogs name the run they read ("From the backup of Nov 2, 09.00.", the run name in the
 Quark's local time) and offer a menu of the drive's runs when it holds more than one. Verify checks the newest run
-and its snack bar names it ("Verified the backup of Nov 2, 09.00: 1204 files OK.").
+and its snack bar names it ("Verified the backup of Nov 8, 07.10: 1204 files OK.").
 
-## The chat export
+## The database dump
 
-`ExportChat` runs on every snapshot of a SQLite-backed Quark and asks for no password; on PostgreSQL the chat is in
-the operator's database backup instead ([On PostgreSQL](#on-postgresql)). Message bodies, reactions and channel keys are
-encrypted on the client under keys the Quark never holds, and the rest of what the chat tables store is public
-keys, signatures, and who posted in which channel when. The copy is exactly as private as the database it came
-from, so it is not encrypted a second time.
+Every snapshot carries one `postgres_backup.dump`: `pg_dump --format=custom --no-owner --no-acl` of the live
+database, limited to Quark's schema when the connection names one (`pgDumpArgs`), and asks for no password. The
+chat's message bodies, reactions and channel keys are encrypted on the client under keys the Quark never holds, and
+each account's vault items under that account's vault key, which is stored only wrapped under the account's password
+and, when the client had it, its recovery phrase. The dump is exactly as private as the database it came from, and
+the restic repository encrypts it again under `restic.key`.
 
-`chat_backup.db` is a SQLite file whose schema is `internal/db/chat_backup_schema.go`: the fourteen chat tables
-(`chat_servers`, `chat_channels`, `chat_channel_members`, `chat_channel_pseudonyms`, `chat_channel_joins`, `user_chat_keys`, `chat_channel_keys`,
-`chat_key_grants`, `chat_channel_events`, `chat_messages`, `chat_reactions`, `chat_polls`,
-`chat_poll_answers`, `chat_attachments`) with the live columns and none of
-the constraints, plus a `users` and a `groups` table that hold only an id and a name. Its `user_version` is the
-format version, `db.ChatBackupVersion`.
+`pg_dump` writes to a temp name in the staging directory, the file is flushed, its MAC is written, and it is renamed
+into place (`exportPostgresDump`), so a failed dump fails the run and leaves no half-written file in the snapshot.
 
-The export attaches the file to a connection of the live database and copies each table with one
-`INSERT ... SELECT`, all in one transaction. Rows never pass through Go, so a long history costs no heap, and the
-file is one moment of the chat. It is built under a temp name and renamed over the previous `chat_backup.db`, so
-a failed export leaves the last good one in place. `quark.db` is not in WAL mode, so a write to it waits for the
-copy to finish; that is the limit to revisit if a history ever takes more than a few seconds to copy.
+The dump does not carry the files the database points at. `chat_attachments` names each attachment's ciphertext
+file, which lives under `chat-attachments` in the data directory, and no snapshot copies the data directory. An
+anonymous poll's answer carries a voter tag and no `user_id` (#3942); the key the tags are made with is
+`secrets/chat-poll-voter.key` in the data directory, so the backup alone does not tie an anonymous answer to an
+account. A restore onto the Quark that wrote it finds each account's own answer again; anywhere else the answers
+count but belong to nobody. See [`docs/chat-security.md`](../chat-security.md#voter-tags). The hidden originals an
+edit keeps for **Revert** are files, not rows, and come back with Restore files.
 
-The export is one case of `tableBackup` (`pkg/backup/table_backup.go`), which the vault and library exports
-share: a file name, a schema, the tables to copy, and the restore's steps.
+## Restoring from the database dump
 
-`chat_attachments` names each attachment's ciphertext file. The file itself lives under `chat-attachments` in
-the data directory, which this export does not copy.
+Each restore checks the drive and the run the same way, in `extractBoundDBFromDrive`: the drive must have the
+`snapshot-backup` role (`ErrChatRestoreRoleRequired`, `ErrVaultRestoreRoleRequired` or
+`ErrLibraryRestoreRoleRequired`, a 400), the run is resolved as above, `restic restore --include <dbHostDir>` pulls
+the dump and its MAC into a temp directory (`RestoreDB`), and the dump must carry this Quark's
+[binding](#binding-a-backup-to-this-quark). A run with no dump is a 404, which names the file but not where the drive
+is mounted. Each route takes `{"deviceSerial": ..., "password": ..., "run": ...}`, re-confirms the admin's auth key
+the way `DELETE /vault` does (#3615), shares the sign-in rate limit, and writes every attempt past the password check
+to the server log with the admin, the drive's serial and the run.
 
-An anonymous poll's answer carries a voter tag and no `user_id` (#3942). The key the tags are made with is
-`secrets/chat-poll-voter.key` in the data directory, which no snapshot copies, so the backup alone does not
-tie an anonymous answer to an account. A restore onto the Quark that wrote it finds each account's own answer
-again; anywhere else the answers count but belong to nobody. See
-[`docs/chat-security.md`](../chat-security.md#voter-tags).
+### Restoring chat
 
-## Restoring chat
+`ImportChat` restores the fourteen chat tables (`chatTables`: `chat_servers`, `chat_channels`,
+`chat_channel_members`, `chat_channel_pseudonyms`, `chat_channel_joins`, `user_chat_keys`, `chat_channel_keys`,
+`chat_key_grants`, `chat_channel_events`, `chat_messages`, `chat_reactions`, `chat_polls`, `chat_poll_answers`,
+`chat_attachments`) from the dump (`restorePostgresTables`).
 
-`ImportChat` restores `chat_backup.db` in one transaction. A restore that is refused or fails changes nothing.
+- **It restores only into an empty chat.** A chat with any message, or any channel other than the `general` a new
+  install starts with, is refused with `ErrChatNotEmpty`, a 409; there is no merge.
+- What an empty chat does hold is cleared with `DELETE FROM chat_servers`, and the tables are restored with
+  `pg_restore --data-only --disable-triggers --single-transaction`, so a restore that fails changes no chat row. When
+  the dump was taken in another schema, the rows are extracted as SQL, the schema names rewritten, and the script
+  applied with `psql --single-transaction` (`importPostgresDumpAcrossSchemas`). Identity sequences are then moved past
+  the restored ids (`db.AdvancePostgresIdentities`).
+- Rows come back with their ids and their `user_id`s exactly as the dump holds them: server, channel, key-version
+  and message ids unchanged, because a ciphertext is bound to its channel id and key version, and message ids are
+  what paging walks. Accounts are not matched by username, and `UnmatchedUsers` is always empty, so the restore
+  lines up with the accounts here only when they have the ids they had when the backup was taken.
 
-**It restores only into an empty chat.** A chat with any message, or any channel other than the `general` a new
-install starts with, is refused with `ErrChatNotEmpty`; there is no merge. What an empty chat does hold (the
-seeded server and `general`, and any channel keys or grants clients made for it at sign-in) is deleted and
-replaced by the backup. Server, channel, key-version and message ids come back unchanged, because a ciphertext is
-bound to its channel id and key version, and message ids are what paging walks.
+A restored account's chat identity replaces the one a sign-in on the new install generated, so the user unlocks it
+with the password or recovery phrase they had when the backup was taken. Once the restore commits, every channel's
+members are sent `chat_channel_changed` (`chat.PublishChannelsChanged`): open clients reload their channels, and
+`WatchKeyNeeds` asks the key holders to hand out any grant a member lacks.
 
-**Accounts are matched by username, groups by name.** The backup does not carry accounts, and a rebuilt Quark
-numbers them in whatever order they are created. Create the accounts before restoring: an account missing at
-that point is treated the way the schema treats a deleted one, and the restore cannot be run a second time to
-pick it up.
+### Restoring the vault
 
-| The backup's account is                 | What the restore does                                                    |
-| --------------------------------------- | ------------------------------------------------------------------------ |
-| here, under the same id                 | everything comes back as it was                                          |
-| here, under a different id              | memberships, messages, reactions and its chat keys follow it to the new id; grants made out to it are dropped |
-| not here                                | its messages and events stay with no author; its memberships, reactions and chat keys are not restored; grants made out to it stay with no recipient |
-
-Grants are the exception because a grant's signature covers the recipient's account id
-(`chatutil.GrantMessage`). Moved to another id it would never verify, and it would hold the one slot a valid
-grant for that member and key version could take. Dropped, the member simply lacks that key version and is
-handed it again by any member who still holds it. A grant with no recipient is how the Quark already knows a
-channel key has to rotate. Recreating the accounts in their original order keeps the ids, and with them every
-grant.
-
-A restored account's chat identity replaces the one a sign-in on the new install generated, so the user unlocks
-it with the password or recovery phrase they had when the backup was taken. `ImportChat` returns the usernames
-it could not match in `UnmatchedUsers`.
-
-An admin restores it with `POST /api/v0/storage/devices/snapshot-backup/restore-chat` (#2428), which takes the
-vault restore's body, `{"deviceSerial": ..., "password": ..., "run": ...}`, re-confirms the admin's auth key the same
-way, and shares the sign-in rate limit. `backup.RestoreChat` checks the drive, the run and the file exactly as
-`RestoreVault` does, through `tableBackup.fromDrive`: the drive must have the `snapshot-backup` role
-(`ErrChatRestoreRoleRequired`, a 400), and the file its [binding](#binding-a-backup-to-this-quark). A chat that is
-not empty is a 409. Once it commits, every channel's members are sent `chat_channel_changed`
-(`chatutil.PublishChannelsChanged`): open clients reload their channels, and `WatchKeyNeeds` asks the key holders to
-hand out any grant the restore left behind.
-
-## The vault export
-
-`ExportVault` runs on every snapshot of a SQLite-backed Quark beside the chat export and, like it, asks for no
-password (#3460); on PostgreSQL the vault is in the operator's database backup instead
-([On PostgreSQL](#on-postgresql)). Each
-account's vault items are encrypted on the client under that account's vault key, and the key is stored only
-wrapped under the account's password and, when the client had it, its recovery phrase. The copy of
-`vault_keys` and `vault_items` is exactly as private as the database it came from, and a restored vault opens
-with the password or phrase that opened it before.
-
-`vault_items_backup.db` is a SQLite file whose schema is `internal/db/vault_items_backup_schema.go`: the two
-vault tables with the live columns and none of the constraints, plus a `users` table holding only an id and a
-username. Its `user_version` is `db.VaultItemsBackupVersion`. It is built exactly as `chat_backup.db` is. The
-name is not `vault_backup.db`, which older snapshots hold: that is the household vault, re-encrypted under a
-recovery password, which this build no longer reads.
-
-## Restoring the vault
-
-An admin restores it with `POST /api/v0/storage/devices/snapshot-backup/restore-vault`, body
-`{"deviceSerial": ..., "password": ..., "run": ...}`, which `backup.RestoreVault` serves from one run on the backup
-drive (#3614). `run` is a run folder as the run list names it; empty or absent is the newest complete run, and the
-answer's `run` names the one read ([Restoring and verifying a run](#restoring-and-verifying-a-run)). `password`
-is the admin's auth key, re-confirmed the way `DELETE /vault` does (#3615), and the route shares the sign-in rate limit.
-The drive must have the `snapshot-backup` role (`ErrVaultRestoreRoleRequired`, a 400): a restore reads only the drive
-snapshots are written to, never whatever attached drive holds a file of the right name. `ImportVault` restores `vault_items_backup.db` in
-one transaction, the way `ImportChat` restores the chat. A restore that is refused or fails changes nothing.
+`ImportVault` (`importPostgresVault`, #4002) restores `vault_keys` and `vault_items` without writing the backup's rows
+straight into the live tables. It creates a staging schema (`quark_vault_restore_<random>`) with empty copies of
+`users`, `vault_keys` and `vault_items`, restores the dump's rows into it, checks them, copies what passes into the
+live tables in one transaction, and drops the staging schema. A restore that is refused or fails changes nothing.
 
 - **It restores only while no account has a vault item** (`ErrVaultNotEmpty`, a 409).
 - **A vault goes to the account whose username is the backup's, letter for letter**, the lookup sign-in makes. There
@@ -325,19 +263,11 @@ one transaction, the way `ImportChat` restores the chat. A restore that is refus
 - **A vault key is never replaced** (quark-project#267). A backed-up vault whose account here already has a vault key,
   even one with no items, refuses the whole restore (`ErrVaultKeyExists`, a 409 naming every such account). A session
   open on that account would otherwise go on sealing items under a key that no longer exists. The account can delete
-  its empty vault (`DELETE /vault`) and the admin restores again. The insert is a plain `INSERT`, never `OR REPLACE`.
-- **Every backed-up row passes the checks an API write does.** Each key goes through `vaultutil.ValidateKey` (the
-  algorithm allowlist, the Argon2id floor and ceiling from #3648, 16-byte salts, wrap sizes) and each item through
-  `ValidateItem`, with its ciphertext at most `vaultutil.MaxItemRequestBytes`. Any failure refuses the whole restore
+  its empty vault (`DELETE /vault`) and the admin restores again. The insert is a plain `INSERT`.
+- **Items need their key.** Backed-up items for an account whose key row is not in the backup refuse the whole restore
   (`ErrVaultBackupInvalid`, a 400 naming the accounts).
 - A matched account's vault key and items come back byte for byte, the items under their old ids.
-- `restoredAccounts` names every account that got a vault back, and each is sent `vault_changed`. Every attempt
-  past the password check is written to the server log with the admin, the drive's serial, and the accounts and item
-  count, or the refusal.
-- A drive with no complete run, a run the drive does not hold, and a run with no backup file are each a 404, which
-  names the file but not where the drive is mounted.
-- **The file must be one this Quark wrote** (`ErrBackupNotFromThisQuark`, a 400 saying why): see
-  [Binding a backup to this Quark](#binding-a-backup-to-this-quark).
+- `restoredAccounts` names every account that got a vault back, and each is sent `vault_changed`.
 
 **Which password opens a restored vault.** The wrapped key carries the salt it was derived over (`salt_pw`), and
 the app unlocks over that salt, so a restored vault opens with the password its account had when the backup was
@@ -347,135 +277,84 @@ recovery phrase of backup time does not get them back in: `/auth/recover` checks
 Quark, and its phrase wrap is kept but nothing opens it yet. Re-wrapping such a vault under the account's current
 password, once the old one has opened it, is the app's to do.
 
-The backup holds the wrapped keys and never the accounts' auth salts, auth key hashes or recovery key hashes. Carrying
-those would let a restore bring the old password and phrase back as sign-in credentials, at the price of a backup
-drive that holds what a password guess is checked against.
+The restore copies only the wrapped keys and the items into the live tables, never the accounts' auth salts, auth key
+hashes or recovery key hashes, though the dump holds them. Copying those would let a restore bring the old password
+and phrase back as sign-in credentials.
 
 <!-- cspell:ignore HMAC -->
 
-## The library export
+### Restoring albums and favorites
 
-`ExportLibrary` runs on every snapshot of a SQLite-backed Quark beside the chat and vault exports (#4214), and
-writes `library_backup.db`: `photo_albums`, `photo_album_items`, `photo_album_exclusions` (rule-based collections,
-#3570; format version 4), `photo_favorites`, `photo_visibility` (each account's archived and private photos, #3499;
-format version 3), `photo_tags` and `photo_tag_items` (the tags each account typed onto its photos, #3567; format
-version 5) and `user_settings`, with the auto-add rules of albums that fill themselves and the mark on what they
-added (#3568; format version 6), and each album's cover and custom order (#4194; format version 7). It carries the
-live columns and none of the constraints, plus a `users` table holding only an id and a username. Its schema is
-`internal/db/library_backup_schema.go` and its `user_version` is `db.LibraryBackupVersion`. It is built exactly as
-`chat_backup.db` is, and asks for no password. Nothing in it is ciphertext: it names albums and the photos in
-them, which the files beside it on the drive already show.
-
-The hidden originals an edit keeps for **Revert** are files, not rows, and are not in this file.
-
-## Restoring albums and favorites
-
-`ImportLibrary` restores `library_backup.db` in one transaction. A restore that is refused or fails changes
-nothing.
+`ImportLibrary` restores the thirteen library tables (`libraryTables`: `photo_albums`, `photo_album_items`,
+`photo_album_exclusions`, `photo_favorites`, `photo_visibility`, `photo_tags`, `photo_tag_items`, `photo_captions`,
+`photo_key_frames`, `user_settings`, `photo_backup_devices`, `photo_backup_uploads`, `photo_imports`) from the dump
+exactly as the chat restore does (`restorePostgresTables`).
 
 - **It restores only onto an empty library.** If any account has an album of its own, a favorite, an archived or
-  private photo, or a tag, the restore is
-  refused with `ErrLibraryNotEmpty`; there is no merge. The empty system Favorites album each account starts with
-  does not count. Those are deleted and replaced by the backup's, so every album keeps its id, which its items
-  and its sub-albums name.
-- **Accounts are matched by username.** The albums, favorites, tags and settings of an account that is not here are left
-  out, and `UnmatchedUsers` names it. Create the accounts first. An account here that the backup does not know
-  keeps its settings, and gets its Favorites album back the next time it lists its albums.
-- **Settings are replaced.** An account's `user_settings` row becomes the backup's, whatever it chose on the new
-  install before the restore.
-- **Drives.** A favorite, album item, archive or private mark, or tag on a photo names the photo's drive by serial. `RestoreLibrary` reads the run's
-  manifest, and when a drive it names is not attached but exactly one attached drive the run does not know has that
-  drive's name, the rows are rewritten to the attached serial (`movedSerials`). When the match is not certain, or the
-  drive is away, the rows are kept as they are and counted in `UnattachedDriveItems`; they show again once that
-  drive is attached. Built-in storage is the serial `""` on every Quark, so its rows need no rewriting.
-
-An admin restores it with `POST /api/v0/storage/devices/snapshot-backup/restore-library`, which takes the chat
-restore's body, re-confirms the admin's auth key the same way, and shares the sign-in rate limit.
-`backup.RestoreLibrary` checks the drive, the run and the file through `tableBackup.fromDrive`: the drive must have
-the `snapshot-backup` role (`ErrLibraryRestoreRoleRequired`, a 400), and the file its
-[binding](#binding-a-backup-to-this-quark). A library that is not empty is a 409.
+  private photo, a tag, a caption or a key photo, the restore is refused with `ErrLibraryNotEmpty`, a 409; there is
+  no merge. The empty system Favorites album each account starts with does not count: `DELETE FROM photo_albums`
+  clears it before the rows are restored, so every album keeps its id, which its items and its sub-albums name.
+- **Rows keep their `user_id`s and drive serials.** Accounts are not matched by username, and a row naming a drive
+  serial is restored as it is; `UnmatchedUsers` is always empty and `UnattachedDriveItems` always 0. Built-in storage
+  is the serial `""` on every Quark.
+- **Settings are replaced.** An account's `user_settings` row becomes the backup's.
 
 ### Which tables a snapshot carries
 
-`tableClasses` in `pkg/backup/table_classes_test.go` places every table the migrations make: in `chat_backup.db`,
-in `vault_items_backup.db`, in `library_backup.db`, derived (rebuilt from the files, as `photo_hashes` and
-`file_index` are), or not backed up, with the reason. `TestEveryTableIsClassified` fails on a table the list does
-not place, so a migration that adds a table says how its data is backed up in the same change.
-
-A table holding per-account photo data joins `library_backup.db` in the change that adds it: the table list
-(`libraryBackupTables`), the DDL, a `LibraryBackupVersion` bump and a restore step. A restore keeps reading every
-older version, and a table an older file lacks restores as empty.
+Every table: the dump is the whole database. A table a migration adds is in the next snapshot with no change to
+`pkg/backup`. Only the tables `chatTables`, `vaultTables` and `libraryTables` name come back through a restore route; a
+table holding per-account photo data that should come back with albums and favorites joins `libraryTables`, and the
+`occupiedSQL` check that guards the restore, in the change that adds it.
 
 ## Binding a backup to this Quark
 
-Restore checks the drive's role, the usernames and the ciphertext's shape, and none of those say who wrote the file.
-So a snapshot binds `chat_backup.db`, `vault_items_backup.db` and `library_backup.db` to the Quark that wrote them
-(#4010), and a restore
-refuses a file this Quark did not write, changes nothing, and says why.
+Restore checks the drive's role and the run, and neither says who wrote the dump. So a snapshot binds
+`postgres_backup.dump` to the Quark that wrote it (#4010), and a restore refuses a dump this Quark did not write,
+changes nothing, and says why (`ErrBackupNotFromThisQuark`, a 400).
 
-- **The MAC.** Beside each file a snapshot writes `<file>.mac`: the hex of HMAC-SHA256 over the file's name, a NUL,
-  and its bytes. The key is HKDF-SHA256 over the install's salt secret (`settingsutil.AuthSaltSecretIn`, the 32
-  random bytes in the `authSaltSecret` settings row that already key `/auth/salt`), with its own label. The secret is
-  in `quark.db`, which no snapshot copies, so nothing on the drive can produce the key. HKDF rather than
-  `HMAC(secret, label)`, because `/auth/salt` answers `HMAC(secret, username)` for any name asked. No new table, no
-  new dependency, and no new secret to lose.
-- **A file with no MAC is refused**, on every drive (quark-project#267). Every run a restore reads was written with
-  one: binding (#4010) shipped before the dated `backups/` folders (#4032), and the root layout older snapshots sit
-  in is not read ([Older snapshots](#older-snapshots-in-the-root-layout)). Restore used to take such a file from a
-  drive this Quark had no record of writing to, the `backupBound:<serial>` settings row that nothing reads or writes
-  now. A new install has that record for no drive, and a new install is where a restore runs, so a planted file with
-  its MAC removed passed there for an old snapshot.
+- **The MAC.** Beside the dump a snapshot writes `postgres_backup.dump.mac`: the hex of HMAC-SHA256 over the file's
+  name, a NUL, and its bytes. The key is HKDF-SHA256 over the install's salt secret (`settingsutil.AuthSaltSecretIn`,
+  the 32 random bytes in the `authSaltSecret` settings row that already key `/auth/salt`), with its own label. HKDF
+  rather than `HMAC(secret, label)`, because `/auth/salt` answers `HMAC(secret, username)` for any name asked. No new
+  table, no new dependency, and no new secret to lose. The settings row is itself in the dump, so the MAC rests on
+  the repository's encryption: without `restic.key` nobody reads the secret out of the dump, or writes a snapshot
+  into the repository.
+- **A dump with no MAC is refused** (quark-project#267): every snapshot this Quark writes carries one.
 - **What it does not cover.** The key is this install's. A Quark rebuilt on new hardware has a new salt secret and
-  refuses the bound files of the one it replaces; a bundle (`quark bundle export`) carries the settings rows, secret
-  included, so a Quark moved by bundle keeps restoring its own snapshots. The MAC and its file are written inside the
-  run's partial folder, so a power cut between the two leaves a pair no restore reads, and the next run deletes it.
+  refuses the bound dumps of the one it replaces; a bundle (`quark bundle export`) carries the settings rows, secret
+  included, so a Quark moved by bundle keeps restoring its own snapshots, provided `restic.key` comes along.
 
-`ExportChat`, `ExportVault` and `ExportLibrary` on their own write unbound files and remove a stale MAC; only `SnapshotBackup` binds.
-On PostgreSQL a run holds neither the files nor their MACs.
-
-## On PostgreSQL
-
-On an install whose main database is PostgreSQL, the database is backed up by the operator's own PostgreSQL
-backups (`pg_dump`, or a managed service's backups), and Quark's snapshot backup covers the files only. A run
-there holds the drive folders and `backup_manifest.json`, and no `chat_backup.db`, `vault_items_backup.db` or
-`library_backup.db`: the chat, the vault, albums, favorites and the calendar — private calendar events included
-(#4840, #3988) — are rows in that database, and its backups carry them
-with everything else in it, accounts included. `ExportChat`, `ImportChat`, `ExportVault`, `ImportVault`,
-`ExportLibrary` and `ImportLibrary` return `ErrDatabaseBackedUpSeparately` and write nothing. Every run is a new folder, so a run taken on PostgreSQL never carries an export an earlier SQLite run
-wrote; that run keeps its own. [Running Quark in a container](../container.md#backup-and-restore) has the procedure.
+`ExportDatabaseDump` and `ExportPostgres` on their own write an unbound dump and remove a stale MAC; only
+`SnapshotBackup` binds.
 
 What each kind of backup restores onto:
 
 | Backup                                       | Restores onto                                            |
 | -------------------------------------------- | -------------------------------------------------------- |
-| a run's drive folders                        | either backend: they are plain files                     |
-| `chat_backup.db`, `vault_items_backup.db`, `library_backup.db` | SQLite only                            |
-| a `pg_dump` of the database                  | PostgreSQL only                                          |
-| a bundle (`quark bundle export`)             | a new install on either backend, from either backend     |
-
-A bundle holds every row of the database and the internal drive's files, and starts a new, uninitialized install
-in all four directions: SQLite or PostgreSQL to SQLite or PostgreSQL. See
-[Moving a whole Quark to a new install](bundle.md).
+| a run's drive files                          | any Quark that holds the drive's `restic.key`            |
+| a run's `postgres_backup.dump`               | the Quark that wrote it: chat, vault, albums and favorites |
+| a `pg_dump` taken by the operator            | PostgreSQL, by hand ([Running Quark in a container](../container.md#backup-and-restore)) |
+| a bundle (`quark bundle export`)             | a new, uninitialized install ([Moving a whole Quark to a new install](bundle.md)) |
 
 ## Backup reminders
 
 An admin is reminded when no backup drive holds a complete run (`backup_due`) or when the newest run on any of
 them is 30 days old (`backup_stale`). There is no notifications table and no worker. The reminder is worked out
-when it is asked for, and it follows the run folders like the protection status does:
+when it is asked for, and it follows the runs like the protection status does:
 
 ```mermaid
 flowchart LR
-    folders[("backups/&lt;run&gt;/ folders<br/>on each backup drive")] -- "RefreshRunCache:<br/>scan, backup, delete, prune" --> cache[("settings rows<br/>backupRuns:&lt;serial&gt;")]
+    repo[("backups/restic repository<br/>on each backup drive")] -- "RefreshRunCache:<br/>scan, backup, delete" --> cache[("settings rows<br/>backupRuns:&lt;serial&gt;")]
     client["client"] -- "GET /api/v0/notifications" --> list["notificationutil.List"]
     cache -- "LastSnapshot" --> list
     prefs[("the caller's user_settings row<br/>disabledNotifications")] --> list
 ```
 
-1. The record is the runs. Every scan of an attached backup drive, every completed snapshot, and every deleted or
-   pruned run rewrites that drive's `backupRuns:<serial>` row from its folders (`backup.RefreshRunCache`; see
+1. The record is the runs. Every scan of an attached backup drive, every completed snapshot, and every deleted run
+   rewrites that drive's `backupRuns:<serial>` row from its repository (`backup.RefreshRunCache`; see
    [How protected the files are](#how-protected-the-files-are)). `backup.LastSnapshot` reads the row of every
    drive with the `snapshot-backup` role and returns the newest `completedAt` among them, so a drive that is away
-   still counts, a drive that loses the role stops counting, and deleting or pruning the last run brings
+   still counts, a drive that loses the role stops counting, and deleting the last run brings
    `backup_due` back. A failed backup leaves no run and changes nothing. Every instance on the database reads the
    same rows.
 2. `GET /api/v0/notifications` (`v0_notifications`) reads the caller's own settings and calls
@@ -484,7 +363,7 @@ flowchart LR
    old, and nothing otherwise. A type the caller listed in `disabledNotifications` (`PUT /api/v0/settings/me`) is
    left out.
 3. No event announces a notification. The list changes when a backup completes (`backup_completed`), when a run is
-   deleted or pruned (`backup_deleted`), when a check finishes (`backup_checked`), when the caller saves their own
+   deleted (`backup_deleted`), when a check finishes (`backup_checked`), when the caller saves their own
    settings, and as time passes, so a client asks again on those.
 
 An admin also gets one `backup_check_failed`, with `deviceSerial` and `checkedAt`, for each backup drive whose
@@ -496,8 +375,8 @@ That covers the coalescing and rate limiting these two types need. A type that r
 a calendar reminder, will need stored notifications; that belongs to the epic (#1145).
 
 Push delivery is #1150. The `lastSnapshotBackup` rows and the `last-snapshot-backup` file that recorded the time
-apart from the runs are gone: migration 048 deletes the rows, and a Quark that last backed up in the root layout
-reads as never backed up until its next snapshot ([Older snapshots](#older-snapshots-in-the-root-layout)).
+apart from the runs are gone: migration 048 deletes the rows, and a Quark that last backed up before the restic
+repository reads as never backed up until its next snapshot ([Older snapshots](#older-snapshots)).
 
 <!-- cspell:ignore libexec protectionutil sda smartctl statfs -->
 
@@ -513,21 +392,21 @@ Drives come in two kinds:
   default-storage drive, and unassigned drives. Its files are what needs protecting.
 - A **backup drive** is every `snapshot-backup` drive, connected or not. It holds copies.
 
-**Copies come from the run folders** (#4037, #4044). A backup drive's copy of a data drive is its newest complete
-run whose manifest's `drives` names that data drive's serial, dated by the run's `completedAt`. A partial run never
-counts. The handler asks `backup.DriveCopies` for each backup drive:
+**Copies come from the runs** (#4037, #4044). A backup drive's copy of a data drive is its newest run whose `meta:`
+tag's `drives` names that data drive's serial, dated by the run's `completedAt`. A backup that did not finish wrote
+no snapshot, so it never counts. The handler asks `backup.DriveCopies` for each backup drive:
 
-- An attached backup drive is scanned on every request (`ListRuns`, reading only each manifest's head), and the scan
+- An attached backup drive is scanned on every request (`ListRuns`, which runs `restic snapshots`), and the scan
   rewrites the settings row `backupRuns:<serial>` with what it found, an empty list included
-  (`backup.RefreshRunCache`). A snapshot rewrites the row once its run is in place, and deleting or pruning a run
-  rewrites it too.
+  (`backup.RefreshRunCache`). A snapshot rewrites the row once its run is in place, and deleting a run rewrites it
+  too.
 - A backup drive that is away (it holds the role and has no files namespace) answers from that row, so the data
   drives it backed up keep their copies while it is unplugged. A drive never scanned has none.
 - A scan that fails is logged and answered from the row, which it leaves as it was, so one unreadable drive does not
   fail the status of every other.
 
-The row is only a cache: whenever the drive is attached, its folders win, so a run folder deleted outside the app is gone
-from the status on the next read. There is no table and no migration. The job rows are not
+The row is only a cache: whenever the drive is attached, its repository wins, so a snapshot forgotten outside the app is
+gone from the status on the next read. There is no table and no migration. The job rows are not
 read.
 
 A backup drive's copy of a data drive counts when all of these hold:
@@ -574,14 +453,13 @@ backup drive's state is the first of these that applies:
 | `current`   | it holds a copy inside 30 days of every data drive on another disk                            |
 | `behind`    | a data drive on another disk is missing from it, or its copy is older than 30 days or failed its check |
 
-The live copy that `SyncWorker` keeps on a USB default-storage drive is a mirror, not a snapshot, and never counts.
-Live sync does not erase a backup drive either: it mirrors the internal drive onto the default-storage drive only,
-and a user delete is not copied there (`pkg/backup/sync.go`, #2791).
+There is no live mirror: the `SyncWorker` that copied built-in storage onto a USB default-storage drive (#2791) went
+with #4686, and only snapshots count.
 
 The device list (`GET /api/v0/storage/devices/status`) carries `activeBackupJobId` on a backup drive with a pending
 or running backup, and the backup job's status carries `targetName`, `sourceNames`, and `currentSource`, so every
 open client can show and follow a backup it did not start. When a snapshot backup completes or fails,
-`SnapshotBackup` publishes `backup_completed` or `backup_failed`, and when a run is deleted or pruned,
+`SnapshotBackup` publishes `backup_completed` or `backup_failed`, and when a run is deleted,
 `backup_deleted`, and `CheckDueBackups` publishes `backup_checked`. An open client loads protection status again on each, and the drives' runs on `backup_completed`
 and `backup_deleted`.
 
@@ -590,7 +468,7 @@ and `backup_deleted`.
 Drives split into two roles. A data drive (built-in storage, the default-storage drive, any other drive that is
 not a backup drive) is backed up or not. A backup drive holds copies and is current or behind. The whole-Quark
 level is the weakest data drive's, and the running state comes from the server rather than the tab (#4037). Every
-state is read from the backup drives' run folders, so deleting or pruning a run moves a drive back as surely as a
+state is read from the backup drives' runs, so deleting a run moves a drive back as surely as a
 backup moves it forward.
 
 ```mermaid
@@ -671,19 +549,17 @@ stateDiagram-v2
 
 ### Where the build differs from the issues
 
-- **Copies are read from the run folders, not recorded per source** (#4037 decision 1). The
-  `lastSnapshotBackup:<target>:<source>` rows were never shipped: #4044 made the folders the truth, with the
+- **Copies are read from the runs, not recorded per source** (#4037 decision 1). The
+  `lastSnapshotBackup:<target>:<source>` rows were never shipped: #4044 made the runs the truth, with the
   `backupRuns:<serial>` cache for drives that are away.
 - **A data drive has no Backing up state of its own** (#4037). The progress is on the backup drive's card only.
 - **"Assign the backup role" never offers the main storage drive**, so with no other drive attached the step has no
   button.
 - **A backup drive's card says "Newest Nov 2"** after what it holds, where #4037 proposed "Newest copy written".
 - **A delete is refused while any backup onto the drive is pending or running**, not only for the run being
-  written (#4044), because that backup may be linking from any run. It is also refused for a run a restore is
-  reading, and pruning skips that run.
-- **Pruning needs the drive to report its free space.** A drive that cannot is not pruned.
-- **The root layout is not read** (#4032 left the choice open). See
-  [Older snapshots](#older-snapshots-in-the-root-layout).
+  written (#4044). It is also refused for a run a restore is reading.
+- **Nothing prunes.** #4044's pruning went with the folder layout in #4686.
+- **The older layouts are not read** (#4032 left the choice open). See [Older snapshots](#older-snapshots).
 
 ## Drive health
 
@@ -711,10 +587,8 @@ Assigning `default-storage` or `snapshot-backup`, and starting a snapshot backup
 that role, refuses a `replace-soon` drive with 409 unless the body sets `acknowledgeHealth`. Watch does not
 block. Unknown does not count as healthy and does not block. Switching default storage onto a drive in worse
 health than the current one uses a stronger 409 sentence. Acknowledging leaves files already on the drive in
-place. A snapshot writes only under `backups/`: it creates its own run folder, removes the partial folders runs
-create for themselves, and prunes old complete runs when it is short of room ([The run lifecycle](#the-run-lifecycle)).
-It writes through `vfs.CopyBetween`, which lands a file under its real name only once the copy is whole, and it
-does not touch anything outside `backups/`.
+place. A snapshot writes only into the restic repository under `backups/restic`, and it does not touch anything
+outside it ([The run lifecycle](#the-run-lifecycle)).
 
 Any later format or erase of a drive has to use this same acknowledgment. A `replace-soon` drive must not be
 wiped, or chosen as the only remaining copy, without the caller passing it.

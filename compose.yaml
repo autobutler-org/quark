@@ -1,5 +1,5 @@
-# Local development only: the PostgreSQL instance `make serve/postgres` starts and
-# DB_BACKEND=postgres points at. See docs/architecture/postgres-dev.md.
+# Local development only: the PostgreSQL instance `make serve/postgres` starts and the
+# Makefile's QUARK_DATABASE_URL points at. See docs/architecture/postgres-dev.md.
 #
 # The credentials are throwaway and the port is bound to loopback. Nothing here is for
 # production: docs/container.md covers running Quark itself in a container.

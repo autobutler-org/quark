@@ -381,7 +381,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /files/search/content": {
 		Summary:     "Search file contents",
-		Description: "Full-text search over indexed file contents: FTS5 on SQLite, a tsvector on PostgreSQL, which ranks differently. Only text-based file formats are indexed (.txt, .md, .csv, .yaml, .json, etc.). Binary formats (images, video, PDF) are not indexed. Returns up to `limit` results ordered by relevance rank.",
+		Description: "Full-text search over indexed file contents with a PostgreSQL tsvector. Only text-based file formats are indexed (.txt, .md, .csv, .yaml, .json, etc.). Binary formats (images, video, PDF) are not indexed. Returns up to `limit` results ordered by relevance rank.",
 		Tags:        []string{"files"},
 		Params: []serverutil.ParamSpec{
 			{Name: "q", In: "query", Required: true, Description: "Search query (FTS5 syntax: words, AND/OR/NOT, \"phrases\", prefix*)"},

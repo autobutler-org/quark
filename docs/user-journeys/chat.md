@@ -687,8 +687,8 @@ channel open.
 
 ### JN-CHAT-029: Restore chat from a backup drive
 
-**Preconditions:** The Quark runs on SQLite, a snapshot backup (JN-SD-008) on an attached drive holds
-`chat_backup.db`, and the drive has the `snapshot-backup` role. Chat on this Quark is empty: no message, and no channel
+**Preconditions:** A snapshot backup (JN-SD-008) on an attached drive holds the database dump
+(`postgres_backup.dump`), and the drive has the `snapshot-backup` role. Chat on this Quark is empty: no message, and no channel
 but general. The accounts whose chat should come back exist here under the same usernames. The caller is an admin.
 
 **Steps:**
@@ -714,11 +714,9 @@ but general. The accounts whose chat should come back exist here under the same 
 
 - Canceling restores nothing.
 - A chat that already has messages or channels is refused, and nothing changes. There is no merge.
-- A drive without the `snapshot-backup` role, a backup this version cannot read, or a backup another Quark wrote, or
-  one changed since, is refused, and nothing changes. A drive that holds no backup yet says so and to back up onto it
+- A drive without the `snapshot-backup` role, or a backup another Quark wrote, or one changed since, is refused, and nothing changes. A drive that holds no backup yet says so and to back up onto it
   first. A wrong password is refused.
 - Attachments are files the snapshot already copies; the restore brings back only the chat's rows.
-- On PostgreSQL the chat is in the operator's database backup instead, and the route answers 501.
 - `POST /api/v0/storage/devices/snapshot-backup/restore-chat`, admin-only (#2428).
 
 ---

@@ -128,9 +128,8 @@ keyed `music_artist_<name>`.
   it. Nothing matching says "No matches".
 - Step 2 plays the song as in JN-MU-002.
 - Step 3 brings the tabs back.
-- On a Quark whose database is PostgreSQL, the results read "Your Quark doesn't support that yet." (#2958).
 
-**Notes:** `GET /api/v0/music/search`, which answers 501 on PostgreSQL. The field is keyed `music_search`.
+**Notes:** `GET /api/v0/music/search`. The field is keyed `music_search`.
 
 ---
 

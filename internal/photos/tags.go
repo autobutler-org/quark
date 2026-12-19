@@ -407,7 +407,7 @@ type photoTagJSON struct {
 }
 
 // inTx is db.InTx, replaceable in tests to exercise a concurrent conflict
-// between ListPhotoTags and CreatePhotoTag on SQLite.
+// between ListPhotoTags and CreatePhotoTag.
 var inTx = db.InTx
 
 // checkDatabase rejects a missing or uninitialized database before any query
