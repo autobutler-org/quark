@@ -133,8 +133,7 @@ assert
   otaCfg.services.quark-appliance.ota.manifestUrl
   == "https://quark.releases.autobutler.org/nixos/boards/rpi4b/latest.json";
 assert
-  otaCfg.services.quark-appliance.ota.cacheUrl
-  == "https://quark.releases.autobutler.org/nixos/cache";
+  otaCfg.services.quark-appliance.ota.cacheUrl == "https://quark.releases.autobutler.org/nixos/cache";
 assert otaCfg.services.quark-appliance.ota.schedule == null;
 assert otaCfg.systemd.services ? quark-ota-update;
 assert !(otaCfg.systemd.timers ? quark-ota-update);
