@@ -82,6 +82,7 @@ void main() {
           loadSettings: (_) async => settings,
           saveSettings: (_, saved) async => settings = saved,
           account: () => (key: 'quark-ada', home: '/users/ada'),
+          isAdmin: () => true,
           isSupported: () => true,
           background: background,
         );
@@ -302,6 +303,7 @@ void main() {
       loadSettings: (_) async => settings,
       saveSettings: (_, saved) async => settings = saved,
       account: () => (key: 'quark-ada', home: '/users/ada'),
+      isAdmin: () => true,
       isSupported: () => true,
       background: background,
     );

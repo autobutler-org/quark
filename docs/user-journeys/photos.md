@@ -970,7 +970,7 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
   "3 couldn't be backed up" when some failed.
 - Every photo and video the phone lets Quark read is copied, screenshots included, to
   `Phone backup/<phone name>/<year>/<month>/<original file name>` in the account's home on the chosen storage
-  device. The files are the originals: HEIC stays HEIC, nothing is re-encoded, and the dates and GPS in the EXIF
+  device, which is always built-in storage for an account that is not an admin (JN-ST-040). The files are the originals: HEIC stays HEIC, nothing is re-encoded, and the dates and GPS in the EXIF
   are intact.
 - A Live Photo arrives as its still and its video under the same base name. When either name is taken, both take
   the same number: `IMG_0001_(1).HEIC` and `IMG_0001_(1).MOV`.

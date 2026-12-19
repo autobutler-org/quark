@@ -888,6 +888,9 @@ installed service (`sudo quark install`), or in a container with a restart polic
 - The storage device is chosen the way an upload's is (JN-PH-006): the only enabled device, else the default
   storage device (JN-SD-011), else the **Upload to device** sheet. Dismissing that sheet leaves backup off. Step 3
   opens the sheet whatever the default is.
+- For an account that is not an admin, the storage device is always built-in storage, which holds its home, the
+  only place it may write (#5140). No sheet opens at step 2 or step 3, and step 3 moves a backup that was set to a
+  drive back to built-in storage.
 - **Phone name** starts as the phone's model and names the folder under `Phone backup`. A name loses `/` and `\`,
   and an empty one is put back as it was.
 - **Wi-Fi only** is on by default. Turning it off starts a run if one was waiting for Wi-Fi.

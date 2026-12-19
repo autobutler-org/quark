@@ -122,6 +122,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         saveSettings =
         PhoneBackupPrefs.saveSettings,
     PhoneBackupAccount? Function() account = signedInAccount,
+    bool Function()? isAdmin,
     bool Function() isSupported = runsOnPhone,
     DateTime Function() now = DateTime.now,
     int chunkSizeBytes = UploadConfig.chunkSizeBytes,
@@ -146,6 +147,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _loadSettings = loadSettings,
        _saveSettings = saveSettings,
        _account = account,
+       _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
        _isSupported = isSupported,
        _now = now,
        _chunkSizeBytes = chunkSizeBytes,
@@ -206,6 +208,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final Future<void> Function(String accountKey, PhoneBackupSettings settings)
   _saveSettings;
   final PhoneBackupAccount? Function() _account;
+
+  /// Whether the signed-in account is an admin, which decides which storage
+  /// devices a backup may go to (#5140).
+  final bool Function() _isAdmin;
   final bool Function() _isSupported;
   final DateTime Function() _now;
   final int _chunkSizeBytes;
@@ -724,7 +730,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Turns backup on or off. Turning it on asks the phone for full access
   /// to the photo library, asks [pick] for a storage device when none is
   /// chosen and there is no default, names the phone after its model, and
-  /// starts a run.
+  /// starts a run. An account that is not an admin is never asked: its
+  /// backup goes to its home, which is on built-in storage alone (#5140).
   ///
   /// Backup stays off when the phone refuses access or the user dismisses
   /// the device picker. Throws when the storage devices cannot be listed.
@@ -740,7 +747,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     if (_photoAccess == PhoneBackupAccess.denied) _listed = null;
     _notify();
     if (_photoAccess == PhoneBackupAccess.denied) return;
-    final serial = _settings.serial ?? await _resolveSerial(pick: pick);
+    final serial = !_isAdmin()
+        ? ''
+        : _settings.serial ?? await _resolveSerial(pick: pick);
     if (serial == null) return;
     final phoneName = _settings.phoneName.isEmpty
         ? cleanPhoneName(await _deviceModel())
@@ -781,9 +790,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Asks [pick] which storage device the backup goes to. Throws when the
-  /// storage devices cannot be listed.
+  /// storage devices cannot be listed. An account that is not an admin may
+  /// write only on built-in storage, so it is not asked, and a drive chosen
+  /// before #5140 goes back to built-in storage.
   Future<void> chooseDevice({required PhoneBackupDevicePicker pick}) async {
-    final serial = await _resolveSerial(pick: pick, chooseDevice: true);
+    final serial = !_isAdmin()
+        ? ''
+        : await _resolveSerial(pick: pick, chooseDevice: true);
     if (serial == null || serial == _settings.serial) return;
     await _save(_settings.copyWith(serial: serial));
     await _refreshDeviceName();
