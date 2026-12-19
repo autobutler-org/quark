@@ -16,7 +16,7 @@ on:
         type: string
         default: rpi4b
       dry_run:
-        description: "Build and sign with ephemeral keys without uploading to Azure Blob Storage"
+        description: "Build and sign with ephemeral keys without uploading to Azure Blob Storage or DigitalOcean Spaces"
         required: false
         type: boolean
         default: false
@@ -39,6 +39,10 @@ on:
       NIX_OTA_MANIFEST_SIGNING_KEY:
         required: false
       AZURE_STORAGE_SAS_TOKEN:
+        required: false
+      SPACES_ACCESS_KEY_ID:
+        required: false
+      SPACES_SECRET_ACCESS_KEY:
         required: false
 
 concurrency:
@@ -205,3 +209,45 @@ jobs:
             --tier Hot \
             --sas-token "${AZURE_STORAGE_SAS_TOKEN}" \
             --overwrite
+
+      - name: Upload signed cache and manifest to DigitalOcean Spaces
+        if: inputs.dry_run != true
+        env:
+          BOARD: ${{ steps.meta.outputs.board }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: nyc3
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          set -euo pipefail
+
+          if [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then
+            echo "SPACES_ACCESS_KEY_ID and SPACES_SECRET_ACCESS_KEY are required for non-dry-run publishing." >&2
+            exit 1
+          fi
+
+          if command -v aws >/dev/null 2>&1; then
+            AWS_CLI=(aws)
+          else
+            AWS_CLI=(nix run nixpkgs#awscli2 --)
+          fi
+
+          STAGE_DIR="${RUNNER_TEMP}/ota-stage"
+
+          # Upload store paths and narinfos before updating latest.json so devices never observe a dangling manifest.
+          # Do NOT pass --delete: nixos/cache/ accumulates store paths across boards and releases.
+          "${AWS_CLI[@]}" s3 sync \
+            "${STAGE_DIR}/cache" \
+            "s3://autobutler-quark-releases/nixos/cache/" \
+            --endpoint-url "https://nyc3.digitaloceanspaces.com"
+
+          "${AWS_CLI[@]}" s3 cp \
+            "${STAGE_DIR}/boards/${BOARD}/latest.json.sig" \
+            "s3://autobutler-quark-releases/nixos/boards/${BOARD}/latest.json.sig" \
+            --endpoint-url "https://nyc3.digitaloceanspaces.com"
+
+          "${AWS_CLI[@]}" s3 cp \
+            "${STAGE_DIR}/boards/${BOARD}/latest.json" \
+            "s3://autobutler-quark-releases/nixos/boards/${BOARD}/latest.json" \
+            --endpoint-url "https://nyc3.digitaloceanspaces.com"

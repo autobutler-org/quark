@@ -70,3 +70,7 @@ release:
 blobs:
   - provider: azblob
     bucket: releases?storage_account=quarkrelease
+  - provider: s3
+    bucket: autobutler-quark-releases
+    region: nyc3
+    endpoint: https://nyc3.digitaloceanspaces.com
