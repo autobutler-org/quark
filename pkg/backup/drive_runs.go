@@ -22,9 +22,11 @@ var (
 	// ErrBackupRoleRequired reports a drive without the snapshot-backup
 	// role: only the drives snapshots are written to hold runs.
 	ErrBackupRoleRequired error = serverutil.NewHttpError(http.StatusBadRequest, "backups are kept only on a drive with the snapshot-backup role")
-	// ErrDriveBusy reports a run that cannot be deleted yet: a backup onto
-	// its drive is running, or a restore is reading it.
-	ErrDriveBusy error = serverutil.NewHttpError(http.StatusConflict, "the drive is busy; delete the backup once it finishes")
+	// ErrDriveBusy reports a backup drive that cannot be used yet: a run
+	// cannot be deleted while a backup onto its drive is running or a restore
+	// is reading it, and a restore cannot read the drive while a backup or
+	// check holds it.
+	ErrDriveBusy error = serverutil.NewHttpError(http.StatusConflict, "the drive is busy; try again once the backup or restore finishes")
 )
 
 // ListDriveRunsParams names the backup drive whose runs to list.
@@ -143,11 +145,16 @@ func removeRun(ctx context.Context, fsys vfs.VFS, bus *eventbus.Bus, serial stri
 	if err := currentResticRunner().Forget(ctx, fsys, run.SnapshotID, true); err != nil {
 		return fmt.Errorf("delete backup %s: %w", run.Folder, err)
 	}
+	publishDeleted(bus, serial, run)
+	return nil
+}
+
+// publishDeleted tells open clients a run is gone. A nil bus publishes nothing.
+func publishDeleted(bus *eventbus.Bus, serial string, run Run) {
 	if bus != nil {
 		bus.Publish(eventbus.Event{
 			Kind: eventbus.EventBackupDeleted,
 			Data: eventbus.BackupDeleted{DeviceSerial: serial, Run: run.Folder},
 		})
 	}
-	return nil
 }

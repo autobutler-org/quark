@@ -40,6 +40,19 @@ const (
 	resticTagMeta    = "meta:"
 )
 
+// ErrNotEnoughSpace ends the message of a backup that did not fit on its
+// drive: "not enough space on <drive> for this backup: delete old backups or
+// use a bigger drive", which the app shows as it is.
+var ErrNotEnoughSpace = errors.New("delete old backups or use a bigger drive")
+
+// resticMaxUnused is how much unused data a prune leaves in the repository
+// rather than repacking it. A pack nothing uses any more is deleted whatever
+// the limit; repacking a partly used one means reading and rewriting its live
+// blobs over USB, and needs free space for the new pack before the old one
+// goes, which a nearly full drive lacks. Twice restic's 5% default makes
+// those rewrites rarer while bounding the waste to a tenth of the repository.
+const resticMaxUnused = "10%"
+
 // ErrResticNotFound reports that the restic binary is not installed on PATH.
 var ErrResticNotFound = errors.New("restic binary not found on PATH; install restic to run snapshot backups")
 
@@ -99,8 +112,15 @@ type ResticRunner interface {
 	Snapshots(ctx context.Context, target vfs.VFS) ([]Run, error)
 	Check(ctx context.Context, target vfs.VFS, req ResticCheckRequest) (*VerifyResult, error)
 	Forget(ctx context.Context, target vfs.VFS, snapshotID string, prune bool) error
+	// ForgetExpired removes the snapshots the retention policy no longer
+	// keeps, prunes the data only they used, and returns the runs removed.
+	// newID is the snapshot the backup just made.
+	ForgetExpired(ctx context.Context, target vfs.VFS, newID string) ([]Run, error)
 	RestoreFiles(ctx context.Context, target vfs.VFS, req ResticRestoreFilesRequest) (RestoreFilesResult, error)
 	RestoreDB(ctx context.Context, target vfs.VFS, run Run, destDir string) (dbFile string, err error)
+	// dataDir is where a backup stages its database dump
+	// ([dbDumpStagingDir]).
+	dataDir() string
 }
 
 var (
@@ -194,7 +214,8 @@ type ExecResticRunner struct {
 	Binary string
 	// PasswordFile overrides the managed password file path when non-empty.
 	PasswordFile string
-	// DataDir overrides storageutil.GetDataDir() for the managed password file.
+	// DataDir overrides storageutil.GetDataDir() for the managed password file
+	// and the database dump staging folder.
 	DataDir string
 
 	// Injectable hooks for unit tests of ExecResticRunner.
@@ -226,6 +247,15 @@ func (r *ExecResticRunner) findBinary() (string, error) {
 	return bin, nil
 }
 
+// dataDir is the Quark's own data directory: DataDir, or
+// storageutil.GetDataDir().
+func (r *ExecResticRunner) dataDir() string {
+	if r.DataDir != "" {
+		return r.DataDir
+	}
+	return storageutil.GetDataDir()
+}
+
 // EnsurePasswordFile resolves the restic repository password file:
 // PasswordFile field -> QUARK_RESTIC_PASSWORD_FILE env -> <DataDir>/restic.key
 // (created atomically with 0600 permissions if absent).
@@ -236,10 +266,7 @@ func (r *ExecResticRunner) EnsurePasswordFile() (string, error) {
 	if fromEnv := strings.TrimSpace(os.Getenv(resticPasswordFileEnv)); fromEnv != "" {
 		return fromEnv, nil
 	}
-	dataDir := r.DataDir
-	if dataDir == "" {
-		dataDir = storageutil.GetDataDir()
-	}
+	dataDir := r.dataDir()
 	keyPath := filepath.Join(dataDir, "restic.key")
 	if _, err := os.Stat(keyPath); err == nil {
 		return keyPath, nil
@@ -467,8 +494,27 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 		}
 	}
 
+	// A restic killed mid-run leaves its lock behind, and a stale exclusive
+	// one from a prune would refuse every backup after it. unlock removes the
+	// locks restic calls stale: from a process on this host name that is
+	// gone, or not refreshed for 30 minutes, which after a large clock jump
+	// can be a live one. This runs under the drive's lock, which this Quark's
+	// backups and their prune, scheduled checks, and vault, chat and library
+	// restores all hold, so none of theirs can be live. A file restore job
+	// does not hold it, and while one is pending or running the prune after
+	// this backup does not run; if its lock is removed, an admin delete of
+	// another run is what could still prune under it. An admin verify or
+	// delete running at that moment, and another Quark using the same
+	// repository, are not covered. A failure here shows in the backup's.
+	_, _ = r.execRestic(ctx, repoPath, []string{"unlock"}, nil)
 	if out, err := r.execRestic(ctx, repoPath, args, onLine); err != nil {
-		return ResticBackupResult{}, formatResticError("backup", out, err)
+		err = formatResticError("backup", out, err)
+		// restic 0.20.0 writing to a full volume exits 1 with the errno text
+		// and the path of the pack it was writing.
+		if msg := string(out); strings.Contains(msg, "no space left on device") && strings.Contains(msg, repoPath) {
+			return ResticBackupResult{}, fmt.Errorf("%w: %w", ErrNotEnoughSpace, err)
+		}
+		return ResticBackupResult{}, err
 	}
 
 	completedAt := time.Now()
@@ -552,13 +598,17 @@ func (r *ExecResticRunner) Snapshots(ctx context.Context, target vfs.VFS) ([]Run
 			run.DBFile = meta.DBFile
 			run.DBHostDir = meta.DBHostDir
 			drives := make([]ManifestDrive, 0, len(meta.Drives))
+			run.serials = make([]string, 0, len(meta.Drives))
 			for _, d := range meta.Drives {
+				run.serials = append(run.serials, d.Serial)
 				if d.Folder != path.Base(d.Folder) || strings.HasPrefix(d.Folder, ".") {
 					continue
 				}
 				drives = append(drives, ManifestDrive(d))
 			}
 			run.Drives = drives
+		} else {
+			run.undecoded = true
 		}
 		runs = append(runs, run)
 	}
@@ -607,6 +657,43 @@ func (r *ExecResticRunner) Forget(ctx context.Context, target vfs.VFS, snapshotI
 		return formatResticError("forget", out, err)
 	}
 	return nil
+}
+
+// ForgetExpired removes the snapshots [expiredRuns] no longer keeps, newID
+// being the one the backup just made, in one forget that prunes the data only
+// they used, and returns the runs removed. When the clock looks wrong it
+// removes nothing and returns [errRetentionSkipped].
+func (r *ExecResticRunner) ForgetExpired(ctx context.Context, target vfs.VFS, newID string) ([]Run, error) {
+	repoPath, err := r.repoHostPath(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	runs, err := r.Snapshots(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	removed, err := expiredRuns(runs, newID, time.Now())
+	if err != nil || len(removed) == 0 {
+		return nil, err
+	}
+	args := []string{"forget", "--prune", "--max-unused", resticMaxUnused}
+	for _, run := range removed {
+		args = append(args, run.SnapshotID)
+	}
+	out, err := r.execRestic(ctx, repoPath, args, nil)
+	if err == nil {
+		return removed, nil
+	}
+	// forget removes the snapshots before it prunes, so ask which are gone.
+	err = formatResticError("forget", out, err)
+	left, listErr := r.Snapshots(ctx, target)
+	if listErr != nil {
+		return nil, errors.Join(err, listErr)
+	}
+	removed = slices.DeleteFunc(removed, func(run Run) bool {
+		return slices.ContainsFunc(left, func(l Run) bool { return l.SnapshotID == run.SnapshotID })
+	})
+	return removed, err
 }
 
 // RestoreFiles extracts each requested drive folder from the restic snapshot

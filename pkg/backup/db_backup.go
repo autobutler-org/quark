@@ -240,7 +240,15 @@ func extractBoundDBFromDrive(params RestoreVaultParams, errRole error) (Run, str
 	}
 	cleanup := func() { _ = os.RemoveAll(tmpDir) }
 
+	// Under the drive's lock, as a backup and its prune are, so the two never
+	// meet in the repository.
+	unlock, ok := tryLockDrive(params.DeviceSerial)
+	if !ok {
+		cleanup()
+		return Run{}, "", nil, fmt.Errorf("%w: a backup or check is using it", ErrDriveBusy)
+	}
 	dbFile, err := currentResticRunner().RestoreDB(params.Ctx, drive, run, tmpDir)
+	unlock()
 	if err != nil {
 		cleanup()
 		return Run{}, "", nil, err
@@ -352,25 +360,47 @@ func readBinding(filePath string) ([]byte, error) {
 	return sum, nil
 }
 
-// stageDatabaseDump creates a temp directory, writes the canonical database
-// dump (and its binding MAC when queries is non-nil), and returns the dir,
-// filename, and cleanup function.
-func stageDatabaseDump(ctx context.Context, liveDB *sql.DB, queries db.Querier) (dir, filename string, cleanup func(), err error) {
+// dbDumpStagingDir is the folder in the Quark's data directory dataDir
+// where a backup onto serial stages its database dump. It is the same for
+// every backup onto that drive, so restic sees the same paths each time and
+// finds the previous snapshot to compare files against (#5152). Being in the
+// data directory, no other user can make it first and no other Quark with a
+// data directory of its own shares it. Only the backup holding the drive's
+// lock uses it.
+func dbDumpStagingDir(dataDir, serial string) string {
+	name := "quark-db-dump"
+	if serial != "" {
+		name += "-" + sanitizeName(serial)
+	}
+	return filepath.Join(dataDir, name)
+}
+
+// stageDatabaseDump writes the canonical database dump (and its binding MAC
+// when queries is non-nil) into dir, which must not be in use, and returns
+// the filename and a cleanup that removes dir. What a crashed backup left in
+// dir is removed first. dir is created afresh with os.Mkdir, so a folder
+// someone else made there fails the backup rather than receiving the dump.
+func stageDatabaseDump(ctx context.Context, liveDB *sql.DB, queries db.Querier, dir string) (filename string, cleanup func(), err error) {
 	var key []byte
 	if queries != nil {
 		if key, err = bindingKey(ctx, queries); err != nil {
-			return "", "", nil, err
+			return "", nil, err
 		}
 	}
-	tmpDir, err := os.MkdirTemp("", "quark-db-dump-")
-	if err != nil {
-		return "", "", nil, err
+	if err := os.RemoveAll(dir); err != nil {
+		return "", nil, fmt.Errorf("clear the database dump folder: %w", err)
 	}
-	cleanup = func() { _ = os.RemoveAll(tmpDir) }
-	filename, err = exportDatabaseDump(ctx, liveDB, tmpDir, key)
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return "", nil, fmt.Errorf("create the data directory: %w", err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return "", nil, fmt.Errorf("create the database dump folder: %w", err)
+	}
+	cleanup = func() { _ = os.RemoveAll(dir) }
+	filename, err = exportDatabaseDump(ctx, liveDB, dir, key)
 	if err != nil {
 		cleanup()
-		return "", "", nil, err
+		return "", nil, err
 	}
-	return tmpDir, filename, cleanup, nil
+	return filename, cleanup, nil
 }
