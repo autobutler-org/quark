@@ -360,7 +360,7 @@ func TestSyncNotifications_BatchingFirstSyncCoalescingAndPrivacy(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	resOPML, err := engine.SyncFeed(ctx, bob, opmlFeedID)
+	resOPML, err := engine.SyncFeed(ctx, bob, opmlFeedID, false)
 	if err != nil || !resOPML.FirstSync || resOPML.NewEntries != 3 {
 		t.Fatalf("OPML first sync = %+v, %v", resOPML, err)
 	}
@@ -420,7 +420,7 @@ func TestSyncNotifications_DedupeAnomalySuppressesAndClears(t *testing.T) {
 	})
 
 	// 1. First sync stores 5 entries, FirstSync=true, no anomaly, no notification.
-	res1, err := engine.SyncFeed(ctx, bob, feed.ID)
+	res1, err := engine.SyncFeed(ctx, bob, feed.ID, false)
 	if err != nil || !res1.FirstSync || res1.DedupeAnomaly || res1.NewEntries != 5 {
 		t.Fatalf("first sync = %+v, %v", res1, err)
 	}
@@ -432,7 +432,7 @@ func TestSyncNotifications_DedupeAnomalySuppressesAndClears(t *testing.T) {
 	doc = buildRSSDocument("Anomaly Feed", 12, "regen")
 	mu.Unlock()
 
-	res2, err := engine.SyncFeed(ctx, bob, feed.ID)
+	res2, err := engine.SyncFeed(ctx, bob, feed.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +462,7 @@ func TestSyncNotifications_DedupeAnomalySuppressesAndClears(t *testing.T) {
 	mu.Lock()
 	doc = "304"
 	mu.Unlock()
-	res3, err := engine.SyncFeed(ctx, bob, feed.ID)
+	res3, err := engine.SyncFeed(ctx, bob, feed.ID, false)
 	if err != nil || !res3.NotModified || res3.DedupeAnomaly {
 		t.Fatalf("304 sync = %+v, %v", res3, err)
 	}
@@ -477,7 +477,7 @@ func TestSyncNotifications_DedupeAnomalySuppressesAndClears(t *testing.T) {
 	doc = buildRSSDocument("Anomaly Feed", 12, "regen")
 	doc = strings.Replace(doc, "</channel>", `<item><guid>normal-13</guid><title>Normal 13</title><link>https://feeds.example/13</link><description>Body</description></item></channel>`, 1)
 	mu.Unlock()
-	res4, err := engine.SyncFeed(ctx, bob, feed.ID)
+	res4, err := engine.SyncFeed(ctx, bob, feed.ID, false)
 	if err != nil || res4.DedupeAnomaly || res4.NewEntries != 1 {
 		t.Fatalf("normal sync = %+v, %v", res4, err)
 	}
@@ -495,7 +495,7 @@ func TestSyncNotifications_DedupeAnomalySuppressesAndClears(t *testing.T) {
 	}
 	doc = strings.Replace(doc, "</channel>", extraItems.String()+"</channel>", 1)
 	mu.Unlock()
-	res5, err := engine.SyncFeed(ctx, bob, feed.ID)
+	res5, err := engine.SyncFeed(ctx, bob, feed.ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}

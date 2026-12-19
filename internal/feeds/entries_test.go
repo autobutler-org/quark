@@ -37,11 +37,12 @@ func newEntryHarness(t *testing.T) entryHarness {
 		"bob":   newAccount(t, database, "bob"),
 		"carol": newAccount(t, database, "carol"),
 	}
+	promote(t, database, users["admin"])
 	bus, events := testkit.NewEventBus(t)
 	engine := testkit.NewTestEngine(
 		testkit.WithPrincipalFunc(func(c *gin.Context) accessutil.Principal {
 			as := c.Query("as")
-			return accessutil.Principal{UserID: users[as], IsAdmin: as == "admin"}
+			return accessutil.Principal{UserID: users[as], IsAdmin: strings.HasPrefix(as, "admin")}
 		}),
 		testkit.WithRouter(NewRouter(Deps{
 			Database: database,
@@ -603,7 +604,7 @@ func TestFeeds_RetentionAgreementWithStateAPI(t *testing.T) {
 			Fetcher:           httpFetcherForServer(t, "feeds.example", srv, func() time.Time { return now }),
 			Now:               func() time.Time { return now },
 		})
-		if _, err := engine.SyncFeed(ctx, bob, feed.ID); err != nil {
+		if _, err := engine.SyncFeed(ctx, bob, feed.ID, false); err != nil {
 			t.Fatalf("SyncFeed: %v", err)
 		}
 	}

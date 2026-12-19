@@ -562,9 +562,10 @@ type FilterEventResult struct {
 //     messages changed (#3562). The list is private, admins too.
 //   - vault_changed passes only to the account whose vault changed, so its
 //     other sessions refetch. The vault is private to its owner, admins too.
-//   - feed_changed passes only to the account whose subscription changed.
-//     A feed URL can carry a private token, and the event never carries it.
-//     Admins get no pass here either.
+//   - feed_changed passes only to the account whose subscription changed,
+//     or to the accounts in its audience for a feed published to groups
+//     (#5175). A feed URL can carry a private token, and the event never
+//     carries it. Admins get no pass here either.
 //   - feed_state_changed passes only to the account whose entry states changed
 //     (#3719), so its other devices stay in sync. Admins get no pass either.
 //   - photo_tags_changed passes only to the account whose tags changed (#4550).
@@ -647,7 +648,7 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	}
 	if evt.Kind == eventbus.EventFeedChanged {
 		changed, ok := evt.Data.(eventbus.FeedChanged)
-		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
+		return FilterEventResult{Event: evt, Deliver: ok && feedReaches(changed.UserID, changed.Audience, access.principal.UserID)}
 	}
 	if evt.Kind == eventbus.EventFeedStateChanged {
 		changed, ok := evt.Data.(eventbus.FeedStateChanged)
@@ -661,7 +662,7 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		var mine []eventbus.FeedSyncResult
 		var notModified, newEntries, failures int
 		for _, f := range synced.Feeds {
-			if f.UserID == 0 || f.UserID != access.principal.UserID {
+			if !feedReaches(f.UserID, f.Audience, access.principal.UserID) {
 				continue
 			}
 			mine = append(mine, f)
@@ -1441,4 +1442,16 @@ func (c *Cache) Invalidate() {
 // Refills is how many times the cache has gone to the database.
 func (c *Cache) Refills() uint64 {
 	return c.refills.Load()
+}
+
+// feedReaches reports whether a feed event for owner, or for audience when it
+// is set, reaches userID. System sessions (userID 0) get none.
+func feedReaches(owner int64, audience []int64, userID int64) bool {
+	if userID == 0 {
+		return false
+	}
+	if audience != nil {
+		return slices.Contains(audience, userID)
+	}
+	return owner == userID
 }

@@ -75,14 +75,16 @@ const (
 	EventVaultChanged EventKind = "vault_changed"
 
 	// EventFeedChanged fires when an account subscribes to a feed, renames it,
-	// files it in a folder, or unsubscribes (#3714). Data is a FeedChanged;
-	// Path is empty. It reaches only that account's sessions. A feed URL can
-	// carry a private token, and the event never carries the URL.
+	// files it in a folder, hides or shows a published feed, or unsubscribes
+	// (#3714). Data is a FeedChanged; Path is empty. It reaches only that
+	// account's sessions, or, for a feed published to groups, its Audience:
+	// the publisher, admins and the members of its groups (#5175). A feed URL
+	// can carry a private token, and the event never carries the URL.
 	EventFeedChanged EventKind = "feed_changed"
 	// EventFeedSynced fires when a feed sync run finishes (#3715). Data is a
 	// FeedSynced carrying only IDs, booleans, and counts — never feed URLs,
 	// tokens, or article titles. Access filtering slices it to each
-	// account's own feeds.
+	// account's own feeds and the published feeds whose Audience it is in.
 	EventFeedSynced EventKind = "feed_synced"
 	// EventFeedStateChanged fires when an account marks feed entries read/unread,
 	// toggles entry stars, reconciles offline state, or marks entries read in
@@ -537,12 +539,18 @@ type PhotoRef struct {
 }
 
 // FeedChanged is the data of a feed_changed event. Like a vault event it
-// reaches only the sessions of the account whose subscription changed.
+// reaches only the sessions of the account whose subscription changed, or of
+// the accounts in Audience.
 type FeedChanged struct {
-	// FeedID is the subscription created, updated or deleted.
+	// FeedID is the subscription created, updated or deleted, or 0 when
+	// several may have changed.
 	FeedID int64 `json:"feedId"`
 	// UserID is the account whose subscription changed. It is never sent.
 	UserID int64 `json:"-"`
+	// Audience, when set, is every account the change reaches instead of
+	// UserID: everyone who saw a published feed before or after it (#5175).
+	// It is never sent.
+	Audience []int64 `json:"-"`
 }
 
 // FeedSyncResult is the per-feed outcome inside a feed_synced event (#3715).
@@ -557,6 +565,9 @@ type FeedSyncResult struct {
 	Failed        bool  `json:"failed"`
 	Failing       bool  `json:"failing"`
 	DedupeAnomaly bool  `json:"dedupeAnomaly"`
+	// Audience, when set, is every account the result reaches instead of
+	// UserID: everyone who sees a published feed (#5175). It is never sent.
+	Audience []int64 `json:"-"`
 }
 
 // FeedSynced is the data of a feed_synced event (#3715). It carries per-run

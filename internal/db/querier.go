@@ -19,6 +19,10 @@ type Querier interface {
 	// user_ids is a JSON array of account ids.
 	AddCalendarEventPeople(ctx context.Context, arg AddCalendarEventPeopleParams) error
 	AddFavorite(ctx context.Context, arg AddFavoriteParams) error
+	// AddFeedGroups publishes a feed to the groups in group_ids, a JSON array of
+	// ids. An id naming no group adds nothing, so the caller compares the count
+	// with the ids it asked for. A group the feed already has adds nothing too.
+	AddFeedGroups(ctx context.Context, arg AddFeedGroupsParams) (int64, error)
 	// AddGroupMember puts an account in a group. Adding a member again changes
 	// nothing and reports no rows.
 	AddGroupMember(ctx context.Context, arg AddGroupMemberParams) (int64, error)
@@ -81,6 +85,9 @@ type Querier interface {
 	// from, has changed.
 	ClearChatChannelPseudonymKeysForUser(ctx context.Context, userID int64) error
 	ClearDefaultStorageRole(ctx context.Context) error
+	// ClearFeedGroups unpublishes a feed: with no groups it is its user_id's
+	// personal feed again.
+	ClearFeedGroups(ctx context.Context, feedID int64) error
 	// CloseChatPoll closes a poll by hand, once: a poll already closed keeps its
 	// first closed_at and the count is 0.
 	CloseChatPoll(ctx context.Context, messageID int64) (int64, error)
@@ -168,16 +175,16 @@ type Querier interface {
 	// CountPlaybackBookmarks is how many bookmarks an account has in one file,
 	// which is capped.
 	CountPlaybackBookmarks(ctx context.Context, arg CountPlaybackBookmarksParams) (int64, error)
-	// CountUnreadByFeedForUser returns each subscribed feed's unread entry count
-	// for an account.
+	// CountUnreadByFeedForUser returns the unread entry count of each feed an
+	// account sees and has not hidden (feed_viewers).
 	CountUnreadByFeedForUser(ctx context.Context, userID int64) ([]CountUnreadByFeedForUserRow, error)
-	// CountUnreadForFeed returns the unread entry count for one subscription owned
-	// by user_id.
+	// CountUnreadForFeed returns the unread entry count for one feed user_id sees.
+	// A hidden published feed counts nothing.
 	CountUnreadForFeed(ctx context.Context, arg CountUnreadForFeedParams) (int64, error)
 	// CountUserChatReactions is how many reactions one account has on a message.
 	CountUserChatReactions(ctx context.Context, arg CountUserChatReactionsParams) (int64, error)
-	// CountUserFeedsByNotifyMode counts subscriptions owned by user_id using
-	// notify_mode.
+	// CountUserFeedsByNotifyMode counts personal subscriptions owned by user_id
+	// using notify_mode. A published feed notifies nobody.
 	CountUserFeedsByNotifyMode(ctx context.Context, arg CountUserFeedsByNotifyModeParams) (int64, error)
 	CountUsers(ctx context.Context) (int64, error)
 	CreateAlbum(ctx context.Context, arg CreateAlbumParams) (PhotoAlbum, error)
@@ -231,16 +238,18 @@ type Querier interface {
 	// photo_albums.user_id is nullable only because SQLite cannot add a NOT NULL
 	// foreign key column (014); the CAST keeps the parameter a plain id.
 	CreateFavoritesAlbum(ctx context.Context, userID int64) (PhotoAlbum, error)
-	// CreateFeed stores a subscription. A second row with the same url for the
-	// same account is a unique violation. url is stored whole, token included.
+	// CreateFeed stores a feed for user_id: their subscription, or, once
+	// AddFeedGroups gives it groups, a feed they publish. A second row with the
+	// same url for the same account is a unique violation. url is stored whole,
+	// token included.
 	CreateFeed(ctx context.Context, arg CreateFeedParams) (Feed, error)
 	// CreateFeedNotificationBatch records an active batched notification for
 	// newly synced feed entries (#3717).
 	CreateFeedNotificationBatch(ctx context.Context, arg CreateFeedNotificationBatchParams) (FeedNotificationBatch, error)
-	// CreateFeedScheduled stores an imported subscription with an explicit initial
-	// next_fetch_at schedule while leaving last_fetched_at NULL so its first poll
-	// is treated as FirstSync (#3718). A duplicate (user_id, url) is a unique
-	// violation.
+	// CreateFeedScheduled stores an imported personal subscription with an
+	// explicit initial next_fetch_at schedule while leaving last_fetched_at NULL
+	// so its first poll is treated as FirstSync (#3718). A duplicate
+	// (user_id, url) is a unique violation.
 	CreateFeedScheduled(ctx context.Context, arg CreateFeedScheduledParams) (Feed, error)
 	CreateFollowedCalendar(ctx context.Context, arg CreateFollowedCalendarParams) (Calendar, error)
 	CreateGroup(ctx context.Context, name string) (Group, error)
@@ -344,8 +353,9 @@ type Querier interface {
 	// DeleteFavoritesUnder drops the favorite for a deleted path, and every
 	// favorite under it when the path is a folder, for every account.
 	DeleteFavoritesUnder(ctx context.Context, arg DeleteFavoritesUnderParams) error
-	// DeleteFeed removes one of an account's subscriptions and, by the foreign
-	// key, its entries. Another account's id deletes nothing.
+	// DeleteFeed removes a feed the account sees and, by the foreign keys, its
+	// entries, groups and hides. A feed the account does not see deletes
+	// nothing. Who may remove a published feed is the caller's check.
 	DeleteFeed(ctx context.Context, arg DeleteFeedParams) (int64, error)
 	DeleteFileContent(ctx context.Context, arg DeleteFileContentParams) error
 	DeleteFileContentBySerial(ctx context.Context, serial string) error
@@ -595,18 +605,20 @@ type Querier interface {
 	// atomic consume/revocation.
 	GetDownloadTokenForUpdate(ctx context.Context, tokenHash string) (DownloadToken, error)
 	GetFavoritesAlbum(ctx context.Context, userID int64) (PhotoAlbum, error)
-	// GetFeed returns one of an account's subscriptions. Another account's id
-	// finds nothing.
-	GetFeed(ctx context.Context, arg GetFeedParams) (Feed, error)
-	// GetFeedEntryForUser returns one entry owned by user_id with its per-account
-	// read/starred state.
+	// GetFeed returns one feed an account sees, hidden or not, with whether it is
+	// published and whether the account hid it. Another account's personal id,
+	// or a published feed the account does not see, finds nothing.
+	GetFeed(ctx context.Context, arg GetFeedParams) (GetFeedRow, error)
+	// GetFeedEntryForUser returns one entry of a feed user_id sees with its
+	// per-account read/starred state.
 	GetFeedEntryForUser(ctx context.Context, arg GetFeedEntryForUserParams) (GetFeedEntryForUserRow, error)
-	// GetFeedEntryImageForUser returns one stored proxy image mapping owned by
-	// user_id, joining through feed_entries and feeds so no account (not even an
-	// admin) can fetch another account's entry images.
+	// GetFeedEntryImageForUser returns one stored proxy image mapping of an entry
+	// user_id sees, joining through feed_entries and feeds so no account (not even
+	// an admin) can fetch another account's personal entry images.
 	GetFeedEntryImageForUser(ctx context.Context, arg GetFeedEntryImageForUserParams) (FeedEntryImage, error)
 	// GetFeedEntryState returns the current per-account read/starred state for an
-	// owned entry, returning sql.ErrNoRows when the entry is missing or unowned.
+	// entry of a feed user_id sees, returning sql.ErrNoRows when the entry is
+	// missing or not visible to user_id.
 	GetFeedEntryState(ctx context.Context, arg GetFeedEntryStateParams) (GetFeedEntryStateRow, error)
 	GetFollowedCalendar(ctx context.Context, id int64) (GetFollowedCalendarRow, error)
 	GetGroup(ctx context.Context, id int64) (Group, error)
@@ -704,9 +716,15 @@ type Querier interface {
 	// HasPhotoImports reports whether any photo reached the account by an
 	// automatic import, which is when its To-Do collection is made.
 	HasPhotoImports(ctx context.Context, userID int64) (bool, error)
+	// HasPublishedFeed reports whether any feed is published: promoting or
+	// demoting an account changes its feed list only then.
+	HasPublishedFeed(ctx context.Context) (bool, error)
 	// An instance's heartbeat: every job it is still running, which it compares
 	// with what it has in memory to learn of one canceled or reclaimed elsewhere.
 	HeartbeatJobs(ctx context.Context, owner string) ([]int64, error)
+	// HideFeed hides a published feed for one account. Hiding it twice is not an
+	// error.
+	HideFeed(ctx context.Context, arg HideFeedParams) error
 	// InsertAuthPendingCode records a pending display sign-in or connect code.
 	InsertAuthPendingCode(ctx context.Context, arg InsertAuthPendingCodeParams) error
 	// InsertChatChannelJoin records an account's first key version unless it
@@ -959,18 +977,37 @@ type Querier interface {
 	// ListFavoritesAt lists every account's favorite on one path, for a duplicate
 	// merge to carry each onto the copy that is kept (#4185).
 	ListFavoritesAt(ctx context.Context, arg ListFavoritesAtParams) ([]PhotoFavorite, error)
+	// ListFeedAudience returns every account that sees a feed, the ones that hid
+	// it included, with whether it is published: who a change to it or a sync of
+	// it is sent to.
+	ListFeedAudience(ctx context.Context, feedID int64) ([]ListFeedAudienceRow, error)
 	// ListFeedEntries returns stored entries for a feed newest-first.
 	ListFeedEntries(ctx context.Context, feedID int64) ([]FeedEntry, error)
-	// ListFeedEntriesForUser returns an account's feed entries with per-account
-	// read/starred state, ordered newest-first.
+	// ListFeedEntriesForUser returns the entries of the feeds an account sees and
+	// has not hidden (feed_viewers) with per-account read/starred state, ordered
+	// newest-first.
 	ListFeedEntriesForUser(ctx context.Context, arg ListFeedEntriesForUserParams) ([]ListFeedEntriesForUserRow, error)
 	// ListFeedEntryImages returns proxy image mappings recorded for an entry.
 	ListFeedEntryImages(ctx context.Context, entryID int64) ([]FeedEntryImage, error)
-	// Feed subscriptions (#3714). Every query takes the account's user_id, so no
-	// call can reach another account's rows. url is a credential and is returned
-	// only to that account.
-	// ListFeeds returns an account's subscriptions, filed folders first.
+	// ListFeedGroups returns the groups each published feed reaches, or one
+	// feed's when feed_id is set, the built-in everyone group first. Only admins
+	// are shown them.
+	ListFeedGroups(ctx context.Context, feedID sql.NullInt64) ([]ListFeedGroupsRow, error)
+	// Feed subscriptions (#3714) and feeds published to groups (#5175). Every
+	// query takes the account's user_id, so no call can reach another account's
+	// personal rows. A feed is published while it has a feed_groups row; then it
+	// belongs to nobody's subscriptions. Which feeds an account sees is the
+	// feed_viewers view (migration 105), and every per-account query below joins
+	// it rather than spelling the rule out again. url is a credential and is
+	// returned only to the account that subscribed, or to an admin for a
+	// published feed.
+	// ListFeeds returns an account's personal subscriptions, filed folders first.
+	// Published feeds are not in it, the publisher's included.
 	ListFeeds(ctx context.Context, userID int64) ([]Feed, error)
+	// ListFeedsForUser returns what an account sees in its feed list: its personal
+	// subscriptions and the published feeds it sees, the ones it hid included and
+	// marked hidden, filed folders first.
+	ListFeedsForUser(ctx context.Context, userID int64) ([]ListFeedsForUserRow, error)
 	// ListFinishedBooksInRange returns the books an account finished within
 	// [from_time, to_time_exclusive), most recently finished first.
 	ListFinishedBooksInRange(ctx context.Context, arg ListFinishedBooksInRangeParams) ([]ListFinishedBooksInRangeRow, error)
@@ -978,6 +1015,9 @@ type Querier interface {
 	// newest first.
 	ListFinishedUploadSessionsForUser(ctx context.Context, arg ListFinishedUploadSessionsForUserParams) ([]ListFinishedUploadSessionsForUserRow, error)
 	ListFollowedCalendars(ctx context.Context) ([]ListFollowedCalendarsRow, error)
+	// ListGroupFeedAudience returns every account that sees a feed published to
+	// a group, for an admin about to delete the group to tell them to reload.
+	ListGroupFeedAudience(ctx context.Context, groupID int64) ([]int64, error)
 	// ListGroupMembers lists every membership with the member's username, for
 	// ListGroups to fold into its groups.
 	ListGroupMembers(ctx context.Context) ([]ListGroupMembersRow, error)
@@ -1138,6 +1178,8 @@ type Querier interface {
 	// ListProjectedPhotos returns every photo known to be a panorama or a 360
 	// photo, with its kind, for the listing to badge.
 	ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhotosRow, error)
+	// ListPublishedFeeds returns every published feed, oldest first.
+	ListPublishedFeeds(ctx context.Context) ([]Feed, error)
 	// ListReadingBookTotals returns an account's total seconds per book within an
 	// inclusive YYYY-MM-DD range. Active rows group by (device_serial, rel_path)
 	// and prefer book_library.title when available; deleted rows group by their
@@ -1206,6 +1248,10 @@ type Querier interface {
 	// soon as it tries to write. name is not a key column, so on PostgreSQL the
 	// lock does not hold up an insert that references the channel.
 	LockChatChannel(ctx context.Context, id int64) error
+	// LockFeedPublish serializes publishing url until the transaction ends, so
+	// two admins publishing one address at once cannot both pass
+	// PublishedFeedHasURL. Every publish runs it first.
+	LockFeedPublish(ctx context.Context, url string) error
 	// LockInstall changes nothing: it is a no-op UPDATE run for the row lock it
 	// takes on the install's one row, which every database has from its first
 	// migration, as the first statement of first-boot setup (#3647). Before setup
@@ -1365,6 +1411,9 @@ type Querier interface {
 	// PruneFinishedUploadSessionsForUser keeps at most limit finished sessions
 	// newer than cutoff for one account.
 	PruneFinishedUploadSessionsForUser(ctx context.Context, arg PruneFinishedUploadSessionsForUserParams) error
+	// PublishedFeedHasURL reports whether a published feed other than id already
+	// has url, so an address is published once.
+	PublishedFeedHasURL(ctx context.Context, arg PublishedFeedHasURLParams) (bool, error)
 	// Permanently removes events deleted before cutoff (30 days ago) (#4828).
 	PurgeDeletedCalendarEvents(ctx context.Context, cutoff time.Time) (int64, error)
 	// ReassignOwnerRows gives an heir every path one user owns, before that user
@@ -1373,9 +1422,13 @@ type Querier interface {
 	// is load-bearing: without one, SQLite reads the ON of the upsert as a join
 	// constraint of the SELECT. The CAST gives sqlc a type for the heir's id.
 	ReassignOwnerRows(ctx context.Context, arg ReassignOwnerRowsParams) (int64, error)
+	// ReassignPublishedFeeds hands every published feed one account published to
+	// an heir, before that account is deleted, so the feed outlives it. An heir
+	// who subscribes to the same address is a unique violation.
+	ReassignPublishedFeeds(ctx context.Context, arg ReassignPublishedFeedsParams) (int64, error)
 	// ReconcileFeedEntryState merges an offline entry state update using #3719's
 	// conflict rule (read wins over unread; starred wins over unstarred). Returns
-	// sql.ErrNoRows when the entry does not exist or is not owned by user_id.
+	// sql.ErrNoRows when the entry does not exist or is not visible to user_id.
 	ReconcileFeedEntryState(ctx context.Context, arg ReconcileFeedEntryStateParams) (FeedEntryState, error)
 	// RecordFeedSyncFailure records a sync error, increments failure count, marks
 	// failing once past threshold, and sets the next backoff attempt while keeping
@@ -1571,6 +1624,8 @@ type Querier interface {
 	// SetUserStatus moves an account from one status to another in one
 	// conditional update, so two admins acting at once cannot both succeed.
 	SetUserStatus(ctx context.Context, arg SetUserStatusParams) (int64, error)
+	// ShowFeed shows a hidden published feed to one account again.
+	ShowFeed(ctx context.Context, arg ShowFeedParams) error
 	// SignChatChannelEvent attaches the actor's signature to an event, once.
 	SignChatChannelEvent(ctx context.Context, arg SignChatChannelEventParams) (int64, error)
 	// Marks a household calendar event deleted so it can be undone or restored for
@@ -1609,9 +1664,10 @@ type Querier interface {
 	// UpdateChatChannel sets a channel's name, topic and slow mode, which is the
 	// seconds each member waits between two posts, 0 for off (#4434).
 	UpdateChatChannel(ctx context.Context, arg UpdateChatChannelParams) (ChatChannel, error)
-	// UpdateFeed renames one of an account's subscriptions, moves it to another
-	// folder, or updates its notification mode. Another account's id updates
-	// nothing and returns no row. The feed URL is not changed here.
+	// UpdateFeed renames a feed the account sees, moves it to another folder, or
+	// updates its notification mode. A feed the account does not see updates
+	// nothing and returns no row. Who may change a published feed is the
+	// caller's check. The feed URL is not changed here.
 	UpdateFeed(ctx context.Context, arg UpdateFeedParams) (Feed, error)
 	// UpdateFeedNotificationBatch coalesces new entry/feed counts into an
 	// existing active notification batch (#3717).

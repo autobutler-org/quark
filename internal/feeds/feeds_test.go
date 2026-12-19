@@ -101,7 +101,7 @@ func TestFeeds_SubscribeOrganizeUnsubscribe(t *testing.T) {
 	if !strings.Contains(raw, `"nextFetchAt":null`) || !strings.Contains(raw, `"failing":false`) {
 		t.Fatalf("created json missing sync fields: %s", raw)
 	}
-	if heard := h.heard(); len(heard) != 1 || heard[0] != (eventbus.FeedChanged{FeedID: created.ID, UserID: bob}) {
+	if heard := h.heard(); len(heard) != 1 || heard[0].FeedID != created.ID || heard[0].UserID != bob || heard[0].Audience != nil {
 		t.Fatalf("events = %v", heard)
 	}
 	eventRaw, err := json.Marshal(eventbus.Event{Kind: eventbus.EventFeedChanged, Data: eventbus.FeedChanged{FeedID: created.ID, UserID: bob}})

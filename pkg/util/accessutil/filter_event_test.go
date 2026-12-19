@@ -610,3 +610,56 @@ func TestFilterEventPhotosChanged(t *testing.T) {
 		})
 	}
 }
+
+// TestFilterEvent_PublishedFeeds passes a change to or a sync of a feed
+// published to groups only to the accounts in its audience (#5175): the
+// publisher, admins and the members of its groups. A personal feed's result in
+// the same sync run stays its owner's, admins get no pass, and system
+// sessions get neither.
+func TestFilterEvent_PublishedFeeds(t *testing.T) {
+	f := newFixture(t)
+	carolID := createUser(t, f.database, "carol")
+	daveID := createUser(t, f.database, "dave")
+	member := f.load(t, accessutil.Principal{UserID: carolID})
+	stranger := f.load(t, accessutil.Principal{UserID: daveID})
+	admin := f.load(t, accessutil.Principal{UserID: 99, IsAdmin: true})
+	owner := f.load(t, accessutil.Principal{UserID: f.userID})
+	system := f.load(t, accessutil.System)
+
+	changed := eventbus.Event{Kind: eventbus.EventFeedChanged, Data: eventbus.FeedChanged{FeedID: 4, UserID: f.userID, Audience: []int64{f.userID, carolID}}}
+	for name, want := range map[string]bool{"owner": true, "member": true, "stranger": false, "admin": false, "system": false} {
+		access := map[string]accessutil.Access{"owner": owner, "member": member, "stranger": stranger, "admin": admin, "system": system}[name]
+		if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: access, Event: changed}).Deliver; got != want {
+			t.Errorf("published feed_changed to %s = %v, want %v", name, got, want)
+		}
+	}
+	if body, err := json.Marshal(changed); err != nil || string(body) != `{"kind":"feed_changed","data":{"feedId":4}}` {
+		t.Errorf("feed_changed JSON = %s %v", body, err)
+	}
+
+	synced := eventbus.Event{Kind: eventbus.EventFeedSynced, Data: eventbus.FeedSynced{
+		FeedsPolled: 2, NewEntries: 5,
+		Feeds: []eventbus.FeedSyncResult{
+			{FeedID: 4, UserID: f.userID, NewEntries: 2, Audience: []int64{f.userID, carolID}},
+			{FeedID: 5, UserID: f.userID, NewEntries: 3},
+		},
+	}}
+	got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: member, Event: synced})
+	if !got.Deliver {
+		t.Fatal("published feed_synced did not reach carol")
+	}
+	if data := got.Event.Data.(eventbus.FeedSynced); len(data.Feeds) != 1 || data.Feeds[0].FeedID != 4 || data.NewEntries != 2 || data.FeedsPolled != 1 {
+		t.Errorf("carol got %+v, want only the published feed", data)
+	}
+	if data := accessutil.FilterEvent(accessutil.FilterEventParams{Access: owner, Event: synced}).Event.Data.(eventbus.FeedSynced); len(data.Feeds) != 2 {
+		t.Errorf("owner got %+v, want both feeds", data)
+	}
+	for name, access := range map[string]accessutil.Access{"stranger": stranger, "admin": admin, "system": system} {
+		if accessutil.FilterEvent(accessutil.FilterEventParams{Access: access, Event: synced}).Deliver {
+			t.Errorf("published feed_synced reached %s", name)
+		}
+	}
+	if body, err := json.Marshal(synced); err != nil || strings.Contains(string(body), "audience") {
+		t.Errorf("feed_synced JSON carries its audience: %s %v", body, err)
+	}
+}

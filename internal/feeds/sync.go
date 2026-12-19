@@ -105,14 +105,18 @@ func DefaultSyncConfig(database *db.DatabaseSqlc, bus *eventbus.Bus) SyncConfig 
 // FeedSyncSummary summarizes the outcome of syncing a single subscription.
 // It carries IDs and counts only — never feed URLs, tokens, or titles.
 type FeedSyncSummary struct {
-	FeedID        int64 `json:"feedId"`
-	UserID        int64 `json:"-"`
-	NewEntries    int   `json:"newEntries"`
-	FirstSync     bool  `json:"firstSync"`
-	NotModified   bool  `json:"notModified"`
-	Failed        bool  `json:"failed"`
-	Failing       bool  `json:"failing"`
-	DedupeAnomaly bool  `json:"dedupeAnomaly"`
+	FeedID int64 `json:"feedId"`
+	UserID int64 `json:"-"`
+	// Published and Audience say whether the feed is published to groups
+	// and, when it is, everyone it reaches (#5175).
+	Published     bool    `json:"-"`
+	Audience      []int64 `json:"-"`
+	NewEntries    int     `json:"newEntries"`
+	FirstSync     bool    `json:"firstSync"`
+	NotModified   bool    `json:"notModified"`
+	Failed        bool    `json:"failed"`
+	Failing       bool    `json:"failing"`
+	DedupeAnomaly bool    `json:"dedupeAnomaly"`
 }
 
 type syncOutcome struct {
@@ -261,6 +265,7 @@ func NewSyncEngine(cfg SyncConfig) *SyncEngine {
 }
 
 // SyncDue polls every subscription whose next_fetch_at is unset or due at now.
+// A published feed is one row, so it is fetched once for every account.
 func (e *SyncEngine) SyncDue(ctx context.Context) (SyncSummary, error) {
 	if e == nil || e.queries == nil {
 		return SyncSummary{Feeds: []FeedSyncSummary{}}, ErrStoreFailed
@@ -275,19 +280,23 @@ func (e *SyncEngine) SyncDue(ctx context.Context) (SyncSummary, error) {
 	return e.syncFeeds(ctx, rows)
 }
 
-// SyncFeed polls a single account-owned subscription immediately.
-func (e *SyncEngine) SyncFeed(ctx context.Context, userID, feedID int64) (FeedSyncSummary, error) {
+// SyncFeed polls a single account-owned subscription immediately, or a
+// published feed the account sees when isAdmin (ErrAdminOnly otherwise).
+func (e *SyncEngine) SyncFeed(ctx context.Context, userID, feedID int64, isAdmin bool) (FeedSyncSummary, error) {
 	if userID <= 0 || feedID <= 0 {
 		return FeedSyncSummary{}, ErrNotFound
 	}
 	if e == nil || e.queries == nil {
 		return FeedSyncSummary{}, ErrStoreFailed
 	}
-	row, err := e.queries.GetFeed(ctx, db.GetFeedParams{ID: feedID, UserID: userID})
+	found, err := e.queries.GetFeed(ctx, db.GetFeedParams{ID: feedID, UserID: userID})
 	if err != nil {
 		return FeedSyncSummary{}, notFound(err)
 	}
-	summary, syncErr := e.syncFeeds(ctx, []db.Feed{row})
+	if found.Published && !isAdmin {
+		return FeedSyncSummary{}, ErrAdminOnly
+	}
+	summary, syncErr := e.syncFeeds(ctx, []db.Feed{found.Feed})
 	if len(summary.Feeds) == 0 {
 		if syncErr != nil {
 			return FeedSyncSummary{}, syncErr
@@ -297,8 +306,9 @@ func (e *SyncEngine) SyncFeed(ctx context.Context, userID, feedID int64) (FeedSy
 	return summary.Feeds[0], syncErr
 }
 
-// SyncUserFeeds polls all subscriptions belonging to userID immediately.
-func (e *SyncEngine) SyncUserFeeds(ctx context.Context, userID int64) (SyncSummary, error) {
+// SyncUserFeeds polls all personal subscriptions belonging to userID
+// immediately, and every published feed when isAdmin.
+func (e *SyncEngine) SyncUserFeeds(ctx context.Context, userID int64, isAdmin bool) (SyncSummary, error) {
 	if userID <= 0 {
 		return SyncSummary{Feeds: []FeedSyncSummary{}}, ErrNotFound
 	}
@@ -308,6 +318,13 @@ func (e *SyncEngine) SyncUserFeeds(ctx context.Context, userID int64) (SyncSumma
 	rows, err := e.queries.ListFeeds(ctx, userID)
 	if err != nil {
 		return SyncSummary{Feeds: []FeedSyncSummary{}}, scrubStore(err)
+	}
+	if isAdmin {
+		published, err := e.queries.ListPublishedFeeds(ctx)
+		if err != nil {
+			return SyncSummary{Feeds: []FeedSyncSummary{}}, scrubStore(err)
+		}
+		rows = append(rows, published...)
 	}
 	return e.syncFeeds(ctx, rows)
 }
@@ -409,6 +426,11 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (syncOutcome, boo
 		UserID:    row.UserID,
 		FirstSync: firstSync,
 	}
+	// A feed whose audience cannot be read is treated as personal: its
+	// events reach its row's account alone, never a wider one.
+	if reach, published, err := audience(ctx, e.queries, row.ID); err == nil && published {
+		res.Published, res.Audience = true, reach
+	}
 	outcome := syncOutcome{
 		summary:     res,
 		notifyMode:  notifyMode,
@@ -420,7 +442,7 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (syncOutcome, boo
 		if ctx.Err() != nil {
 			return syncOutcome{}, false
 		}
-		failing := e.recordFailure(ctx, row, err, feedFetchResponse{})
+		failing := e.recordFailure(ctx, row, res.Audience, err, feedFetchResponse{})
 		outcome.summary.Failed = true
 		outcome.summary.Failing = failing
 		return outcome, true
@@ -435,7 +457,7 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (syncOutcome, boo
 		if ctx.Err() != nil {
 			return syncOutcome{}, false
 		}
-		failing := e.recordFailure(ctx, row, err, resp)
+		failing := e.recordFailure(ctx, row, res.Audience, err, resp)
 		outcome.summary.Failed = true
 		outcome.summary.Failing = failing
 		return outcome, true
@@ -469,7 +491,7 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (syncOutcome, boo
 			return outcome, true
 		}
 		if row.Failing || row.LastError != "" || row.ConsecutiveFailures > 0 || row.DedupeAnomaly {
-			PublishChanged(PublishChangedParams{EventBus: e.bus, UserID: row.UserID, FeedID: row.ID})
+			PublishChanged(PublishChangedParams{EventBus: e.bus, UserID: row.UserID, FeedID: row.ID, Audience: res.Audience})
 		}
 		outcome.summary.NotModified = true
 		return outcome, true
@@ -477,7 +499,7 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (syncOutcome, boo
 
 	parsed, err := parseFeedDocument(resp.Body, resp.ContentType)
 	if err != nil {
-		failing := e.recordFailure(ctx, row, err, resp)
+		failing := e.recordFailure(ctx, row, res.Audience, err, resp)
 		outcome.summary.Failed = true
 		outcome.summary.Failing = failing
 		return outcome, true
@@ -599,7 +621,7 @@ func (e *SyncEngine) syncOne(ctx context.Context, row db.Feed) (syncOutcome, boo
 		(row.Icon == "" && metaIcon != "")
 	recovered := row.Failing || row.LastError != "" || row.ConsecutiveFailures > 0
 	if newEntries > 0 || metadataUpdated || recovered || dedupeAnomaly != row.DedupeAnomaly {
-		PublishChanged(PublishChangedParams{EventBus: e.bus, UserID: row.UserID, FeedID: row.ID})
+		PublishChanged(PublishChangedParams{EventBus: e.bus, UserID: row.UserID, FeedID: row.ID, Audience: res.Audience})
 	}
 
 	outcome.summary.NewEntries = newEntries
@@ -675,7 +697,7 @@ func (e *SyncEngine) prepareEntries(entries []parsedEntry, contentBase *url.URL,
 	return out
 }
 
-func (e *SyncEngine) recordFailure(ctx context.Context, row db.Feed, err error, resp feedFetchResponse) bool {
+func (e *SyncEngine) recordFailure(ctx context.Context, row db.Feed, reach []int64, err error, resp feedFetchResponse) bool {
 	failures := row.ConsecutiveFailures + 1
 	failing := failures >= int64(e.failureThreshold)
 	var retryAfter time.Duration
@@ -696,7 +718,7 @@ func (e *SyncEngine) recordFailure(ctx context.Context, row db.Feed, err error, 
 		return failing
 	}
 	if updated.Failing != row.Failing || updated.LastError != row.LastError {
-		PublishChanged(PublishChangedParams{EventBus: e.bus, UserID: row.UserID, FeedID: row.ID})
+		PublishChanged(PublishChangedParams{EventBus: e.bus, UserID: row.UserID, FeedID: row.ID, Audience: reach})
 	}
 	return updated.Failing
 }
@@ -776,6 +798,7 @@ func (e *SyncEngine) publishSynced(summary SyncSummary) {
 			Failed:        f.Failed,
 			Failing:       f.Failing,
 			DedupeAnomaly: f.DedupeAnomaly,
+			Audience:      f.Audience,
 		}
 	}
 	e.bus.Publish(eventbus.Event{

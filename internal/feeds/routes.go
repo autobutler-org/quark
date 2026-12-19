@@ -33,36 +33,36 @@ func NewRouter(deps Deps) serverutil.Router {
 
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /feeds": {
-		Summary:     "List the caller's feed subscriptions",
-		Description: "Returns the caller's subscriptions, folders first, then by the caller's name or the publisher's title. Another account's subscriptions are not included. An account with none gets an empty list.",
+		Summary:     "List the caller's feeds",
+		Description: "Returns the caller's subscriptions and every feed published to a group the caller is in (published), folders first, then by the label or the publisher's title. The publisher always sees a feed it published, and an admin sees every published feed, so it can manage one outside its groups. A published feed the caller hid is included with hidden true so it can be shown again. On a published feed url is empty, siteLink is cut to scheme, host and path, and groups is empty unless the caller is an admin; groups lists the groups it is published to, everyone first. Another account's subscriptions are not included. An account with none gets an empty list.",
 		Tags:        []string{"feeds"},
 		Response:    []Feed{},
 		Errors:      []int{401, 500},
 	},
 	"POST /feeds": {
-		Summary:         "Subscribe to a feed",
-		Description:     "Subscribes the caller to a feed. Without discover, url is the feed address and nothing is fetched. With discover, url is a site page: it is fetched and searched for a feed link. One link is subscribed to. Several links return 409 and the candidates, and store nothing; the caller subscribes to the chosen candidate with discover left false. The address must be http or https and must not resolve to a private, loopback or link-local range. A feed address can carry a private token, and no error repeats it. name is the caller's label and folder is the one folder they file it under. Publishes feed_changed to the caller's sessions.",
+		Summary:         "Subscribe to a feed, or publish one to groups",
+		Description:     "Subscribes the caller to a feed. Without discover, url is the feed address and nothing is fetched. With discover, url is a site page: it is fetched and searched for a feed link. One link is subscribed to. Several links return 409 and the candidates, and store nothing; the caller subscribes to the chosen candidate with discover left false. The address must be http or https and must not resolve to a private, loopback or link-local range. A feed address can carry a private token, and no error repeats it. name is the label and folder is the one folder it is filed under. With groupIds, an admin publishes the feed to those groups (the built-in everyone group reaches every account, current and future), with notifications off; a caller who is not an admin gets 403, a group id that names no group 404, an address another published feed has 409, and an address the admin already subscribes to 409 (publish that subscription with PATCH instead). Anyone else's personal subscription to the same address is unaffected. Publishes feed_changed to the caller's sessions, or to everyone who sees a published feed.",
 		Tags:            []string{"feeds"},
 		Request:         addRequest{},
 		RequestRequired: true,
 		RequestDesc:     "The feed or site address",
 		ResponseStatus:  201,
 		Response:        Feed{},
-		Errors:          []int{400, 401, 409, 413, 500},
+		Errors:          []int{400, 401, 403, 409, 413, 500},
 	},
 	"DELETE /feeds/{id}": {
-		Summary:     "Unsubscribe from a feed",
-		Description: "Deletes one of the caller's subscriptions and the entries stored for it. Another account's id, or one that names nothing, is a 404, for an admin too, and deletes nothing. Publishes feed_changed with the subscription's id to the caller's sessions.",
+		Summary:     "Unsubscribe from a feed, or remove a published feed",
+		Description: "Deletes one of the caller's subscriptions and the entries stored for it. On a published feed it removes the feed for every account; any admin may, whoever published it, and anyone else gets 403 (hiding it is PUT /feeds/{id}/hidden). Another account's subscription id, a published feed the caller does not see, or one that names nothing, is a 404 and deletes nothing. Publishes feed_changed with the feed's id to the caller's sessions, or to everyone who saw a published feed.",
 		Tags:        []string{"feeds"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Subscription id"},
 		},
 		ResponseStatus: 204,
-		Errors:         []int{401, 404, 500},
+		Errors:         []int{401, 403, 404, 500},
 	},
 	"GET /feeds/{id}": {
-		Summary:     "Get one of the caller's feed subscriptions",
-		Description: "Returns one subscription of the caller's. Another account's id, or one that names nothing, is a 404, for an admin too.",
+		Summary:     "Get one of the caller's feeds",
+		Description: "Returns one subscription of the caller's, or a published feed the caller sees (hidden or not; url and groups empty, and siteLink cut to scheme, host and path, unless the caller is an admin). Another account's subscription id, a published feed the caller does not see, or one that names nothing, is a 404, for an admin too.",
 		Tags:        []string{"feeds"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Subscription id"},
@@ -71,17 +71,37 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:   []int{401, 404, 500},
 	},
 	"PATCH /feeds/{id}": {
-		Summary:     "Rename a feed, file it in a folder, or set notification mode",
-		Description: "Changes the caller's label, the folder they file the subscription under, its notifyMode (off, all, or digest), or any combination. A missing field is left as it is. An empty name clears the label, so the publisher's title shows, and an empty folder takes the feed out of its folder. Another account's id, or one that names nothing, is a 404, for an admin too, and changes nothing. The feed URL is not changed. Publishes feed_changed to the caller's sessions.",
+		Summary:     "Rename a feed, file it in a folder, set notification mode, or set the groups it is published to",
+		Description: "Changes the label, the folder the feed is filed under, its notifyMode (off, all, or digest), the groups it is published to, or any combination. A missing field is left as it is. An empty name clears the label, so the publisher's title shows, and an empty folder takes the feed out of its folder. groupIds replaces the groups: on the caller's own subscription it publishes it, with notifications off; on a published feed it adds and removes groups, and an empty list unpublishes it back to its publisher's personal subscription, entries and read state kept. Only an admin may send groupIds or change a published feed, whoever published it (403 otherwise); a group id that names no group is a 404 and changes nothing; a notifyMode other than off on a published feed is a 400. Publishing an address another published feed has is a 409. Another account's subscription id, a published feed the caller does not see, or one that names nothing, is a 404 and changes nothing. The feed URL is not changed. Publishes feed_changed to the caller's sessions, or to everyone who saw the feed before or sees it after.",
 		Tags:        []string{"feeds"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Subscription id"},
 		},
 		Request:         updateRequest{},
 		RequestRequired: true,
-		RequestDesc:     "The label, folder, and/or notifyMode",
+		RequestDesc:     "The label, folder, notifyMode, and/or groupIds",
 		Response:        Feed{},
-		Errors:          []int{400, 401, 404, 413, 500},
+		Errors:          []int{400, 401, 403, 404, 409, 413, 500},
+	},
+	"PUT /feeds/{id}/hidden": {
+		Summary:     "Hide a published feed",
+		Description: "Hides a published feed the caller sees from the caller's account only: its entries and unread count leave the caller's lists, and it stays in GET /feeds with hidden true. Its publisher and admins may hide it too. Hiding it again is not an error. Any id that is not a published feed the caller sees, a personal subscription included, is a 404. Publishes feed_changed to the caller's sessions.",
+		Tags:        []string{"feeds"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Feed id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 404, 500},
+	},
+	"DELETE /feeds/{id}/hidden": {
+		Summary:     "Show a hidden published feed again",
+		Description: "Shows a published feed that the caller hid. Showing one that is not hidden is not an error. Any id that is not a published feed the caller sees, a personal subscription included, is a 404. Publishes feed_changed to the caller's sessions.",
+		Tags:        []string{"feeds"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Feed id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 404, 500},
 	},
 	"POST /feeds/notifications/dismiss": {
 		Summary:     "Dismiss active feed entry notifications",
@@ -94,24 +114,24 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /feeds/sync": {
 		Summary:     "Sync the caller's feed subscriptions",
-		Description: "Polls all subscriptions owned by the caller immediately, honoring conditional GET and backoff rules. Never polls another account's feeds. Publishes feed_synced with IDs and counts.",
+		Description: "Polls all subscriptions owned by the caller immediately, and every published feed when the caller is an admin, honoring conditional GET and backoff rules. Never polls another account's subscriptions. Publishes feed_synced with IDs and counts.",
 		Tags:        []string{"feeds"},
 		Response:    SyncSummary{},
 		Errors:      []int{401, 500},
 	},
 	"POST /feeds/{id}/sync": {
 		Summary:     "Sync one feed subscription",
-		Description: "Polls one of the caller's subscriptions immediately. Another account's id, or one that names nothing, is a 404, for an admin too. Publishes feed_synced with IDs and counts.",
+		Description: "Polls one of the caller's subscriptions immediately, or a published feed when the caller is an admin (403 otherwise). Another account's subscription id, or one that names nothing, is a 404, for an admin too. Publishes feed_synced with IDs and counts.",
 		Tags:        []string{"feeds"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Subscription id"},
 		},
 		Response: FeedSyncSummary{},
-		Errors:   []int{401, 404, 500},
+		Errors:   []int{401, 403, 404, 500},
 	},
 	"GET /feeds/entries": {
 		Summary:     "List the caller's feed entries",
-		Description: "Returns paginated entries from the caller's subscriptions newest-first, joined with per-account read and starred state. Supports optional feedId, folder, unreadOnly, starredOnly, limit, and offset filters.",
+		Description: "Returns paginated entries from the caller's subscriptions and the published feeds the caller sees and has not hidden, newest-first, joined with per-account read and starred state. Supports optional feedId, folder, unreadOnly, starredOnly, limit, and offset filters.",
 		Tags:        []string{"feeds"},
 		Params: []serverutil.ParamSpec{
 			{Name: "feedId", In: "query", Type: "integer", Description: "Filter to one subscription id"},
@@ -180,7 +200,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /feeds/opml": {
 		Summary:      "Export the caller's feed subscriptions as OPML 2.0",
-		Description:  "Exports all of the caller's subscriptions as a valid OPML 2.0 XML document, grouping subscriptions with a folder inside folder <outline> containers and keeping unfiled feeds at the top level. Never includes another account's feeds, and sets Cache-Control: private, no-store because feed URLs may carry private tokens.",
+		Description:  "Exports all of the caller's subscriptions (never a published feed, for an admin too) as a valid OPML 2.0 XML document, grouping subscriptions with a folder inside folder <outline> containers and keeping unfiled feeds at the top level. Never includes another account's feeds, and sets Cache-Control: private, no-store because feed URLs may carry private tokens.",
 		Tags:         []string{"feeds"},
 		ResponseDesc: "OPML 2.0 XML document",
 		ResponseType: "text/x-opml",
@@ -188,7 +208,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /feeds/opml/preview": {
 		Summary:         "Preview an OPML feed subscription import",
-		Description:     "Parses an OPML 1.0/2.0 document (raw XML body, multipart file upload, or JSON {opml}), preserves folder hierarchy, validates every feed URL against SSRF rules, resolves duplicates against existing subscriptions and earlier entries in the file, and returns a per-item preview without modifying the database. Partial failures never abort valid entries.",
+		Description:     "Parses an OPML 1.0/2.0 document (raw XML body, multipart file upload, or JSON {opml}), preserves folder hierarchy, validates every feed URL against SSRF rules, resolves duplicates against the caller's existing subscriptions (a published feed is not one) and earlier entries in the file, and returns a per-item preview without modifying the database. Partial failures never abort valid entries.",
 		Tags:            []string{"feeds"},
 		Request:         "",
 		RequestRequired: true,
@@ -233,24 +253,30 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PATCH", "/feeds/:id", r.updateFeed),
 		serverutil.ApiRoute("DELETE", "/feeds/:id", r.deleteFeed),
 		serverutil.ApiRoute("POST", "/feeds/:id/sync", r.syncFeed),
+		serverutil.ApiRoute("PUT", "/feeds/:id/hidden", r.setHidden(true)),
+		serverutil.ApiRoute("DELETE", "/feeds/:id/hidden", r.setHidden(false)),
 	}, routeOps)
 }
 
 // addRequest is the body of POST /feeds. discover asks for a site page rather
-// than a feed URL.
+// than a feed URL. groupIds publishes the feed to those groups (admin only).
 type addRequest struct {
-	URL      string `json:"url"`
-	Name     string `json:"name"`
-	Folder   string `json:"folder"`
-	Discover bool   `json:"discover"`
+	URL      string  `json:"url"`
+	Name     string  `json:"name"`
+	Folder   string  `json:"folder"`
+	Discover bool    `json:"discover"`
+	GroupIDs []int64 `json:"groupIds"`
 }
 
 // updateRequest is the body of PATCH /feeds/{id}. A missing field is left as
 // it is. An empty string clears the name or moves the feed out of its folder.
+// groupIds sets the groups the feed is published to, and an empty list
+// unpublishes it (admin only).
 type updateRequest struct {
-	Name       *string `json:"name"`
-	Folder     *string `json:"folder"`
-	NotifyMode *string `json:"notifyMode"`
+	Name       *string  `json:"name"`
+	Folder     *string  `json:"folder"`
+	NotifyMode *string  `json:"notifyMode"`
+	GroupIDs   *[]int64 `json:"groupIds"`
 }
 
 // dismissNotificationsRequest is the optional body of POST /feeds/notifications/dismiss.
@@ -347,8 +373,10 @@ func feedError(err error) *serverutil.Response {
 	return serverutil.InternalServerError(ErrStoreFailed)
 }
 
-func (r *router) publish(userID, feedID int64) {
-	PublishChanged(PublishChangedParams{EventBus: r.deps.EventBus, UserID: userID, FeedID: feedID})
+// publish sends feed_changed to userID's sessions, or to audience when it is
+// set.
+func (r *router) publish(userID, feedID int64, audience []int64) {
+	PublishChanged(PublishChangedParams{EventBus: r.deps.EventBus, UserID: userID, FeedID: feedID, Audience: audience})
 }
 
 func (r *router) addFeed(c *gin.Context) *serverutil.Response {
@@ -365,12 +393,15 @@ func (r *router) addFeed(c *gin.Context) *serverutil.Response {
 	}
 	result, err := Add(AddParams{
 		Ctx:      c.Request.Context(),
+		Database: r.deps.Database,
 		Queries:  r.deps.Database.Queries,
 		UserID:   principal.UserID,
 		URL:      body.URL,
 		Name:     body.Name,
 		Folder:   body.Folder,
 		Discover: body.Discover,
+		GroupIDs: body.GroupIDs,
+		IsAdmin:  principal.IsAdmin,
 	})
 	if errors.Is(err, ErrSeveralFeeds) {
 		return serverutil.NewResponse().WithStatusCode(http.StatusConflict).WithData(ChoiceJSON{
@@ -381,7 +412,7 @@ func (r *router) addFeed(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return feedError(err)
 	}
-	r.publish(principal.UserID, result.Feed.ID)
+	r.publish(principal.UserID, result.Feed.ID, result.Audience)
 	return serverutil.NewResponse().WithStatusCode(http.StatusCreated).WithData(result.Feed)
 }
 
@@ -397,16 +428,46 @@ func (r *router) deleteFeed(c *gin.Context) *serverutil.Response {
 	if failed != nil {
 		return failed
 	}
-	if err := Delete(DeleteParams{
+	saw, err := Delete(DeleteParams{
 		Ctx:     c.Request.Context(),
 		Queries: r.deps.Database.Queries,
 		UserID:  principal.UserID,
 		ID:      id,
-	}); err != nil {
+		IsAdmin: principal.IsAdmin,
+	})
+	if err != nil {
 		return feedError(err)
 	}
-	r.publish(principal.UserID, id)
+	r.publish(principal.UserID, id, saw)
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+// setHidden serves PUT (hidden) and DELETE (shown) /feeds/{id}/hidden.
+func (r *router) setHidden(hidden bool) func(c *gin.Context) *serverutil.Response {
+	return func(c *gin.Context) *serverutil.Response {
+		if failed := apiutil.RequireDatabase(r.deps.Database); failed != nil {
+			return failed
+		}
+		principal, failed := apiutil.Principal(c)
+		if failed != nil {
+			return failed
+		}
+		id, failed := feedID(c)
+		if failed != nil {
+			return failed
+		}
+		if err := SetHidden(SetHiddenParams{
+			Ctx:     c.Request.Context(),
+			Queries: r.deps.Database.Queries,
+			UserID:  principal.UserID,
+			ID:      id,
+			Hidden:  hidden,
+		}); err != nil {
+			return feedError(err)
+		}
+		r.publish(principal.UserID, id, nil)
+		return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+	}
 }
 
 func (r *router) getFeed(c *gin.Context) *serverutil.Response {
@@ -426,6 +487,7 @@ func (r *router) getFeed(c *gin.Context) *serverutil.Response {
 		Queries: r.deps.Database.Queries,
 		UserID:  principal.UserID,
 		ID:      id,
+		IsAdmin: principal.IsAdmin,
 	})
 	if err != nil {
 		return feedError(err)
@@ -445,6 +507,7 @@ func (r *router) listFeeds(c *gin.Context) *serverutil.Response {
 		Ctx:     c.Request.Context(),
 		Queries: r.deps.Database.Queries,
 		UserID:  principal.UserID,
+		IsAdmin: principal.IsAdmin,
 	})
 	if err != nil {
 		return feedError(err)
@@ -470,18 +533,21 @@ func (r *router) updateFeed(c *gin.Context) *serverutil.Response {
 	}
 	result, err := Update(UpdateParams{
 		Ctx:        c.Request.Context(),
+		Database:   r.deps.Database,
 		Queries:    r.deps.Database.Queries,
 		UserID:     principal.UserID,
 		ID:         id,
 		Name:       body.Name,
 		Folder:     body.Folder,
 		NotifyMode: body.NotifyMode,
+		GroupIDs:   body.GroupIDs,
+		IsAdmin:    principal.IsAdmin,
 	})
 	if err != nil {
 		return feedError(err)
 	}
-	r.publish(principal.UserID, result.ID)
-	return serverutil.Ok().WithData(result)
+	r.publish(principal.UserID, id, result.Audience)
+	return serverutil.Ok().WithData(result.Feed)
 }
 
 func (r *router) syncEngine() *SyncEngine {
@@ -499,7 +565,7 @@ func (r *router) syncUserFeeds(c *gin.Context) *serverutil.Response {
 	if failed != nil {
 		return failed
 	}
-	summary, err := r.syncEngine().SyncUserFeeds(c.Request.Context(), principal.UserID)
+	summary, err := r.syncEngine().SyncUserFeeds(c.Request.Context(), principal.UserID, principal.IsAdmin)
 	if err != nil {
 		return feedError(err)
 	}
@@ -518,7 +584,7 @@ func (r *router) syncFeed(c *gin.Context) *serverutil.Response {
 	if failed != nil {
 		return failed
 	}
-	summary, err := r.syncEngine().SyncFeed(c.Request.Context(), principal.UserID, id)
+	summary, err := r.syncEngine().SyncFeed(c.Request.Context(), principal.UserID, id, principal.IsAdmin)
 	if err != nil {
 		return feedError(err)
 	}
@@ -880,7 +946,7 @@ func (r *router) importOPML(c *gin.Context) *serverutil.Response {
 		return feedError(err)
 	}
 	if result.Added > 0 {
-		r.publish(principal.UserID, 0)
+		r.publish(principal.UserID, 0, nil)
 	}
 	return serverutil.Ok().WithData(result)
 }

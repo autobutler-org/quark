@@ -83,15 +83,15 @@ func TestAddDirectAndOrganize(t *testing.T) {
 	}
 
 	renamed, err := Update(UpdateParams{Ctx: ctx, Queries: database.Queries, UserID: bob, ID: added.Feed.ID, Name: strPtr("Dawn")})
-	if err != nil || renamed.Name != "Dawn" || renamed.Folder != "News" {
+	if err != nil || renamed.Feed.Name != "Dawn" || renamed.Feed.Folder != "News" {
 		t.Fatalf("rename = %+v %v", renamed, err)
 	}
 	moved, err := Update(UpdateParams{Ctx: ctx, Queries: database.Queries, UserID: bob, ID: added.Feed.ID, Folder: strPtr("Archive")})
-	if err != nil || moved.Folder != "Archive" || moved.Name != "Dawn" {
+	if err != nil || moved.Feed.Folder != "Archive" || moved.Feed.Name != "Dawn" {
 		t.Fatalf("move = %+v %v", moved, err)
 	}
 	cleared, err := Update(UpdateParams{Ctx: ctx, Queries: database.Queries, UserID: bob, ID: added.Feed.ID, Folder: strPtr("  ")})
-	if err != nil || cleared.Folder != "" {
+	if err != nil || cleared.Feed.Folder != "" {
 		t.Fatalf("clear folder = %+v %v", cleared, err)
 	}
 	if _, err := Update(UpdateParams{Ctx: ctx, Queries: database.Queries, UserID: carol, ID: added.Feed.ID, Name: strPtr("stolen")}); !errors.Is(err, ErrNotFound) {
@@ -113,10 +113,10 @@ func TestAddDirectAndOrganize(t *testing.T) {
 		t.Fatalf("carol list = %+v %v", carolList.Feeds, err)
 	}
 
-	if err := Delete(DeleteParams{Ctx: ctx, Queries: database.Queries, UserID: carol, ID: added.Feed.ID}); !errors.Is(err, ErrNotFound) {
+	if _, err := Delete(DeleteParams{Ctx: ctx, Queries: database.Queries, UserID: carol, ID: added.Feed.ID}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("other account delete = %v", err)
 	}
-	if err := Delete(DeleteParams{Ctx: ctx, Queries: database.Queries, UserID: bob, ID: added.Feed.ID}); err != nil {
+	if _, err := Delete(DeleteParams{Ctx: ctx, Queries: database.Queries, UserID: bob, ID: added.Feed.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Get(GetParams{Ctx: ctx, Queries: database.Queries, UserID: bob, ID: added.Feed.ID}); !errors.Is(err, ErrNotFound) {

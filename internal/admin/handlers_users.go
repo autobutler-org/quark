@@ -296,10 +296,7 @@ func (r *router) promoteUser(c *gin.Context) *serverutil.Response {
 	if err := authutil.PromoteToAdmin(c.Request.Context(), r.deps.Database.Queries, target); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	if r.deps.EventBus != nil {
-		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
-	}
-	return serverutil.Ok()
+	return r.adminChanged(c, target)
 }
 
 func (r *router) demoteUser(c *gin.Context) *serverutil.Response {
@@ -314,10 +311,7 @@ func (r *router) demoteUser(c *gin.Context) *serverutil.Response {
 	if err := authutil.DemoteFromAdmin(c.Request.Context(), r.deps.Database, target); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	if r.deps.EventBus != nil {
-		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
-	}
-	return serverutil.Ok()
+	return r.adminChanged(c, target)
 }
 
 func (r *router) enableUser(c *gin.Context) *serverutil.Response {
@@ -367,4 +361,21 @@ func (r *router) listAccountRequestHistory(c *gin.Context) *serverutil.Response 
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result.Entries)
+}
+
+// adminChanged answers a promote or demote: account_changed for everyone, and
+// feed_changed for the account when a feed is published, so its Feeds reload
+// with or without every published feed (#5175).
+func (r *router) adminChanged(c *gin.Context, username string) *serverutil.Response {
+	reader, err := AdminFeedReader(c.Request.Context(), r.deps.Database, username)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
+		if reader != 0 {
+			r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventFeedChanged, Data: eventbus.FeedChanged{UserID: reader}})
+		}
+	}
+	return serverutil.Ok()
 }

@@ -11,6 +11,53 @@ import (
 	"time"
 )
 
+const addFeedGroups = `-- name: AddFeedGroups :execrows
+INSERT INTO feed_groups (
+    feed_id,
+    group_id
+)
+SELECT
+    CAST($1 AS BIGINT),
+    g.id
+FROM
+    groups AS g
+WHERE
+    g.id IN (
+        SELECT
+            CAST(jsonb_array_elements_text(CAST(CAST($2 AS TEXT) AS JSONB)) AS BIGINT)
+    )
+ON CONFLICT (feed_id, group_id) DO NOTHING
+`
+
+type AddFeedGroupsParams struct {
+	FeedID   int64
+	GroupIds string
+}
+
+// AddFeedGroups publishes a feed to the groups in group_ids, a JSON array of
+// ids. An id naming no group adds nothing, so the caller compares the count
+// with the ids it asked for. A group the feed already has adds nothing too.
+func (q *Queries) AddFeedGroups(ctx context.Context, arg AddFeedGroupsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, addFeedGroups, arg.FeedID, arg.GroupIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const clearFeedGroups = `-- name: ClearFeedGroups :exec
+DELETE FROM feed_groups
+WHERE
+    feed_id = $1
+`
+
+// ClearFeedGroups unpublishes a feed: with no groups it is its user_id's
+// personal feed again.
+func (q *Queries) ClearFeedGroups(ctx context.Context, feedID int64) error {
+	_, err := q.db.ExecContext(ctx, clearFeedGroups, feedID)
+	return err
+}
+
 const countFeedEntries = `-- name: CountFeedEntries :one
 SELECT
     CAST(COUNT(*) AS BIGINT) AS total
@@ -39,7 +86,15 @@ LEFT JOIN feed_entry_states AS s
     ON s.entry_id = e.id
     AND s.user_id = $1
 WHERE
-    f.user_id = $1
+    e.feed_id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $1
+            AND NOT v.hidden
+    )
     AND (CAST($2 AS BIGINT) IS NULL OR e.feed_id = CAST($2 AS BIGINT))
     AND (CAST($3 AS TEXT) IS NULL OR f.folder = CAST($3 AS TEXT))
     AND (NOT CAST($4 AS BOOLEAN) OR s.read_at IS NULL)
@@ -81,7 +136,15 @@ LEFT JOIN feed_entry_states AS s
     ON s.entry_id = e.id
     AND s.user_id = $1
 WHERE
-    f.user_id = $1
+    e.feed_id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $1
+            AND NOT v.hidden
+    )
     AND s.read_at IS NULL
 GROUP BY
     e.feed_id
@@ -94,8 +157,8 @@ type CountUnreadByFeedForUserRow struct {
 	UnreadCount int64
 }
 
-// CountUnreadByFeedForUser returns each subscribed feed's unread entry count
-// for an account.
+// CountUnreadByFeedForUser returns the unread entry count of each feed an
+// account sees and has not hidden (feed_viewers).
 func (q *Queries) CountUnreadByFeedForUser(ctx context.Context, userID int64) ([]CountUnreadByFeedForUserRow, error) {
 	rows, err := q.db.QueryContext(ctx, countUnreadByFeedForUser, userID)
 	if err != nil {
@@ -131,7 +194,15 @@ LEFT JOIN feed_entry_states AS s
     AND s.user_id = $1
 WHERE
     f.id = $2
-    AND f.user_id = $1
+    AND e.feed_id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $1
+            AND NOT v.hidden
+    )
     AND s.read_at IS NULL
 `
 
@@ -140,8 +211,8 @@ type CountUnreadForFeedParams struct {
 	FeedID int64
 }
 
-// CountUnreadForFeed returns the unread entry count for one subscription owned
-// by user_id.
+// CountUnreadForFeed returns the unread entry count for one feed user_id sees.
+// A hidden published feed counts nothing.
 func (q *Queries) CountUnreadForFeed(ctx context.Context, arg CountUnreadForFeedParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countUnreadForFeed, arg.UserID, arg.FeedID)
 	var unread_count int64
@@ -156,6 +227,14 @@ FROM
     feeds
 WHERE
     user_id = $1
+    AND NOT EXISTS (
+        SELECT
+            1
+        FROM
+            feed_groups AS fg
+        WHERE
+            fg.feed_id = feeds.id
+    )
     AND notify_mode = $2
 `
 
@@ -164,8 +243,8 @@ type CountUserFeedsByNotifyModeParams struct {
 	NotifyMode string
 }
 
-// CountUserFeedsByNotifyMode counts subscriptions owned by user_id using
-// notify_mode.
+// CountUserFeedsByNotifyMode counts personal subscriptions owned by user_id
+// using notify_mode. A published feed notifies nobody.
 func (q *Queries) CountUserFeedsByNotifyMode(ctx context.Context, arg CountUserFeedsByNotifyModeParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countUserFeedsByNotifyMode, arg.UserID, arg.NotifyMode)
 	var total int64
@@ -199,8 +278,10 @@ type CreateFeedParams struct {
 	Folder   string
 }
 
-// CreateFeed stores a subscription. A second row with the same url for the
-// same account is a unique violation. url is stored whole, token included.
+// CreateFeed stores a feed for user_id: their subscription, or, once
+// AddFeedGroups gives it groups, a feed they publish. A second row with the
+// same url for the same account is a unique violation. url is stored whole,
+// token included.
 func (q *Queries) CreateFeed(ctx context.Context, arg CreateFeedParams) (Feed, error) {
 	row := q.db.QueryRowContext(ctx, createFeed,
 		arg.UserID,
@@ -330,10 +411,10 @@ type CreateFeedScheduledParams struct {
 	NextFetchAt sql.NullTime
 }
 
-// CreateFeedScheduled stores an imported subscription with an explicit initial
-// next_fetch_at schedule while leaving last_fetched_at NULL so its first poll
-// is treated as FirstSync (#3718). A duplicate (user_id, url) is a unique
-// violation.
+// CreateFeedScheduled stores an imported personal subscription with an
+// explicit initial next_fetch_at schedule while leaving last_fetched_at NULL
+// so its first poll is treated as FirstSync (#3718). A duplicate
+// (user_id, url) is a unique violation.
 func (q *Queries) CreateFeedScheduled(ctx context.Context, arg CreateFeedScheduledParams) (Feed, error) {
 	row := q.db.QueryRowContext(ctx, createFeedScheduled,
 		arg.UserID,
@@ -374,7 +455,14 @@ const deleteFeed = `-- name: DeleteFeed :execrows
 DELETE FROM feeds
 WHERE
     id = $1
-    AND user_id = $2
+    AND id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $2
+    )
 `
 
 type DeleteFeedParams struct {
@@ -382,8 +470,9 @@ type DeleteFeedParams struct {
 	UserID int64
 }
 
-// DeleteFeed removes one of an account's subscriptions and, by the foreign
-// key, its entries. Another account's id deletes nothing.
+// DeleteFeed removes a feed the account sees and, by the foreign keys, its
+// entries, groups and hides. A feed the account does not see deletes
+// nothing. Who may remove a published feed is the caller's check.
 func (q *Queries) DeleteFeed(ctx context.Context, arg DeleteFeedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteFeed, arg.ID, arg.UserID)
 	if err != nil {
@@ -496,44 +585,56 @@ func (q *Queries) GetActiveFeedNotificationBatchByMode(ctx context.Context, arg 
 
 const getFeed = `-- name: GetFeed :one
 SELECT
-    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
+    f.id, f.user_id, f.url, f.title, f.name, f.site_link, f.icon, f.folder, f.etag, f.last_modified, f.last_fetched_at, f.last_error, f.consecutive_failures, f.created_at, f.updated_at, f.next_fetch_at, f.failing, f.notify_mode, f.dedupe_anomaly,
+    v.published,
+    v.hidden
 FROM
-    feeds
+    feeds AS f
+    JOIN feed_viewers AS v ON v.feed_id = f.id
+    AND v.user_id = $1
 WHERE
-    id = $1
-    AND user_id = $2
+    f.id = $2
 `
 
 type GetFeedParams struct {
-	ID     int64
 	UserID int64
+	ID     int64
 }
 
-// GetFeed returns one of an account's subscriptions. Another account's id
-// finds nothing.
-func (q *Queries) GetFeed(ctx context.Context, arg GetFeedParams) (Feed, error) {
-	row := q.db.QueryRowContext(ctx, getFeed, arg.ID, arg.UserID)
-	var i Feed
+type GetFeedRow struct {
+	Feed      Feed
+	Published bool
+	Hidden    bool
+}
+
+// GetFeed returns one feed an account sees, hidden or not, with whether it is
+// published and whether the account hid it. Another account's personal id,
+// or a published feed the account does not see, finds nothing.
+func (q *Queries) GetFeed(ctx context.Context, arg GetFeedParams) (GetFeedRow, error) {
+	row := q.db.QueryRowContext(ctx, getFeed, arg.UserID, arg.ID)
+	var i GetFeedRow
 	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.Url,
-		&i.Title,
-		&i.Name,
-		&i.SiteLink,
-		&i.Icon,
-		&i.Folder,
-		&i.Etag,
-		&i.LastModified,
-		&i.LastFetchedAt,
-		&i.LastError,
-		&i.ConsecutiveFailures,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.NextFetchAt,
-		&i.Failing,
-		&i.NotifyMode,
-		&i.DedupeAnomaly,
+		&i.Feed.ID,
+		&i.Feed.UserID,
+		&i.Feed.Url,
+		&i.Feed.Title,
+		&i.Feed.Name,
+		&i.Feed.SiteLink,
+		&i.Feed.Icon,
+		&i.Feed.Folder,
+		&i.Feed.Etag,
+		&i.Feed.LastModified,
+		&i.Feed.LastFetchedAt,
+		&i.Feed.LastError,
+		&i.Feed.ConsecutiveFailures,
+		&i.Feed.CreatedAt,
+		&i.Feed.UpdatedAt,
+		&i.Feed.NextFetchAt,
+		&i.Feed.Failing,
+		&i.Feed.NotifyMode,
+		&i.Feed.DedupeAnomaly,
+		&i.Published,
+		&i.Hidden,
 	)
 	return i, err
 }
@@ -561,7 +662,15 @@ LEFT JOIN feed_entry_states AS s
     AND s.user_id = $1
 WHERE
     e.id = $2
-    AND f.user_id = $1
+    AND e.feed_id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $1
+            AND NOT v.hidden
+    )
 `
 
 type GetFeedEntryForUserParams struct {
@@ -584,8 +693,8 @@ type GetFeedEntryForUserRow struct {
 	Starred     bool
 }
 
-// GetFeedEntryForUser returns one entry owned by user_id with its per-account
-// read/starred state.
+// GetFeedEntryForUser returns one entry of a feed user_id sees with its
+// per-account read/starred state.
 func (q *Queries) GetFeedEntryForUser(ctx context.Context, arg GetFeedEntryForUserParams) (GetFeedEntryForUserRow, error) {
 	row := q.db.QueryRowContext(ctx, getFeedEntryForUser, arg.UserID, arg.ID)
 	var i GetFeedEntryForUserRow
@@ -621,7 +730,15 @@ INNER JOIN feeds AS f
 WHERE
     e.id = $1
     AND img.image_key = $2
-    AND f.user_id = $3
+    AND e.feed_id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $3
+            AND NOT v.hidden
+    )
 `
 
 type GetFeedEntryImageForUserParams struct {
@@ -630,9 +747,9 @@ type GetFeedEntryImageForUserParams struct {
 	UserID   int64
 }
 
-// GetFeedEntryImageForUser returns one stored proxy image mapping owned by
-// user_id, joining through feed_entries and feeds so no account (not even an
-// admin) can fetch another account's entry images.
+// GetFeedEntryImageForUser returns one stored proxy image mapping of an entry
+// user_id sees, joining through feed_entries and feeds so no account (not even
+// an admin) can fetch another account's personal entry images.
 func (q *Queries) GetFeedEntryImageForUser(ctx context.Context, arg GetFeedEntryImageForUserParams) (FeedEntryImage, error) {
 	row := q.db.QueryRowContext(ctx, getFeedEntryImageForUser, arg.EntryID, arg.ImageKey, arg.UserID)
 	var i FeedEntryImage
@@ -661,7 +778,15 @@ LEFT JOIN feed_entry_states AS s
     AND s.user_id = $1
 WHERE
     e.id = $2
-    AND f.user_id = $1
+    AND e.feed_id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $1
+            AND NOT v.hidden
+    )
 `
 
 type GetFeedEntryStateParams struct {
@@ -678,7 +803,8 @@ type GetFeedEntryStateRow struct {
 }
 
 // GetFeedEntryState returns the current per-account read/starred state for an
-// owned entry, returning sql.ErrNoRows when the entry is missing or unowned.
+// entry of a feed user_id sees, returning sql.ErrNoRows when the entry is
+// missing or not visible to user_id.
 func (q *Queries) GetFeedEntryState(ctx context.Context, arg GetFeedEntryStateParams) (GetFeedEntryStateRow, error) {
 	row := q.db.QueryRowContext(ctx, getFeedEntryState, arg.UserID, arg.EntryID)
 	var i GetFeedEntryStateRow
@@ -690,6 +816,48 @@ func (q *Queries) GetFeedEntryState(ctx context.Context, arg GetFeedEntryStatePa
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const hasPublishedFeed = `-- name: HasPublishedFeed :one
+SELECT
+    CAST(EXISTS (
+        SELECT
+            1
+        FROM
+            feed_groups
+    ) AS BOOLEAN) AS published
+`
+
+// HasPublishedFeed reports whether any feed is published: promoting or
+// demoting an account changes its feed list only then.
+func (q *Queries) HasPublishedFeed(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasPublishedFeed)
+	var published bool
+	err := row.Scan(&published)
+	return published, err
+}
+
+const hideFeed = `-- name: HideFeed :exec
+INSERT INTO feed_hides (
+    user_id,
+    feed_id
+) VALUES (
+    $1,
+    $2
+)
+ON CONFLICT (user_id, feed_id) DO NOTHING
+`
+
+type HideFeedParams struct {
+	UserID int64
+	FeedID int64
+}
+
+// HideFeed hides a published feed for one account. Hiding it twice is not an
+// error.
+func (q *Queries) HideFeed(ctx context.Context, arg HideFeedParams) error {
+	_, err := q.db.ExecContext(ctx, hideFeed, arg.UserID, arg.FeedID)
+	return err
 }
 
 const insertFeedEntryIfAbsent = `-- name: InsertFeedEntryIfAbsent :one
@@ -882,6 +1050,49 @@ func (q *Queries) ListDueFeeds(ctx context.Context, now time.Time) ([]Feed, erro
 	return items, nil
 }
 
+const listFeedAudience = `-- name: ListFeedAudience :many
+SELECT
+    v.user_id,
+    v.published
+FROM
+    feed_viewers AS v
+WHERE
+    v.feed_id = $1
+ORDER BY
+    v.user_id
+`
+
+type ListFeedAudienceRow struct {
+	UserID    int64
+	Published bool
+}
+
+// ListFeedAudience returns every account that sees a feed, the ones that hid
+// it included, with whether it is published: who a change to it or a sync of
+// it is sent to.
+func (q *Queries) ListFeedAudience(ctx context.Context, feedID int64) ([]ListFeedAudienceRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFeedAudience, feedID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFeedAudienceRow
+	for rows.Next() {
+		var i ListFeedAudienceRow
+		if err := rows.Scan(&i.UserID, &i.Published); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFeedEntries = `-- name: ListFeedEntries :many
 SELECT
     id, feed_id, guid, url, title, author, published_at, fetched_at, content, content_hash
@@ -951,7 +1162,15 @@ LEFT JOIN feed_entry_states AS s
     ON s.entry_id = e.id
     AND s.user_id = $1
 WHERE
-    f.user_id = $1
+    e.feed_id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $1
+            AND NOT v.hidden
+    )
     AND (CAST($2 AS BIGINT) IS NULL OR e.feed_id = CAST($2 AS BIGINT))
     AND (CAST($3 AS TEXT) IS NULL OR f.folder = CAST($3 AS TEXT))
     AND (NOT CAST($4 AS BOOLEAN) OR s.read_at IS NULL)
@@ -990,8 +1209,9 @@ type ListFeedEntriesForUserRow struct {
 	Starred     bool
 }
 
-// ListFeedEntriesForUser returns an account's feed entries with per-account
-// read/starred state, ordered newest-first.
+// ListFeedEntriesForUser returns the entries of the feeds an account sees and
+// has not hidden (feed_viewers) with per-account read/starred state, ordered
+// newest-first.
 func (q *Queries) ListFeedEntriesForUser(ctx context.Context, arg ListFeedEntriesForUserParams) ([]ListFeedEntriesForUserRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFeedEntriesForUser,
 		arg.UserID,
@@ -1076,6 +1296,56 @@ func (q *Queries) ListFeedEntryImages(ctx context.Context, entryID int64) ([]Fee
 	return items, nil
 }
 
+const listFeedGroups = `-- name: ListFeedGroups :many
+SELECT
+    fg.feed_id,
+    g.id,
+    g.name
+FROM
+    feed_groups AS fg
+    JOIN groups AS g ON g.id = fg.group_id
+WHERE
+    CAST($1 AS BIGINT) IS NULL
+    OR fg.feed_id = CAST($1 AS BIGINT)
+ORDER BY
+    fg.feed_id,
+    g.builtin DESC,
+    LOWER(g.name),
+    g.id
+`
+
+type ListFeedGroupsRow struct {
+	FeedID int64
+	ID     int64
+	Name   string
+}
+
+// ListFeedGroups returns the groups each published feed reaches, or one
+// feed's when feed_id is set, the built-in everyone group first. Only admins
+// are shown them.
+func (q *Queries) ListFeedGroups(ctx context.Context, feedID sql.NullInt64) ([]ListFeedGroupsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFeedGroups, feedID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFeedGroupsRow
+	for rows.Next() {
+		var i ListFeedGroupsRow
+		if err := rows.Scan(&i.FeedID, &i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFeeds = `-- name: ListFeeds :many
 
 SELECT
@@ -1084,16 +1354,30 @@ FROM
     feeds
 WHERE
     user_id = $1
+    AND NOT EXISTS (
+        SELECT
+            1
+        FROM
+            feed_groups AS fg
+        WHERE
+            fg.feed_id = feeds.id
+    )
 ORDER BY
     LOWER(folder),
     LOWER(CASE WHEN name = '' THEN title ELSE name END),
     id
 `
 
-// Feed subscriptions (#3714). Every query takes the account's user_id, so no
-// call can reach another account's rows. url is a credential and is returned
-// only to that account.
-// ListFeeds returns an account's subscriptions, filed folders first.
+// Feed subscriptions (#3714) and feeds published to groups (#5175). Every
+// query takes the account's user_id, so no call can reach another account's
+// personal rows. A feed is published while it has a feed_groups row; then it
+// belongs to nobody's subscriptions. Which feeds an account sees is the
+// feed_viewers view (migration 105), and every per-account query below joins
+// it rather than spelling the rule out again. url is a credential and is
+// returned only to the account that subscribed, or to an admin for a
+// published feed.
+// ListFeeds returns an account's personal subscriptions, filed folders first.
+// Published feeds are not in it, the publisher's included.
 func (q *Queries) ListFeeds(ctx context.Context, userID int64) ([]Feed, error) {
 	rows, err := q.db.QueryContext(ctx, listFeeds, userID)
 	if err != nil {
@@ -1137,6 +1421,186 @@ func (q *Queries) ListFeeds(ctx context.Context, userID int64) ([]Feed, error) {
 	return items, nil
 }
 
+const listFeedsForUser = `-- name: ListFeedsForUser :many
+SELECT
+    f.id, f.user_id, f.url, f.title, f.name, f.site_link, f.icon, f.folder, f.etag, f.last_modified, f.last_fetched_at, f.last_error, f.consecutive_failures, f.created_at, f.updated_at, f.next_fetch_at, f.failing, f.notify_mode, f.dedupe_anomaly,
+    v.published,
+    v.hidden
+FROM
+    feeds AS f
+    JOIN feed_viewers AS v ON v.feed_id = f.id
+    AND v.user_id = $1
+ORDER BY
+    LOWER(f.folder),
+    LOWER(CASE WHEN f.name = '' THEN f.title ELSE f.name END),
+    f.id
+`
+
+type ListFeedsForUserRow struct {
+	Feed      Feed
+	Published bool
+	Hidden    bool
+}
+
+// ListFeedsForUser returns what an account sees in its feed list: its personal
+// subscriptions and the published feeds it sees, the ones it hid included and
+// marked hidden, filed folders first.
+func (q *Queries) ListFeedsForUser(ctx context.Context, userID int64) ([]ListFeedsForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFeedsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFeedsForUserRow
+	for rows.Next() {
+		var i ListFeedsForUserRow
+		if err := rows.Scan(
+			&i.Feed.ID,
+			&i.Feed.UserID,
+			&i.Feed.Url,
+			&i.Feed.Title,
+			&i.Feed.Name,
+			&i.Feed.SiteLink,
+			&i.Feed.Icon,
+			&i.Feed.Folder,
+			&i.Feed.Etag,
+			&i.Feed.LastModified,
+			&i.Feed.LastFetchedAt,
+			&i.Feed.LastError,
+			&i.Feed.ConsecutiveFailures,
+			&i.Feed.CreatedAt,
+			&i.Feed.UpdatedAt,
+			&i.Feed.NextFetchAt,
+			&i.Feed.Failing,
+			&i.Feed.NotifyMode,
+			&i.Feed.DedupeAnomaly,
+			&i.Published,
+			&i.Hidden,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGroupFeedAudience = `-- name: ListGroupFeedAudience :many
+SELECT DISTINCT
+    v.user_id
+FROM
+    feed_viewers AS v
+    JOIN feed_groups AS fg ON fg.feed_id = v.feed_id
+WHERE
+    fg.group_id = $1
+ORDER BY
+    v.user_id
+`
+
+// ListGroupFeedAudience returns every account that sees a feed published to
+// a group, for an admin about to delete the group to tell them to reload.
+func (q *Queries) ListGroupFeedAudience(ctx context.Context, groupID int64) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listGroupFeedAudience, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var user_id int64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublishedFeeds = `-- name: ListPublishedFeeds :many
+SELECT
+    id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
+FROM
+    feeds
+WHERE
+    EXISTS (
+        SELECT
+            1
+        FROM
+            feed_groups AS fg
+        WHERE
+            fg.feed_id = feeds.id
+    )
+ORDER BY
+    id
+`
+
+// ListPublishedFeeds returns every published feed, oldest first.
+func (q *Queries) ListPublishedFeeds(ctx context.Context) ([]Feed, error) {
+	rows, err := q.db.QueryContext(ctx, listPublishedFeeds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Feed
+	for rows.Next() {
+		var i Feed
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Url,
+			&i.Title,
+			&i.Name,
+			&i.SiteLink,
+			&i.Icon,
+			&i.Folder,
+			&i.Etag,
+			&i.LastModified,
+			&i.LastFetchedAt,
+			&i.LastError,
+			&i.ConsecutiveFailures,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.NextFetchAt,
+			&i.Failing,
+			&i.NotifyMode,
+			&i.DedupeAnomaly,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockFeedPublish = `-- name: LockFeedPublish :exec
+SELECT pg_advisory_xact_lock(hashtext(current_schema() || ':feed-publish:' || CAST($1 AS TEXT)))
+`
+
+// LockFeedPublish serializes publishing url until the transaction ends, so
+// two admins publishing one address at once cannot both pass
+// PublishedFeedHasURL. Every publish runs it first.
+func (q *Queries) LockFeedPublish(ctx context.Context, url string) error {
+	_, err := q.db.ExecContext(ctx, lockFeedPublish, url)
+	return err
+}
+
 const markAllFeedEntriesRead = `-- name: MarkAllFeedEntriesRead :execrows
 INSERT INTO feed_entry_states (
     user_id,
@@ -1159,7 +1623,15 @@ LEFT JOIN feed_entry_states AS s
     ON s.entry_id = e.id
     AND s.user_id = $1
 WHERE
-    f.user_id = $1
+    e.feed_id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $1
+            AND NOT v.hidden
+    )
     AND s.read_at IS NULL
     AND (CAST($3 AS BIGINT) IS NULL OR e.feed_id = CAST($3 AS BIGINT))
     AND (CAST($4 AS TEXT) IS NULL OR f.folder = CAST($4 AS TEXT))
@@ -1272,6 +1744,74 @@ func (q *Queries) PruneFeedEntriesByCap(ctx context.Context, arg PruneFeedEntrie
 	return result.RowsAffected()
 }
 
+const publishedFeedHasURL = `-- name: PublishedFeedHasURL :one
+SELECT
+    CAST(EXISTS (
+        SELECT
+            1
+        FROM
+            feeds AS f
+        WHERE
+            f.url = $1
+            AND f.id <> $2
+            AND EXISTS (
+                SELECT
+                    1
+                FROM
+                    feed_groups AS fg
+                WHERE
+                    fg.feed_id = f.id
+            )
+    ) AS BOOLEAN) AS taken
+`
+
+type PublishedFeedHasURLParams struct {
+	Url string
+	ID  int64
+}
+
+// PublishedFeedHasURL reports whether a published feed other than id already
+// has url, so an address is published once.
+func (q *Queries) PublishedFeedHasURL(ctx context.Context, arg PublishedFeedHasURLParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, publishedFeedHasURL, arg.Url, arg.ID)
+	var taken bool
+	err := row.Scan(&taken)
+	return taken, err
+}
+
+const reassignPublishedFeeds = `-- name: ReassignPublishedFeeds :execrows
+UPDATE feeds
+SET
+    user_id = $1,
+    updated_at = CURRENT_TIMESTAMP
+WHERE
+    user_id = $2
+    AND EXISTS (
+        SELECT
+            1
+        FROM
+            feed_groups AS fg
+        WHERE
+            fg.feed_id = feeds.id
+    )
+`
+
+type ReassignPublishedFeedsParams struct {
+	ToUserID   int64
+	FromUserID int64
+}
+
+// ReassignPublishedFeeds hands every published feed one account published to
+// an heir, before that account is deleted, so the feed outlives it. An heir
+// who subscribes to the same address is a unique violation.
+func (q *Queries) ReassignPublishedFeeds(ctx context.Context, arg ReassignPublishedFeedsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, reassignPublishedFeeds, arg.ToUserID, arg.FromUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const reconcileFeedEntryState = `-- name: ReconcileFeedEntryState :one
 INSERT INTO feed_entry_states (
     user_id,
@@ -1292,7 +1832,15 @@ INNER JOIN feeds AS f
     ON f.id = e.feed_id
 WHERE
     e.id = $4
-    AND f.user_id = $1
+    AND e.feed_id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $1
+            AND NOT v.hidden
+    )
 ON CONFLICT (user_id, entry_id) DO UPDATE
 SET
     read_at = COALESCE(feed_entry_states.read_at, EXCLUDED.read_at),
@@ -1320,7 +1868,7 @@ type ReconcileFeedEntryStateParams struct {
 
 // ReconcileFeedEntryState merges an offline entry state update using #3719's
 // conflict rule (read wins over unread; starred wins over unstarred). Returns
-// sql.ErrNoRows when the entry does not exist or is not owned by user_id.
+// sql.ErrNoRows when the entry does not exist or is not visible to user_id.
 func (q *Queries) ReconcileFeedEntryState(ctx context.Context, arg ReconcileFeedEntryStateParams) (FeedEntryState, error) {
 	row := q.db.QueryRowContext(ctx, reconcileFeedEntryState,
 		arg.UserID,
@@ -1470,6 +2018,24 @@ func (q *Queries) RecordFeedSyncSuccess(ctx context.Context, arg RecordFeedSyncS
 	return i, err
 }
 
+const showFeed = `-- name: ShowFeed :exec
+DELETE FROM feed_hides
+WHERE
+    user_id = $1
+    AND feed_id = $2
+`
+
+type ShowFeedParams struct {
+	UserID int64
+	FeedID int64
+}
+
+// ShowFeed shows a hidden published feed to one account again.
+func (q *Queries) ShowFeed(ctx context.Context, arg ShowFeedParams) error {
+	_, err := q.db.ExecContext(ctx, showFeed, arg.UserID, arg.FeedID)
+	return err
+}
+
 const updateFeed = `-- name: UpdateFeed :one
 UPDATE feeds
 SET
@@ -1479,7 +2045,14 @@ SET
     updated_at = CURRENT_TIMESTAMP
 WHERE
     id = $4
-    AND user_id = $5
+    AND id IN (
+        SELECT
+            v.feed_id
+        FROM
+            feed_viewers AS v
+        WHERE
+            v.user_id = $5
+    )
 RETURNING
     id, user_id, url, title, name, site_link, icon, folder, etag, last_modified, last_fetched_at, last_error, consecutive_failures, created_at, updated_at, next_fetch_at, failing, notify_mode, dedupe_anomaly
 `
@@ -1492,9 +2065,10 @@ type UpdateFeedParams struct {
 	UserID     int64
 }
 
-// UpdateFeed renames one of an account's subscriptions, moves it to another
-// folder, or updates its notification mode. Another account's id updates
-// nothing and returns no row. The feed URL is not changed here.
+// UpdateFeed renames a feed the account sees, moves it to another folder, or
+// updates its notification mode. A feed the account does not see updates
+// nothing and returns no row. Who may change a published feed is the
+// caller's check. The feed URL is not changed here.
 func (q *Queries) UpdateFeed(ctx context.Context, arg UpdateFeedParams) (Feed, error) {
 	row := q.db.QueryRowContext(ctx, updateFeed,
 		arg.Name,

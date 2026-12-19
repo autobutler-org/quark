@@ -409,14 +409,14 @@ func TestSyncEngine_DedupeSanitizeAndImages(t *testing.T) {
 	})
 
 	ctx := context.Background()
-	s1, err := engine.SyncFeed(ctx, bob, feed.ID)
+	s1, err := engine.SyncFeed(ctx, bob, feed.ID, false)
 	if err != nil || s1.NewEntries != 3 {
 		t.Fatalf("first sync = %+v %v", s1, err)
 	}
 
 	// Second build regenerates GUID of item 2, omits GUID of item 3, keeps item 1 GUID.
 	buildNum.Store(2)
-	s2, err := engine.SyncFeed(ctx, bob, feed.ID)
+	s2, err := engine.SyncFeed(ctx, bob, feed.ID, false)
 	if err != nil || s2.NewEntries != 0 {
 		t.Fatalf("second sync inserted duplicates: %+v %v", s2, err)
 	}
@@ -455,7 +455,7 @@ func TestSyncEngine_DedupeSanitizeAndImages(t *testing.T) {
 	}
 
 	// Deleting feed cascades cleanly through feed_entries and feed_entry_images.
-	if err := Delete(DeleteParams{Ctx: ctx, Queries: database.Queries, UserID: bob, ID: feed.ID}); err != nil {
+	if _, err := Delete(DeleteParams{Ctx: ctx, Queries: database.Queries, UserID: bob, ID: feed.ID}); err != nil {
 		t.Fatal(err)
 	}
 	leftImgs, err := database.Queries.ListFeedEntryImages(ctx, stable.ID)
@@ -501,7 +501,7 @@ func TestSyncEngine_RetentionCountAndAgeExemptsStarred(t *testing.T) {
 		Now:               func() time.Time { return now },
 	})
 	ctx := context.Background()
-	if _, err := seedEngine.SyncFeed(ctx, bob, feed.ID); err != nil {
+	if _, err := seedEngine.SyncFeed(ctx, bob, feed.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	seeded, _ := database.Queries.ListFeedEntries(ctx, feed.ID)
@@ -530,7 +530,7 @@ func TestSyncEngine_RetentionCountAndAgeExemptsStarred(t *testing.T) {
 		Fetcher:           httpFetcherForServer(t, "feeds.example", srv, func() time.Time { return now }),
 		Now:               func() time.Time { return now },
 	})
-	if _, err := capEngine.SyncFeed(ctx, bob, feed.ID); err != nil {
+	if _, err := capEngine.SyncFeed(ctx, bob, feed.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	afterCap, _ := database.Queries.ListFeedEntries(ctx, feed.ID)
@@ -554,7 +554,7 @@ func TestSyncEngine_RetentionCountAndAgeExemptsStarred(t *testing.T) {
 		Fetcher:           httpFetcherForServer(t, "feeds.example", srv, func() time.Time { return now }),
 		Now:               func() time.Time { return now },
 	})
-	if _, err := ageEngine.SyncFeed(ctx, bob, feed.ID); err != nil {
+	if _, err := ageEngine.SyncFeed(ctx, bob, feed.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	afterAge, _ := database.Queries.ListFeedEntries(ctx, feed.ID)
@@ -676,7 +676,7 @@ func TestSyncEngine_BoundedConcurrencyAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := cancelEngine.SyncFeed(ctx, carol, cFeed.ID)
+		_, err := cancelEngine.SyncFeed(ctx, carol, cFeed.ID, false)
 		errCh <- err
 	}()
 	select {

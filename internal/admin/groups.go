@@ -230,6 +230,13 @@ func DeleteGroup(ctx context.Context, params DeleteGroupParams) error {
 	return nil
 }
 
+// GroupFeedReaders returns every account that sees a feed published to the
+// group (#5175), and none when no feed is published to it. Read it before
+// deleting the group: the deletion cascades the group off its feeds.
+func GroupFeedReaders(ctx context.Context, database *db.DatabaseSqlc, groupID int64) ([]int64, error) {
+	return database.Queries.ListGroupFeedAudience(ctx, groupID)
+}
+
 // AddMemberParams puts an account in a group.
 type AddMemberParams struct {
 	Database *db.DatabaseSqlc
@@ -489,4 +496,19 @@ func changeableGroup(ctx context.Context, queries db.Querier, groupID int64) (db
 // serializes as [].
 func groupFromRow(row db.Group) Group {
 	return Group{ID: row.ID, Name: row.Name, Builtin: row.Builtin != 0, Members: []Member{}}
+}
+
+// AdminFeedReader returns the id of username's account when any feed is
+// published, and 0 when none is: admins see every published feed, so
+// promoting or demoting an account changes its feed list (#5175).
+func AdminFeedReader(ctx context.Context, database *db.DatabaseSqlc, username string) (int64, error) {
+	published, err := database.Queries.HasPublishedFeed(ctx)
+	if err != nil || !published {
+		return 0, err
+	}
+	user, err := database.Queries.GetUserByUsername(ctx, username)
+	if err != nil {
+		return 0, err
+	}
+	return user.ID, nil
 }
