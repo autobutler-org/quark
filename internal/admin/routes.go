@@ -38,13 +38,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /admin/approve/{username}": {
 		Summary:     "Approve an account request",
-		Description: "Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with the optional apps grant set (every grantable app when omitted), optional landingApp (empty when omitted; non-empty must be in apps), optional pinnedApps (empty when omitted; every id must be in apps), and a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.",
+		Description: "Turns a pending account request into an active account that can sign in, with a home under users/ on the internal device that it owns. An existing folder of that name under users/ becomes the home. The account starts with the optional apps grant set (the default apps, which the account then follows, when omitted; a list customizes the account), optional landingApp (empty when omitted; non-empty must be in apps), optional pinnedApps (empty when omitted; every id must be in apps), and a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. The approval is added to the account request history. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "username", In: "path", Required: true, Description: "Username of the pending request"},
 		},
 		Request:     approveUserBody{},
-		RequestDesc: "Optional list of grantable app ids (defaults to every app when omitted), optional landingApp, and optional pinnedApps",
+		RequestDesc: "Optional list of grantable app ids (the default apps, which the account then follows, when omitted; a list customizes the account), optional landingApp, and optional pinnedApps",
 		Errors:      []int{400, 401, 403, 404, 500},
 	},
 	"PUT /admin/demote/{username}": {
@@ -170,14 +170,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /admin/users": {
 		Summary:     "List all users",
-		Description: "Returns all registered users, including each account's granted apps, preferred landingApp (or null), and pinnedApps. Admin-only. shortRecoveryPhrase is true for an account whose recovery key's phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.",
+		Description: "Returns all registered users, including each account's granted apps, appsCustomized (false while it follows the default apps), preferred landingApp (or null), and pinnedApps. Admin-only. shortRecoveryPhrase is true for an account whose recovery key's phrase had fewer than 16 words or an unknown count (a key stored before #3183), the accounts still to rotate; an account with no recovery key reads false.",
 		Tags:        []string{"admin"},
 		Response:    []userSummary{},
 		Errors:      []int{401, 403, 500},
 	},
 	"POST /admin/users": {
 		Summary:         "Add an account",
-		Description:     "Creates an active account with authKey: the standard base64 of the 32-byte key the admin's client derived from the password and the salt GET /auth/salt returned for the new username. Optionally accepts apps naming which grantable apps the account can open (defaults to every app when omitted), landingApp (must be empty or present in apps), and pinnedApps (every id must be in apps). A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account's client gives it one on its first sign-in. The account's home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.",
+		Description:     "Creates an active account with authKey: the standard base64 of the 32-byte key the admin's client derived from the password and the salt GET /auth/salt returned for the new username. Optionally accepts apps naming which grantable apps the account can open (the default apps, which the account then follows, when omitted; a list customizes the account), landingApp (must be empty or present in apps), and pinnedApps (every id must be in apps). A body carrying password, the raw password an app from before auth keys sends, is refused with 426 before anything is checked (#2430). The admin never sees a recovery phrase: the account's client gives it one on its first sign-in. The account's home is made under users/ on the internal device, named after the account, and the account owns it. An existing folder of that name under users/ becomes the home, and a top-level folder of that name does not collide. The account starts with a one-time copy of the calling admin's own settings (GET /settings/me), if the admin has any; later changes by either do not reach the other. Admin-only.",
 		Tags:            []string{"admin"},
 		Request:         createUserBody{},
 		RequestRequired: true,
@@ -188,16 +188,43 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /admin/users/{username}/apps": {
 		Summary:     "Set an account's granted apps",
-		Description: "Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. Optionally updates landingApp and/or pinnedApps when explicitly present (leaving omitted fields untouched). Publishes account_changed. Admin-only.",
+		Description: "Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. The account is then customized: it stops following the default apps until DELETE /admin/users/{username}/apps. Optionally updates landingApp and/or pinnedApps when explicitly present (leaving omitted fields untouched). With apps omitted, only landingApp and/or pinnedApps change, checked against the apps the account can open now, and an account that follows the default apps keeps following them; at least one of the three is required. Publishes account_changed. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "username", In: "path", Required: true, Description: "Username to update"},
 		},
 		Request:         setUserAppsBody{},
 		RequestRequired: true,
-		RequestDesc:     "The replacement list of grantable app ids (empty array revokes all grantable apps) and optional landingApp / pinnedApps",
+		RequestDesc:     "The replacement list of grantable app ids (empty array revokes all grantable apps; omitted keeps the account's apps) and optional landingApp / pinnedApps",
 		Response:        setUserAppsResponse{},
 		Errors:          []int{400, 401, 403, 404, 500},
+	},
+	"DELETE /admin/users/{username}/apps": {
+		Summary:     "Reset an account's apps to the default",
+		Description: "Has the named account follow the Quark-wide default apps again (#5132): it can open exactly the default apps now and follows every later change to them. Its landingApp and pinnedApps are kept; the response leaves out pinned apps it can no longer open. Publishes account_changed. Admin-only.",
+		Tags:        []string{"admin"},
+		Params: []serverutil.ParamSpec{
+			{Name: "username", In: "path", Required: true, Description: "Username to reset"},
+		},
+		Response: setUserAppsResponse{},
+		Errors:   []int{401, 403, 404, 500},
+	},
+	"GET /admin/apps/default": {
+		Summary:     "Get the default apps",
+		Description: "Returns the Quark-wide default apps (#5132): the grantable app ids every account that is not customized can open. Every app until an admin sets them. Admin-only.",
+		Tags:        []string{"admin"},
+		Response:    defaultAppsBody{},
+		Errors:      []int{401, 403, 500},
+	},
+	"PUT /admin/apps/default": {
+		Summary:         "Set the default apps",
+		Description:     "Replaces the Quark-wide default apps (#5132). Every account that follows the default can open exactly these apps from now on; customized accounts keep their own. An account's landingApp and pinnedApps are kept: GET /auth/status leaves out pinned apps it can no longer open, and the app falls back from a landing app it cannot open. Publishes account_changed. Admin-only.",
+		Tags:            []string{"admin"},
+		Request:         defaultAppsBody{},
+		RequestRequired: true,
+		RequestDesc:     "The default list of grantable app ids (an empty array is allowed)",
+		Response:        defaultAppsBody{},
+		Errors:          []int{400, 401, 403, 500},
 	},
 	"DELETE /admin/users/{username}": {
 		Summary:     "Delete an account",
@@ -220,6 +247,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/admin/users", r.listUsers),
 		serverutil.ApiRoute("POST", "/admin/users", r.createUser),
 		serverutil.ApiRoute("PUT", "/admin/users/:username/apps", r.setUserApps),
+		serverutil.ApiRoute("DELETE", "/admin/users/:username/apps", r.resetUserApps),
+		serverutil.ApiRoute("GET", "/admin/apps/default", r.getDefaultApps),
+		serverutil.ApiRoute("PUT", "/admin/apps/default", r.setDefaultApps),
 		serverutil.ApiRoute("PUT", "/admin/promote/:username", r.promoteUser),
 		serverutil.ApiRoute("PUT", "/admin/demote/:username", r.demoteUser),
 		serverutil.ApiRoute("PUT", "/admin/approve/:username", r.approveUser),
@@ -259,8 +289,8 @@ type createUserBody struct {
 	// AuthKey is the standard base64 of the 32-byte key derived from the
 	// password (#2430).
 	AuthKey string `json:"authKey,omitempty"`
-	// Apps names which grantable apps the account can open (#4116). Omitted
-	// grants every grantable app.
+	// Apps names which grantable apps the account can open (#4116), which
+	// customizes it. Omitted, it follows the default apps (#5132).
 	Apps *[]string `json:"apps,omitempty"`
 	// LandingApp sets the account's preferred landing app id (#4120).
 	LandingApp *string `json:"landingApp,omitempty"`
@@ -279,15 +309,22 @@ type approveUserBody struct {
 // setUserAppsBody replaces an account's granted apps (#4116) and optionally
 // updates its preferred landing app (#4120) and pinned drawer apps (#4662).
 type setUserAppsBody struct {
-	Apps       *[]string                      `json:"apps"`
+	Apps       *[]string                      `json:"apps,omitempty"`
 	LandingApp apiutil.OptionalNullableString `json:"landingApp,omitempty"`
 	PinnedApps apiutil.OptionalStringSlice    `json:"pinnedApps,omitempty"`
 }
 
 type setUserAppsResponse struct {
-	Apps       []string `json:"apps"`
-	LandingApp *string  `json:"landingApp"`
-	PinnedApps []string `json:"pinnedApps"`
+	Apps []string `json:"apps"`
+	// AppsCustomized is false when the account follows the default apps (#5132).
+	AppsCustomized bool     `json:"appsCustomized"`
+	LandingApp     *string  `json:"landingApp"`
+	PinnedApps     []string `json:"pinnedApps"`
+}
+
+// defaultAppsBody is the Quark-wide default apps (#5132).
+type defaultAppsBody struct {
+	Apps *[]string `json:"apps"`
 }
 
 type userSummary struct {
@@ -304,6 +341,9 @@ type userSummary struct {
 	ShortRecoveryPhrase bool `json:"shortRecoveryPhrase"`
 	// Apps lists the grantable apps the account can open (#4116).
 	Apps []string `json:"apps"`
+	// AppsCustomized is false when the account follows the default apps, and
+	// true when an admin gave it its own (#5132).
+	AppsCustomized bool `json:"appsCustomized"`
 	// LandingApp is the account's preferred landing app id, or null when unset (#4120).
 	LandingApp *string `json:"landingApp"`
 	// PinnedApps lists the account's ordered pinned drawer app ids (#4662).

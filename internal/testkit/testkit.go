@@ -278,17 +278,13 @@ func NewSettingsStore(t testing.TB) *settingsutil.Store {
 
 func grantDefaultApps(t testing.TB, database *db.DatabaseSqlc, username string) {
 	t.Helper()
-	if _, err := authutil.SetUserApps(context.Background(), authutil.SetUserAppsParams{
-		Database: database,
-		Username: username,
-		Apps:     authutil.AllApps(),
-	}); err != nil {
+	if _, err := authutil.ResetUserApps(context.Background(), database, username); err != nil {
 		t.Fatalf("testkit: grant default apps to %q: %v", username, err)
 	}
 }
 
-// CreateUser inserts a user with placeholder password hashes and all default
-// app grants.
+// CreateUser inserts a user with placeholder password hashes that follows the
+// default apps, every app unless a test set them.
 func CreateUser(t testing.TB, database *db.DatabaseSqlc, username string) db.User {
 	t.Helper()
 	user, err := database.Queries.CreateUser(context.Background(), db.CreateUserParams{

@@ -225,8 +225,11 @@ type CreateUserResult struct {
 	// FolderPath is the home's path relative to the files root — users/<username>.
 	FolderPath string
 	Apps       []string
-	LandingApp *string
-	PinnedApps []string
+	// AppsCustomized is false when the account follows the default apps:
+	// no apps were given (#5132).
+	AppsCustomized bool
+	LandingApp     *string
+	PinnedApps     []string
 }
 
 // RequestAccountParams asks for an account from the sign-in page (#1908).
@@ -278,8 +281,11 @@ type ApproveRequestResult struct {
 	// FolderPath is the home's path relative to the files root — users/<username>.
 	FolderPath string
 	Apps       []string
-	LandingApp *string
-	PinnedApps []string
+	// AppsCustomized is false when the account follows the default apps:
+	// no apps were given (#5132).
+	AppsCustomized bool
+	LandingApp     *string
+	PinnedApps     []string
 }
 
 // DenyRequestParams names the pending request an admin denies.
@@ -584,6 +590,8 @@ type GetAuthStatusResult struct {
 	ShortRecoveryPhrase bool
 	// Apps lists the grantable apps the signed-in account can open (#4116).
 	Apps []string
+	// AppsCustomized is false while the account follows the default apps (#5132).
+	AppsCustomized bool
 	// LandingApp is the account's preferred landing app id, or nil when unset (#4120).
 	LandingApp *string
 	// PinnedApps lists the account's ordered pinned drawer app ids, filtered to
@@ -761,6 +769,10 @@ func GetAuthStatus(ctx context.Context, queries db.Querier, params GetAuthStatus
 	result.IsAdmin = user.IsAdmin == 1
 	result.ShortRecoveryPhrase = IsShortRecoveryPhrase(user.RecoveryKeyHash != "", user.RecoveryPhraseWords)
 	result.Apps = apps
+	result.AppsCustomized = user.AppsCustomized
+	// A landing app the account can no longer open, after a change to its
+	// apps or to the default it follows, is kept so it returns with the app;
+	// the client falls back to the first app it holds (#4120, #5132).
 	result.LandingApp = LandingAppFromNull(user.LandingApp)
 	result.PinnedApps = FilterPinnedApps(ParsePinnedApps(user.PinnedApps), apps)
 	return result, nil
@@ -806,6 +818,11 @@ func Setup(ctx context.Context, params SetupParams) (*SetupResult, error) {
 		if err := q.LockInstall(ctx); err != nil {
 			return fmt.Errorf("lock install: %w", err)
 		}
+		// Then the apps lock, as every writer of the app grants takes it
+		// (#5132). No other writer takes the install lock after it.
+		if err := q.LockAppGrants(ctx); err != nil {
+			return fmt.Errorf("lock app grants: %w", err)
+		}
 		if err := ensureSetupOpen(ctx, q); err != nil {
 			return err
 		}
@@ -828,7 +845,13 @@ func Setup(ctx context.Context, params SetupParams) (*SetupResult, error) {
 		}); err != nil {
 			return fmt.Errorf("promote first user to admin: %w", err)
 		}
-		if err := replaceUserAppsTx(ctx, q, user.ID, AllApps()); err != nil {
+		// The founding admin follows the default apps (#5132), which a factory
+		// reset keeps with the rest of the settings.
+		apps, err := DefaultApps(ctx, q)
+		if err != nil {
+			return err
+		}
+		if err := replaceUserAppsTx(ctx, q, user.ID, apps, false); err != nil {
 			return err
 		}
 
@@ -899,24 +922,20 @@ func RequestAccount(ctx context.Context, queries db.Querier, params RequestAccou
 // It returns ErrRequestNotFound when the username names no pending request. A
 // folder already at users/<username> becomes the account's home.
 func ApproveRequest(ctx context.Context, params ApproveRequestParams) (ApproveRequestResult, error) {
-	apps, err := resolveApps(params.Apps)
-	if err != nil {
-		return ApproveRequestResult{}, err
-	}
-	landingApp, err := ValidateLandingApp(params.LandingApp, apps)
-	if err != nil {
-		return ApproveRequestResult{}, err
-	}
-	pinnedApps, err := ValidatePinnedApps(params.PinnedApps, apps)
-	if err != nil {
-		return ApproveRequestResult{}, err
-	}
 	if params.Database == nil {
 		return ApproveRequestResult{}, errors.New("database not initialized")
 	}
-	result := ApproveRequestResult{Apps: apps, LandingApp: landingApp, PinnedApps: pinnedApps}
+	var result ApproveRequestResult
 	madeDir := ""
-	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+	err := db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		if err := q.LockAppGrants(ctx); err != nil {
+			return fmt.Errorf("lock app grants: %w", err)
+		}
+		apps, customized, landingApp, pinnedApps, err := resolveApps(ctx, q, params.Apps, params.LandingApp, params.PinnedApps)
+		if err != nil {
+			return err
+		}
+		result = ApproveRequestResult{Apps: apps, AppsCustomized: customized, LandingApp: landingApp, PinnedApps: pinnedApps}
 		approved, err := q.SetUserStatus(ctx, db.SetUserStatusParams{
 			Username:   params.Username,
 			FromStatus: StatusPending,
@@ -932,7 +951,7 @@ func ApproveRequest(ctx context.Context, params ApproveRequestParams) (ApproveRe
 		if err != nil {
 			return fmt.Errorf("look up %q: %w", params.Username, err)
 		}
-		if err := replaceUserAppsTx(ctx, q, user.ID, apps); err != nil {
+		if err := replaceUserAppsTx(ctx, q, user.ID, apps, customized); err != nil {
 			return err
 		}
 		if err := writeUserAppPrefsTx(ctx, q, user.ID, landingApp != nil, landingApp, len(pinnedApps) > 0, pinnedApps); err != nil {
@@ -1118,18 +1137,6 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 	if err := validateNewUsername(params.Username); err != nil {
 		return CreateUserResult{}, err
 	}
-	apps, err := resolveApps(params.Apps)
-	if err != nil {
-		return CreateUserResult{}, err
-	}
-	landingApp, err := ValidateLandingApp(params.LandingApp, apps)
-	if err != nil {
-		return CreateUserResult{}, err
-	}
-	pinnedApps, err := ValidatePinnedApps(params.PinnedApps, apps)
-	if err != nil {
-		return CreateUserResult{}, err
-	}
 	if params.Database == nil {
 		return CreateUserResult{}, errors.New("database not initialized")
 	}
@@ -1138,9 +1145,19 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 		return CreateUserResult{}, err
 	}
 
-	result := CreateUserResult{Apps: apps, LandingApp: landingApp, PinnedApps: pinnedApps}
+	var result CreateUserResult
 	madeDir := ""
 	err = db.InTx(ctx, params.Database.Db, func(q db.Querier) error {
+		if err := q.LockAppGrants(ctx); err != nil {
+			return fmt.Errorf("lock app grants: %w", err)
+		}
+		// The default is read under the lock, so a default change waits for
+		// this account to commit and then rewrites its copy (#5132).
+		apps, customized, landingApp, pinnedApps, err := resolveApps(ctx, q, params.Apps, params.LandingApp, params.PinnedApps)
+		if err != nil {
+			return err
+		}
+		result = CreateUserResult{Apps: apps, AppsCustomized: customized, LandingApp: landingApp, PinnedApps: pinnedApps}
 		// An empty recovery key hash is "none yet": nothing matches it, so
 		// recovery fails like a wrong phrase until the client sets one.
 		user, err := q.CreateUser(ctx, db.CreateUserParams{
@@ -1156,7 +1173,7 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 		}
 		result.UserID, result.CreatedAt = user.ID, user.CreatedAt
 
-		if err := replaceUserAppsTx(ctx, q, user.ID, apps); err != nil {
+		if err := replaceUserAppsTx(ctx, q, user.ID, apps, customized); err != nil {
 			return err
 		}
 		if err := writeUserAppPrefsTx(ctx, q, user.ID, landingApp != nil, landingApp, len(pinnedApps) > 0, pinnedApps); err != nil {

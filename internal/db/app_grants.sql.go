@@ -9,6 +9,19 @@ import (
 	"context"
 )
 
+const deleteDefaultAppGrants = `-- name: DeleteDefaultAppGrants :exec
+DELETE FROM user_app_grants
+WHERE user_id IN (SELECT id FROM users WHERE NOT apps_customized AND status <> 'pending')
+`
+
+// Clears the grants of every account that follows the default apps, before
+// GrantDefaultApps writes the new default in (#5132). A pending request holds
+// no grant: approval gives it its apps.
+func (q *Queries) DeleteDefaultAppGrants(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteDefaultAppGrants)
+	return err
+}
+
 const deleteUserAppGrants = `-- name: DeleteUserAppGrants :exec
 DELETE FROM user_app_grants
 WHERE user_id = $1
@@ -16,6 +29,22 @@ WHERE user_id = $1
 
 func (q *Queries) DeleteUserAppGrants(ctx context.Context, userID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteUserAppGrants, userID)
+	return err
+}
+
+const grantDefaultApps = `-- name: GrantDefaultApps :exec
+INSERT INTO user_app_grants (user_id, app_id)
+SELECT u.id, a.app_id
+FROM users AS u
+CROSS JOIN jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)) AS a(app_id)
+WHERE NOT u.apps_customized AND u.status <> 'pending'
+ON CONFLICT (user_id, app_id) DO NOTHING
+`
+
+// Grants apps, a JSON array of app ids, to every account that follows the
+// default apps (#5132), leaving out pending requests, which approval grants.
+func (q *Queries) GrantDefaultApps(ctx context.Context, apps string) error {
+	_, err := q.db.ExecContext(ctx, grantDefaultApps, apps)
 	return err
 }
 
@@ -92,4 +121,36 @@ func (q *Queries) ListUserAppGrants(ctx context.Context, userID int64) ([]string
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAppGrants = `-- name: LockAppGrants :exec
+SELECT pg_advisory_xact_lock(hashtext(current_schema() || ':user_app_grants'))
+`
+
+// LockAppGrants serializes every write of user_app_grants and
+// users.apps_customized until the transaction ends (#5132). Every writer runs
+// it first. Without it, at READ COMMITTED, a default change and a change to one
+// account interleave: the account's rewrite cannot see the default's new rows,
+// and ends up customized and holding them as well, or a new account reads a
+// default that changes before it commits.
+func (q *Queries) LockAppGrants(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, lockAppGrants)
+	return err
+}
+
+const setUserAppsCustomized = `-- name: SetUserAppsCustomized :exec
+UPDATE users
+SET apps_customized = $1
+WHERE id = $2
+`
+
+type SetUserAppsCustomizedParams struct {
+	AppsCustomized bool
+	ID             int64
+}
+
+// Whether the account keeps its own apps or follows the default (#5132).
+func (q *Queries) SetUserAppsCustomized(ctx context.Context, arg SetUserAppsCustomizedParams) error {
+	_, err := q.db.ExecContext(ctx, setUserAppsCustomized, arg.AppsCustomized, arg.ID)
+	return err
 }

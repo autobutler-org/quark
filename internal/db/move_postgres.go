@@ -76,6 +76,12 @@ type MovedTable struct {
 // which imports it, so authutil's tests hold its list equal to this one.
 var AppsGrantedOnUpgrade = []string{"files", "photos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault"}
 
+// DefaultAppsSettingKey is the settings row holding the Quark-wide default
+// apps as a JSON array (#5132). Without it the default is every app, which is
+// what the user_app_grants backfill below grants, so every moved account
+// follows the default (users.apps_customized starts false).
+const DefaultAppsSettingKey = "default_apps"
+
 // missingTableBackfills repeat, for a table a legacy SQLite database does not
 // have, the backfill the migration creating it runs over the rows that exist
 // then. The move runs the migrations on an empty database and copies the rows
@@ -151,6 +157,15 @@ var copiedRowUpdates = []struct {
 		query: `UPDATE chat_channel_members SET permissions = permissions | 128 WHERE permissions & 2 = 2`},
 	{table: "chat_channel_members", migration: "049_chat_mention_everyone", version: 49,
 		query: `UPDATE chat_channel_members SET permissions = permissions | 256 WHERE permissions & 239 = 239`},
+	// An account copied without every app keeps its grants as its own rather
+	// than following the default (#5132). The column is on users, which no
+	// SQLite database has it on; it runs here, once the grants it reads are
+	// copied, and the check on user_app_grants, which never has the column
+	// either, always passes.
+	{table: "user_app_grants", migration: "104_user_apps_customized", column: "apps_customized",
+		query: `UPDATE users SET apps_customized = TRUE
+			WHERE (SELECT COUNT(*) FROM user_app_grants AS g WHERE g.user_id = users.id
+				AND g.app_id IN ('files', 'photos', 'calendar', 'docs', 'sheets', 'slides', 'books', 'chat', 'vault')) < 9`},
 }
 
 // tableBackfill is one of missingTableBackfills.
