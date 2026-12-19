@@ -66,7 +66,7 @@ GOVULNCHECK_VERSION := v1.11.0
 # renovate: datasource=github-tags depName=docker/cli extractVersion=^v(?<version>.+)$
 DOCKER_VERSION := 29.10.2
 # renovate: datasource=github-releases depName=actions/runner extractVersion=^v(?<version>.+)$
-RUNNER_VERSION := 2.339.0
+RUNNER_VERSION := 2.339.1
 # renovate: datasource=github-releases depName=mikefarah/yq
 YQ_VERSION := v4.55.1
 # The Android command-line tools in the CI images, by Google's build number. Renovate has no
