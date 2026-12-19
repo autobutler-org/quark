@@ -809,19 +809,23 @@ class PhotosPageState extends State<PhotosPage>
   /// The serial of the device an upload goes to — `''` for built-in
   /// storage — or null when the user dismissed the device picker.
   /// [chooseDevice] asks even when there is a default (#3194). Throws when
-  /// the devices cannot be listed (#3192).
-  Future<String?> _uploadSerial({bool chooseDevice = false}) =>
-      _controller.uploadSerial(
-        chooseDevice: chooseDevice,
-        pick: (targets, initial, notice) async => mounted
-            ? showDeviceUploadPicker(
-                context,
-                targets,
-                initial: initial,
-                notice: notice,
-              )
-            : null,
-      );
+  /// the devices cannot be listed (#3192). [forUpload] false picks a drive
+  /// to read from rather than write to (#5140).
+  Future<String?> _uploadSerial({
+    bool chooseDevice = false,
+    bool forUpload = true,
+  }) => _controller.uploadSerial(
+    chooseDevice: chooseDevice,
+    forUpload: forUpload,
+    pick: (targets, initial, notice) async => mounted
+        ? showDeviceUploadPicker(
+            context,
+            targets,
+            initial: initial,
+            notice: notice,
+          )
+        : null,
+  );
 
   Future<void> _pickAlbumForSelection() async {
     final album = await AlbumPickerSheetHost.show(
@@ -1643,7 +1647,7 @@ class PhotosPageState extends State<PhotosPage>
   Future<CollectionFolder?> _pickCollectionFolder() async {
     final String? serial;
     try {
-      serial = await _uploadSerial(chooseDevice: true);
+      serial = await _uploadSerial(chooseDevice: true, forUpload: false);
     } catch (e) {
       if (mounted) showMessage(context, Errors.message(e, 'list your drives'));
       return null;

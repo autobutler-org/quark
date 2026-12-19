@@ -23,6 +23,7 @@ import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/storage_service.dart';
+import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/listing_snapshot_store.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -265,6 +266,11 @@ class _FakeQuark {
   /// Where the next upload says its files landed.
   List<String> landedPaths = const [];
 
+  /// The signed-in account, and the folder each upload was sent to (#5140).
+  bool isAdmin = true;
+  String? username;
+  final uploadPaths = <String>[];
+
   /// What a visit leaves for the next one, kept to this fake so no test sees
   /// another's photos. [scope] stands for the Quark and account (#1778).
   String scope = 'quark-a';
@@ -284,6 +290,8 @@ class _FakeQuark {
 
   PhotosController controller() => PhotosController(
     isWeb: false,
+    isAdmin: () => isAdmin,
+    currentUsername: () => username,
     listCache: listCache,
     albumsCache: albumsCache,
     activeHost: () => host,
@@ -573,6 +581,7 @@ class _FakeQuark {
           bool keepBoth = false,
         }) async {
           calls.add('upload(${files.length}, $serial, keepBoth: $keepBoth)');
+          uploadPaths.add(path);
           return landedPaths;
         },
     saveFile: (filePath, {serial, fileName, strip}) async {
@@ -3973,6 +3982,7 @@ void main() {
     test('devices that cannot be listed stop the upload (#3192)', () async {
       final controller = PhotosController(
         listDevices: () async => throw const ApiException(500),
+        isAdmin: () => true,
       );
 
       await expectLater(
@@ -3988,6 +3998,66 @@ void main() {
 
       expect(outcome, isNull);
       expect(quark.calls, ['upload(1, null, keepBoth: true)']);
+      expect(quark.uploadPaths, ['']);
+    });
+
+    // #5140: only an admin may write the top of a drive, and a home is on
+    // built-in storage alone.
+    group('an account that is not an admin', () {
+      _FakeQuark member() => _FakeQuark()
+        ..isAdmin = false
+        ..username = 'ada'
+        ..devices = [_device('a'), _device('b')];
+
+      test('is not asked which drive, and gets built-in storage', () async {
+        final controller = member().controller();
+        await controller.refresh();
+        await pumpEventQueue();
+
+        expect(controller.canChooseUploadDevice, isFalse);
+        expect(
+          await controller.uploadSerial(
+            chooseDevice: true,
+            pick: (_, _, _) async => fail('asked'),
+          ),
+          '',
+        );
+      });
+
+      test('still picks a drive to read from', () async {
+        final serial = await member().controller().uploadSerial(
+          chooseDevice: true,
+          forUpload: false,
+          pick: (targets, initial, _) async => targets.last,
+        );
+
+        expect(serial, 'b');
+      });
+
+      test('uploads into its home', () async {
+        final quark = member();
+
+        await quark.controller().uploadPhotos([_picked('a.jpg')]);
+
+        expect(quark.calls, ['upload(1, null, keepBoth: true)']);
+        expect(quark.uploadPaths, ['/users/ada']);
+      });
+
+      test('drops into its home', () async {
+        final quark = member();
+
+        await quark.controller().uploadDroppedPhotos([
+          PendingUpload(
+            relativeDir: '',
+            name: 'a.jpg',
+            build: () async =>
+                http.MultipartFile.fromBytes('files', [1], filename: 'a.jpg'),
+          ),
+        ]);
+
+        expect(quark.calls, ['upload(1, null, keepBoth: true)']);
+        expect(quark.uploadPaths, ['/users/ada']);
+      });
     });
 
     test('adds each photo to the album where it landed (#2240)', () async {

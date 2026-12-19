@@ -126,8 +126,11 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
   sheet to open.
 - If the storage devices cannot be listed, nothing is uploaded and a message says so.
 - Upload progress is shown.
-- After completion, the uploaded photo(s) appear in the Quark category. They land in the top level of the chosen
-  device.
+- After completion, the uploaded photo(s) appear in the Quark category. An admin's land in the top level of the
+  chosen device.
+- Signed in as an account that is not an admin, no device is asked for and there is no **▾**, even with several
+  devices: the photos land in the account's home, `users/<name>` on built-in storage, which is the only place it
+  may write (#5140).
 
 ---
 

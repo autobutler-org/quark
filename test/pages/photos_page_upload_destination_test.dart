@@ -24,14 +24,18 @@ void main() {
     serial: serial,
   );
 
-  /// Drops a photo on the page whose Quark lists [listDevices], and returns
-  /// the serial of every upload sent.
-  Future<List<String?>> dropPhoto(
+  /// Drops a photo on the page whose Quark lists [listDevices], as an admin
+  /// unless [username] names an account that is not one, and returns the
+  /// serial and folder of every upload sent.
+  Future<List<(String?, String)>> dropPhoto(
     WidgetTester tester,
-    Future<List<StorageDevice>> Function() listDevices,
-  ) async {
-    final uploads = <String?>[];
+    Future<List<StorageDevice>> Function() listDevices, {
+    String? username,
+  }) async {
+    final uploads = <(String?, String)>[];
     final controller = PhotosController(
+      isAdmin: () => username == null,
+      currentUsername: () => username,
       // No device photos to ask for, on any platform: the real query is a
       // platform channel the test answers only on the real clock, so the
       // refresh after an upload would outlast pumpAndSettle under load (#3237).
@@ -47,7 +51,7 @@ void main() {
             bool overwrite = false,
             bool keepBoth = false,
           }) async {
-            uploads.add(serial);
+            uploads.add((serial, path));
             return const [];
           },
     );
@@ -90,6 +94,21 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('upload_target_confirm')));
     await tester.pumpAndSettle();
 
-    expect(uploads, ['USB1']);
+    expect(uploads, [('USB1', '')]);
+  });
+
+  // #5140: a home is on built-in storage alone, and only an admin may write
+  // the top of a drive.
+  testWidgets('an account that is not an admin drops into its home', (
+    tester,
+  ) async {
+    final uploads = await dropPhoto(
+      tester,
+      () async => [device('Built-in'), device('Stick', serial: 'USB1')],
+      username: 'ada',
+    );
+
+    expect(find.byKey(const ValueKey('upload_target_1')), findsNothing);
+    expect(uploads, [(null, '/users/ada')]);
   });
 }
