@@ -2,9 +2,11 @@
 
 ## Overview
 
-Quark releases are distributed via two sources:
+Quark releases are distributed via three sources during migration:
 
-- **Azure Blob Storage** — primary source for device updates
+- **DigitalOcean Spaces CDN** — primary source for device updates
+  (`quark.releases.autobutler.org/quark/<version>/`, bucket `autobutler-quark-releases`)
+- **Azure Blob Storage** — dual-publish bridge mirror during migration
   (`quarkrelease.blob.core.windows.net/releases/quark/<version>/`)
 - **GitHub Releases** — secondary source; also used for manual downloads
 
@@ -17,31 +19,40 @@ git tag v0.X.Y
 git push origin v0.X.Y
 ```
 
-GoReleaser handles building, packaging, and uploading to both Azure and GitHub.
+GoReleaser handles building, packaging, and uploading to DigitalOcean Spaces, Azure, and GitHub.
 
 ## Yanking a release
 
 Use this when a release ships with a critical bug and must be pulled immediately.
 
-### Azure (primary — takes it off the update list)
+### DigitalOcean Spaces and Azure (takes it off the update list)
 
-Delete the blob directory for the broken version. The version listing is
-blob-presence-driven — once the blob is gone, AB devices stop seeing it.
+Delete the version directory from both DigitalOcean Spaces and the Azure bridge mirror.
+The version listing is object-presence-driven — once removed, devices stop seeing it.
 
 ```bash
 make release/yank VERSION=v0.X.Y
 ```
 
-Or manually via Azure CLI:
+Or manually via AWS CLI (DigitalOcean Spaces) and Azure CLI:
 
 ```bash
+AWS_ACCESS_KEY_ID="${SPACES_ACCESS_KEY_ID:-$AWS_ACCESS_KEY_ID}" \
+AWS_SECRET_ACCESS_KEY="${SPACES_SECRET_ACCESS_KEY:-$AWS_SECRET_ACCESS_KEY}" \
+AWS_REQUEST_CHECKSUM_CALCULATION=when_required \
+AWS_RESPONSE_CHECKSUM_VALIDATION=when_required \
+aws s3 rm "s3://autobutler-quark-releases/quark/v0.X.Y/" \
+  --endpoint-url https://nyc3.digitaloceanspaces.com \
+  --region nyc3 \
+  --recursive
+
 az storage blob delete-batch \
   --account-name quarkrelease \
   --source releases \
   --pattern "quark/v0.X.Y/*"
 ```
 
-Or via the Azure Portal: Storage account → `quarkrelease` → Containers →
+Or via the Azure Portal for the mirror: Storage account → `quarkrelease` → Containers →
 `releases` → `quark/` → delete the version folder.
 
 ### GitHub Releases
@@ -64,16 +75,21 @@ gh release delete v0.X.Y --repo autobutler-org/quark
 2. Devices that already installed the bad version need the patch — a Quark does not
    update itself (#2792), so an admin installs it from Settings > Updates
 
-## Blob path convention
+## Object path convention
 
+```text
+quark/<version>/<artifact>
 ```
-releases/quark/<version>/<artifact>
-```
+
+Hosted at `https://quark.releases.autobutler.org/quark/<version>/<artifact>` (DigitalOcean
+Spaces bucket `autobutler-quark-releases`) and mirrored at
+`https://quarkrelease.blob.core.windows.net/releases/quark/<version>/<artifact>` during
+migration.
 
 Example:
 
-```
-releases/quark/v0.15.0/quark_linux_arm64.tar.gz
+```text
+quark/v0.15.0/quark_linux_arm64.tar.gz
 ```
 
 The artifact name is constructed from `ConstructArchiveName()` in

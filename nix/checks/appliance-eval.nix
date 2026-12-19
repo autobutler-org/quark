@@ -131,10 +131,10 @@ assert !(cfg.systemd.services ? quark-ota-healthcheck);
 assert otaCfg.services.quark-appliance.ota.enable;
 assert
   otaCfg.services.quark-appliance.ota.manifestUrl
-  == "https://quarkrelease.blob.core.windows.net/releases/nixos/boards/rpi4b/latest.json";
+  == "https://quark.releases.autobutler.org/nixos/boards/rpi4b/latest.json";
 assert
   otaCfg.services.quark-appliance.ota.cacheUrl
-  == "https://quarkrelease.blob.core.windows.net/releases/nixos/cache";
+  == "https://quark.releases.autobutler.org/nixos/cache";
 assert otaCfg.services.quark-appliance.ota.schedule == null;
 assert otaCfg.systemd.services ? quark-ota-update;
 assert !(otaCfg.systemd.timers ? quark-ota-update);

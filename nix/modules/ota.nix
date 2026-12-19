@@ -203,7 +203,7 @@ in
 
     channelBaseUrl = lib.mkOption {
       type = lib.types.str;
-      default = "https://quarkrelease.blob.core.windows.net/releases/nixos";
+      default = "https://quark.releases.autobutler.org/nixos";
       description = "Base HTTPS URL hosting signed NixOS binary caches and board manifests.";
     };
 
