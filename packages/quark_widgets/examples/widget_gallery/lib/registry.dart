@@ -9636,6 +9636,14 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'DefaultAppsTile',
+    group: 'Users',
+    build: (context, log) => DefaultAppsTile(
+      apps: const {GrantableApp.files, GrantableApp.photos, GrantableApp.chat},
+      onEdit: () => log('DefaultAppsTile.onEdit'),
+    ),
+  ),
+  GalleryEntry(
     name: 'CreateUserDialog',
     group: 'Users',
     build: (context, log) => CreateUserDialog(

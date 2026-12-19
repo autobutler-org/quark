@@ -276,6 +276,7 @@ void main() {
               'isAdmin': false,
               'status': 'active',
               'apps': body['apps'],
+              'appsCustomized': body['apps'] != null,
             });
             return http.Response(jsonEncode(users.last), 201);
           }
@@ -369,7 +370,7 @@ void main() {
       expect(find.byType(CreateUserDialog), findsNothing);
       expect(createBodies.last['apps'], isEmpty);
       expect(find.byKey(const ValueKey('user_row_dee')), findsOneWidget);
-      expect(find.text('No apps'), findsOneWidget);
+      expect(find.text('Own apps: none'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
     },
@@ -408,6 +409,7 @@ void main() {
                 'isAdmin': false,
                 'status': 'active',
                 'apps': approveBodies.last['apps'],
+                'appsCustomized': approveBodies.last['apps'] != null,
               },
           ],
           '/api/v0/auth/status' => {
@@ -475,7 +477,120 @@ void main() {
       expect(approveBodies.last['apps'], ['photos', 'chat']);
       expect(find.byKey(const ValueKey('request_row_grace')), findsNothing);
       expect(find.byKey(const ValueKey('user_row_grace')), findsOneWidget);
-      expect(find.text('Apps: Photos, Chat'), findsOneWidget);
+      expect(find.text('Own apps: Photos, Chat'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'saving a following account with the default apps keeps it following (#5132)',
+    (tester) async {
+      EventsService.connectChannel = (uri, {headers}) => FakeChannel();
+      mockSecureStorage();
+      SharedPreferences.setMockInitialValues({});
+      final settings = AppSettings.instance;
+      await settings.load();
+      await settings.addHost(
+        HostEntry(name: 'Quark', hostAddress: 'https://quark.local'),
+      );
+      await settings.setSessionToken('a-token');
+      await settings.setUsername('ada');
+      addTearDown(() async {
+        EventsService.instance.stop();
+        EventsService.connectChannel = connectLocalTrustWsDefault;
+        settings.isAdmin.value = false;
+        settings.clearApps();
+        while (settings.hosts.isNotEmpty) {
+          await settings.removeHost(settings.hosts.length - 1);
+        }
+      });
+
+      const defaults = ['files', 'chat'];
+      final putBodies = <Map<String, Object?>>[];
+      sharedHttpClientFactory = () => MockClient((request) async {
+        final path = request.url.path;
+        if (path == '/api/v0/admin/users/bob/apps' && request.method == 'PUT') {
+          final body = (jsonDecode(request.body) as Map)
+              .cast<String, Object?>();
+          putBodies.add(body);
+          return http.Response(
+            jsonEncode({
+              'apps': body['apps'] ?? defaults,
+              'appsCustomized': body.containsKey('apps'),
+              'landingApp': body['landingApp'],
+            }),
+            200,
+          );
+        }
+        final Object? body = switch (path) {
+          '/api/v0/admin/users' => [
+            {
+              'id': 1,
+              'username': 'ada',
+              'isAdmin': true,
+              'status': 'active',
+              'apps': defaults,
+            },
+            {
+              'id': 2,
+              'username': 'bob',
+              'isAdmin': false,
+              'status': 'active',
+              'apps': defaults,
+            },
+          ],
+          '/api/v0/admin/apps/default' => {'apps': defaults},
+          '/api/v0/auth/status' => {
+            'setup': true,
+            'accessRequestsEnabled': true,
+          },
+          '/api/v0/admin/groups' => <Object>[],
+          '/api/v0/admin/account-requests/history' => <Object>[],
+          _ => null,
+        };
+        return body == null
+            ? http.Response('', 404)
+            : http.Response(jsonEncode(body), 200);
+      });
+
+      setViewport(tester, const Size(1280, 2400));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: const Scaffold(body: PeopleTab()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> openBobsApps() async {
+        await tester.tap(find.byKey(const ValueKey('user_menu_bob')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('user_action_apps_bob')));
+        await tester.pumpAndSettle();
+      }
+
+      // Saved unchanged: nothing is sent.
+      await openBobsApps();
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountAppsDialog), findsNothing);
+      expect(putBodies, isEmpty);
+
+      // Only the opening app changed: it is sent without the apps.
+      await openBobsApps();
+      final landing = find.byKey(const ValueKey('account_apps_landing_app'));
+      await tester.ensureVisible(landing);
+      await tester.tap(landing);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Chat').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('account_apps_submit')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountAppsDialog), findsNothing);
+      expect(putBodies, [
+        {'landingApp': 'chat'},
+      ]);
 
       await tester.pumpWidget(const SizedBox());
     },
@@ -539,6 +654,7 @@ void main() {
               'isAdmin': true,
               'status': 'active',
               'apps': appsByUser['ada'],
+              'appsCustomized': appsByUser['ada']!.length < 9,
             },
             {
               'id': 2,
@@ -546,6 +662,7 @@ void main() {
               'isAdmin': false,
               'status': 'active',
               'apps': appsByUser['bob'],
+              'appsCustomized': appsByUser['bob']!.length < 9,
             },
           ],
           '/api/v0/auth/status' => {
@@ -570,15 +687,15 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // All-nine row (ada) shows no apps label; bob shows Photos, Chat.
+      // ada follows the default apps; bob has his own, Photos and Chat.
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('user_row_ada')),
-          matching: find.textContaining('Apps:'),
+          matching: find.textContaining('Own apps:'),
         ),
         findsNothing,
       );
-      expect(find.text('Apps: Photos, Chat'), findsOneWidget);
+      expect(find.text('Own apps: Photos, Chat'), findsOneWidget);
 
       // Edit bob's apps; verify 400 stays open, then succeed.
       await tester.tap(find.byKey(const ValueKey('user_menu_bob')));
@@ -623,7 +740,7 @@ void main() {
       expect(find.byType(AccountAppsDialog), findsNothing);
       expect(putRequests.last.$1, 'bob');
       expect(putRequests.last.$2, ['photos', 'chat', 'vault']);
-      expect(find.text('Apps: Photos, Chat, Vault'), findsOneWidget);
+      expect(find.text('Own apps: Photos, Chat, Vault'), findsOneWidget);
 
       // Signed-in admin (ada) can edit own apps and has no other admin actions.
       await tester.tap(find.byKey(const ValueKey('user_menu_ada')));
@@ -651,7 +768,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('user_row_ada')),
-          matching: find.textContaining('Apps:'),
+          matching: find.textContaining('Own apps:'),
         ),
         findsOneWidget,
       );
@@ -664,7 +781,7 @@ void main() {
       channels.last.send('{"kind":"account_changed","path":""}');
       await tester.pumpAndSettle();
 
-      expect(find.text('Apps: Chat'), findsOneWidget);
+      expect(find.text('Own apps: Chat'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
     },
@@ -922,6 +1039,205 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(appsBodies.last.$2['landingApp'], isNull);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  // #5132: the Quark-wide default apps, accounts that follow them, and
+  // putting a customized account back on them.
+  testWidgets(
+    'changes the default apps, resets a customized account, and adds one '
+    'that follows the default',
+    (tester) async {
+      var defaults = <String>['files', 'chat'];
+      final requests = <String>[];
+      final createBodies = <Map<String, dynamic>>[];
+      final users = <Map<String, dynamic>>[
+        {
+          'id': 1,
+          'username': 'ada',
+          'isAdmin': true,
+          'status': 'active',
+          'apps': defaults,
+        },
+        {
+          'id': 2,
+          'username': 'bob',
+          'isAdmin': false,
+          'status': 'active',
+          'apps': ['photos'],
+          'appsCustomized': true,
+        },
+      ];
+      sharedHttpClientFactory = () => AuthSaltClient(
+        MockClient((request) async {
+          final path = request.url.path;
+          final key = '${request.method} $path';
+          if (key == 'PUT /api/v0/admin/apps/default') {
+            requests.add(key);
+            defaults = ((jsonDecode(request.body) as Map)['apps'] as List)
+                .cast<String>();
+            for (final u in users) {
+              if (u['appsCustomized'] != true) u['apps'] = defaults;
+            }
+            return http.Response(jsonEncode({'apps': defaults}), 200);
+          }
+          if (key == 'DELETE /api/v0/admin/users/bob/apps') {
+            requests.add(key);
+            users[1]
+              ..['apps'] = defaults
+              ..['appsCustomized'] = false;
+            return http.Response(jsonEncode(users[1]), 200);
+          }
+          if (key == 'POST /api/v0/admin/users') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            createBodies.add(body);
+            users.add({
+              'id': 3,
+              'username': body['username'],
+              'status': 'active',
+              'apps': body['apps'] ?? defaults,
+              'appsCustomized': body['apps'] != null,
+            });
+            return http.Response(jsonEncode(users.last), 201);
+          }
+          final Object? body = switch (path) {
+            '/api/v0/admin/users' => users,
+            '/api/v0/admin/apps/default' => {'apps': defaults},
+            '/api/v0/auth/status' => {
+              'setup': true,
+              'accessRequestsEnabled': true,
+            },
+            '/api/v0/admin/groups' => <Object>[],
+            '/api/v0/admin/account-requests/history' => <Object>[],
+            _ => null,
+          };
+          return body == null
+              ? http.Response('', 404)
+              : http.Response(jsonEncode(body), 200);
+        }),
+      );
+
+      setViewport(tester, const Size(1280, 2400));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: const Scaffold(body: PeopleTab()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tile = find.byKey(const ValueKey('default_apps_tile'));
+      expect(
+        find.descendant(
+          of: tile,
+          matching: find.textContaining('Files, Chat', findRichText: true),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('user_row_ada')),
+          matching: find.text('Default apps'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Own apps: Photos'), findsOneWidget);
+
+      // The default picker is the account picker without an opening app.
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.byType(AccountAppsDialog), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('default_apps_landing_app')),
+        findsNothing,
+      );
+      final vault = find.byKey(const ValueKey('default_apps_vault'));
+      await tester.ensureVisible(vault);
+      await tester.tap(vault);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('default_apps_submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AccountAppsDialog), findsNothing);
+      expect(requests, ['PUT /api/v0/admin/apps/default']);
+      expect(defaults, ['files', 'chat', 'vault']);
+      expect(
+        find.descendant(
+          of: tile,
+          matching: find.textContaining(
+            'Files, Chat, Vault',
+            findRichText: true,
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // A following account offers no reset; a customized one does.
+      await tester.tap(find.byKey(const ValueKey('user_menu_ada')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('user_action_reset_apps_ada')),
+        findsNothing,
+      );
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('user_menu_bob')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('user_action_reset_apps_bob')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(requests.last, 'DELETE /api/v0/admin/users/bob/apps');
+      expect(find.text('bob uses the default apps now.'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('user_row_bob')),
+          matching: find.text('Default apps'),
+        ),
+        findsOneWidget,
+      );
+
+      // Adding an account starts from the default and, left as is, follows it.
+      await tester.tap(find.byKey(const ValueKey('users_add')));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SwitchListTile>(
+              find.byKey(const ValueKey('create_user_app_photos')),
+            )
+            .value,
+        isFalse,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('create_user_username')),
+        'dee',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('create_user_password')),
+        'correct horse',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('create_user_confirm')),
+        'correct horse',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('create_user_submit')),
+      );
+      await tester.tap(find.byKey(const ValueKey('create_user_submit')));
+      await pumpWhileDeriving(tester);
+      await tester.pumpAndSettle();
+
+      expect(createBodies.single.containsKey('apps'), isFalse);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('user_row_dee')),
+          matching: find.text('Default apps'),
+        ),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(const SizedBox());
     },

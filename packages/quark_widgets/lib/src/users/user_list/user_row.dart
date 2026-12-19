@@ -7,8 +7,8 @@ import '../../models/quark_menu_entry.dart';
 import '../../models/user_account_item.dart';
 
 /// One account in a [UserList]: its name, what it is (including a recovery
-/// phrase too short to keep and any restricted app grants), and a menu of the
-/// actions on offer.
+/// phrase too short to keep, and whether it follows the default apps or has
+/// its own), and a menu of the actions on offer.
 ///
 /// A part of [UserList], tested through it.
 ///
@@ -22,6 +22,7 @@ class UserRow extends StatelessWidget {
     this.isBusy = false,
     this.onMessage,
     this.onEditApps,
+    this.onResetApps,
     this.onPromote,
     this.onDemote,
     this.onDisable,
@@ -33,7 +34,8 @@ class UserRow extends StatelessWidget {
   /// The account this row shows.
   final UserAccountItem user;
 
-  /// Whether this is the signed-in account, which offers only [onEditApps].
+  /// Whether this is the signed-in account, which offers only [onEditApps]
+  /// and [onResetApps].
   final bool isSelf;
 
   /// Whether an action on this account is in flight.
@@ -46,6 +48,10 @@ class UserRow extends StatelessWidget {
   /// Changes which apps the account can open (#4118). Offered on active and
   /// disabled accounts, including [isSelf]; null leaves it out.
   final VoidCallback? onEditApps;
+
+  /// Has the account follow the default apps again (#5132). Offered where
+  /// [onEditApps] is, on an account with its own apps; null leaves it out.
+  final VoidCallback? onResetApps;
 
   /// Makes the account an admin. Offered on active accounts that are not
   /// admins; null leaves it out.
@@ -75,6 +81,10 @@ class UserRow extends StatelessWidget {
         ('message', 'Message', onMessage!),
       if (user.status != UserAccountStatus.pending && onEditApps != null)
         ('apps', 'Edit apps', onEditApps!),
+      if (user.status != UserAccountStatus.pending &&
+          user.appsCustomized &&
+          onResetApps != null)
+        ('reset_apps', 'Use default apps', onResetApps!),
       if (!isSelf && !user.isAdmin && isActive && onPromote != null)
         ('promote', 'Make admin', onPromote!),
       if (!isSelf && user.isAdmin && onDemote != null)
@@ -94,13 +104,15 @@ class UserRow extends StatelessWidget {
       if (user.shortRecoveryPhrase) 'Short recovery phrase',
     ];
 
-    final String? appsDetail =
-        user.status == UserAccountStatus.pending ||
-            GrantableApp.isAll(user.apps)
+    final String? appsDetail = user.status == UserAccountStatus.pending
         ? null
+        : !user.appsCustomized
+        ? 'Default apps'
+        : GrantableApp.isAll(user.apps)
+        ? 'Own apps: all'
         : user.apps.isEmpty
-        ? 'No apps'
-        : 'Apps: ${GrantableApp.orderedLabels(user.apps).join(', ')}';
+        ? 'Own apps: none'
+        : 'Own apps: ${GrantableApp.orderedLabels(user.apps).join(', ')}';
 
     final GrantableApp? effectiveLanding =
         user.status != UserAccountStatus.pending &&

@@ -245,6 +245,39 @@ void main() {
     },
   );
 
+  testWidgets('starts from initialApps, the default apps (#5132)', (
+    tester,
+  ) async {
+    final submitted = <CreateUserInput>[];
+    await pumpAt(
+      tester,
+      CreateUserDialog(
+        initialApps: const {GrantableApp.files, GrantableApp.chat},
+        onSubmit: submitted.add,
+        onCancel: () {},
+      ),
+    );
+
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.byKey(const ValueKey('create_user_app_photos')),
+          )
+          .value,
+      isFalse,
+    );
+    await fill(tester, username: 'eve');
+    await submit(tester);
+
+    expect(submitted, const [
+      CreateUserInput(
+        username: 'eve',
+        password: 'correct horse',
+        apps: {GrantableApp.files, GrantableApp.chat},
+      ),
+    ]);
+  });
+
   testWidgets('allows turning every app off when adding a user', (
     tester,
   ) async {

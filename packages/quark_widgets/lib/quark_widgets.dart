@@ -568,6 +568,7 @@ export 'src/users/access_requests_tile.dart';
 export 'src/users/account_apps_dialog.dart';
 export 'src/users/account_apps_picker.dart';
 export 'src/users/create_user_dialog.dart';
+export 'src/users/default_apps_tile.dart';
 export 'src/users/group_list.dart';
 export 'src/users/group_members_sheet.dart';
 export 'src/users/landing_app_picker.dart';
