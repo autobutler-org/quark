@@ -1141,6 +1141,7 @@ Network (`/admin/network`).
 - Step 3 lists each queued `.zip` with its human-readable size and a remove button, warns if any non-zip file is dropped or picked, and explains Google Takeout handling before starting.
 - Step 4 streams large archives in chunks with file count and byte/percent progress, then dispatches the Quark's Google Takeout importer (`POST /api/v0/photos/takeout-imports`) and tracks the job's live progress.
 - When finished, Step 4 shows the destination folder (`<folder>/Google Photos`) and offers **Open in Photos**, **Open in Files**, and **Import more**.
+- An admin's folder is at the top of the chosen drive. An account that is not an admin is offered built-in storage alone, and its folder goes in its home, `users/<name>/<folder>`, the only place it may write (#5140); Step 4 shows that path and **Open in Files** opens it.
 
 **Notes:**
 
@@ -1162,7 +1163,7 @@ Network (`/admin/network`).
 
 **Expected result:**
 
-- Each `.zip` archive uploads into the chosen destination folder and extracts in order with per-archive progress.
+- Each `.zip` archive uploads into the chosen destination folder and extracts in order with per-archive progress. For an account that is not an admin, that folder is in its home on built-in storage, as in JN-ST-048.
 - Apple iCloud archives preserve HEIC originals and paired Live Photos; OneDrive, Dropbox, Amazon Photos, and generic zips keep their folder hierarchy.
 - If one archive fails to extract, already-extracted archives remain intact, the error is shown clearly, and tapping **Try again** retries only the archives that did not finish.
 
