@@ -657,6 +657,24 @@ void main() {
     });
   });
 
+  group('Errors.updatesUnavailable', () {
+    test('uses plain language for every backend reason code', () {
+      expect(
+        Errors.updatesUnavailable('unsupported_os'),
+        contains('Quark home device'),
+      );
+      expect(Errors.updatesUnavailable('not_service'), contains('not set up'));
+      expect(
+        Errors.updatesUnavailable('ota_not_configured'),
+        contains('not set up'),
+      );
+      expect(
+        Errors.updatesUnavailable(null),
+        "Automatic updates aren't available on this device.",
+      );
+    });
+  });
+
   // The rule this file exists to keep: error copy comes from Errors, never
   // from a string literal at the call site (#1622). A single missed `$e` is
   // how the raw SocketException dump reached the settings page.

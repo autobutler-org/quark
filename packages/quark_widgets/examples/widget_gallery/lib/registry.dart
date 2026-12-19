@@ -9522,6 +9522,114 @@ final List<GalleryEntry> registry = [
       );
     },
   ),
+  GalleryEntry(
+    name: 'QuarkUpdatesStatusCard',
+    group: 'System',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        QuarkUpdatesStatusCard(
+          state: QuarkUpdateState.updateReady,
+          headline: 'Update ready',
+          message:
+              'Version v0.43.0 is ready and will finish installing the next '
+              'time Quark restarts.',
+          installedVersion: 'v0.42.0',
+          availableVersion: 'v0.43.0',
+          lastCheckedLabel: 'Last checked: Dec 18, 2026 at 3:00 AM',
+          canCheckNow: true,
+          onCheckNow: () => log('QuarkUpdatesStatusCard.onCheckNow'),
+          onOpenInstalledReleaseNotes: () =>
+              log('QuarkUpdatesStatusCard.onOpenInstalledReleaseNotes'),
+          onOpenAvailableReleaseNotes: () =>
+              log('QuarkUpdatesStatusCard.onOpenAvailableReleaseNotes'),
+        ),
+        const SizedBox(height: 16),
+        MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: QuarkUpdatesStatusCard(
+            state: QuarkUpdateState.installing,
+            headline: 'Installing update (reduced motion)',
+            message: 'Checking for updates...',
+            installedVersion: 'v0.42.0',
+            canDefer: true,
+            onDefer: () => log('QuarkUpdatesStatusCard.onDefer'),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const QuarkUpdatesStatusCard(
+          state: QuarkUpdateState.rolledBack,
+          headline: 'Returned to previous version',
+          message:
+              "The last update didn't start properly, so Quark went back to "
+              'the previous version and kept your files safe.',
+          installedVersion: 'v0.42.0',
+          canCheckNow: false,
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkAutoUpdateSettingsCard',
+    group: 'System',
+    build: (context, log) {
+      var enabled = true;
+      var quietHour = 3;
+      const options = [
+        QuarkQuietHourOption(hour: 0, label: '12:00 AM (Midnight)'),
+        QuarkQuietHourOption(hour: 2, label: '2:00 AM'),
+        QuarkQuietHourOption(hour: 3, label: '3:00 AM (Recommended)'),
+        QuarkQuietHourOption(hour: 4, label: '4:00 AM'),
+      ];
+      return StatefulBuilder(
+        builder: (context, setState) => QuarkAutoUpdateSettingsCard(
+          isAvailable: true,
+          enabled: enabled,
+          quietHour: quietHour,
+          scheduleSummary: enabled
+              ? 'Quark will install updates overnight around $quietHour:00 AM, '
+                    'only when nobody is uploading or backing up.'
+              : 'Turn this on so Quark keeps itself up to date while you sleep.',
+          quietHourOptions: options,
+          onEnabledChanged: (value) {
+            setState(() => enabled = value);
+            log('QuarkAutoUpdateSettingsCard.onEnabledChanged($value)');
+          },
+          onQuietHourChanged: (hour) {
+            setState(() => quietHour = hour);
+            log('QuarkAutoUpdateSettingsCard.onQuietHourChanged($hour)');
+          },
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkUpdateActivityList',
+    group: 'System',
+    build: (context, log) => const QuarkUpdateActivityList(
+      items: [
+        QuarkUpdateActivityItem(
+          id: 1,
+          title: 'Automatic update check',
+          statusLabel: 'Update ready',
+          state: QuarkUpdateState.updateReady,
+          detail:
+              'Version v0.43.0 is ready and will finish installing the next '
+              'time Quark restarts.',
+          timestampLabel: 'Dec 18, 2026 at 3:02 AM',
+        ),
+        QuarkUpdateActivityItem(
+          id: 2,
+          title: 'Manual update check',
+          statusLabel: 'Up to date',
+          state: QuarkUpdateState.upToDate,
+          detail: 'Quark is up to date.',
+          timestampLabel: 'Dec 16, 2026 at 8:15 PM',
+        ),
+      ],
+    ),
+  ),
 
   GalleryEntry(
     name: 'UserList',
