@@ -2013,9 +2013,18 @@ format/go: ## Format Go code
 ##@ Release
 
 .PHONY: release/yank
-release/yank: ## Yank a release: remove from Azure + mark GitHub release as pre-release (VERSION=v0.X.Y)
+release/yank: ## Yank a release: remove from Spaces + Azure + mark GitHub release pre-release (VERSION=v0.X.Y)
 	if [ -z "$(VERSION)" ]; then echo "Error: VERSION is required. Usage: make release/yank VERSION=v0.X.Y"; exit 1; fi
-	echo "Yanking $(VERSION) from Azure Blob Storage..."
+	echo "Yanking $(VERSION) from DigitalOcean Spaces..."
+	AWS_ACCESS_KEY_ID="$${SPACES_ACCESS_KEY_ID:-$$AWS_ACCESS_KEY_ID}" \
+	AWS_SECRET_ACCESS_KEY="$${SPACES_SECRET_ACCESS_KEY:-$$AWS_SECRET_ACCESS_KEY}" \
+	AWS_REQUEST_CHECKSUM_CALCULATION=when_required \
+	AWS_RESPONSE_CHECKSUM_VALIDATION=when_required \
+	aws s3 rm "s3://autobutler-quark-releases/quark/$(VERSION)/" \
+		--endpoint-url https://nyc3.digitaloceanspaces.com \
+		--region nyc3 \
+		--recursive
+	echo "Yanking $(VERSION) from Azure Blob Storage (bridge mirror)..."
 	az storage blob delete-batch \
 		--account-name quarkrelease \
 		--source releases \
