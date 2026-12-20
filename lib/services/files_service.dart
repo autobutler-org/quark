@@ -1536,17 +1536,26 @@ class FilesService with AuthenticatedService {
     String filePath, {
     String? serial,
   }) async {
-    var uri = _buildDownloadUri(filePath, serial: serial);
-    if (serverConvertedImageExtensions.contains(fileExtension(filePath))) {
+    final baseUri = _buildDownloadUri(filePath, serial: serial);
+    var uri = baseUri;
+    final ext = fileExtension(filePath);
+    if (serverConvertedImageExtensions.contains(ext)) {
       // Not just a web concern: Flutter's built-in image decoder (Skia, via
-      // Image.memory) can't decode TIFF/BMP/RAW on any platform without a
-      // dedicated codec plugin, which this app doesn't bundle. Request the
-      // server-side JPEG conversion everywhere, not only on web (#1567).
+      // Image.memory) can't decode TIFF/BMP/AVIF/JXL/RAW on every platform
+      // without a dedicated codec plugin, which this app doesn't bundle.
+      // Request the server-side JPEG conversion everywhere, not only on web
+      // (#1567, #4201, #4653).
       final params = Map<String, String>.from(uri.queryParameters);
       params['format'] = 'jpeg';
       uri = uri.replace(queryParameters: params);
     }
-    final response = await instance.authenticatedGet(uri);
+    var response = await instance.authenticatedGet(uri);
+    // A JPEG XL over the server's 24 MP decode cap is refused with 422 (#4653).
+    // Fall back to the original file so platforms that decode JPEG XL natively
+    // still show it and others report that it cannot be shown here.
+    if (response.statusCode == 422 && ext == '.jxl') {
+      response = await instance.authenticatedGet(baseUri);
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throwFileApiError(
         response.statusCode,

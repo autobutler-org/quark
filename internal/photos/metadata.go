@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"github.com/andybalholm/brotli"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/videos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -556,6 +557,8 @@ func ImageFormatFromPath(filePath string) imagemeta.ImageFormat {
 		return imagemeta.TIFF
 	case ".avif":
 		return imagemeta.AVIF
+	case ".jxl":
+		return imagemeta.JXL
 	case ".dng":
 		return imagemeta.DNG
 	case ".cr2":
@@ -573,6 +576,12 @@ func ImageFormatFromPath(filePath string) imagemeta.ImageFormat {
 	}
 }
 
+// decompressBrotli wraps a Brotli-compressed metadata box (such as a JPEG XL
+// compressed EXIF or XMP box) for imagemeta.
+func decompressBrotli(r io.Reader) io.Reader {
+	return brotli.NewReader(r)
+}
+
 // DecodeExif extracts EXIF metadata from a ReadSeeker.
 // The format must be provided (use ImageFormatFromPath).
 // Returns nil if the format is unsupported or no EXIF data is found.
@@ -583,9 +592,10 @@ func DecodeExif(r io.ReadSeeker, format imagemeta.ImageFormat) (*ExifData, error
 
 	var tags imagemeta.Tags
 	result, err := imagemeta.Decode(imagemeta.Options{
-		R:           r,
-		ImageFormat: format,
-		Sources:     imagemeta.EXIF | imagemeta.XMP | imagemeta.IPTC | imagemeta.CONFIG,
+		R:                r,
+		ImageFormat:      format,
+		Sources:          imagemeta.EXIF | imagemeta.XMP | imagemeta.IPTC | imagemeta.CONFIG,
+		DecompressBrotli: decompressBrotli,
 		HandleTag: func(info imagemeta.TagInfo) error {
 			tags.Add(info)
 			return nil
@@ -702,9 +712,10 @@ func GetOrientation(r io.ReadSeeker, format imagemeta.ImageFormat) int {
 	orientation := 1
 	// Best-effort: a decode failure just leaves the default orientation of 1.
 	_, _ = imagemeta.Decode(imagemeta.Options{
-		R:           r,
-		ImageFormat: format,
-		Sources:     imagemeta.EXIF,
+		R:                r,
+		ImageFormat:      format,
+		Sources:          imagemeta.EXIF,
+		DecompressBrotli: decompressBrotli,
 		HandleTag: func(info imagemeta.TagInfo) error {
 			if info.Tag == "Orientation" {
 				if v, ok := info.Value.(uint16); ok {

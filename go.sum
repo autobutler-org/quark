@@ -76,6 +76,8 @@ github.com/gen2brain/gav1d v0.4.1 h1:OLeEWchwnoV2sHdCYuUJ3NmVzCfFbA1zWUEYKz8hYhY
 github.com/gen2brain/gav1d v0.4.1/go.mod h1:5tgr8NUHPGhwU8PcIMDnP1iESRIsxYRgm/HAUg8WwlY=
 github.com/gen2brain/h265 v0.2.3 h1:+fEP2Xf1CoZ21SxA2YpqnPZb6Y/hAEkcgjU1gMsOhrk=
 github.com/gen2brain/h265 v0.2.3/go.mod h1:kefpLxLhGpNCUG/q/aabJcD6GqB9Nhet3fNi9xX9Wzw=
+github.com/gen2brain/jxl v0.2.3 h1:yh1SQhDizrmrkDKo0qM/U/kftHmVssUdO7Z8tnQnEE4=
+github.com/gen2brain/jxl v0.2.3/go.mod h1:8TXnWS8wDSmYunyyhUgl5LYPiBsrWIDD02OmgOMFtrE=
 github.com/gin-contrib/cors v1.7.12 h1:WuCiIUi0ZLjYiFUqP+/5bHYMtjzSeIVvs7jw2qBkmLc=
 github.com/gin-contrib/cors v1.7.12/go.mod h1:oNYQEiPpOdET8sYXxQPqXMoU7HJv4frcm8br19plLNU=
 github.com/gin-contrib/sse v1.2.1 h1:VAN6YEQlc6DbKmGYzSHZ72JWk5fp4gZaDwie4+bXx7s=

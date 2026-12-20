@@ -104,8 +104,8 @@ class PhotoThumbnail extends StatelessWidget {
               ),
             ),
           );
-      // The Quark decodes no JPEG XL, so there is no thumbnail to ask for
-      // (#4200, #4201).
+      // Any format the Quark cannot decode at all has no thumbnail to ask for
+      // (#4200).
       if (undecodedImageExtensions.contains(fileExtension(name))) {
         return unavailable(context, ThumbnailIssue.unsupportedFormat);
       }

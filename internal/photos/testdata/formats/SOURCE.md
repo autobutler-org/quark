@@ -24,6 +24,7 @@ Rules for adding a file:
 | `bmp/photo.bmp` | ImageMagick 7.1.2-34 | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 203574 | `6c81227c87b82ed737b0b1c15f7d5c730c708580e8295c35abc1d37f33250cdc` |
 | `heic/photo.heic` | heif-enc (libheif 1.23.6) | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 13729 | `3ab8d4cb7e5d16d07234dc55bcd1c5f2424a4d6dae92bd73b64853129bbbb597` |
 | `jpeg/orientation-6.jpg` | ImageMagick 7.1.2-34, exiv2 0.28.9 | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 15768 | `b79cd7db77a4ef5f537224a44b90efb8007f600ba2f0928883be853190ef1245` |
+| `jxl/orientation-6.jxl` | cjxl 0.13.0 | generated from `jpeg/orientation-6.jpg`, see Generated files | CC0-1.0 | 12862 | `f155d0c072b5e5389862fd368fc8c9492d966e80b820856b213c4d9edfc144f4` |
 | `jxl/photo.jxl` | cjxl 0.12.0 | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 13593 | `f5ed55b296b269b4df98f7fb235ddd929f40486cdba37f0c77f9228f20ed12f7` |
 | `png/photo.png` | ImageMagick 7.1.2-34 | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 106477 | `28ee725b0b93a5d06b0c593a0323a4ca1a5afdd90debbcec1a2228893edd04f8` |
 | `tiff/rgb16.tif` | ImageMagick 7.1.2-34 | generated from the Nikon D2H sample, see Generated files | CC0-1.0 | 358852 | `9efdd666e5e5a81b2205f16e4a80bd7af5130712ba0d76a84cdd661e621e1e00` |
@@ -69,5 +70,8 @@ magick png/photo.png -rotate -90 side.png
 printf 'MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00' > exif.bin
 avifenc -q 60 --irot 3 --exif exif.bin side.png avif/irot-3-exif-6.avif
 cjxl -q 85 png/photo.png jxl/photo.jxl
+# Stored on its side (212x320) in a container with codestream orientation 6 and EXIF Orientation 6,
+# displaying upright as 320x212 (cjxl 0.13.0).
+cjxl --lossless_jpeg=0 -q 85 jpeg/orientation-6.jpg jxl/orientation-6.jxl
 heif-enc -q 60 -o heic/photo.heic png/photo.png
 ```

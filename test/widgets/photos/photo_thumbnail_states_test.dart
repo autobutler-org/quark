@@ -85,13 +85,16 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  /// #4200: a JPEG XL is a photo the Quark cannot picture. Its tile says so
-  /// from the start and asks for no thumbnail. An AVIF is not among them: the
-  /// Quark decodes it (#4201).
+  /// #4653: the Quark decodes JPEG XL up to 24 MP, so its tile asks for a
+  /// thumbnail. When a JPEG XL is over the cap the Quark answers 404 with
+  /// clientRender: true, and a client that cannot decode it shows
+  /// unsupportedFormat ("No preview on this device").
   for (final name in ['a.jxl', 'A.JXL']) {
-    testWidgets('$name says its format has no preview', (tester) async {
+    testWidgets('$name asks for a thumbnail and falls back when over the cap', (
+      tester,
+    ) async {
       final handle = tester.ensureSemantics();
-      final store = _endpoint(500);
+      final store = _endpoint(404);
       ThumbnailCacheManager.instance = store;
       await tester.pumpWidget(
         _tile(
@@ -99,14 +102,21 @@ void main() {
             url: Uri.parse('https://quark.test/t/$name'),
             path: 'photos/$name',
             backfill: ThumbnailBackfill(
-              probe: (path, {serial, size = 'sm'}) =>
-                  fail('asked the Quark about a format it cannot picture'),
+              probe: (path, {serial, size = 'sm'}) async =>
+                  const ThumbnailProbe(
+                    served: false,
+                    clientRender: true,
+                    modTime: '1',
+                  ),
+              downloadOriginal: (path, {serial}) async => Uint8List(0),
+              renderFromBytes: (name, bytes) async => null,
             ),
           ),
         ),
       );
       await _flush(tester);
 
+      expect(store.fetched, isNotEmpty);
       expect(_shownIssue(), ThumbnailIssue.unsupportedFormat);
       expect(
         find.bySemanticsLabel(
@@ -117,7 +127,6 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(store.fetched, isEmpty);
       handle.dispose();
       await tester.pumpWidget(const SizedBox());
       expect(tester.takeException(), isNull);

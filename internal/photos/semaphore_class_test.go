@@ -15,6 +15,7 @@ func TestSemaphoreClass(t *testing.T) {
 	}{
 		{"photos/a.jpg", false, iosemutil.Decode},
 		{"photos/a.heic", false, iosemutil.Decode},
+		{"photos/a.jxl", false, iosemutil.Decode},
 		{"photos/a.CR2", false, iosemutil.Raw},
 		{"photos/a.mp4", true, iosemutil.Video},
 	}

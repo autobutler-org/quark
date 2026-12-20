@@ -153,7 +153,13 @@ class ThumbnailBackfill {
     bool Function()? stillWanted,
     QuarkModelMesh? mesh,
   }) {
-    if (!needsClientRender(path)) return Future.value(false);
+    // A JPEG XL over the server's 24 MP decode cap answers 404 with
+    // clientRender: true (#4653), so allow backfill after a tile's 404 to render
+    // it where the platform decodes JPEG XL and otherwise report
+    // unsupportedFormat ("No preview on this device").
+    if (!needsClientRender(path) && fileExtension(path) != '.jxl') {
+      return Future.value(false);
+    }
     if (_readOnlyFolders.contains(_folderKey(path, serial))) {
       return Future.value(false);
     }

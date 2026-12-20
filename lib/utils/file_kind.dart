@@ -124,11 +124,10 @@ String? audioTagEditDisabledReason(String name) {
   return 'Tag editing is not supported for this audio format';
 }
 
-/// Image extensions the server's thumbnail endpoint can decode. Narrower than
-/// [FileKind.image] on purpose: JPEG XL has no decoder anywhere, so its rows
-/// keep the plain icon. TIFF, BMP and AVIF (#4201) are decoded on the server,
-/// an oversized TIFF at a reduced size (#4199), and every camera RAW from the
-/// JPEG preview it carries (#4198).
+/// Image extensions the server's thumbnail endpoint can decode. TIFF, BMP,
+/// AVIF (#4201) and JPEG XL (#4653) are decoded on the server, an oversized
+/// TIFF at a reduced size (#4199), and every camera RAW from the JPEG preview
+/// it carries (#4198).
 const thumbnailImageExtensions = {
   '.jpg',
   '.jpeg',
@@ -141,6 +140,7 @@ const thumbnailImageExtensions = {
   '.tiff',
   '.bmp',
   '.avif',
+  '.jxl',
   ...rawImageExtensions,
 };
 
@@ -182,23 +182,23 @@ const rawImageExtensions = {
 };
 
 /// Image extensions `Image.memory` cannot decode, so the client asks the
-/// server for a JPEG instead (`?format=jpeg`, #1567): TIFF, BMP, AVIF (#4201)
-/// and every camera RAW. HEIC is not among them: see [heicImageExtensions].
+/// server for a JPEG instead (`?format=jpeg`, #1567): TIFF, BMP, AVIF (#4201),
+/// JPEG XL (#4653) and every camera RAW. HEIC is not among them: see
+/// [heicImageExtensions].
 const serverConvertedImageExtensions = {
   '.tiff',
   '.tif',
   '.bmp',
   '.avif',
+  '.jxl',
   ...rawImageExtensions,
 };
 
 /// Images nothing decodes yet: not the Quark, so there is no thumbnail and no
-/// JPEG to ask for, and not `Image.memory` on every platform. JPEG XL is the
-/// one left (#4653); the Quark decodes AVIF since #4201. It is listed in
-/// Photos and Files all the same; a tile says the format has no preview, and
-/// the viewer shows the file where the platform happens to decode it and says
-/// it cannot where it does not.
-const undecodedImageExtensions = {'.jxl'};
+/// JPEG to ask for, and not `Image.memory` on every platform. Empty now that
+/// the Quark decodes both AVIF (#4201) and JPEG XL (#4653); kept so any future
+/// format can be listed without asking the Quark for a thumbnail.
+const undecodedImageExtensions = <String>{};
 
 /// Every extension [fileKindForName] knows, for tests that walk the table.
 @visibleForTesting
@@ -255,7 +255,6 @@ const _kindByExtension = {
   '.tiff': FileKind.image,
   '.tif': FileKind.image,
   '.avif': FileKind.image,
-  // Nothing decodes JPEG XL yet: see [undecodedImageExtensions].
   '.jxl': FileKind.image,
   // Raw camera formats: every one of [rawImageExtensions].
   '.raw': FileKind.image,
