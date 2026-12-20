@@ -114,6 +114,42 @@ void main() {
     },
   );
 
+  test('round-trips published, groups and hidden (#5175)', () async {
+    await cache.saveCache(
+      feeds: const [
+        FeedSubscription(id: 4, url: '', published: true, hidden: true),
+        FeedSubscription(
+          id: 5,
+          url: 'https://feeds.example/town.xml',
+          published: true,
+          groups: [FeedPublishedGroup(id: 1, name: 'everyone')],
+        ),
+      ],
+      entries: const [],
+    );
+    final loaded = await cache.loadCache();
+    expect(loaded!.feeds.map((f) => (f.published, f.hidden, f.groups.length)), [
+      (true, true, 0),
+      (true, false, 1),
+    ]);
+  });
+
+  test('loads a snapshot saved before published feeds existed', () async {
+    SharedPreferences.setMockInitialValues({
+      FeedOfflineCache.cacheKeyForScope(currentScope):
+          '{"feeds":[{"id":7,"url":"https://feeds.example/rss.xml",'
+          '"title":"Example","unreadCount":2}],"entries":[],'
+          '"savedAt":"2026-06-15T12:00:00Z"}',
+    });
+    final loaded = await cache.loadCache();
+    final feed = loaded!.feeds.single;
+    expect(feed.id, 7);
+    expect(feed.unreadCount, 2);
+    expect(feed.published, isFalse);
+    expect(feed.groups, isEmpty);
+    expect(feed.hidden, isFalse);
+  });
+
   test('ignores corrupt persisted cache JSON gracefully', () async {
     SharedPreferences.setMockInitialValues({
       FeedOfflineCache.cacheKeyForScope(currentScope): '{not-valid-json',

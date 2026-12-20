@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/feed_state_controller.dart';
 import 'package:quark/controllers/feeds_controller.dart';
 import 'package:quark/models/feed.dart';
+import 'package:quark/models/group.dart';
 import 'package:quark/pages/feeds_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -46,6 +47,9 @@ void main() {
   late List<Uri> openedLinks;
   late List<({Uint8List bytes, String fileName})> savedFiles;
   late List<int?> dismissedFeedNotifications;
+  late List<List<int>> addGroupCalls;
+  late List<({int id, FeedNotifyMode? notifyMode, List<int>? groupIds})>
+  updateCalls;
   Uint8List? opmlExportBytes;
   PickedOpmlFile? pickedOpmlFile;
   OpmlPreviewResult? opmlPreviewResult;
@@ -156,8 +160,19 @@ void main() {
     return FeedsController(
       stateController: buildState(),
       offlineCache: resolvedCache,
+      listGroups: () async => const [
+        Group(id: 1, name: 'everyone', builtin: true),
+        Group(id: 4, name: 'family'),
+      ],
       addFeed:
-          ({required url, name = '', folder = '', discover = false}) async {
+          ({
+            required url,
+            name = '',
+            folder = '',
+            discover = false,
+            groupIds = const [],
+          }) async {
+            addGroupCalls.add(groupIds);
             if (discover && url == 'https://multi.example') {
               throw const FeedCandidatesException([
                 FeedCandidate(
@@ -179,16 +194,23 @@ void main() {
               title: 'New Picked Feed',
               folder: folder,
               unreadCount: 1,
+              published: groupIds.isNotEmpty,
+              groups: [for (final id in groupIds) groupFor(id)],
             );
             serverFeeds = [...serverFeeds, created];
             return created;
           },
-      updateFeed: (id, {name, folder, notifyMode}) async {
+      updateFeed: (id, {name, folder, notifyMode, groupIds}) async {
+        updateCalls.add((id: id, notifyMode: notifyMode, groupIds: groupIds));
         final idx = serverFeeds.indexWhere((f) => f.id == id);
         final updated = serverFeeds[idx].copyWith(
           name: name,
           folder: folder,
           notifyMode: notifyMode,
+          published: groupIds?.isNotEmpty,
+          groups: groupIds == null
+              ? null
+              : [for (final g in groupIds) groupFor(g)],
         );
         serverFeeds[idx] = updated;
         return updated;
@@ -199,6 +221,18 @@ void main() {
       deleteFeed: (id) async {
         serverFeeds = serverFeeds.where((f) => f.id != id).toList();
         serverEntries = serverEntries.where((e) => e.feedId != id).toList();
+      },
+      hideFeed: (id) async {
+        serverFeeds = [
+          for (final f in serverFeeds)
+            f.id == id ? f.copyWith(hidden: true, unreadCount: 0) : f,
+        ];
+      },
+      showFeed: (id) async {
+        serverFeeds = [
+          for (final f in serverFeeds)
+            f.id == id ? f.copyWith(hidden: false) : f,
+        ];
       },
       syncAllFeeds: () async => FeedSyncRunSummary(
         startedAt: currentNow,
@@ -321,6 +355,8 @@ void main() {
     openedLinks = [];
     savedFiles = [];
     dismissedFeedNotifications = [];
+    addGroupCalls = [];
+    updateCalls = [];
     opmlExportBytes = null;
     pickedOpmlFile = null;
     opmlPreviewResult = null;
@@ -860,4 +896,277 @@ void main() {
       expect(find.byKey(const ValueKey('feed_notify_badge_1')), findsOneWidget);
     },
   );
+
+  group('Published feeds (#5175)', () {
+    const publishedFeed = FeedSubscription(
+      id: 7,
+      url: '',
+      title: 'Town Hall',
+      folder: 'News',
+      unreadCount: 1,
+      published: true,
+    );
+
+    const personalMenuKeys = [
+      'feed_menu_sync_',
+      'feed_menu_edit_',
+      'feed_menu_notifications_',
+      'feed_menu_unsubscribe_',
+    ];
+
+    Future<void> openMenu(WidgetTester tester, int id) async {
+      await tester.ensureVisible(find.byKey(ValueKey('feed_menu_$id')));
+      await tester.tap(find.byKey(ValueKey('feed_menu_$id')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> closeMenu(WidgetTester tester) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+
+    void expectKeys(List<String> prefixes, int id, Matcher matcher) {
+      for (final prefix in prefixes) {
+        expect(find.byKey(ValueKey('$prefix$id')), matcher, reason: prefix);
+      }
+    }
+
+    for (final viewport in const [Size(360, 640), Size(1280, 800)]) {
+      testWidgets(
+        'a non-admin sees the badge, a reduced menu, and hides and shows it at $viewport',
+        (tester) async {
+          serverFeeds = [...serverFeeds, publishedFeed];
+          final controller = buildController();
+          addTearDown(controller.dispose);
+          await pumpFeedsPage(
+            tester,
+            controller: controller,
+            viewport: viewport,
+          );
+
+          expect(
+            find.byKey(const ValueKey('feed_published_badge_7')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const ValueKey('feed_published_badge_1')),
+            findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('feed_hidden_section')),
+            findsNothing,
+          );
+
+          await openMenu(tester, 7);
+          expectKeys(
+            const [
+              'feed_menu_mark_read_',
+              'feed_menu_image_policy_',
+              'feed_menu_hide_',
+            ],
+            7,
+            findsOneWidget,
+          );
+          expectKeys(
+            const [
+              ...personalMenuKeys,
+              'feed_menu_remove_',
+              'feed_menu_publish_',
+            ],
+            7,
+            findsNothing,
+          );
+          await tester.tap(find.byKey(const ValueKey('feed_menu_hide_7')));
+          await tester.pumpAndSettle();
+
+          expect(find.byKey(const ValueKey('feed_row_7')), findsNothing);
+          expect(
+            find.byKey(const ValueKey('feed_hidden_section')),
+            findsOneWidget,
+          );
+          // Collapsed until opened.
+          expect(find.byKey(const ValueKey('feed_show_7')), findsNothing);
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('feed_hidden_section')),
+          );
+          await tester.tap(find.byKey(const ValueKey('feed_hidden_section')));
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.byKey(const ValueKey('feed_show_7')));
+          await tester.tap(find.byKey(const ValueKey('feed_show_7')));
+          await tester.pumpAndSettle();
+
+          expect(find.byKey(const ValueKey('feed_row_7')), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('feed_hidden_section')),
+            findsNothing,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('a non-admin gets no publish option or group picker', (
+      tester,
+    ) async {
+      final controller = buildController();
+      addTearDown(controller.dispose);
+      await pumpFeedsPage(tester, controller: controller);
+
+      await openMenu(tester, 1);
+      expect(find.byKey(const ValueKey('feed_menu_publish_1')), findsNothing);
+      expectKeys(personalMenuKeys, 1, findsOneWidget);
+      await closeMenu(tester);
+
+      await tester.tap(find.byKey(const ValueKey('feeds_subscribe')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('feed_publish_groups_help')),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+      'an admin edits a published feed without notification options and removes it',
+      (tester) async {
+        AppSettings.instance.isAdmin.value = true;
+        serverFeeds = [...serverFeeds, publishedFeed];
+        final controller = buildController();
+        addTearDown(controller.dispose);
+        await pumpFeedsPage(tester, controller: controller);
+
+        await openMenu(tester, 7);
+        expectKeys(
+          const [
+            'feed_menu_sync_',
+            'feed_menu_mark_read_',
+            'feed_menu_edit_',
+            'feed_menu_image_policy_',
+            'feed_menu_hide_',
+            'feed_menu_publish_',
+            'feed_menu_remove_',
+          ],
+          7,
+          findsOneWidget,
+        );
+        expectKeys(
+          const ['feed_menu_notifications_', 'feed_menu_unsubscribe_'],
+          7,
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('feed_menu_edit_7')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('feed_edit_notify_off')),
+          findsNothing,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('feed_edit_name')),
+          'Town Hall News',
+        );
+        await tester.tap(find.byKey(const ValueKey('feed_edit_save')));
+        await tester.pumpAndSettle();
+        expect(updateCalls.last, (id: 7, notifyMode: null, groupIds: null));
+        expect(controller.feedById(7)?.name, 'Town Hall News');
+
+        await openMenu(tester, 7);
+        await tester.tap(find.byKey(const ValueKey('feed_menu_remove_7')));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('everyone it is published to'),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('feed_remove_confirm')));
+        await tester.pumpAndSettle();
+        expect(controller.feedById(7), isNull);
+      },
+    );
+
+    testWidgets(
+      'an admin publishes a personal feed to groups, unpublishes it, and subscribes for a group',
+      (tester) async {
+        AppSettings.instance.isAdmin.value = true;
+        final controller = buildController();
+        addTearDown(controller.dispose);
+        await pumpFeedsPage(tester, controller: controller);
+
+        await openMenu(tester, 3);
+        expectKeys(personalMenuKeys, 3, findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('feed_menu_publish_3')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('feed_publish_groups_help')),
+          findsOneWidget,
+        );
+        // Everyone is offered first.
+        expect(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('principal_option_group_1')),
+              )
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(
+                  find.byKey(const ValueKey('principal_option_group_4')),
+                )
+                .dy,
+          ),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('principal_option_group_4')),
+        );
+        await tester.pumpAndSettle();
+        // A feed going to groups notifies nobody.
+        expect(
+          find.byKey(const ValueKey('feed_edit_notify_off')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const ValueKey('feed_edit_save')));
+        await tester.pumpAndSettle();
+        expect(updateCalls.last.id, 3);
+        expect(updateCalls.last.notifyMode, isNull);
+        expect(updateCalls.last.groupIds, [4]);
+        expect(
+          find.byKey(const ValueKey('feed_published_badge_3')),
+          findsOneWidget,
+        );
+
+        await openMenu(tester, 3);
+        await tester.tap(find.byKey(const ValueKey('feed_menu_publish_3')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('principal_option_group_4')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('feed_edit_save')));
+        await tester.pumpAndSettle();
+        expect(updateCalls.last.groupIds, isEmpty);
+        expect(
+          find.byKey(const ValueKey('feed_published_badge_3')),
+          findsNothing,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('feeds_subscribe')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('feed_subscribe_url')),
+          'https://everyone.example/rss.xml',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('principal_option_group_1')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('feed_subscribe_submit')));
+        await tester.pumpAndSettle();
+        expect(addGroupCalls, [
+          [1],
+        ]);
+      },
+    );
+  });
 }
+
+/// The published group [id] stands for in the fakes: 1 is everyone, 4 family.
+FeedPublishedGroup groupFor(int id) =>
+    FeedPublishedGroup(id: id, name: id == 1 ? 'everyone' : 'family');

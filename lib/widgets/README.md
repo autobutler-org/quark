@@ -178,11 +178,12 @@ lib/widgets/
     feed_article_table.dart     horizontally scrollable HTML table widget
     feed_dedupe_anomaly_banner.dart calm banner when GUID regeneration suppressed notifications
     feed_details_disclosure.dart interactive `<details>`/`<summary>` toggle
-    feed_edit_dialog.dart       rename/move folder/notify mode dialog for a feed
+    feed_edit_dialog.dart       rename/move folder/notify mode/publish groups dialog
     feed_entry_list_pane.dart   scoped entry list, filter pills, status banners
     feed_entry_row.dart         article row with unread contrast & 48dp toggles
     feed_failing_banner.dart    warning callout for failing feeds + retry sync
     feed_folder_section.dart    collapsible folder group & Mark folder read
+    feed_hidden_section.dart    collapsed list of hidden published feeds + Show
     feed_library_pane.dart      smart views, alphabetical folders, unfiled feeds
     feed_library_row.dart       feed row with unread/failing badges & menu
     feed_offline_banner.dart    subtle banner for cached offline reading
@@ -190,6 +191,7 @@ lib/widgets/
     feed_opml_item_row.dart     one OPML outline entry row with status & reason
     feed_proxied_image.dart     authenticated `Image.memory` proxy or per-feed
                                 block placeholder
+    feed_publish_groups_field.dart group picker an admin publishes a feed with
     feed_subscribe_dialog.dart  subscribe by URL + 409 candidate chooser
     feeds_layout.dart           wide 3-pane `QuarkResizablePane` / narrow drill-down
   file_browser/

@@ -4,10 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/feed_state_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/models/feed.dart';
+import 'package:quark/models/group.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/feed_offline_cache.dart';
 import 'package:quark/services/feeds_service.dart';
+import 'package:quark/services/groups_service.dart';
 import 'package:quark/utils/connection_error.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show PrincipalItem, PrincipalKind;
 
 /// Which top-level collection is selected in the feed library sidebar (#3716).
 enum FeedLibraryFilterKind { allUnread, allArticles, starred, folder, feed }
@@ -91,6 +96,11 @@ class FeedFolderGroup {
 /// Coordinates the feed reader page (#3716): library folders, unread counts,
 /// offline reading cache, mark-as-read on open, mark-all-read, failing-feed
 /// visibility, per-feed remote image policy, and live `EventsService` updates.
+///
+/// Feeds an admin published to the account's groups (#5175) show beside the
+/// account's own; one the account hid stays out of the library, smart views and
+/// counts and is listed in [hiddenFeeds]. [isAdmin] decides which of their
+/// actions apply, and [publishGroups] lists the groups an admin publishes to.
 class FeedsController extends ChangeNotifier {
   /// Builds a feed reader controller. Tests inject fake collaborators.
   FeedsController({
@@ -110,6 +120,7 @@ class FeedsController extends ChangeNotifier {
           String name,
           String folder,
           bool discover,
+          List<int> groupIds,
         })
         addFeed =
         FeedsService.addFeed,
@@ -118,10 +129,15 @@ class FeedsController extends ChangeNotifier {
           String? name,
           String? folder,
           FeedNotifyMode? notifyMode,
+          List<int>? groupIds,
         })
         updateFeed =
         FeedsService.updateFeed,
     Future<void> Function(int id) deleteFeed = FeedsService.deleteFeed,
+    Future<void> Function(int id) hideFeed = FeedsService.hideFeed,
+    Future<void> Function(int id) showFeed = FeedsService.showFeed,
+    bool Function()? isAdmin,
+    Future<List<Group>> Function() listGroups = GroupsService.list,
     Future<FeedSyncRunSummary> Function() syncAllFeeds =
         FeedsService.syncAllFeeds,
     Future<FeedSyncSummary> Function(int id) syncFeed = FeedsService.syncFeed,
@@ -142,6 +158,10 @@ class FeedsController extends ChangeNotifier {
        _addFeed = addFeed,
        _updateFeed = updateFeed,
        _deleteFeed = deleteFeed,
+       _hideFeed = hideFeed,
+       _showFeed = showFeed,
+       _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
+       _listGroups = listGroups,
        _syncAllFeeds = syncAllFeeds,
        _syncFeed = syncFeed,
        _fetchEntryImage = fetchEntryImage,
@@ -177,6 +197,7 @@ class FeedsController extends ChangeNotifier {
     String name,
     String folder,
     bool discover,
+    List<int> groupIds,
   })
   _addFeed;
   final Future<FeedSubscription> Function(
@@ -184,9 +205,14 @@ class FeedsController extends ChangeNotifier {
     String? name,
     String? folder,
     FeedNotifyMode? notifyMode,
+    List<int>? groupIds,
   })
   _updateFeed;
   final Future<void> Function(int id) _deleteFeed;
+  final Future<void> Function(int id) _hideFeed;
+  final Future<void> Function(int id) _showFeed;
+  final bool Function() _isAdmin;
+  final Future<List<Group>> Function() _listGroups;
   final Future<FeedSyncRunSummary> Function() _syncAllFeeds;
   final Future<FeedSyncSummary> Function(int id) _syncFeed;
   final Future<Uint8List> Function(int entryId, String imageKey)
@@ -266,8 +292,34 @@ class FeedsController extends ChangeNotifier {
   Future<Uint8List> Function(int entryId, String imageKey) get fetchImage =>
       _fetchEntryImage;
 
-  /// Current subscriptions with optimistic unread counts.
+  /// Current subscriptions with optimistic unread counts, hidden published
+  /// feeds included.
   List<FeedSubscription> get feeds => _state.feeds;
+
+  /// Whether the signed-in account is an admin, who may publish feeds to
+  /// groups and change, sync and remove published feeds (#5175).
+  bool get isAdmin => _isAdmin();
+
+  /// The Quark's groups an admin can publish a feed to, `everyone` first,
+  /// as the package's group picker shows them (#5175).
+  Future<List<PrincipalItem>> publishGroups() async => [
+    for (final group in await _listGroups())
+      PrincipalItem(
+        kind: PrincipalKind.group,
+        id: group.id,
+        name: group.name,
+        isBuiltin: group.builtin,
+      ),
+  ];
+
+  /// Feeds shown in the library: every feed but the hidden published ones.
+  Iterable<FeedSubscription> get _shownFeeds =>
+      _state.feeds.where((f) => !f.hidden);
+
+  /// Published feeds the account hid, sorted alphabetically (#5175).
+  List<FeedSubscription> get hiddenFeeds => List.unmodifiable(
+    _state.feeds.where((f) => f.hidden).toList()..sort(_compareFeeds),
+  );
 
   /// Total unread count across all subscriptions.
   int get totalUnreadCount => _state.totalUnreadCount;
@@ -283,7 +335,7 @@ class FeedsController extends ChangeNotifier {
   /// Folder groups sorted alphabetically with aggregated unread/failing info.
   List<FeedFolderGroup> get folders {
     final grouped = <String, List<FeedSubscription>>{};
-    for (final feed in _state.feeds) {
+    for (final feed in _shownFeeds) {
       if (feed.folder.isEmpty) continue;
       grouped.putIfAbsent(feed.folder, () => []).add(feed);
     }
@@ -311,7 +363,7 @@ class FeedsController extends ChangeNotifier {
   /// Feeds with no folder assigned, sorted alphabetically.
   List<FeedSubscription> get unfiledFeeds {
     final items =
-        _state.feeds.where((f) => f.folder.isEmpty).toList(growable: false)
+        _shownFeeds.where((f) => f.folder.isEmpty).toList(growable: false)
           ..sort(_compareFeeds);
     return List.unmodifiable(items);
   }
@@ -381,14 +433,14 @@ class FeedsController extends ChangeNotifier {
         return feed != null && test(feed) ? [feed] : const [];
       case FeedLibraryFilterKind.folder:
         return [
-          for (final feed in _state.feeds)
+          for (final feed in _shownFeeds)
             if (feed.folder == _selection.folderName && test(feed)) feed,
         ];
       case FeedLibraryFilterKind.allUnread:
       case FeedLibraryFilterKind.allArticles:
       case FeedLibraryFilterKind.starred:
         return [
-          for (final feed in _state.feeds)
+          for (final feed in _shownFeeds)
             if (test(feed)) feed,
         ];
     }
@@ -409,7 +461,7 @@ class FeedsController extends ChangeNotifier {
     FeedLibraryFilterKind.allArticles => _state.totalUnreadCount > 0,
     FeedLibraryFilterKind.starred => false,
     FeedLibraryFilterKind.folder => () {
-      for (final feed in _state.feeds) {
+      for (final feed in _shownFeeds) {
         if (feed.folder == _selection.folderName && feed.unreadCount > 0) {
           return true;
         }
@@ -440,6 +492,7 @@ class FeedsController extends ChangeNotifier {
     FeedEntry entry,
     Map<int, FeedSubscription> feedsById,
   ) {
+    if (feedsById[entry.feedId]?.hidden ?? false) return false;
     switch (_selection.kind) {
       case FeedLibraryFilterKind.allUnread:
       case FeedLibraryFilterKind.allArticles:
@@ -556,13 +609,13 @@ class FeedsController extends ChangeNotifier {
   void _reconcileSelectionWithLoadedFeeds() {
     if (_selection.kind == FeedLibraryFilterKind.feed &&
         _selection.feedId != null &&
-        feedById(_selection.feedId!) == null) {
+        !(_shownFeeds.any((f) => f.id == _selection.feedId))) {
       _selection = const FeedSelection.allUnread();
       _entryFilter = FeedEntryFilter.unread;
     }
     if (_selection.kind == FeedLibraryFilterKind.folder &&
         _selection.folderName != null &&
-        !_state.feeds.any((f) => f.folder == _selection.folderName)) {
+        !_shownFeeds.any((f) => f.folder == _selection.folderName)) {
       _selection = const FeedSelection.allUnread();
       _entryFilter = FeedEntryFilter.unread;
     }
@@ -729,19 +782,22 @@ class FeedsController extends ChangeNotifier {
     }
   }
 
-  /// Subscribes to a feed URL (with optional site auto-discovery). Throws
+  /// Subscribes to a feed URL (with optional site auto-discovery), or with
+  /// [groupIds] publishes it to those groups (admin only, #5175). Throws
   /// [FeedCandidatesException] on HTTP 409 when a page offers multiple feeds.
   Future<FeedSubscription> subscribe({
     required String url,
     String name = '',
     String folder = '',
     bool discover = true,
+    List<int> groupIds = const [],
   }) async {
     final created = await _addFeed(
       url: url,
       name: name,
       folder: folder,
       discover: discover,
+      groupIds: groupIds,
     );
     try {
       await _syncFeed(created.id);
@@ -805,19 +861,23 @@ class FeedsController extends ChangeNotifier {
     }
   }
 
-  /// Renames, moves [feedId] into [folder] (empty clears the label/folder), or
-  /// updates its notification mode.
+  /// Renames, moves [feedId] into [folder] (empty clears the label/folder),
+  /// updates its notification mode, or sets the groups it is published to
+  /// (admin only; an empty list unpublishes it, #5175). A feed the account no
+  /// longer sees afterwards leaves the selection when the library reloads.
   Future<void> renameOrMoveFeed(
     int feedId, {
     required String name,
     required String folder,
     FeedNotifyMode? notifyMode,
+    List<int>? groupIds,
   }) async {
     await _updateFeed(
       feedId,
       name: name,
       folder: folder,
       notifyMode: notifyMode,
+      groupIds: groupIds,
     );
     await refresh();
   }
@@ -828,9 +888,28 @@ class FeedsController extends ChangeNotifier {
     await refresh();
   }
 
-  /// Unsubscribes from [feedId] and updates local selection/cache.
+  /// Unsubscribes from [feedId] (an admin removes a published feed for
+  /// everyone who sees it) and updates local selection/cache.
   Future<void> unsubscribeFeed(int feedId) async {
     await _deleteFeed(feedId);
+    await _leaveFeed(feedId);
+  }
+
+  /// Hides published [feedId] from this account (#5175).
+  Future<void> hideFeed(int feedId) async {
+    await _hideFeed(feedId);
+    await _leaveFeed(feedId);
+  }
+
+  /// Shows hidden published [feedId] again (#5175).
+  Future<void> showFeed(int feedId) async {
+    await _showFeed(feedId);
+    await refresh();
+  }
+
+  /// Moves the selection off [feedId] once it leaves the library, then
+  /// refreshes.
+  Future<void> _leaveFeed(int feedId) async {
     if (_selection.kind == FeedLibraryFilterKind.feed &&
         _selection.feedId == feedId) {
       _selection = const FeedSelection.allUnread();

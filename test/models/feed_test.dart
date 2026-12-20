@@ -61,6 +61,47 @@ void main() {
       expect(FeedNotifyMode.fromApi('digest'), FeedNotifyMode.digest);
       expect(FeedNotifyMode.fromApi('unknown'), FeedNotifyMode.off);
     });
+
+    test('round-trips published, groups and hidden (#5175)', () {
+      final sub = FeedSubscription.fromJson({
+        'id': 5,
+        'url': '',
+        'title': 'Town News',
+        'published': true,
+        'groups': [
+          {'id': 1, 'name': 'everyone'},
+          {'id': 4, 'name': 'family'},
+        ],
+        'hidden': true,
+      });
+      expect(sub.published, isTrue);
+      expect(sub.hidden, isTrue);
+      expect(sub.groups.map((g) => (g.id, g.name)), [
+        (1, 'everyone'),
+        (4, 'family'),
+      ]);
+      final roundTrip = FeedSubscription.fromJson(sub.toJson());
+      expect(roundTrip.published, isTrue);
+      expect(roundTrip.hidden, isTrue);
+      expect(roundTrip.groups.map((g) => g.id), [1, 4]);
+      final copied = sub.copyWith(unreadCount: 2);
+      expect(
+        (copied.published, copied.hidden, copied.groups.length),
+        (true, true, 2),
+      );
+    });
+
+    test('missing published, groups and hidden mean a personal feed', () {
+      final sub = FeedSubscription.fromJson({'id': 5, 'url': 'https://x/'});
+      expect(sub.published, isFalse);
+      expect(sub.groups, isEmpty);
+      expect(sub.hidden, isFalse);
+    });
+
+    test('displayTitle never renders empty when the address is withheld', () {
+      const sub = FeedSubscription(id: 5, url: '', published: true);
+      expect(sub.displayTitle, 'Untitled feed');
+    });
   });
 
   group('FeedEntry and FeedEntryListResult', () {

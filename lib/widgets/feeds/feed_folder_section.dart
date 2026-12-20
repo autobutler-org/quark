@@ -28,6 +28,8 @@ class FeedFolderSection extends StatelessWidget {
     required this.onEditFeed,
     required this.onToggleImagePolicy,
     required this.onUnsubscribeFeed,
+    required this.onHideFeed,
+    this.isAdmin = false,
     super.key,
   });
 
@@ -72,6 +74,12 @@ class FeedFolderSection extends StatelessWidget {
 
   /// Opens unsubscribe confirmation for a child feed.
   final ValueChanged<FeedSubscription> onUnsubscribeFeed;
+
+  /// Hides a child published feed.
+  final ValueChanged<FeedSubscription> onHideFeed;
+
+  /// Whether the signed-in account is an admin.
+  final bool isAdmin;
 
   @override
   Widget build(BuildContext context) {
@@ -198,6 +206,8 @@ class FeedFolderSection extends StatelessWidget {
               onToggleImagePolicy: (policy) =>
                   onToggleImagePolicy(feed.id, policy),
               onUnsubscribe: () => onUnsubscribeFeed(feed),
+              onHide: () => onHideFeed(feed),
+              isAdmin: isAdmin,
             ),
       ],
     );
