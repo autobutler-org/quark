@@ -38,6 +38,7 @@
     "ios",
     "linux",
     "node_modules",
+    "nix/packages/patches",
     "package-lock.json",
     "pubspec.lock",
     "test-results",

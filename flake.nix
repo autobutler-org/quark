@@ -79,6 +79,8 @@
             defconfig = "odroid-n2_defconfig";
             fipDir = "odroid-n2";
             boardName = "ODROID-N2/N2+";
+            # Armbian's fix for unreliable eMMC reads in U-Boot on the N2+ (#5203).
+            extraPatches = [ ./nix/packages/patches/uboot-meson-gx-mmc-limit-f-max-24mhz.patch ];
           };
           uboot-odroidc4 = pkgs.callPackage ./nix/packages/uboot-odroid-amlogic.nix {
             gxlimg = pkgs.buildPackages.callPackage ./nix/packages/gxlimg.nix { };

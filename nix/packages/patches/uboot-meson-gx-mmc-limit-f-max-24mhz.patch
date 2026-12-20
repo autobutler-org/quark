@@ -1,0 +1,37 @@
+From: Martin Pietryka <martin@pietryka.at>
+Date: Fri, 26 Apr 2024 15:43:21 +0200
+Subject: [PATCH] mmc: meson_gx_mmc: limit f_max to 24 MHz
+
+This fixes issues on the Odroid N2+ where reading from the eMMC is
+unreliable in U-Boot and probably being temperature dependent.
+
+Changing the clock phase to CLK_CO_PHASE_270 also improved stability, but
+a mailing-list post indicates that this could lead to other instabilities
+with other eMMC cards, see:
+ - https://lists.denx.de/pipermail/u-boot/2020-December/434954.html
+
+Signed-off-by: Martin Pietryka <martin@pietryka.at>
+
+Carried by Armbian for the ODROID-N2 as
+patch/u-boot/v2026.07/board_odroidn2/0001-mmc-meson_gx_mmc-limit-f_max-to-24-MHz.patch;
+rebased here onto U-Boot v2026.10.
+---
+--- a/drivers/mmc/meson_gx_mmc.c
++++ b/drivers/mmc/meson_gx_mmc.c
+@@ -348,7 +348,15 @@
+ 	cfg->host_caps = MMC_MODE_8BIT | MMC_MODE_4BIT |
+ 			MMC_MODE_HS_52MHz | MMC_MODE_HS;
+ 	cfg->f_min = DIV_ROUND_UP(SD_EMMC_CLKSRC_24M, CLK_MAX_DIV);
+-	cfg->f_max = 40000000; /* 40 MHz */
++
++	/*
++	 * Some SoCs have issues with higher frequencies and combinations
++	 * of CLK_CO_PHASE_* values. So limit it to 24 MHz, which according
++	 * to a mailing list post seems to be more stable:
++	 * - https://lists.denx.de/pipermail/u-boot/2020-December/434954.html
++	 */
++	cfg->f_max = 24000000; /* 24 MHz */
++
+ 	cfg->b_max = 511; /* max 512 - 1 blocks */
+ 	cfg->name = dev->name;
+ 
