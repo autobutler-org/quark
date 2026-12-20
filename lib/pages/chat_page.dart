@@ -395,9 +395,9 @@ class _ChatPageState extends State<ChatPage>
       isPhotoLibraryPickerNeeded ||
       (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
 
-  /// Picks one file of [type] and sends it to the selected channel, with the
-  /// draft as its caption. [FileType.media] is the phone's photo picker.
-  /// Canceling sends nothing and keeps the draft.
+  /// Picks one file of [type] and stages it in the selected channel's
+  /// composer until send (#5198), replacing any file already there.
+  /// [FileType.media] is the phone's photo picker. Canceling changes nothing.
   Future<void> _attachFile({FileType type = FileType.any}) async {
     if (_attaching) return;
     final channel = _controller.selectedChannel;
@@ -408,23 +408,25 @@ class _ChatPageState extends State<ChatPage>
       if (!mounted || file == null) return;
       final bytes = await file.readAsBytes();
       final name = file.name.trim().isEmpty ? 'file' : file.name.trim();
-      final caption = _controller.draftFor(channel.id).trim();
-      final error = await _controller.sendAttachment(
+      if (!mounted) return;
+      _controller.stageAttachment(
+        channel.id,
         name: name,
         mime: _chatFileMime(name),
         bytes: bytes,
-        caption: caption,
       );
-      if (!mounted) return;
-      if (error != null) {
-        showMessage(context, Errors.message(error, 'send the file'));
-        return;
-      }
-      _controller.setDraft(channel.id, '');
-      setState(() => _composerEpoch++);
     } finally {
       _attaching = false;
     }
+  }
+
+  /// Sends the staged file with [caption] as one message. A failure keeps
+  /// the file and puts [caption] back in the field for a retry.
+  Future<void> _sendStaged(String caption) async {
+    final error = await _controller.sendStagedAttachment(caption);
+    if (error == null || !mounted) return;
+    showMessage(context, Errors.message(error, 'send the file'));
+    setState(() => _composerEpoch++);
   }
 
   Future<void> _openAttachment(ChatAttachmentItem item) async {
@@ -1134,6 +1136,12 @@ class _ChatPageState extends State<ChatPage>
         // the attachment format carries the quote too.
         final canAttach =
             channel != null && editing == null && replying == null;
+        // A picked file waits in the composer for send (#5198). Like attach,
+        // it sits out an edit or a reply and comes back after.
+        final staged = canAttach ? c.stagedAttachmentItem(channel.id) : null;
+        final stagedBytes = canAttach
+            ? c.stagedAttachmentFor(channel.id)?.bytes
+            : null;
         // A phone's bar has no room for the create chips: a + button over
         // the channel list offers them instead (#4232).
         final phone = QuarkAppBar.isCompact(context);
@@ -1496,7 +1504,45 @@ class _ChatPageState extends State<ChatPage>
                                       mentionNames: c.mentionNames,
                                       onSend: editing != null
                                           ? _submitEdit
+                                          : staged != null
+                                          ? _sendStaged
                                           : c.send,
+                                      attachment: staged,
+                                      isSendingAttachment:
+                                          channel != null &&
+                                          c.isSendingAttachment(channel.id),
+                                      attachmentThumbnailBuilder: (context, item) =>
+                                          item.kind ==
+                                                  ChatAttachmentKind.image &&
+                                              stagedBytes != null
+                                          ? Image.memory(
+                                              stagedBytes,
+                                              fit: BoxFit.cover,
+                                              // Decoded at the size drawn,
+                                              // not the photo's own.
+                                              cacheHeight:
+                                                  (ChatAttachmentTile
+                                                              .previewHeight *
+                                                          MediaQuery.devicePixelRatioOf(
+                                                            context,
+                                                          ))
+                                                      .round(),
+                                              // A photo this platform can't
+                                              // decode, such as HEIC on the
+                                              // web, shows the glyph.
+                                              errorBuilder: (_, _, _) =>
+                                                  const Center(
+                                                    child: Icon(
+                                                      QuarkIcons.image_outlined,
+                                                    ),
+                                                  ),
+                                            )
+                                          : null,
+                                      onRemoveAttachment: channel == null
+                                          ? null
+                                          : () => c.clearStagedAttachment(
+                                              channel.id,
+                                            ),
                                       // The sender's device makes the preview
                                       // (#4637); an edit keeps or drops the one the
                                       // message has, and makes none.

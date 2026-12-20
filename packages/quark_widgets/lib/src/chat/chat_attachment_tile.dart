@@ -66,7 +66,8 @@ class ChatAttachmentTile extends StatelessWidget {
   /// Called when "Save to my files" is tapped. Null leaves that action out.
   final VoidCallback? onSaveToFiles;
 
-  static const double _previewHeight = 160;
+  /// The height of an image or video preview, for a caller sizing its decode.
+  static const double previewHeight = 160;
   static const double _maxWidth = 280;
 
   @override
@@ -101,7 +102,7 @@ class ChatAttachmentTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(tokens.radiusSm),
             child: SizedBox(
               width: double.infinity,
-              height: _previewHeight,
+              height: previewHeight,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -132,7 +133,7 @@ class ChatAttachmentTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(tokens.radiusSm),
             child: SizedBox(
               width: double.infinity,
-              height: _previewHeight,
+              height: previewHeight,
               child: preview,
             ),
           ),
