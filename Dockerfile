@@ -31,7 +31,9 @@ RUN wget -q "$BASE_URL/v$VERSION/quark_Linux_$([ "$TARGETARCH" = amd64 ] && echo
 RUN line="$(grep " $(ls quark_Linux_*.tar.gz)$" "quark_${VERSION}_checksums.txt")"; \
     test -n "$line" || { echo "ERROR: no checksum line for $(ls quark_Linux_*.tar.gz)." >&2; exit 1; }; \
     echo "$line" | sha256sum -c -
-RUN tar xzf quark_Linux_*.tar.gz quark lensfun
+# The whole archive, not `quark lensfun`: GoReleaser writes no entry for the lensfun directory
+# itself, and busybox tar only finds a member it is given by exact name (#5192).
+RUN tar xzf quark_Linux_*.tar.gz
 RUN wget -q https://www.postgresql.org/media/keys/ACCC4CF8.asc -O /fetch/postgresql.asc
 
 # Debian, not alpine: the published binaries are dynamically linked against glibc -- they carry
