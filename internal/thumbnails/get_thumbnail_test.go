@@ -250,6 +250,60 @@ func TestGetThumbnail_ImageOverPixelCapIsNotFound(t *testing.T) {
 	}
 }
 
+// oversizeJXLHeader is a minimal bare JPEG XL codestream header claiming
+// 5000x5000 (25 MP), over photos.MaxJXLDecodePixels (24 MP).
+func oversizeJXLHeader() []byte {
+	var bits uint64
+	pos := uint(0)
+	put := func(v uint64, n uint) {
+		bits |= v << pos
+		pos += n
+	}
+	put(0, 1)     // small = false
+	put(2, 2)     // 18-bit selector
+	put(4999, 18) // height - 1
+	put(1, 3)     // aspect 1:1
+	put(1, 1)     // imageMetadata.allDefault
+	put(1, 1)     // customTransformData.allDefault
+	out := []byte{0xFF, 0x0A}
+	for n := (pos + 7) / 8; n > 0; n-- {
+		out = append(out, byte(bits))
+		bits >>= 8
+	}
+	return out
+}
+
+// TestGetThumbnail_JXL verifies a JPEG XL photo gets a server thumbnail, while
+// one over the 24 MP decode cap returns 404 with clientRender for grid sizes
+// (so a JXL-capable client can upload a thumbnail and others show "No preview
+// on this device") and a plain 404 for size=preview (#4653).
+func TestGetThumbnail_JXL(t *testing.T) {
+	engine, dir, _ := newThumbnailEngine(t, true)
+	corpus, err := os.ReadFile(filepath.Join("..", "photos", "testdata", "formats", "jxl", "photo.jxl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "photo.jxl"), corpus, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "huge.jxl"), oversizeJXLHeader(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	expectJPEG(t, get(engine, "/api/v0/thumbnails/photo.jxl?size=sm"), 96, 96)
+
+	if !clientRender(t, get(engine, "/api/v0/thumbnails/huge.jxl?size=sm")) {
+		t.Errorf("over-cap JXL size=sm: want 404 with clientRender: true")
+	}
+	w := get(engine, "/api/v0/thumbnails/huge.jxl?size=preview")
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("over-cap JXL size=preview = %d, want 404: %s", w.Code, w.Body.String())
+	}
+	if clientRender(t, w) {
+		t.Errorf("over-cap JXL size=preview: want plain 404 without clientRender")
+	}
+}
+
 // TestGetThumbnail_DeviceFile: a thumbnail for a file on a USB drive used to
 // be generated from a disk path built by hand (#2645). It is now read through
 // the drive's own namespace, which need not be on disk at all, and its hashes

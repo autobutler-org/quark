@@ -29,7 +29,7 @@ func nodeEval(t *testing.T, snippet string) json.RawMessage {
 func TestWhichPhotosThePageShows(t *testing.T) {
 	out := nodeEval(t, `
 const cases = {
-  'a.jpg': 1, 'a.JPEG': 1, 'a.png': 1, 'a.webp': 1, 'a.gif': 1, 'a.heic': 1, 'a.HEIF': 1, 'raw/a.dng': 1, 'a.nef': 1,
+  'a.jpg': 1, 'a.JPEG': 1, 'a.png': 1, 'a.webp': 1, 'a.gif': 1, 'a.heic': 1, 'a.HEIF': 1, 'a.jxl': 1, 'a.JXL': 1, 'raw/a.dng': 1, 'a.nef': 1,
   'a.mp4': 0, 'a.mov': 0, 'a.pdf': 0, 'a.txt': 0, 'a': 0, 'jpg': 0, 'a.jpg.zip': 0,
 };
 const got = {};
@@ -61,6 +61,7 @@ process.stdout.write(JSON.stringify([
   frame.photoUrls({ relPath: 'Camera/IMG_1.HEIC', deviceSerial: 'ABC 1' }),
   frame.photoUrls({ relPath: '/x/ü.png', deviceSerial: 'S' }),
   frame.photoUrls({ relPath: 'raw/a.dng', deviceSerial: '' }),
+  frame.photoUrls({ relPath: 'hdr/a.jxl', deviceSerial: '' }),
   frame.photoUrls({ relPath: 'fun/cat.GIF', deviceSerial: '' }),
 ]));`)
 	var got [][]string
@@ -88,6 +89,10 @@ process.stdout.write(JSON.stringify([
 		{
 			"/api/v0/thumbnails/raw/a.dng?size=preview",
 			"/api/v0/files/download?filePath=raw" + slash + "a.dng&format=jpeg",
+		},
+		{
+			"/api/v0/thumbnails/hdr/a.jxl?size=preview",
+			"/api/v0/files/download?filePath=hdr" + slash + "a.jxl&format=jpeg",
 		},
 		// A preview is a still, so a GIF is only ever asked for as it is.
 		{"/api/v0/files/download?filePath=fun" + slash + "cat.GIF"},

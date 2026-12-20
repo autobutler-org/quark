@@ -396,9 +396,10 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
   every camera RAW format in `rawImageMIMETypes` in `pkg/util/storageutil/storageutil.go` (#4200): `.raw`, `.cr2`,
   `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.orf`, `.rw2`, `.pef`, `.dng`, `.raf`, `.rwl`, `.x3f`, `.3fr`,
   `.iiq`, `.erf`, `.mrw`, `.srw`, `.kdc`, `.dcr` and `.mos`. SVG and video files are not photos here.
-- The Quark decodes AVIF itself (JN-PH-072). Nothing decodes JPEG XL yet (#4653). Such a photo is still listed:
-  its tile reads **No preview on this device**, and the viewer shows it where the platform can and otherwise says
-  **This photo can't be shown here. You can still download it.**
+- The Quark decodes both AVIF (JN-PH-072) and JPEG XL up to 24 megapixels (JN-PH-088) itself. A JPEG XL over
+  24 megapixels stays listed: a client whose platform decodes JPEG XL can render its thumbnail and view the
+  original, while any other client reads **No preview on this device** on the tile and **This photo can't be
+  shown here. You can still download it.** in the viewer.
 
 ---
 
@@ -429,6 +430,38 @@ Android phone. A fresh Quark is enough: nothing extra is installed.
 - An AVIF over 64 megapixels, or a 10- or 12-bit one whose decoded pixels would pass 256 MiB, has no thumbnail
   and no full view, as for any other format the Quark refuses as too large to decode.
 - Editing an AVIF is not offered (#4207).
+
+---
+
+### JN-PH-088: See a JPEG XL photo
+
+**Preconditions:** Logged in (JN-AUTH-002), with a JPEG XL photo (`.jxl`) on the Quark, up to 24 megapixels.
+A fresh Quark is enough: nothing extra is installed.
+
+**Steps:**
+
+1. Navigate to `/photos` and find the photo in the grid.
+2. Tap it to open it in the viewer.
+3. Open the folder that holds it in Files, in the grid view.
+4. Add it to an album and open the album, or show that album on `/frame` (JN-PH-026).
+
+**Expected result:**
+
+- The tile shows a thumbnail of the photo, the right way up, in Photos, Files, the album and Duplicates.
+- The viewer shows the photo full size, upright, on the web, Android and iOS alike.
+- `/frame` shows it in the slideshow like any JPEG.
+- A copy of the same photo in another format is found as its duplicate.
+
+**Notes:**
+
+- The Quark decodes the JPEG XL itself, with a pure Go decoder, and sends the viewer a JPEG of it (#4653). A
+  JPEG XL stored on its side with an orientation in its codestream is turned upright by that orientation alone,
+  never twice by its EXIF orientation as well.
+- A JPEG XL over 24 megapixels (or over 64 MiB) is refused on the Quark before pixel decoding to keep peak
+  memory bounded on low-RAM boards. Its listing is unaffected; its grid thumbnail falls back to client
+  rendering (showing **No preview on this device** where the platform cannot decode JPEG XL), and the viewer
+  falls back to the original file so platforms that decode JPEG XL natively still show it.
+- Editing a JPEG XL is not offered (#4207).
 
 ---
 

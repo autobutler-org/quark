@@ -42,12 +42,12 @@
   var MUSIC_POLL_MS = 5000;
   var REMIND_MS = 15 * 60 * 1000;
 
-  // Shown as a screen-sized preview, or as they are when the Quark has none. RAW is asked for as a JPEG. The Quark
-  // does not decode HEIC (#2382), so a HEIC's preview is one a client uploaded (#4470), and without one the frame
-  // shows its stored thumbnail. A GIF is always shown as it is, because a preview is a still. Anything else (video,
-  // documents) is skipped.
+  // Shown as a screen-sized preview, or as they are when the Quark has none. RAW and JPEG XL are asked for as a JPEG.
+  // The Quark does not decode HEIC (#2382), so a HEIC's preview is one a client uploaded (#4470), and without one the
+  // frame shows its stored thumbnail. A GIF is always shown as it is, because a preview is a still. Anything else
+  // (video, documents) is skipped.
   var SHOWN = /\.(jpe?g|png|gif|webp|bmp|avif)$/i;
-  var CONVERTED = /\.(dng|cr2|cr3|nef|arw|orf|rw2|raf)$/i;
+  var CONVERTED = /\.(dng|cr2|cr3|nef|arw|orf|rw2|raf|jxl)$/i;
   var HEIC = /\.hei[cf]$/i;
   var MOVING = /\.gif$/i;
 

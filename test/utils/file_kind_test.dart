@@ -103,7 +103,7 @@ void main() {
     for (final extension in groups.expand((group) => group)) {
       expect(fileKindForName('a$extension'), FileKind.image, reason: extension);
     }
-    expect(undecodedImageExtensions, {'.jxl'});
+    expect(undecodedImageExtensions, isEmpty);
   });
 
   test('every camera RAW format and JPEG XL is an image (#4200)', () {
@@ -140,14 +140,9 @@ void main() {
     expect(undecodedImageExtensions, isNot(contains('.avif')));
   });
 
-  test('nothing asks for a JPEG XL to be decoded (#4201)', () {
-    for (final group in [
-      serverConvertedImageExtensions,
-      thumbnailImageExtensions,
-      clientDecodedImageExtensions,
-      rawImageExtensions,
-    ]) {
-      expect(group, isNot(contains('.jxl')));
-    }
+  test('JPEG XL gets a server thumbnail and a server JPEG (#4653)', () {
+    expect(thumbnailImageExtensions, contains('.jxl'));
+    expect(serverConvertedImageExtensions, contains('.jxl'));
+    expect(undecodedImageExtensions, isNot(contains('.jxl')));
   });
 }

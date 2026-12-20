@@ -15,6 +15,7 @@ require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/dhowden/tag v0.0.0-20240417053706-3d75831295e8
 	github.com/gen2brain/gav1d v0.4.1
+	github.com/gen2brain/jxl v0.2.3
 	github.com/gin-contrib/cors v1.7.12
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-playground/validator/v10 v10.30.6

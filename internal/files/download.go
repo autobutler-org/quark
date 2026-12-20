@@ -980,7 +980,7 @@ const zipStoreBelow = 256
 // one list: ZipMethod reads it for both folder zips.
 var zipStoredExtensions = map[string]bool{
 	// Images.
-	".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".heic": true, ".heif": true, ".gif": true, ".avif": true,
+	".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".heic": true, ".heif": true, ".gif": true, ".avif": true, ".jxl": true,
 	// Video.
 	".mp4": true, ".m4v": true, ".mov": true, ".mkv": true, ".webm": true, ".avi": true,
 	// Audio.
@@ -994,7 +994,7 @@ var zipStoredExtensions = map[string]bool{
 // zipStoredMIMETypes catches a compressed file whose name does not say so.
 // Matched as a prefix, so "image/jpeg" also covers parameters after it.
 var zipStoredMIMETypes = []string{
-	"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/avif",
+	"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/gif", "image/avif", "image/jxl",
 	"video/", "audio/",
 	"application/zip", "application/gzip", "application/x-7z-compressed", "application/vnd.rar",
 	"application/x-xz", "application/x-bzip2", "application/zstd", "application/pdf",

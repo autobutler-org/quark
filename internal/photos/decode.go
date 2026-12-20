@@ -79,6 +79,11 @@ var ErrImageTooLarge error = serverutil.NewHttpError(http.StatusRequestEntityToo
 // larger is [ErrImageTooLarge]. The decoder applies the AVIF's own rotation
 // and mirror (irot, imir), so the result is upright.
 //
+// A JPEG XL is read in place from a source that reads at an offset and
+// buffered up to [maxBufferedJXLBytes] from a stream. Its header is checked
+// against [MaxJXLDecodePixels] and [MaxDecodeBytes] before decoding, and the
+// decoder applies the codestream's own orientation so the result is upright.
+//
 // A seekable r is rewound after the header is read. A stream is replayed from
 // the bytes the header read consumed, which for JPEG, PNG, GIF, WebP and BMP
 // is the header; the TIFF decoder reads a stream whole either way.
@@ -104,6 +109,10 @@ func DecodeImage(r io.Reader) (image.Image, string, error) {
 				img, err := decodeAVIF(section)
 				return img, "avif", err
 			}
+			if isJXLAt(section) {
+				img, err := decodeJXL(section)
+				return img, "jxl", err
+			}
 		} else if isAVIFStart(rs, start) {
 			section, err := bufferAVIF(rs)
 			if err != nil {
@@ -111,17 +120,25 @@ func DecodeImage(r io.Reader) (image.Image, string, error) {
 			}
 			img, err := decodeAVIF(section)
 			return img, "avif", err
+		} else if isJXLStart(rs, start) {
+			img, err := decodeJXLStream(rs)
+			return img, "jxl", err
 		}
 		configSource = rs
 	} else {
 		buffered := bufio.NewReader(r)
-		if peek, _ := buffered.Peek(avifSniffBytes); isAVIFHeader(peek) {
+		peek, _ := buffered.Peek(max(avifSniffBytes, jxlSniffBytes))
+		if isAVIFHeader(peek) {
 			section, err := bufferAVIF(buffered)
 			if err != nil {
 				return nil, "", err
 			}
 			img, err := decodeAVIF(section)
 			return img, "avif", err
+		}
+		if isJXLHeader(peek) {
+			img, err := decodeJXLStream(buffered)
+			return img, "jxl", err
 		}
 		r = buffered
 		configSource = io.TeeReader(r, &head)
@@ -2193,11 +2210,13 @@ func jpegApp1(exif []byte) []byte {
 // decoder the device once had applied the container's transforms itself, and
 // applying the tag on top turned iPhone portrait photos sideways (#1798) — so
 // it is never applied. AVIF is the same container: [decodeAVIF] applies its
-// irot and imir, and its EXIF tag is never applied on top (#4201). Every
-// other decoder registered here — Go's JPEG, PNG and GIF, x/image's BMP, TIFF
-// and WebP — ignores orientation, so those still need it applied.
+// irot and imir, and its EXIF tag is never applied on top (#4201). JPEG XL is
+// the same again: [decodeJXL] applies the codestream's orientation, so its
+// EXIF tag is never applied on top (#4653). Every other decoder registered
+// here — Go's JPEG, PNG and GIF, x/image's BMP, TIFF and WebP — ignores
+// orientation, so those still need it applied.
 func sourceOrientation(r io.ReadSeeker, format imagemeta.ImageFormat) int {
-	if format == 0 || format == imagemeta.HEIF || format == imagemeta.AVIF {
+	if format == 0 || format == imagemeta.HEIF || format == imagemeta.AVIF || format == imagemeta.JXL {
 		return 1
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {

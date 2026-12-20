@@ -313,6 +313,14 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		if genErr != nil && photos.NeedsClientRender(relPath) {
 			return clientRenderNotFound(filePath, srcInfo.ModTime, genErr)
 		}
+		// A JPEG XL over the decode cap cannot be rendered on the device
+		// (#4653): for a grid thumbnail, mark the 404 clientRender so a client
+		// whose platform decodes JPEG XL can render and upload one and any
+		// other client shows "No preview on this device". A preview stays a
+		// plain 404 so the viewer falls back to the file itself.
+		if errors.Is(genErr, photos.ErrImageTooLarge) && ext == ".jxl" && !isPreview {
+			return clientRenderNotFound(filePath, srcInfo.ModTime, genErr)
+		}
 		// A namespace with no host path has nothing to hand a RAW converter
 		// or the keyframe decoder, so its RAW and video files have no thumbnail.
 		if errors.Is(genErr, photos.ErrImageTooLarge) || errors.Is(genErr, vfs.ErrNotFound) {

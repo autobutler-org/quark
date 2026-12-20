@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:quark/models/photo_filter.dart';
 import 'package:quark/services/files_service.dart';
 
@@ -53,4 +54,36 @@ void main() {
     expect(params.keys, isNot(contains('tag')));
     expect(params.keys, isNot(contains('q')));
   });
+
+  // #4653: JPEG XL asks the server for a JPEG first, and falls back to the
+  // original file when the server refuses it with 422 (over the 24 MP cap).
+  test(
+    'JPEG XL requests format=jpeg and falls back to original on 422',
+    () async {
+      answerWith((request) {
+        if (request.url.queryParameters['format'] == 'jpeg') {
+          return http.Response.bytes([0xFF, 0xD8, 0xFF], 200);
+        }
+        return http.Response('unexpected', 500);
+      });
+
+      final converted = await FilesService.fetchPhotoBytes('photos/normal.jxl');
+      expect(converted, [0xFF, 0xD8, 0xFF]);
+      expect(requests.single.url.queryParameters['format'], 'jpeg');
+
+      requests.clear();
+      answerWith((request) {
+        if (request.url.queryParameters['format'] == 'jpeg') {
+          return http.Response('{"error":"image is too large to decode"}', 422);
+        }
+        return http.Response.bytes([0xFF, 0x0A, 0x01], 200);
+      });
+
+      final fallback = await FilesService.fetchPhotoBytes('photos/huge.jxl');
+      expect(fallback, [0xFF, 0x0A, 0x01]);
+      expect(requests, hasLength(2));
+      expect(requests[0].url.queryParameters['format'], 'jpeg');
+      expect(requests[1].url.queryParameters.containsKey('format'), isFalse);
+    },
+  );
 }
