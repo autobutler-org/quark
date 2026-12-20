@@ -12,7 +12,7 @@
   boot.loader.grub.enable = false;
   boot.loader.generic-extlinux-compatible.enable = true;
 
-  # SimpleDRM conflicts with Panfrost on Amlogic/Rockchip GPUs.
+  # SimpleDRM conflicts with Panfrost on Amlogic GPUs.
   boot.blacklistedKernelModules = [ "simpledrm" ];
 
   sdImage = {
@@ -28,7 +28,6 @@
   nixpkgs.config.allowUnfreePredicate =
     pkg:
     builtins.elem (lib.getName pkg) [
-      "rkbin"
       "amlogic-boot-fip"
     ];
 

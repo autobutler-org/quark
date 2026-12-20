@@ -69,8 +69,6 @@ let
   boards = [
     "rpi4b"
     "odroidn2"
-    "odroidc4"
-    "odroidm1s"
   ];
 
   boardDrvPaths = map (
@@ -94,8 +92,6 @@ let
   ) boards;
 
   n2Cfg = self.nixosConfigurations.odroidn2.config;
-  c4Cfg = self.nixosConfigurations.odroidc4.config;
-  m1sCfg = self.nixosConfigurations.odroidm1s.config;
 in
 assert cfg.networking.hostName == "";
 assert cfg.systemd.services.sshd.unitConfig.ConditionPathExists == "/var/lib/quark/ssh-enabled";
@@ -130,10 +126,6 @@ assert n2Cfg.hardware.deviceTree.name == "amlogic/meson-g12b-odroid-n2-plus.dtb"
 assert builtins.elem "simpledrm" n2Cfg.boot.blacklistedKernelModules;
 assert n2Cfg.sdImage.firmwarePartitionOffset == 16;
 assert n2Cfg.sdImage.populateFirmwareCommands == "";
-assert c4Cfg.hardware.deviceTree.name == "amlogic/meson-sm1-odroid-c4.dtb";
-assert builtins.elem "simpledrm" c4Cfg.boot.blacklistedKernelModules;
-assert m1sCfg.hardware.deviceTree.name == "rockchip/rk3566-odroid-m1s.dtb";
-assert nixpkgs.lib.hasInfix "KERNEL==\"end*\"" m1sCfg.services.udev.extraRules;
 assert !(cfg.services.quark-appliance.ota.enable);
 assert !(cfg.systemd.services ? quark-ota-update);
 assert !(cfg.systemd.services ? quark-ota-healthcheck);
