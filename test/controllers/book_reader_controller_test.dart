@@ -3,6 +3,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart'
+    show
+        DeviceOrientation,
+        KeyDownEvent,
+        KeyRepeatEvent,
+        KeyUpEvent,
+        LogicalKeyboardKey,
+        PhysicalKeyboardKey;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
@@ -2345,7 +2353,8 @@ void main() {
       );
       final reader = BookReaderController(
         path: 'books/long-scroll.epub',
-        readingMode: BookReadingMode.scrolling,
+        loadReaderSettings: () =>
+            const ReaderSettings(readingMode: BookReadingMode.scrolling),
         onReachable: const Stream<void>.empty(),
         loadLocalPlace: (relPath, {serial}) async => null,
         saveLocalPlace: (relPath, place, {serial}) async {},
@@ -2369,7 +2378,6 @@ void main() {
               required progress,
               deviceName,
             }) async => const ReadingState(),
-        loadReaderSettings: () => null,
         saveReaderSettings: (settings) async {},
         listBooks: (sort, filters) async => const [],
         loadFont: (font, {regularOnly = false}) async {},
@@ -2526,7 +2534,6 @@ void main() {
       ReadingPaceEstimator? paceEstimator,
     }) => BookReaderController(
       path: 'books/treasure-island.epub',
-      readingMode: mode,
       view: fakeView,
       clock: clock,
       onReachable: const Stream<void>.empty(),
@@ -2548,7 +2555,10 @@ void main() {
             required progress,
             deviceName,
           }) async => const ReadingState(),
-      loadReaderSettings: () => storedSettings,
+      // Only hands-free reading holds the screen in these tests.
+      loadReaderSettings: () =>
+          (storedSettings ?? const ReaderSettings(keepScreenOn: false))
+              .copyWith(readingMode: mode),
       saveReaderSettings: (settings) async => keptSettings?.add(settings),
       listBooks: (sort, filters) async => const [],
       loadFont: (font, {regularOnly = false}) async {},
@@ -2916,6 +2926,246 @@ void main() {
     });
   });
 
+  group('page-turning choices (#4864)', () {
+    const book = BookManifest(title: 'Kidnapped', chapterSizes: [2000, 2000]);
+
+    BookReaderController makeReader({
+      ReaderSettings? stored,
+      List<bool>? wakelock,
+      List<List<DeviceOrientation>>? orientations,
+      List<ReaderSettings?>? kept,
+      _FakeView? view,
+      bool canLockRotation = true,
+      bool hasVolumeKeys = true,
+    }) => BookReaderController(
+      path: 'books/kidnapped.epub',
+      view: view ?? _FakeView(),
+      onReachable: const Stream<void>.empty(),
+      loadLocalPlace: (relPath, {serial}) async => null,
+      saveLocalPlace: (relPath, place, {serial}) async {},
+      deleteLocalPlace: (relPath, {serial}) async {},
+      loadDeviceName: () async => 'Test Device',
+      loadDeviceId: () async => 'device-test',
+      keepScreenOn: (on) => wakelock?.add(on),
+      setOrientations: (list) async => orientations?.add(list),
+      canLockRotation: canLockRotation,
+      hasVolumeKeys: hasVolumeKeys,
+      loadManifest: (path, {serial}) async => book,
+      loadChapter: (path, index, {serial}) async => _blocks(4),
+      loadReadingState: (relPath, {serial}) async => const ReadingState(),
+      saveReadingState:
+          (
+            relPath, {
+            serial,
+            required locator,
+            required progress,
+            deviceName,
+          }) async => const ReadingState(),
+      loadReaderSettings: () => stored,
+      saveReaderSettings: (settings) async => kept?.add(settings),
+      listBooks: (sort, filters) async => const [],
+      loadFont: (font, {regularOnly = false}) async {},
+    );
+
+    testWidgets('the screen stays on from opening, renews on each page turn, '
+        'lets go after the idle timeout, and is released on close', (
+      tester,
+    ) async {
+      final wakelock = <bool>[];
+      final reader = makeReader(wakelock: wakelock);
+      expect(wakelock, isEmpty, reason: 'nothing until the book is open');
+      await reader.load();
+      expect(wakelock, [true]);
+
+      // A page turn just before the timeout starts it over.
+      await tester.pump(
+        ReaderConfig.keepScreenOnIdleTimeout - const Duration(minutes: 1),
+      );
+      reader.savePosition(const BookLocator(chapter: 0, block: 2));
+      await tester.pump(
+        ReaderConfig.keepScreenOnIdleTimeout - const Duration(minutes: 1),
+      );
+      expect(wakelock, [true]);
+
+      // Asleep with the book open: let go once the timeout passes.
+      await tester.pump(const Duration(minutes: 1));
+      expect(wakelock, [true, false]);
+
+      // Reading again takes it back; a scroll counts too.
+      reader.recordReadingActivity();
+      expect(wakelock, [true, false, true]);
+
+      reader.dispose();
+      expect(wakelock, [true, false, true, false]);
+      await tester.pump(ReaderConfig.keepScreenOnIdleTimeout);
+      expect(wakelock, [true, false, true, false]);
+    });
+
+    testWidgets('with Keep the screen on off, only hands-free reading holds '
+        'it', (tester) async {
+      final wakelock = <bool>[];
+      final reader = makeReader(
+        wakelock: wakelock,
+        stored: const ReaderSettings(keepScreenOn: false),
+      );
+      addTearDown(reader.dispose);
+      await reader.load();
+      reader.savePosition(const BookLocator(chapter: 0, block: 2));
+      expect(wakelock, isEmpty);
+
+      reader.setKeepScreenOn(true);
+      expect(wakelock, [true]);
+      reader.setKeepScreenOn(false);
+      expect(wakelock, [true, false]);
+    });
+
+    test('switching to scrolling keeps the choice and stops hands-free '
+        'reading', () async {
+      final kept = <ReaderSettings?>[];
+      final reader = makeReader(kept: kept);
+      addTearDown(reader.dispose);
+      await reader.load();
+      reader.startAutoAdvance();
+      expect(reader.autoAdvanceActive, isTrue);
+
+      reader.setReadingMode(BookReadingMode.scrolling);
+      expect(reader.readingMode, BookReadingMode.scrolling);
+      expect(reader.autoAdvanceActive, isFalse);
+      expect(kept.last?.readingMode, BookReadingMode.scrolling);
+
+      reader.setTapLayout(ReaderTapLayout.leftHanded);
+      reader.setPageAnimation(BookPageAnimation.none);
+      expect(kept.last?.tapLayout, ReaderTapLayout.leftHanded);
+      expect(kept.last?.pageAnimation, BookPageAnimation.none);
+
+      reader.resetReaderSettings();
+      expect(reader.readingMode, BookReadingMode.paged);
+    });
+
+    group('volume buttons', () {
+      const down = KeyDownEvent(
+        physicalKey: PhysicalKeyboardKey.audioVolumeDown,
+        logicalKey: LogicalKeyboardKey.audioVolumeDown,
+        timeStamp: Duration.zero,
+      );
+      const up = KeyDownEvent(
+        physicalKey: PhysicalKeyboardKey.audioVolumeUp,
+        logicalKey: LogicalKeyboardKey.audioVolumeUp,
+        timeStamp: Duration.zero,
+      );
+
+      test('leave the volume alone until turned on', () async {
+        final view = _FakeView();
+        final reader = makeReader(view: view);
+        addTearDown(reader.dispose);
+        await reader.load();
+        expect(reader.handleVolumeKey(down), isFalse);
+        expect(view.nextPages, 0);
+      });
+
+      test('turn pages once on: down goes forward, up goes back, and a held '
+          'button turns one page', () async {
+        final view = _FakeView();
+        final reader = makeReader(
+          view: view,
+          stored: const ReaderSettings(volumeKeysTurnPages: true),
+        );
+        addTearDown(reader.dispose);
+        await reader.load();
+
+        expect(reader.handleVolumeKey(down), isTrue);
+        expect(
+          reader.handleVolumeKey(
+            const KeyRepeatEvent(
+              physicalKey: PhysicalKeyboardKey.audioVolumeDown,
+              logicalKey: LogicalKeyboardKey.audioVolumeDown,
+              timeStamp: Duration.zero,
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          reader.handleVolumeKey(
+            const KeyUpEvent(
+              physicalKey: PhysicalKeyboardKey.audioVolumeDown,
+              logicalKey: LogicalKeyboardKey.audioVolumeDown,
+              timeStamp: Duration.zero,
+            ),
+          ),
+          isTrue,
+        );
+        expect(view.nextPages, 1);
+        expect(reader.handleVolumeKey(up), isTrue);
+        expect(view.previousPages, 1);
+
+        final space = KeyDownEvent(
+          physicalKey: PhysicalKeyboardKey.space,
+          logicalKey: LogicalKeyboardKey.space,
+          timeStamp: Duration.zero,
+        );
+        expect(reader.handleVolumeKey(space), isFalse);
+      });
+
+      test('do nothing in scrolling or where the device has none', () async {
+        final view = _FakeView();
+        final scrolling = makeReader(
+          view: view,
+          stored: const ReaderSettings(
+            volumeKeysTurnPages: true,
+            readingMode: BookReadingMode.scrolling,
+          ),
+        );
+        addTearDown(scrolling.dispose);
+        await scrolling.load();
+        expect(scrolling.handleVolumeKey(down), isFalse);
+
+        final noKeys = makeReader(
+          view: view,
+          hasVolumeKeys: false,
+          stored: const ReaderSettings(volumeKeysTurnPages: true),
+        );
+        addTearDown(noKeys.dispose);
+        await noKeys.load();
+        expect(noKeys.handleVolumeKey(down), isFalse);
+        expect(view.nextPages, 0);
+      });
+    });
+
+    test('holds the screen one way while open and frees it on close', () async {
+      final orientations = <List<DeviceOrientation>>[];
+      final reader = makeReader(
+        orientations: orientations,
+        stored: const ReaderSettings(rotationLock: ReaderRotationLock.portrait),
+      );
+      await reader.load();
+      expect(orientations, [
+        [DeviceOrientation.portraitUp, DeviceOrientation.portraitDown],
+      ]);
+
+      reader.setRotationLock(ReaderRotationLock.landscape);
+      expect(orientations.last, [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+
+      reader.dispose();
+      expect(orientations.last, isEmpty);
+      expect(orientations, hasLength(3));
+    });
+
+    test('leaves the screen alone on a computer', () async {
+      final orientations = <List<DeviceOrientation>>[];
+      final reader = makeReader(
+        orientations: orientations,
+        canLockRotation: false,
+        stored: const ReaderSettings(rotationLock: ReaderRotationLock.portrait),
+      );
+      await reader.load();
+      reader.dispose();
+      expect(orientations, isEmpty);
+    });
+  });
+
   group('reading ruler (#4913)', () {
     test('persists, restores, and resets reading ruler settings', () async {
       final saved = <ReaderSettings?>[];
@@ -3273,6 +3523,10 @@ class _FakeView extends QuarkBookViewController {
   final jumps = <BookLocator>[];
   final scrollDeltas = <double>[];
   int nextPages = 0;
+  int previousPages = 0;
+
+  @override
+  void previousPage() => previousPages++;
 
   @override
   void jumpTo(BookLocator locator) => jumps.add(locator);

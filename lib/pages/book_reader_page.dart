@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
@@ -40,6 +41,12 @@ import 'package:url_launcher/url_launcher.dart';
 /// it again brings them back; with a screen reader on, the bars stay. A
 /// protected or fixed-layout book says why it cannot be shown and offers the
 /// same ways on.
+///
+/// Its "Page turning" section (#4864) picks pages or scrolling, the page
+/// animation, the tap areas (with a left-handed mirror), and on a phone or
+/// tablet the screen direction; on Android the volume buttons can turn pages
+/// while the page is open. The screen stays on while reading and is let go
+/// on close.
 ///
 /// The Aa button in the bar opens the "Text and page" panel (#4853): a
 /// [QuarkReaderSettingsSheet] under the page on a phone and beside it on a
@@ -126,9 +133,12 @@ class _BookReaderPageState extends State<BookReaderPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_onKey);
     _controller.addListener(_onControllerChanged);
     _controller.load();
   }
+
+  bool _onKey(KeyEvent event) => _controller.handleVolumeKey(event);
 
   @override
   void didChangeDependencies() {
@@ -153,6 +163,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _controller.removeListener(_onControllerChanged);
     if (widget.controller == null) _controller.dispose();
     super.dispose();
@@ -564,6 +575,28 @@ class _BookReaderPageState extends State<BookReaderPage>
                             active: _controller.autoAdvanceActive,
                             stopAtChapterEnd: settings.stopAtChapterEnd,
                             mode: _controller.readingMode,
+                            onModeChanged: _controller.setReadingMode,
+                            animation: settings.pageAnimation,
+                            reducedMotion: reduceMotionOf(context),
+                            onAnimationChanged: _controller.setPageAnimation,
+                            tapLayout: settings.tapLayout,
+                            tapEdgeFraction: ReaderConfig.tapEdgeFraction,
+                            onTapLayoutChanged: _controller.setTapLayout,
+                            volumeKeysTurnPages: settings.volumeKeysTurnPages,
+                            onVolumeKeysChanged: _controller.hasVolumeKeys
+                                ? _controller.setVolumeKeysTurnPages
+                                : null,
+                            keepScreenOn: settings.keepScreenOn,
+                            keepScreenOnHint:
+                                'The screen stays on while you read, and '
+                                'turns off by itself after '
+                                '${ReaderConfig.keepScreenOnIdleTimeout.inMinutes} '
+                                'minutes without a page turn.',
+                            onKeepScreenOnChanged: _controller.setKeepScreenOn,
+                            rotationLock: settings.rotationLock,
+                            onRotationLockChanged: _controller.canLockRotation
+                                ? _controller.setRotationLock
+                                : null,
                             wordsPerMinute: _controller.autoAdvanceWpm,
                             onToggleAutoAdvance: _controller.toggleAutoAdvance,
                             onStopAtChapterEndChanged:

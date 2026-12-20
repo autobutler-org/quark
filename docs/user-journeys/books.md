@@ -2018,3 +2018,67 @@ are `books_reading_goals_card`, `books_insights_edit_goals`, `books_insights_set
 `reading_daily_goal_reached`, `reading_yearly_goal_summary`, `reading_yearly_goal_progress`,
 `reading_goals_daily_field`, `reading_goals_daily_clear`, `reading_goals_yearly_field`, `reading_goals_yearly_clear`,
 `reading_goals_cancel`, and `reading_goals_save`.
+
+---
+
+### JN-BK-072: Switch between pages and scrolling
+
+**Preconditions:** JN-BK-015 passes, with an `.epub` book open in pages (the default), a few pages in.
+
+**Steps:**
+
+1. Tap **Aa** in the reader's top bar and find **Page turning**.
+2. Under **Read in**, tap **Scrolling**.
+3. Close the panel and scroll down a little.
+4. Open **Aa** again and tap **Pages**.
+
+**Expected result:**
+
+- After step 2 the book becomes one long scroll at the same text that was at the top of the page; **Page animation**,
+  **Tap areas** and **Volume buttons turn pages** disappear from the panel, since they belong to pages.
+- If hands-free reading was running, it stops when the mode changes.
+- After step 4 the book is cut into pages again, opening on the page that holds the text at the top of the scroll,
+  and the page-only choices come back.
+- The choice is kept on this device: closing and reopening any book opens it in the mode last picked.
+- With **Keep the screen on** (on by default) the screen stays awake while reading and turns off by itself after ten
+  minutes without a page turn or scroll; closing the book lets it go at once.
+- On a phone or tablet, **Screen direction** holds the page **Upright** or **Sideways**, or lets it **Turn with the
+  device**; closing the book lets the screen turn freely again. The row is not shown on a computer or in a browser.
+
+**Notes:** Stored in `ReaderSettings` (`readingMode`, `pageAnimation`, `keepScreenOn`, `rotationLock`) on the device
+only. The idle timeout is `ReaderConfig.keepScreenOnIdleTimeout`. Under reduced motion **Page animation** shows **None**
+and cannot be changed, with a line saying the device is set to reduce motion. The keys are `reader_mode_paged`,
+`reader_mode_scrolling`, `reader_page_animation_<slide|fade|none>`, `reader_page_animation_reduced_note`,
+`reader_keep_screen_on`, and `reader_rotation_<followDevice|portrait|landscape>`.
+
+---
+
+### JN-BK-073: Change the tap areas for one-handed or left-handed reading
+
+**Preconditions:** JN-BK-043 passes, with a book open in pages, a few pages in.
+
+**Steps:**
+
+1. Tap **Aa** and, under **Page turning**, look at the **Tap areas** drawing.
+2. Tap **Left-handed**, close the panel, and tap the left side of the page, then the right side.
+3. Open **Aa**, tap **Forward on both sides**, close the panel, and tap either side of the page.
+4. Swipe the page to the right.
+5. Tap the middle of the page.
+6. On Android, open **Aa**, turn on **Volume buttons turn pages**, close the panel, and press volume down, then volume
+   up.
+
+**Expected result:**
+
+- After step 1 the drawing shows **Back** on the left, **Menu** in the middle and **Next** on the right (Standard).
+- After step 2 the drawing is mirrored; the left side goes forward a page and the right side goes back.
+- After step 3 the drawing shows **Next** on both sides, a line says to swipe right to go back, and a tap on either
+  side goes forward.
+- After step 4 the page goes back, whatever the tap areas.
+- After step 5 the bars hide (and a second tap brings them back) with every choice; the middle never turns a page.
+- After step 6 volume down goes forward and volume up goes back, and the volume does not change. Holding a button
+  turns one page. The switch is not shown on iPhone, iPad, a computer or in a browser, nor while scrolling.
+
+**Notes:** Stored in `ReaderSettings` (`tapLayout`, `volumeKeysTurnPages`) on the device only; each side area is
+`ReaderConfig.tapEdgeFraction` of the page's width. The first-time reading tips (JN-BK-056) follow the same tap areas.
+The keys are `reader_tap_layout_<standard|forwardAnywhere|leftHanded>`, `reader_tap_diagram`,
+`reader_tap_diagram_<left|center|right>`, `reader_tap_back_hint`, and `reader_volume_keys`.

@@ -17,6 +17,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [darkAtNight] on, [paletteAt] swaps in [nightColor] between [nightStart]
 /// and [nightEnd] by the device's clock.
 ///
+/// How pages turn (#4864) is kept here too: [readingMode], [pageAnimation],
+/// [tapLayout], [volumeKeysTurnPages], [keepScreenOn] and [rotationLock].
+/// These describe the device in hand, so saved reading styles leave them
+/// alone.
+///
 /// To add a setting: give [ReaderConfig] its default (and steps, if it has
 /// them), add a field here with that default, a line in [fromJson], [toJson],
 /// [copyWith], `==` and [hashCode], and map it in [bookReaderStyleFor]. A
@@ -51,6 +56,11 @@ class ReaderSettings {
     this.stopAtChapterEnd = ReaderConfig.defaultStopAtChapterEnd,
     this.readingRuler = ReaderConfig.defaultReadingRuler,
     this.tapLayout = ReaderConfig.defaultTapLayout,
+    this.readingMode = ReaderConfig.defaultReadingMode,
+    this.pageAnimation = ReaderConfig.defaultPageAnimation,
+    this.volumeKeysTurnPages = ReaderConfig.defaultVolumeKeysTurnPages,
+    this.keepScreenOn = ReaderConfig.defaultKeepScreenOn,
+    this.rotationLock = ReaderConfig.defaultRotationLock,
   });
 
   /// The settings a book opens with before the reader picks anything: the
@@ -185,6 +195,26 @@ class ReaderSettings {
           ? ReaderTapLayout.values.asNameMap()[tapLayout] ??
                 ReaderConfig.defaultTapLayout
           : ReaderConfig.defaultTapLayout,
+      readingMode: _enumByName(
+        json['readingMode'],
+        BookReadingMode.values,
+        ReaderConfig.defaultReadingMode,
+      ),
+      pageAnimation: _enumByName(
+        json['pageAnimation'],
+        BookPageAnimation.values,
+        ReaderConfig.defaultPageAnimation,
+      ),
+      volumeKeysTurnPages: flag(
+        'volumeKeysTurnPages',
+        ReaderConfig.defaultVolumeKeysTurnPages,
+      ),
+      keepScreenOn: flag('keepScreenOn', ReaderConfig.defaultKeepScreenOn),
+      rotationLock: _enumByName(
+        json['rotationLock'],
+        ReaderRotationLock.values,
+        ReaderConfig.defaultRotationLock,
+      ),
     );
   }
 
@@ -277,6 +307,23 @@ class ReaderSettings {
 
   /// Which tap-area layout turns pages in paged mode (#4864, #4916).
   final ReaderTapLayout tapLayout;
+
+  /// Whether books are read in pages or one long scroll (#4864).
+  final BookReadingMode readingMode;
+
+  /// How pages move when they turn (#4864).
+  final BookPageAnimation pageAnimation;
+
+  /// Whether the volume buttons turn pages, where the device has them
+  /// (#4864).
+  final bool volumeKeysTurnPages;
+
+  /// Whether the screen stays on while reading, until
+  /// [ReaderConfig.keepScreenOnIdleTimeout] passes with no page turn (#4864).
+  final bool keepScreenOn;
+
+  /// Which way the screen is held while a book is open (#4864).
+  final ReaderRotationLock rotationLock;
 
   /// The index in [ReaderConfig.textSizes] nearest [textSize].
   int get textSizeStep => nearestStep(ReaderConfig.textSizes, textSize);
@@ -371,6 +418,11 @@ class ReaderSettings {
     'readingRulerColor': readingRuler.color.name,
     'readingRulerStrength': readingRuler.strength.name,
     'tapLayout': tapLayout.name,
+    'readingMode': readingMode.name,
+    'pageAnimation': pageAnimation.name,
+    'volumeKeysTurnPages': volumeKeysTurnPages,
+    'keepScreenOn': keepScreenOn,
+    'rotationLock': rotationLock.name,
   };
 
   /// A copy with the given fields replaced. [pageColor] is a function so
@@ -398,6 +450,11 @@ class ReaderSettings {
     bool? stopAtChapterEnd,
     ReadingRulerSettings? readingRuler,
     ReaderTapLayout? tapLayout,
+    BookReadingMode? readingMode,
+    BookPageAnimation? pageAnimation,
+    bool? volumeKeysTurnPages,
+    bool? keepScreenOn,
+    ReaderRotationLock? rotationLock,
   }) => ReaderSettings(
     textSize: textSize ?? this.textSize,
     weight: weight ?? this.weight,
@@ -421,6 +478,11 @@ class ReaderSettings {
     stopAtChapterEnd: stopAtChapterEnd ?? this.stopAtChapterEnd,
     readingRuler: readingRuler ?? this.readingRuler,
     tapLayout: tapLayout ?? this.tapLayout,
+    readingMode: readingMode ?? this.readingMode,
+    pageAnimation: pageAnimation ?? this.pageAnimation,
+    volumeKeysTurnPages: volumeKeysTurnPages ?? this.volumeKeysTurnPages,
+    keepScreenOn: keepScreenOn ?? this.keepScreenOn,
+    rotationLock: rotationLock ?? this.rotationLock,
   );
 
   @override
@@ -447,7 +509,12 @@ class ReaderSettings {
       other.progressDisplay == progressDisplay &&
       other.stopAtChapterEnd == stopAtChapterEnd &&
       other.readingRuler == readingRuler &&
-      other.tapLayout == tapLayout;
+      other.tapLayout == tapLayout &&
+      other.readingMode == readingMode &&
+      other.pageAnimation == pageAnimation &&
+      other.volumeKeysTurnPages == volumeKeysTurnPages &&
+      other.keepScreenOn == keepScreenOn &&
+      other.rotationLock == rotationLock;
 
   @override
   int get hashCode => Object.hashAll([
@@ -473,6 +540,11 @@ class ReaderSettings {
     stopAtChapterEnd,
     readingRuler,
     tapLayout,
+    readingMode,
+    pageAnimation,
+    volumeKeysTurnPages,
+    keepScreenOn,
+    rotationLock,
   ]);
 
   /// The index of the value in [steps] nearest [value]; the lower one on a

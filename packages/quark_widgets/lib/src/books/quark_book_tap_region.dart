@@ -4,7 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Reports a tap in the middle third of [child], the way a reader taps the
+/// Reports a tap in the middle of [child], between the two side areas each
+/// [edgeFraction] of its width (a third by default), the way a reader taps the
 /// middle of a page to show or hide the bars around a book. When [onTap] is
 /// supplied, a tap anywhere in [child] calls [onTap] instead (for example to
 /// pause and resume hands-free reading, #4915).
@@ -15,8 +16,8 @@ import 'package:material_ui/material_ui.dart';
 /// press, or is joined by a second finger is not a tap. A mouse counts only
 /// with its primary button.
 ///
-/// The left and right thirds are left alone when [onTap] is null, for turning
-/// pages.
+/// The side areas are left alone when [onTap] is null, for turning pages;
+/// pass the same [edgeFraction] the book view turns pages with.
 ///
 /// Key prefixes: none; it draws nothing of its own.
 ///
@@ -34,13 +35,17 @@ class QuarkBookTapRegion extends StatefulWidget {
     required this.onCenterTap,
     this.shouldIgnoreTap,
     this.onTap,
+    this.edgeFraction = defaultEdgeFraction,
     super.key,
-  });
+  }) : assert(edgeFraction > 0 && edgeFraction < 0.5);
+
+  /// The share of the width each side area takes unless told otherwise.
+  static const double defaultEdgeFraction = 1 / 3;
 
   /// What is drawn, and tapped through.
   final Widget child;
 
-  /// Called after a tap lands in the middle third when [onTap] is null; null
+  /// Called after a tap lands in the middle when [onTap] is null; null
   /// reports nothing.
   final VoidCallback? onCenterTap;
 
@@ -52,6 +57,10 @@ class QuarkBookTapRegion extends StatefulWidget {
   /// Called after a tap lands anywhere in [child]; takes precedence over
   /// [onCenterTap] while non-null.
   final VoidCallback? onTap;
+
+  /// The share of the width each side area takes, between 0 and one half; the
+  /// middle is what is left.
+  final double edgeFraction;
 
   /// Marks [child] so a tap on it (such as a picture or a button inside the
   /// page) does not also trigger [onCenterTap].
@@ -107,9 +116,9 @@ class _QuarkBookTapRegionState extends State<QuarkBookTapRegion> {
     }
     final onCenterTap = widget.onCenterTap;
     if (onCenterTap == null) return;
-    final third = box.size.width / 3;
+    final edge = box.size.width * widget.edgeFraction;
     final x = event.localPosition.dx;
-    if (x < third || x > third * 2) return;
+    if (x < edge || x > box.size.width - edge) return;
     if (_hitsInteractive(box, event.localPosition)) return;
     onCenterTap();
   }
