@@ -99,9 +99,20 @@ jobs:
           name: release
           path: ${{ env.WORKING_DIR }}/dist/*
 
-  nixos-build:
+  # The Raspberry Pi kernel is compiled once here; the three NixOS jobs below restore it (#5194).
+  nixos-kernel:
     needs: release
     if: success() && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/nixos-kernel.yml
+
+  nixos-build:
+    needs:
+      - release
+      - nixos-kernel
+    # Not success(): a failed kernel build must not skip the boards that never needed it.
+    if: ${{ !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     permissions:
       contents: read
       packages: read
@@ -116,7 +127,8 @@ jobs:
     needs:
       - release
       - release-linux
-    if: success() && startsWith(github.ref, 'refs/tags/v')
+      - nixos-kernel
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release-linux.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     permissions:
       contents: read
       packages: read
@@ -128,8 +140,10 @@ jobs:
     secrets: inherit
 
   nixos-ota-publish:
-    needs: release
-    if: success() && startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - release
+      - nixos-kernel
+    if: ${{ !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     permissions:
       contents: read
     uses: ./.github/workflows/nixos-ota-publish.yml

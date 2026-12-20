@@ -120,6 +120,12 @@ jobs:
         with:
           use-flakehub: false
 
+      - name: Restore the prebuilt kernel
+        if: startsWith(matrix.board, 'rpi4b')
+        uses: ./.github/actions/nixos-kernel
+        with:
+          board: ${{ matrix.board }}
+
       - name: Build NixOS SD image
         env:
           BUILD_TAG: ${{ needs.resolve-boards.outputs.build_tag }}
