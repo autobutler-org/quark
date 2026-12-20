@@ -11,6 +11,16 @@
   };
 
   sdImage.compressImage = true;
+
+  # sd-image-aarch64.nix lists initrd modules for every board it supports, and the Raspberry Pi
+  # kernel does not build some of them (dw-hdmi is the first), which fails the initrd module
+  # closure (#5200). Missing ones are skipped; the kernel itself is not rebuilt by this.
+  nixpkgs.overlays = [
+    (_final: prev: {
+      makeModulesClosure = args: prev.makeModulesClosure (args // { allowMissing = true; });
+    })
+  ];
+
   hardware.enableRedistributableFirmware = true;
   networking.useDHCP = lib.mkDefault true;
 
