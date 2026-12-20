@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -904,5 +905,44 @@ func TestImportChat_SweepsLeftoverStagingSchemas(t *testing.T) {
 	}
 	if got := countTableRows(t, live.Db, "pg_namespace WHERE nspname = '"+keep+"'"); got != 1 {
 		t.Errorf("schema %s was dropped; only staging schemas are", keep)
+	}
+}
+
+// A restore asked for while another holds the staged-restore lock waits
+// without keeping a pool connection, so the running one is never starved of
+// the connections it still needs.
+func TestImportChat_WaitsForAnotherRestoreWithoutAConnection(t *testing.T) {
+	live := dbtest.NewDB(t)
+	addTestUsers(t, live.Db, "alice")
+	dumpDir := exportDatabaseForTest(t, live.Db)
+
+	unlock, err := lockStagedRestore(context.Background(), live.Db)
+	if err != nil {
+		t.Fatalf("lockStagedRestore: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	waited := make(chan error, 1)
+	go func() {
+		_, err := ImportChat(ctx, live.Db, dumpDir)
+		waited <- err
+	}()
+
+	// The holder keeps one connection. A waiter that blocks inside the lock
+	// call keeps a second one for as long as it waits.
+	fewest := live.Db.Stats().InUse + 1
+	for range 20 {
+		time.Sleep(50 * time.Millisecond)
+		fewest = min(fewest, live.Db.Stats().InUse)
+	}
+	if fewest != 1 {
+		t.Errorf("connections in use while a restore waits never fell below %d, want 1 (the lock holder)", fewest)
+	}
+	if err := <-waited; !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("ImportChat while a restore runs = %v, want it to wait until its deadline", err)
+	}
+	unlock()
+	if _, err := ImportChat(context.Background(), live.Db, dumpDir); err != nil {
+		t.Errorf("ImportChat after the other restore finished: %v", err)
 	}
 }
