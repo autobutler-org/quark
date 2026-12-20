@@ -161,7 +161,7 @@ func TestRepairSkippedAppGrants_BeforeMigration104(t *testing.T) {
 	}
 	for _, stmt := range []string{
 		`ALTER TABLE users DROP COLUMN apps_customized`,
-		`DELETE FROM quark_migrations WHERE version >= 104`,
+		`DELETE FROM quark_migrations WHERE version = 104`,
 	} {
 		if _, err := pg.Db.Exec(stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
