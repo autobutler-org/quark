@@ -1,0 +1,37 @@
+name: NixOS Kernel
+
+# Builds the kernels that cache.nixos.org does not carry, once, and leaves them in the Actions
+# cache for the image and OTA jobs (#5194). Run it by hand before a hand-run NixOS Build or
+# NixOS OTA Publish; the release runs it first.
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  kernel:
+    name: Build NixOS kernel (${{ matrix.board }})
+    # errand: group errand, label errand-arm-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
+    runs-on: ubuntu-26.04-arm
+    # The Raspberry Pi kernel had not finished after an hour on this runner.
+    timeout-minutes: 300
+    strategy:
+      matrix:
+        # rpi4b-desktop shares rpi4b's kernel derivation. The Odroid boards use a cached kernel.
+        board: [rpi4b]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Build or restore the kernel
+        uses: ./.github/actions/nixos-kernel
+        with:
+          board: ${{ matrix.board }}

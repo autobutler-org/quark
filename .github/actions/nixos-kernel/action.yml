@@ -1,0 +1,50 @@
+name: NixOS kernel
+description: >-
+  Put a board's kernel in the Nix store, from the Actions cache when it is there and by building
+  it when it is not. The Raspberry Pi kernel is not in cache.nixos.org and takes hours to compile,
+  so nixos-kernel.yml builds it once and the image and OTA jobs restore it here (#5194).
+inputs:
+  board:
+    description: "nixosConfigurations name whose kernel to provide, for example rpi4b"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Resolve the kernel derivation
+      id: kernel
+      shell: bash
+      env:
+        BOARD: ${{ inputs.board }}
+      run: |
+        set -euo pipefail
+        DRV="$(nix eval --raw ".#nixosConfigurations.${BOARD}.config.boot.kernelPackages.kernel.drvPath")"
+        echo "drv=${DRV}" >> "$GITHUB_OUTPUT"
+        echo "key=nixos-kernel-$(basename "${DRV}" .drv)" >> "$GITHUB_OUTPUT"
+        echo "Kernel derivation: ${DRV}"
+
+    # Keyed by the derivation, so a kernel or config change is a miss and never a stale hit.
+    - name: Restore the built kernel
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/nixos-kernel
+        key: ${{ steps.kernel.outputs.key }}
+
+    - name: Import or build the kernel
+      shell: bash
+      env:
+        DRV: ${{ steps.kernel.outputs.drv }}
+        CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        CACHE_DIR: ${{ runner.temp }}/nixos-kernel
+      run: |
+        set -euo pipefail
+        if [ "${CACHE_HIT}" = "true" ]; then
+          # The cache is unsigned, and only root may import unsigned paths.
+          xargs sudo env "PATH=${PATH}" nix copy --no-check-sigs --from "file://${CACHE_DIR}" < "${CACHE_DIR}/outputs"
+          echo "Imported the kernel from the Actions cache."
+        else
+          mkdir -p "${CACHE_DIR}"
+          nix build --no-link --print-build-logs --print-out-paths "${DRV}^*" > "${CACHE_DIR}/outputs"
+          xargs nix copy --to "file://${CACHE_DIR}?compression=zstd" < "${CACHE_DIR}/outputs"
+          echo "Built the kernel; the cache step saves it when the job succeeds."
+        fi
