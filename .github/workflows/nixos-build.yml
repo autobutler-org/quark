@@ -20,6 +20,10 @@ on:
           - all
           - headless
           - desktop
+      board:
+        description: "Build only this board (for example: rpi4b-desktop). Leave empty to build the variant's boards"
+        required: false
+        type: string
       upload:
         description: "Upload built images to Azure Blob Storage and DigitalOcean Spaces"
         required: false
@@ -35,6 +39,9 @@ on:
         required: false
         type: string
         default: headless
+      board:
+        required: false
+        type: string
       upload:
         required: false
         type: boolean
@@ -53,6 +60,7 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.build_tag }}
           INPUT_VARIANT: ${{ inputs.variant }}
+          INPUT_BOARD: ${{ inputs.board }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -72,6 +80,14 @@ jobs:
               exit 1
               ;;
           esac
+
+          if [ -n "${INPUT_BOARD}" ]; then
+            if [[ ! "${INPUT_BOARD}" =~ ^[a-z0-9-]+$ ]]; then
+              echo "Invalid board name: ${INPUT_BOARD}" >&2
+              exit 1
+            fi
+            BOARDS="$(jq -cn --arg b "${INPUT_BOARD}" '[$b]')"
+          fi
 
           if [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG#refs/tags/}"
