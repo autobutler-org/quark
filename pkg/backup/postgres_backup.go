@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -513,16 +514,35 @@ const stagingSchemaPatterns = `nspname LIKE 'quark\_restore\_%' OR nspname LIKE 
 // restore that crashed before its own drop left behind: they hold password
 // hashes and chat rows. Holding the lock is what makes the sweep safe, since
 // no staging schema exists outside it. The lock is a session advisory lock
-// on a connection of its own, so a crash releases it with the session.
+// on a connection of its own, so a crash releases it with the session. A
+// waiter polls and gives its connection back between tries: waiting inside
+// pg_advisory_lock would hold a pool connection the running restore needs.
+//
+// Raw SQL: advisory locks and DROP SCHEMA on names read from the catalog at
+// run time are statements sqlc does not express.
 func lockStagedRestore(ctx context.Context, liveDB *sql.DB) (func(), error) {
-	conn, err := liveDB.Conn(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("lock restores: %w", err)
-	}
 	const key = `hashtext('quark:staged-restore')`
-	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(`+key+`)`); err != nil {
-		_ = conn.Close()
-		return nil, fmt.Errorf("lock restores: %w", err)
+	var conn *sql.Conn
+	for {
+		c, err := liveDB.Conn(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("lock restores: %w", err)
+		}
+		var locked bool
+		if err := c.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(`+key+`)`).Scan(&locked); err != nil {
+			_ = c.Close()
+			return nil, fmt.Errorf("lock restores: %w", err)
+		}
+		if locked {
+			conn = c
+			break
+		}
+		_ = c.Close()
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("lock restores: %w", ctx.Err())
+		case <-time.After(200 * time.Millisecond):
+		}
 	}
 	unlock := func() {
 		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(`+key+`)`)
@@ -554,6 +574,10 @@ func lockStagedRestore(ctx context.Context, liveDB *sql.DB) (func(), error) {
 
 // stagedRestore copies a subsystem's staged rows into the live schema.
 // live and stage are quoted schema names.
+//
+// Raw SQL: its statements are built at run time from the restored table list
+// and from table, column and foreign-key names read from the catalog, across
+// two schemas, which sqlc does not express.
 type stagedRestore struct {
 	live, stage string
 	sub         postgresSubsystem
@@ -628,7 +652,7 @@ func (r stagedRestore) apply(ctx context.Context, liveDB *sql.DB, liveSchema str
 	if len(groupRefs) > 0 {
 		groups, err := queryStringsTx(ctx, tx, fmt.Sprintf(`
 			SELECT DISTINCT sg.name FROM %s AS sg
-			JOIN %s AS g ON (g.id = sg.id) <> (g.name = sg.name)
+			JOIN %s AS g ON (g.id = sg.id) <> (LOWER(g.name) = LOWER(sg.name))
 			WHERE sg.id IN (%s)
 			ORDER BY 1`, r.stageTable("groups"), r.liveTable("groups"), strings.Join(groupRefs, " UNION ")))
 		if err != nil {
