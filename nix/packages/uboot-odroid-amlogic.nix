@@ -8,6 +8,7 @@
   defconfig,
   fipDir,
   boardName ? fipDir,
+  extraPatches ? [ ],
 }:
 
 let
@@ -38,7 +39,7 @@ let
   };
 in
 buildUBoot {
-  inherit defconfig;
+  inherit defconfig extraPatches;
 
   extraConfig = ''
     CONFIG_CMD_BOOTEFI=y
