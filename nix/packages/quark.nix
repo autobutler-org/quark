@@ -23,7 +23,7 @@ buildGoModule (finalAttrs: {
   };
 
   # vendorHash is computed after updating go.mod / go.sum.
-  vendorHash = "sha256-sJ12pBeFGoNVAqPWyX2tXpK07NL2/0JvfuI5DbUX79A=";
+  vendorHash = "sha256-3wx0rlcLS75oiqVjZw6nGTbi9iagbuGH59E+jb5YQak=";
 
   subPackages = [ "cmd/quark" ];
 
