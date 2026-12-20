@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -329,6 +330,19 @@ func (f *FakeResticRunner) Forget(ctx context.Context, target vfs.VFS, snapshotI
 	_ = target.Delete(ctx, path.Join(fakeDataDir, snapshotID), vfs.DeleteOptions{Recursive: true})
 	_ = target.Delete(ctx, path.Join(fakeDBDir, snapshotID), vfs.DeleteOptions{Recursive: true})
 	return nil
+}
+
+// ForgetExpired keeps every fake snapshot; the policy itself is
+// [expiredRuns], tested on its own.
+func (f *FakeResticRunner) ForgetExpired(context.Context, vfs.VFS, string) ([]Run, error) {
+	return nil, nil
+}
+
+// dataDir stages the fake's database dumps in a temp folder of this process,
+// so tests never write to the real data directory and test binaries running
+// side by side never share one.
+func (f *FakeResticRunner) dataDir() string {
+	return filepath.Join(os.TempDir(), "quark-fake-restic-"+strconv.Itoa(os.Getpid()))
 }
 
 func (f *FakeResticRunner) RestoreFiles(ctx context.Context, target vfs.VFS, req ResticRestoreFilesRequest) (RestoreFilesResult, error) {

@@ -42,20 +42,32 @@ backups/
   its serial, as `Photos (USB 90C82C65)` (`driveDirName`). The `meta:` tag records, for each one, the drive's serial,
   its name when the run was taken, and the host path restic archived, and restore finds a drive there, never by
   parsing the name.
-- **The database dump.** `stageDatabaseDump` runs `pg_dump --format=custom` into a temp directory
-  (`quark-db-dump-*`), writes its MAC beside it, and hands the directory to the same `restic backup`, so the dump and
-  the files are one snapshot. The temp directory is deleted when the run ends; the snapshot keeps its path in the
-  `meta:` tag (`dbHostDir`, `dbFile`), which is how a restore finds it again. `pg_dump`, `pg_restore` and `psql` come
-  from the PostgreSQL client tools (`ErrPostgresToolsNotFound` when they are missing).
+- **The database dump.** `stageDatabaseDump` runs `pg_dump --format=custom` into a fixed folder in the Quark's data
+  directory, `<data dir>/quark-db-dump-<target serial>` (`quark-db-dump` for built-in storage, `dbDumpStagingDir`),
+  writes its MAC beside it, and hands the folder to the same `restic backup`, so the dump and the files are one
+  snapshot. The folder is the same for every backup onto a drive, so restic sees the same paths each time and finds
+  the previous snapshot to compare files against. It is in the data directory, not the shared temp directory, so
+  another user on the host cannot create it first and two Quarks with data directories of their own never share it.
+  The multi-instance harness gives most instances a `HOME`, so a data directory, of their own; instances that share
+  one (`addWithHome`) share the folder, but only one backup per target drive runs at a time across instances (the
+  jobs table, `BackupInProgressError`), so they never use it at once. Within a process the drive's lock keeps it to
+  one backup at a time; it is created `0700`, a folder a crashed run left is emptied first, and the folder is deleted
+  when the run ends. The snapshot keeps its path in the `meta:` tag (`dbHostDir`, `dbFile`), which is how a restore
+  finds it again, so snapshots staged in a random `quark-db-dump-*` folder in the temp directory before #5152, or in
+  the temp directory's fixed folder, restore the same way. The first backup onto a drive after the folder moved has a
+  new set of paths, so restic finds no parent snapshot and reads every file once; the stored data still
+  deduplicates. `pg_dump`, `pg_restore` and `psql` come from the PostgreSQL client tools (`ErrPostgresToolsNotFound`
+  when they are missing).
 - **Unchanged files.** restic stores data deduplicated, so a file unchanged since an earlier run costs no new space,
   on any file system. Each run is still complete on its own, so deleting any run never breaks another.
 - **Kept originals are copied.** restic archives each drive's files directory whole, hidden folders included, so
   `.quark-originals`, where an edited photo keeps the file it held before ([Photo edits](photo-edits.md)), is in
   every run and a restored photo can still be reverted.
-- **What is left out.** The backup passes `--exclude=backups`, `--exclude=.quark-versions` and
-  `--exclude=.quark-gdrive-checkpoint.jsonl`. A restic pattern with no `/` matches that name at any depth, not only at
-  a drive's top level. Excluding `backups` keeps a drive's own repository out when built-in storage is a backup drive
-  and is later copied onto a USB backup drive.
+- **What is left out.** For each source drive the backup passes `--exclude=<host path>/backups`, the drive's own
+  top-level `backups` folder named by its absolute path with glob characters escaped, so a user folder called
+  `backups` deeper down is still copied (#5156). That keeps a drive's own repository out when built-in storage is a
+  backup drive and is later copied onto a USB backup drive. It also passes `--exclude=.quark-versions` and
+  `--exclude=.quark-gdrive-checkpoint.jsonl`, which have no `/` and so match that name at any depth.
 
 The sources are the data drives: every managed device but the target and the other `snapshot-backup` drives
 (`gatherSourceDevices`), so one backup drive never holds a copy of another (#4037). A backup can be given
@@ -90,6 +102,7 @@ stateDiagram-v2
   Running --> Complete : restic writes the snapshot
   Running --> [*] : the backup fails or is canceled; no snapshot is written
   Complete --> [*] : deleted by an admin (restic forget --prune)
+  Complete --> [*] : expired by the retention policy after a later backup
 ```
 
 - **Listing.** `GET /api/v0/storage/devices/snapshot-backup/runs?deviceSerial=` (`backup.ListDriveRuns`) lists a
@@ -104,8 +117,54 @@ stateDiagram-v2
   (`GetActiveRestoreJob`; the job's params name its run). Afterwards the drive's `backupRuns:<serial>` row is
   rewritten, so the protection status reads without the run, and `backup_deleted` is published with the drive's
   serial and the run. Like the other backup events it reaches admins only.
-- **No pruning.** Nothing deletes a run on its own. A backup onto a drive that runs out of room fails with restic's
-  error, and an admin deletes old runs by hand. The pruning the folder layout had (`makeRoom`) went with it in #4686.
+- **Retention.** See [Retention](#retention): each successful backup expires old runs on its own.
+
+## Retention
+
+After each successful backup, still inside the backup job and under the drive's lock, `expireOldRuns` removes the
+runs the fixed policy no longer keeps (#5152). There is no setting for it.
+
+- **Policy.** `expiredRuns`, a pure function, decides; restic only removes what it returns. Runs are grouped by the
+  serials of the drives they copied (`driveSetKey`), not by host name or paths, so a renamed host, a drive mounted
+  somewhere else, or a snapshot staged in an old random dump folder stays in its group. Within a group, newest first,
+  it keeps the newest run of each of the 7 most recent days, 4 most recent ISO weeks and 6 most recent months that
+  have runs (`keepDaily`, `keepWeekly`, `keepMonthly`). Periods are counted over the runs, not back from now, so a
+  group backed up monthly keeps 6 months. Days, weeks and months are UTC: the buckets do not move when the device's
+  time zone is changed, and the result is the same on any machine. Unlike restic's `--keep-*`, a group with fewer
+  periods than asked for does not also keep its oldest run. The newest run of each group and the run the backup just
+  made are never removed.
+- **Clock guard.** A board with no hardware clock can boot with the wrong time, and a clock can be set back. When the
+  run just made is stamped earlier than any run already on the drive, or any run is stamped more than 5 minutes
+  (`clockTolerance`) after now, or the run just made is not listed, nothing is removed and the reason is logged
+  (`errRetentionSkipped`).
+- **How.** `ExecResticRunner.ForgetExpired` lists the `quark-backup` snapshots, calls `expiredRuns`, and, when it
+  returns any, removes them in one `restic forget <ids> --prune --max-unused 10%`. A pack nothing uses any more is
+  deleted whatever the limit; `--max-unused 10%` (`resticMaxUnused`), twice restic's default, leaves more partly used
+  packs alone rather than reading and rewriting their live data over USB, which also needs free space a nearly full
+  drive lacks. Prune's memory and time on the ARM device have not been measured. `FakeResticRunner` removes nothing.
+- **Progress.** While the prune runs the job still reads `COPYING` at 100%. A separate phase would need a new status
+  the app draws, which this change does not add.
+- **When it does not run.** Not after a failed or canceled backup, and not while a restore of that drive is pending
+  or running (`GetActiveRestoreJob`): the restore holds restic's shared lock, which a prune cannot take. Those runs go
+  after the next backup. A failed prune is logged and the backup still succeeds; runs a failed `forget --prune`
+  removed before its prune failed are found by listing the snapshots again.
+- **Events.** Each removed run publishes `backup_deleted`, as a delete does, and the drive's `backupRuns:<serial>` row
+  is rewritten with the run list once the backup completes.
+- **Stale locks.** restic refuses an exclusive lock while any other exists, stale or not, so a prune or backup killed
+  mid-run (a power cut, a canceled job) would make every later backup fail with "repository is already locked". Each
+  backup first runs `restic unlock`, which removes the locks restic calls stale: from a process on this host name that
+  is gone, or not refreshed for 30 minutes, which after a large clock jump can be a live one. It runs under the drive's
+  in-process lock, which this Quark's backups and their prune, scheduled checks, and vault, chat and library restores
+  all hold, so none of their locks can be live. A file restore job does not hold the drive's lock; while one is
+  pending or running the prune is skipped, but if a clock jump let `unlock` remove its lock, an admin delete of another
+  run could prune under it. An admin verify or delete running at that moment is not covered either. The drive's lock
+  is per process: a second Quark on another data directory backing up onto the same repository, or two instances
+  sharing one host name, can have a live lock removed this way.
+- **Out of space.** restic 0.20.0 writing to a full volume exits 1 with `no space left on device` and the path of the
+  pack it was writing. A backup whose output carries both that text and the repository's path fails with "not enough
+  space on <drive> for this backup: delete old backups or use a bigger drive" (`ErrNotEnoughSpace`), which the app
+  shows as it is. A full disk elsewhere, such as restic's cache, keeps restic's own error. A failed backup expires
+  nothing, so an admin deletes old runs by hand or gives the drive more room.
 
 ## Scheduled backups
 
@@ -216,7 +275,9 @@ Each restore checks the drive and the run the same way, in `extractBoundDBFromDr
 `snapshot-backup` role (`ErrChatRestoreRoleRequired`, `ErrVaultRestoreRoleRequired` or
 `ErrLibraryRestoreRoleRequired`, a 400), the run is resolved as above, `restic restore --include <dbHostDir>` pulls
 the dump and its MAC into a temp directory (`RestoreDB`), and the dump must carry this Quark's
-[binding](#binding-a-backup-to-this-quark). A run with no dump is a 404, which names the file but not where the drive
+[binding](#binding-a-backup-to-this-quark). `RestoreDB` runs under the drive's lock, the one a backup, its prune and a
+scheduled check hold; when it is taken the restore is a 409 (`ErrDriveBusy`) rather than restic's own "repository is
+already locked" or "no matching ID". A run with no dump is a 404, which names the file but not where the drive
 is mounted. Each route takes `{"deviceSerial": ..., "password": ..., "run": ...}`, re-confirms the admin's auth key
 the way `DELETE /vault` does (#3615), shares the sign-in rate limit, and writes every attempt past the password check
 to the server log with the admin, the drive's serial and the run.

@@ -103,6 +103,12 @@ type Run struct {
 	DBFile string `json:"-"`
 	// DBHostDir is the host staging directory path archived by restic for the DB dump.
 	DBHostDir string `json:"-"`
+	// serials is every drive serial the snapshot recorded, including a drive
+	// Drives leaves out; nil when the run was not read from a snapshot.
+	serials []string
+	// undecoded marks a snapshot whose metadata did not decode, so the drives
+	// it holds are unknown. Retention never expires it.
+	undecoded bool
 }
 
 // RunCopy is one data drive a backup drive holds a copy of: the newest

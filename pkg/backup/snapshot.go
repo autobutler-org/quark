@@ -57,12 +57,15 @@ func SnapshotBackup(
 
 	var dbDumpDir, dbFile string
 	if params.LiveDB != nil {
+		// The drive's lock keeps this folder to one backup at a time.
+		stagingDir := dbDumpStagingDir(runner.dataDir(), params.TargetDeviceSerial)
 		var cleanup func()
-		dbDumpDir, dbFile, cleanup, err = stageDatabaseDump(ctx, params.LiveDB, params.Queries)
+		dbFile, cleanup, err = stageDatabaseDump(ctx, params.LiveDB, params.Queries, stagingDir)
 		if err != nil {
 			return failJob(params, err)
 		}
 		defer cleanup()
+		dbDumpDir = stagingDir
 	}
 
 	job.Status = BackupStatusCopying
@@ -102,9 +105,18 @@ func SnapshotBackup(
 			}
 		},
 	})
+	if errors.Is(err, ErrNotEnoughSpace) {
+		log.Printf("snapshot backup: %v", err)
+		name := job.TargetName
+		if name == "" {
+			name = "the backup drive"
+		}
+		err = fmt.Errorf("not enough space on %s for this backup: %w", name, ErrNotEnoughSpace)
+	}
 	if err != nil {
 		return failJob(params, err)
 	}
+	expireOldRuns(ctx, params, runner, target, res.Run.SnapshotID)
 
 	completedAt := res.Run.CompletedAt
 	if completedAt.IsZero() {
@@ -143,6 +155,30 @@ func SnapshotBackup(
 	}
 
 	return nil
+}
+
+// expireOldRuns removes the runs the retention policy no longer keeps, still
+// under the drive's lock, and publishes backup_deleted for each; the run cache
+// is refreshed after. A restore reading the drive holds restic's shared lock,
+// which a prune cannot take, so nothing is expired while one is pending or
+// running. newID is the snapshot the backup made, which is always kept. A
+// failure, or a clock too wrong to judge ages by, is logged: the backup itself
+// succeeded.
+func expireOldRuns(ctx context.Context, params SnapshotBackupParams, runner ResticRunner, target vfs.VFS, newID string) {
+	if params.Queries == nil {
+		return
+	}
+	if run, jobID := restoringRun(ctx, params.Queries, params.TargetDeviceSerial); run != "" {
+		log.Printf("snapshot backup: restore job %d is reading the drive; old backups are kept until the next backup", jobID)
+		return
+	}
+	removed, err := runner.ForgetExpired(ctx, target, newID)
+	if err != nil {
+		log.Printf("snapshot backup: remove old backups: %v", err)
+	}
+	for _, run := range removed {
+		publishDeleted(params.EventBus, params.TargetDeviceSerial, run)
+	}
 }
 
 func (p SnapshotBackupParams) save() {

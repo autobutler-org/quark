@@ -168,7 +168,8 @@ one other drive holds files.
   finish leaves no snapshot behind.
 - The drive chips and the backup drive's card read what the snapshots on the drive hold. When the backup drive
   is unplugged, they read what the Quark found the last time it was attached.
-- A backup onto a drive short of space deletes its oldest backups first (JN-SD-018).
+- A finished backup removes the old backups the drive no longer keeps (JN-SD-018), never the one it just made.
+  One that runs out of room fails with "Not enough space on Backup A for this backup: delete old backups or use a bigger drive."
 - A backup the Quark restarted in the middle of is queued again and runs from the start. Only one that was
   running through three crashes reads as **Backup failed**, with the snack bar "Backup failed: interrupted by
   restart". Start a new backup.
@@ -465,14 +466,14 @@ onto it is running.
 - While a backup onto that drive is running, or a restore is reading that backup, the Quark refuses and the snack bar
   says a backup or restore is using this drive and to try again once it finishes. Nothing is deleted.
 - Other open pages see the delete: their lists and protection status reload.
-- Any backup can be deleted, the newest included. Only the automatic pruning keeps the newest (JN-SD-018).
+- Any backup can be deleted, the newest included. Only the automatic removal after a backup keeps the newest of each set of drives (JN-SD-018).
 
 ---
 
-### JN-SD-018: A backup makes room by pruning old backups
+### JN-SD-018: A backup removes old backups after it finishes
 
-**Preconditions:** User is signed in as an admin. A connected backup drive holds two or more backups and has less
-free space than the next backup needs to copy.
+**Preconditions:** User is signed in as an admin. A connected backup drive holds backups from more than 7 different
+days, or two backups from one day.
 
 **Steps:**
 
@@ -482,24 +483,32 @@ free space than the next backup needs to copy.
 
 **Expected result:**
 
-- Before copying, the backup deletes the drive's oldest backups, one at a time, until the drive has room. It
-  then copies and completes as in JN-SD-008.
-- The list no longer shows the deleted backups and shows the new one. The newest backup from before is still there.
-- When the drive has too little room even with every backup but the newest deleted, the backup fails before copying
-  anything, and the snack bar says "Not enough space on Backup A for this backup: delete old backups or use a bigger
-  drive." The newest backup from before is still there.
+- The backup copies as in JN-SD-008. Before the card shows it finished, it removes the backups the drive no longer
+  keeps. For each set of drives backed up together, the drive keeps the newest backup of each of the 7 most recent
+  days that have a backup, of each of the 4 most recent weeks (Monday to Sunday) that have one, and of each of the 6
+  most recent months that have one. Days, weeks and months are counted in UTC and over the backups the set has, not
+  back from today, so a set backed up once a month keeps 6 months of them. The rest are removed.
+- The list no longer shows the removed backups and shows the new one. The new backup and the newest backup of every
+  set of drives are still there.
+- When the drive runs out of room during a backup, the backup fails, and the snack bar says "Not enough space on
+  Backup A for this backup: delete old backups or use a bigger drive." Nothing is removed.
 
 **Notes:**
 
-- The room needed is what the backup will copy, not the size of the drives: on a drive that shares unchanged files
-  between backups, only the new and changed files count. A FAT or exFAT drive shares nothing, so every backup needs
-  room for a full copy.
-- Free space is read again after each delete, because a backup sharing files with others frees less than its size.
-- The newest backup is never pruned, nor a backup a restore is reading. Backups pruned before a failure stay
-  deleted.
-- A drive whose free space the Quark cannot read is not pruned.
-- Pruning is not shown while it happens. Each pruned backup is announced like a delete, so open pages reload their
-  lists and protection status.
+- The policy is fixed: there is no setting for it.
+- A set of drives is the drives themselves, by serial: renaming the Quark or mounting a drive somewhere else does not
+  start a new set.
+- When the Quark's clock looks wrong, nothing is removed and the reason is logged: the new backup is stamped earlier
+  than a backup already on the drive (a board without a clock that booted with the wrong time, or a clock set back),
+  or any backup is stamped more than 5 minutes in the future. Old backups go after a later backup taken with the
+  right time.
+- Nothing is removed while a restore is reading the drive. Those backups go after the next backup.
+- A failed removal is logged and does not fail the backup it followed. The next backup tries again.
+- A backup that fails removes nothing, so a full drive stays full until an admin deletes old backups (JN-SD-017) or
+  gives it more room.
+- Removal is not shown while it happens: the card still reads "Copying … · 100%". Each removed backup is announced
+  like a delete, so open pages reload their lists and protection status.
+- Backups taken before this change belong to the set of drives they copied, like any other.
 
 ---
 
