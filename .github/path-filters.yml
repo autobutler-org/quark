@@ -127,6 +127,9 @@ nixos:
   - flake.nix
   - flake.lock
   - nix/**
+  # nix/packages/quark.nix pins vendorHash to these two (#5190).
+  - go.mod
+  - go.sum
   - data/lensfun/**
   - linux/quark.desktop
   - linux/icons/**
