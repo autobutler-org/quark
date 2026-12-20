@@ -1350,6 +1350,91 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     }
   }
 
+  /// The file picked in each channel and not yet sent (#5198), by channel
+  /// id. In memory only: it lives as long as this controller.
+  final Map<int, ({String name, String mime, Uint8List bytes})>
+  _stagedAttachments = {};
+
+  /// The file waiting in [channelId]'s composer, or null when there is none.
+  ({String name, String mime, Uint8List bytes})? stagedAttachmentFor(
+    int channelId,
+  ) => _stagedAttachments[channelId];
+
+  /// [stagedAttachmentFor] as the composer draws it, with id `staged`.
+  ChatAttachmentItem? stagedAttachmentItem(int channelId) {
+    final staged = _stagedAttachments[channelId];
+    if (staged == null) return null;
+    return ChatAttachmentItem(
+      id: 'staged',
+      name: staged.name,
+      mime: staged.mime,
+      size: staged.bytes.length,
+      kind: _attachmentKind(staged.mime),
+    );
+  }
+
+  /// Holds a picked file in [channelId]'s composer until
+  /// [sendStagedAttachment], replacing any file already there, unless that
+  /// one is uploading. Sends nothing.
+  void stageAttachment(
+    int channelId, {
+    required String name,
+    required String mime,
+    required Uint8List bytes,
+  }) {
+    if (isSendingAttachment(channelId)) return;
+    _stagedAttachments[channelId] = (name: name, mime: mime, bytes: bytes);
+    notifyListeners();
+  }
+
+  /// The channels whose staged file is uploading now.
+  final Set<int> _sendingAttachments = {};
+
+  /// Whether [channelId]'s staged file is uploading. It stays in the
+  /// composer until the upload ends, and cannot be removed or sent again.
+  bool isSendingAttachment(int channelId) =>
+      _sendingAttachments.contains(channelId);
+
+  /// Drops the file waiting in [channelId]'s composer, unless it is
+  /// uploading. The draft stays.
+  void clearStagedAttachment(int channelId) {
+    if (isSendingAttachment(channelId)) return;
+    if (_stagedAttachments.remove(channelId) != null) notifyListeners();
+  }
+
+  /// Sends the open channel's staged file with [caption] as its text, as one
+  /// message, then drops the file. The draft is cleared when the upload
+  /// starts, so text typed while it runs is the next message's. A failure
+  /// keeps the file and puts [caption] back in the draft, ahead of anything
+  /// typed since, for a retry. Null on success or when the file is already
+  /// uploading, otherwise the failure, for `Errors.message`.
+  Future<Object?> sendStagedAttachment(String caption) async {
+    final channelId = _selected?.id;
+    final staged = channelId == null ? null : _stagedAttachments[channelId];
+    if (channelId == null || staged == null) return StateError('no file');
+    if (!_sendingAttachments.add(channelId)) return null;
+    setDraft(channelId, '');
+    notifyListeners();
+    final error = await sendAttachment(
+      name: staged.name,
+      mime: staged.mime,
+      bytes: staged.bytes,
+      caption: caption,
+    );
+    _sendingAttachments.remove(channelId);
+    if (error == null) {
+      _stagedAttachments.remove(channelId);
+    } else {
+      final typedSince = draftFor(channelId);
+      setDraft(
+        channelId,
+        [caption, typedSince].where((t) => t.isNotEmpty).join('\n'),
+      );
+    }
+    notifyListeners();
+    return error;
+  }
+
   /// The composer's text in channel [channelId] became [text]: kept as its
   /// draft and, while there is any and the account may send there, said as
   /// typing to the open channel (#2426).

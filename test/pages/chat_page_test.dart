@@ -1847,6 +1847,8 @@ void main() {
   group('attach', () {
     const attach = ValueKey('message_composer_attach');
     const media = ValueKey('message_composer_attach_media');
+    const send = ValueKey('message_composer_send');
+    const staged = ValueKey('chat_attachment_staged');
     late _CancelingFilePicker picker;
 
     setUp(() {
@@ -1890,7 +1892,7 @@ void main() {
 
     testWidgets(
       'a failed or over-limit attachment shows the error, posts nothing, '
-      'and keeps the composer draft (#3480)',
+      'and keeps the composer draft and the file (#3480, #5198)',
       (tester) async {
         debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
         try {
@@ -1906,9 +1908,12 @@ void main() {
           await tester.enterText(find.byKey(field), 'keep this draft');
           await tester.tap(find.byKey(attach));
           await tester.pumpAndSettle();
+          await tester.tap(find.byKey(send));
+          await tester.pumpAndSettle();
 
           expect(find.text('That file is too large.'), findsOneWidget);
           expect(fieldText(tester), 'keep this draft');
+          expect(find.byKey(staged), findsOneWidget);
           expect(fake.opened[1]!.sent, isEmpty);
           expect(tester.takeException(), isNull);
         } finally {
@@ -1916,6 +1921,63 @@ void main() {
         }
       },
     );
+
+    // #5198: a picked file waits in the composer for send, with text typed
+    // after it as its caption.
+    for (final size in [narrow, wide]) {
+      testWidgets(
+        'a picked file is staged, and send posts it once with the text '
+        '(${size.width.toInt()} wide)',
+        (tester) async {
+          debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+          try {
+            final fake = FakeChat();
+            await pumpChat(tester, size, chat: fake);
+            picker.result = _PickedFile('cat.png', Uint8List.fromList([1, 2]));
+
+            await tester.tap(find.byKey(attach));
+            await tester.pumpAndSettle();
+            expect(fake.opened[1]!.sentAttachments, isEmpty);
+            expect(find.byKey(staged), findsOneWidget);
+
+            await tester.enterText(find.byKey(field), 'look');
+            await tester.tap(find.byKey(send));
+            await tester.pumpAndSettle();
+
+            expect(fake.opened[1]!.sentAttachments, ['cat.png|look']);
+            expect(fake.opened[1]!.sent, isEmpty);
+            expect(find.byKey(staged), findsNothing);
+            expect(fieldText(tester), isEmpty);
+            expect(tester.takeException(), isNull);
+          } finally {
+            debugDefaultTargetPlatformOverride = null;
+          }
+        },
+      );
+    }
+
+    testWidgets('removing the staged file keeps the text', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      try {
+        final fake = FakeChat();
+        await pumpChat(tester, wide, chat: fake);
+        picker.result = _PickedFile('notes.txt', Uint8List.fromList([1]));
+
+        await tester.enterText(find.byKey(field), 'draft');
+        await tester.tap(find.byKey(attach));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('message_composer_remove_attachment')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(staged), findsNothing);
+        expect(fieldText(tester), 'draft');
+        expect(fake.opened[1]!.sentAttachments, isEmpty);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
   });
 
   group('side conversations (#4348)', () {

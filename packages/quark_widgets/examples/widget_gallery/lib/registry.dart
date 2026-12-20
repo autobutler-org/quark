@@ -8122,6 +8122,22 @@ final List<GalleryEntry> registry = [
         ),
         const SizedBox(height: 16),
         QuarkMessageComposer(
+          hintText: 'A picked file waits here until send',
+          permissions: ChatPermissionPreset.member.permissions,
+          onSend: (text) => log('QuarkMessageComposer.onSend($text)'),
+          onAttach: () => log('QuarkMessageComposer.onAttach'),
+          attachment: const ChatAttachmentItem(
+            id: 'staged',
+            name: 'quarterly-report.pdf',
+            mime: 'application/pdf',
+            size: 245760,
+            kind: ChatAttachmentKind.file,
+          ),
+          onRemoveAttachment: () =>
+              log('QuarkMessageComposer.onRemoveAttachment'),
+        ),
+        const SizedBox(height: 16),
+        QuarkMessageComposer(
           permissions: ChatPermissionPreset.viewer.permissions,
           onSend: (text) => log('QuarkMessageComposer.onSend($text)'),
         ),

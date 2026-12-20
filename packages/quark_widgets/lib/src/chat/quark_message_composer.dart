@@ -8,9 +8,12 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/quark_menu_label.dart';
 import '../layout/quark_bar_icon_button.dart';
 import '../layout/quark_bar_menu_button.dart';
+import '../core/quark_loader.dart';
+import '../models/chat_attachment_item.dart';
 import '../models/chat_link_preview_item.dart';
 import '../models/chat_permission.dart';
 import '../theme/quark_tokens.dart';
+import 'chat_attachment_tile.dart';
 import 'chat_emoji.dart';
 import 'chat_emoji_picker.dart';
 import '../models/chat_sticker_item.dart';
@@ -32,8 +35,12 @@ import 'quark_mention_suggestions.dart';
 /// is there on every platform. Enter never sends while an input method is
 /// still composing, since that Enter confirms the composition. What is sent is trimmed, a blank message is
 /// never sent, and the field clears once [onSend] has been called.
-/// [onAttach] is separate: it asks the caller to send a file, which may have
-/// an empty caption. This field still refuses a blank message. With
+/// [onAttach] is separate: it asks the caller to pick a file. The caller
+/// hands it back as [attachment], drawn as a `ChatAttachmentTile` above the
+/// field with an x that calls [onRemoveAttachment] (#5198). While it is
+/// there, send is on with the field empty, and [onSend] gets the text, blank
+/// or not, as the file's caption. [isSendingAttachment] swaps the x for a
+/// loader and turns send off while the caller uploads it. With
 /// [onAttachMedia] as well, the attach button opens a menu of the two
 /// sources, File and Photo or video, rather than calling [onAttach] itself.
 ///
@@ -117,6 +124,8 @@ import 'quark_mention_suggestions.dart';
 /// [onAttachMedia] is set,
 /// `message_composer_emoji` on the emoji button,
 /// `message_composer_send` on the send button,
+/// `message_composer_remove_attachment` on the x beside [attachment], whose
+/// `ChatAttachmentTile` keys use its id,
 /// `message_composer_also_channel` on the "Also send to channel" checkbox,
 /// `message_composer_slow_mode` on the slow mode countdown,
 /// `message_composer_disabled` on the disabled sentence, and those of
@@ -156,11 +165,15 @@ class QuarkMessageComposer extends StatefulWidget {
     this.linkPreview,
     this.onRemoveLinkPreview,
     this.onSendSticker,
+    this.attachment,
+    this.attachmentThumbnailBuilder,
+    this.onRemoveAttachment,
+    this.isSendingAttachment = false,
     super.key,
   });
 
   /// Called with the trimmed text when the user sends a message that is not
-  /// blank.
+  /// blank, or, with [attachment] set, with whatever is typed, blank included.
   final ValueChanged<String> onSend;
 
   /// Text already written, shown when the composer is created. A later
@@ -262,6 +275,21 @@ class QuarkMessageComposer extends StatefulWidget {
   /// Called with a sticker picked from the emoji picker's Stickers tab, to
   /// send it as a message of its own. Null leaves the tab out.
   final ValueChanged<ChatStickerItem>? onSendSticker;
+
+  /// A file picked to go with the next send, shown above the field. Null
+  /// shows none and keeps a blank message from sending.
+  final ChatAttachmentItem? attachment;
+
+  /// Builds [attachment]'s preview, as `ChatAttachmentTile.thumbnailBuilder`.
+  final Widget? Function(BuildContext context, ChatAttachmentItem item)?
+  attachmentThumbnailBuilder;
+
+  /// Called when the x beside [attachment] is pressed. Null leaves the x out.
+  final VoidCallback? onRemoveAttachment;
+
+  /// Whether [attachment] is uploading. A `QuarkLoader` takes the place of
+  /// the x and send is off until the caller clears it.
+  final bool isSendingAttachment;
 
   /// The countdown under the field and the send button's tooltip while slow
   /// mode holds the user back for [remaining], such as "Slow mode is on. You
@@ -617,11 +645,12 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
 
   void _send() {
     final message = _text.text.trim();
-    if (message.isEmpty) {
+    if (message.isEmpty && widget.attachment == null) {
       // Enter on a blank message used to do nothing at all (#2502).
       setState(() => _showBlankHint = true);
       return;
     }
+    if (widget.isSendingAttachment) return;
     if ((_overBy(message) ?? 0) > 0 || _slowModeLeft > Duration.zero) return;
     widget.onSend(message);
     _text.clear();
@@ -708,7 +737,9 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
           final slowMode = slowLeft > Duration.zero
               ? QuarkMessageComposer.slowModeText(slowLeft)
               : null;
-          final sendReason = message.isEmpty
+          final sendReason = widget.isSendingAttachment
+              ? 'Sending the file'
+              : message.isEmpty && widget.attachment == null
               ? QuarkMessageComposer.blankHint
               : over
               ? QuarkMessageComposer.tooLongText
@@ -749,6 +780,8 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
           });
 
           final linkPreview = widget.linkPreview;
+          final attachment = widget.attachment;
+          final onRemoveAttachment = widget.onRemoveAttachment;
           final onEnter = hasSuggestions ? pick : _sendFromEnter;
           // Hardware Enter sends on every platform. Shift+Enter inserts a
           // newline. The on-screen keyboard's action is Send, and it takes
@@ -805,6 +838,35 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                       id: 'composer',
                       preview: linkPreview,
                       onRemove: widget.onRemoveLinkPreview,
+                    ),
+                  ),
+                if (attachment != null)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: tokens.spacingSm),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Flexible(
+                          child: ChatAttachmentTile(
+                            item: attachment,
+                            thumbnailBuilder: widget.attachmentThumbnailBuilder,
+                          ),
+                        ),
+                        if (widget.isSendingAttachment)
+                          Padding(
+                            padding: EdgeInsets.all(tokens.spacingSm),
+                            child: const QuarkLoader(size: 20),
+                          )
+                        else if (onRemoveAttachment != null)
+                          QuarkBarIconButton(
+                            key: const ValueKey(
+                              'message_composer_remove_attachment',
+                            ),
+                            icon: QuarkIcons.close,
+                            tooltip: 'Remove file',
+                            onPressed: onRemoveAttachment,
+                          ),
+                      ],
                     ),
                   ),
                 Row(

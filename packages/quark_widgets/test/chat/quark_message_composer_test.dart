@@ -1378,4 +1378,95 @@ void main() {
       expect(find.byKey(stickerTab), findsNothing);
     });
   });
+
+  // #5198: a picked file waits above the field until send, and goes with
+  // whatever is typed, or with nothing typed.
+  group('staged attachment', () {
+    const photo = ChatAttachmentItem(
+      id: 'staged',
+      name: 'cat.png',
+      mime: 'image/png',
+      size: 2048,
+      kind: ChatAttachmentKind.image,
+    );
+    const remove = ValueKey('message_composer_remove_attachment');
+
+    testBothViewports('shows it, sends with empty text, and removes', (
+      tester,
+      size,
+    ) async {
+      final sent = <String>[];
+      var removed = 0;
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: QuarkMessageComposer(
+            onSend: sent.add,
+            attachment: photo,
+            attachmentThumbnailBuilder: (context, item) =>
+                const ColoredBox(color: Color(0xFF00FF00)),
+            onRemoveAttachment: () => removed++,
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.byKey(const ValueKey('chat_attachment_staged')), findsOne);
+      expect(find.text('cat.png'), findsOneWidget);
+      expect(tester.widget<IconButton>(find.byKey(send)).onPressed, isNotNull);
+
+      await tester.tap(find.byKey(remove));
+      expect(removed, 1);
+
+      await tester.tap(find.byKey(send));
+      await tester.pump();
+      expect(sent, ['']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('while it sends, shows a loader and refuses send and remove', (
+      tester,
+    ) async {
+      final sent = <String>[];
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: QuarkMessageComposer(
+            onSend: sent.add,
+            attachment: photo,
+            isSendingAttachment: true,
+            onRemoveAttachment: () {},
+          ),
+        ),
+      );
+
+      expect(find.byKey(remove), findsNothing);
+      expect(find.byType(QuarkLoader), findsOneWidget);
+      expect(tester.widget<IconButton>(find.byKey(send)).onPressed, isNull);
+      await tester.enterText(find.byKey(field), 'next');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+      expect(sent, isEmpty);
+    });
+
+    testWidgets('sends the typed text as its caption', (tester) async {
+      final sent = <String>[];
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: QuarkMessageComposer(onSend: sent.add, attachment: photo),
+        ),
+      );
+
+      await tester.enterText(find.byKey(field), ' look ');
+      await tester.pump();
+      await tester.tap(find.byKey(send));
+      await tester.pump();
+
+      expect(sent, ['look']);
+    });
+  });
 }
