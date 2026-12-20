@@ -65,7 +65,6 @@ import 'package:quark/pages/slide_editor_page.dart';
 import 'package:quark/pages/slide_present_page.dart';
 import 'package:quark/pages/slides_page.dart';
 import 'package:quark/pages/spreadsheet_editor_page.dart';
-import 'package:quark/pages/admin_page.dart';
 import 'package:quark/pages/updates_page.dart';
 import 'package:quark/pages/terms_page.dart';
 import 'package:quark/pages/trash_page.dart';
@@ -329,25 +328,20 @@ class AppRoutes {
       : feeds;
   static const vault = '/vault';
 
-  /// The Quark admin page (#2351, #4213): everything about the whole Quark,
-  /// one tab each: its health, the people who use it (#4152), its drives,
-  /// its network, its upkeep and its jobs. Its tabs have their own URLs, see
-  /// [adminTab]; this bare path redirects to the first one.
+  /// Legacy alias. Quark admin was a page of its own here (#2351, #4213)
+  /// until its tabs became sections of Settings (#5166). It and every tab
+  /// under it redirect to the same section with the query kept, so bookmarks
+  /// and the browser extension still land.
   static const admin = '/admin';
-
-  /// One tab of the Quark admin page, e.g. adminTab(AdminTab.jobs) →
-  /// '/admin/jobs'.
-  static String adminTab(AdminTab tab) => '$admin/${tab.slug}';
 
   /// Automatic Quark updates (#3113): current and available version, the
   /// automatic-updates switch, quiet-time schedule, manual check and
-  /// postponement, and plain-language status. A drill-down from Quark admin's
-  /// Maintenance tab, gated to admins through [adminRoutes].
-  static const adminUpdates = '/admin/maintenance/updates';
+  /// postponement, and plain-language status. A drill-down from Settings'
+  /// Maintenance section, gated to admins through [adminRoutes].
+  static const settingsUpdates = '/settings/maintenance/updates';
 
   /// Legacy alias. Quark admin was called System, at this path, before
-  /// #4213. It and every tab under it redirect to the same tab of [admin]
-  /// with the query kept, so bookmarks and the browser extension still land.
+  /// #4213. It redirects as [admin] does.
   static const system = '/system';
 
   /// Legacy alias. Health was its own page before the System page took it
@@ -365,8 +359,9 @@ class AppRoutes {
   /// and every path under it redirect there.
   static const users = '/users';
 
-  /// The Settings page. Its tabs have their own URLs, see [settingsTab];
-  /// this bare path redirects to the first one (#2350).
+  /// The Settings page (#5166): on a phone, the list of its sections; on a
+  /// wide window, that list beside the first section. Each section has its
+  /// own URL, see [settingsTab].
   static const settings = '/settings';
 
   /// Delete account and, for admins, Reset this Quark (#2346). A drill-down
@@ -397,8 +392,9 @@ class AppRoutes {
   /// (#3985).
   static const googleDriveImport = '/settings/google-drive-import';
 
-  /// One tab of the Settings page, e.g. settingsTab(SettingsTab.general) →
-  /// '/settings/general', where the backend hosts are managed.
+  /// One section of the Settings page, e.g.
+  /// settingsTab(SettingsTab.general) → '/settings/general', where the
+  /// backend hosts are managed.
   static String settingsTab(SettingsTab tab) => '$settings/${tab.slug}';
   static const setup = '/setup';
   static const login = '/login';
@@ -826,29 +822,22 @@ enum VideosTab implements RouteTab {
   final String slug;
 }
 
-/// The Quark admin page's tabs (#2351, #4213). Health is the overview, so it
-/// comes first. People, Network and Maintenance came over from the Users page
-/// and Settings (#4152), which now keeps only this device and this account.
-enum AdminTab implements RouteTab {
-  health('health'),
-  people('people'),
-  storage('storage'),
-  network('network'),
-  maintenance('maintenance'),
-  jobs('jobs');
-
-  const AdminTab(this.slug);
-
-  @override
-  final String slug;
-}
-
-/// The Settings page's tabs (#2350): this device and this account. What
-/// belongs to the whole Quark moved to Quark admin (#4152). General comes first:
-/// it holds the backend hosts every "manage hosts" link in the app points at.
+/// The Settings page's sections (#2350, #5166), each with its own URL.
+/// General comes first: it holds the backend hosts every "manage hosts" link
+/// in the app points at, and it is the section a wide window opens on.
+///
+/// General, Account and About are this device and this account. The rest
+/// are the whole Quark's, a page of their own called Quark admin until
+/// #5166: every one of them but Jobs is an admin's, see [adminRoutes].
 enum SettingsTab implements RouteTab {
   general('general'),
   account('account'),
+  people('people'),
+  storage('storage'),
+  health('health'),
+  jobs('jobs'),
+  network('network'),
+  maintenance('maintenance'),
   about('about');
 
   const SettingsTab(this.slug);
@@ -1020,6 +1009,37 @@ Page<void> _chatPage(BuildContext context, GoRouterState state) =>
         branchId: state.uri.queryParameters[AppRoutes.chatBranchParam],
       ),
     );
+
+/// The Settings page for `/settings` and `/settings/:tab`. One page key for
+/// both, so the page keeps its state between the list and a section, and
+/// from one section to the next.
+Page<void> _settingsPage(BuildContext context, GoRouterState state) {
+  final slug = state.pathParameters['tab'];
+  return MaterialPage<void>(
+    key: SettingsPage.pageKey,
+    child: SettingsPage(
+      tab: SettingsTab.values.where((tab) => tab.slug == slug).firstOrNull,
+      onTabSelected: (tab) => context.go(
+        tab == null ? AppRoutes.settings : AppRoutes.settingsTab(tab),
+      ),
+    ),
+  );
+}
+
+/// The Settings page's routes (#5166): the bare path, and one per section.
+final settingsRoutes = [
+  GoRoute(path: AppRoutes.settings, pageBuilder: _settingsPage),
+  GoRoute(
+    path: '${AppRoutes.settings}/:tab',
+    // A section that is gone or mistyped lands on the list with the query
+    // kept, since a stale link is not a broken app.
+    redirect: (_, state) =>
+        SettingsTab.values.any((tab) => tab.slug == state.pathParameters['tab'])
+        ? null
+        : state.uri.replace(path: AppRoutes.settings).toString(),
+    pageBuilder: _settingsPage,
+  ),
+];
 
 /// Every route in the app. It opens on the login page, and [authRedirect] sends a visitor who is signed out, or
 /// has not accepted the terms, to the page that fixes it.
@@ -1341,21 +1361,15 @@ final router = GoRouter(
       path: AppRoutes.vault,
       builder: (context, state) => const VaultPage(),
     ),
-    ...tabbedRoutes(
-      path: AppRoutes.admin,
-      tabs: AdminTab.values,
-      builder: (tab, onTabSelected) =>
-          AdminPage(tab: tab, onTabSelected: onTabSelected),
-    ),
-    // Three segments, so `/admin/:tab` never swallows it. Admin-gated through
-    // `adminRoutes` because it sits under `/admin/maintenance`.
+    // Three segments, so `/settings/:tab` never swallows it. Admin-gated
+    // through `adminRoutes` because it sits under `/settings/maintenance`.
     GoRoute(
-      path: AppRoutes.adminUpdates,
+      path: AppRoutes.settingsUpdates,
       builder: (context, state) => const UpdatesPage(),
     ),
     // The old Settings tabs among these aliases, and the drill-downs below,
-    // go before the Settings tabs: go_router takes the first match, and
-    // `/settings/:tab` would redirect these unknown slugs to General.
+    // go before the Settings sections: go_router takes the first match, and
+    // `/settings/:tab` would redirect these unknown slugs to the list.
     ...adminAliases,
     GoRoute(
       path: AppRoutes.accountAndData,
@@ -1377,12 +1391,7 @@ final router = GoRouter(
       path: AppRoutes.googleDriveImport,
       builder: (context, state) => const GoogleDriveImportPage(),
     ),
-    ...tabbedRoutes(
-      path: AppRoutes.settings,
-      tabs: SettingsTab.values,
-      builder: (tab, onTabSelected) =>
-          SettingsPage(tab: tab, onTabSelected: onTabSelected),
-    ),
+    ...settingsRoutes,
     GoRoute(
       path: AppRoutes.setup,
       builder: (context, state) => SetupPage(
@@ -1670,50 +1679,59 @@ String _withSerial(String base, String? serial) =>
 /// with a real server to take down.
 Future<AuthStatus> Function() authStatusProbe = AuthService.checkStatus;
 
-/// Old paths for what is now a tab of the Quark admin page, each redirecting
-/// straight to that tab with the query kept, so links and bookmarks still
-/// land in one hop (#2351, #4152, #4213). Health, Devices and Jobs were pages
-/// of their own; the Users page and Settings' Network, Updates and Features
-/// tabs moved in later; and the page itself was System, at `/system`, until
-/// #4213. A tab's own gate in [adminRoutes] still applies where they land.
+/// Old paths for what is now a section of Settings, each redirecting
+/// straight to that section with the query kept, so links and bookmarks
+/// still land in one hop (#2351, #4152, #4213, #5166). Health, Devices and
+/// Jobs were pages of their own; then they, the Users page and Settings'
+/// Updates and Features tabs were tabs of one page, at `/system` until #4213
+/// and at `/admin` until #5166. A section's own gate in [adminRoutes] still
+/// applies where they land.
 final adminAliases = [
   for (final (legacy, tab) in [
-    (AppRoutes.health, AdminTab.health),
-    (AppRoutes.devices, AdminTab.storage),
-    (AppRoutes.jobs, AdminTab.jobs),
-    (AppRoutes.users, AdminTab.people),
-    ('${AppRoutes.users}/:rest(.*)', AdminTab.people),
-    ('${AppRoutes.settings}/network', AdminTab.network),
-    ('${AppRoutes.settings}/updates', AdminTab.maintenance),
-    ('${AppRoutes.settings}/features', AdminTab.maintenance),
-    (AppRoutes.system, AdminTab.values.first),
-    for (final tab in AdminTab.values) ('${AppRoutes.system}/${tab.slug}', tab),
+    (AppRoutes.health, SettingsTab.health),
+    (AppRoutes.devices, SettingsTab.storage),
+    (AppRoutes.jobs, SettingsTab.jobs),
+    (AppRoutes.users, SettingsTab.people),
+    ('${AppRoutes.users}/:rest(.*)', SettingsTab.people),
+    ('${AppRoutes.settings}/updates', SettingsTab.maintenance),
+    ('${AppRoutes.settings}/features', SettingsTab.maintenance),
+    for (final page in [AppRoutes.admin, AppRoutes.system]) ...[
+      // The old page opened on Health.
+      (page, SettingsTab.health),
+      for (final tab in _quarkTabs) ('$page/${tab.slug}', tab),
+      // An old path no tab answered to went to the first tab as well.
+      ('$page/:rest(.*)', SettingsTab.health),
+    ],
   ])
     GoRoute(
       path: legacy,
       redirect: (_, state) =>
-          state.uri.replace(path: AppRoutes.adminTab(tab)).toString(),
+          state.uri.replace(path: AppRoutes.settingsTab(tab)).toString(),
     ),
-  // An old System path no tab answers to reaches the page, which sends it on
-  // to its first tab as an unknown `/admin` tab does.
-  GoRoute(
-    path: '${AppRoutes.system}/:rest(.*)',
-    redirect: (_, state) => state.uri.replace(path: AppRoutes.admin).toString(),
-  ),
 ];
 
-/// Pages only an admin can use, with everything under them, such as a tab's
-/// URL. [authRedirect] sends anyone else to [AppRoutes.files]; the Quark
-/// refuses their requests either way.
+/// The Settings sections that belong to the whole Quark: the tabs of the
+/// Quark admin page before #5166.
+const _quarkTabs = [
+  SettingsTab.health,
+  SettingsTab.people,
+  SettingsTab.storage,
+  SettingsTab.network,
+  SettingsTab.maintenance,
+  SettingsTab.jobs,
+];
+
+/// Pages only an admin can use, with everything under them. [authRedirect]
+/// sends anyone else to [AppRoutes.files]; the Quark refuses their requests
+/// either way.
 ///
-/// Every Quark admin tab but Jobs looks after the whole Quark, so it is an
-/// admin's (#4151, #4152). Jobs stays open: the jobs badge sends every
-/// account there to watch its own uploads and jobs. The bare `/admin`
-/// redirects to Health, so it is gated through that. The old System, Users
-/// and Settings paths redirect into these tabs and are gated there.
+/// Every Settings section that looks after the whole Quark is an admin's
+/// (#4151, #4152), but Jobs. Jobs stays open: the jobs badge sends every
+/// account there to watch its own uploads and jobs. The old Quark admin,
+/// System and Users paths redirect into these sections and are gated there.
 final adminRoutes = {
-  for (final tab in AdminTab.values)
-    if (tab != AdminTab.jobs) AppRoutes.adminTab(tab),
+  for (final tab in _quarkTabs)
+    if (tab != SettingsTab.jobs) AppRoutes.settingsTab(tab),
 };
 
 /// Canonical priority order used to choose an account's automatic landing
@@ -1835,9 +1853,6 @@ bool _matchesInitialLanding(String waitingRoute, String location) {
     return CalendarView.values.any(
       (view) => path == '${AppRoutes.calendar}/${view.slug}',
     );
-  }
-  if (waitingRoute == AppRoutes.settings) {
-    return SettingsTab.values.any((tab) => path == AppRoutes.settingsTab(tab));
   }
   return false;
 }

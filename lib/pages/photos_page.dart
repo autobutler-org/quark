@@ -1771,7 +1771,7 @@ class PhotosPageState extends State<PhotosPage>
       albums: _controller.albums,
       initialAlbumIds: {?start},
       library: start == null,
-      onOpenJobs: () => context.go(AppRoutes.adminTab(AdminTab.jobs)),
+      onOpenJobs: () => context.go(AppRoutes.settingsTab(SettingsTab.jobs)),
     );
   }
 

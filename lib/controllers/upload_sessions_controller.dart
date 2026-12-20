@@ -12,7 +12,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The signed-in account's uploads as the Quark sees them, from every device,
 /// for the whole app session (#3972).
 ///
-/// One instance, [instance], feeds the Quark admin page's Jobs tab and the top
+/// One instance, [instance], feeds Settings' Jobs section and the top
 /// bar's jobs badge. The list is fetched again on every
 /// `upload_session_changed` event rather than built from events, which are
 /// only hints and can be dropped. Fetches that a burst of events asks for

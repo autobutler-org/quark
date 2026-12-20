@@ -3,7 +3,7 @@ import 'package:quark/models/feature_flag.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A switch per beta feature flag (#2542), for admins only. It was Settings'
-/// Features tab; it is now a section of Quark admin's Maintenance tab (#4152).
+/// Features tab; it is now a section of Settings' Maintenance section (#4152).
 ///
 /// The tab shows it only while the Quark has betas, and owns the flags and
 /// which are being saved; this renders them and reports a flip. It does not

@@ -25,7 +25,7 @@ import 'connection_indicator.dart';
 ///   detail: "You're away from home, so the app reaches your Quark through "
 ///       'remote access.',
 ///   remoteAccess: RemoteAccessState.on,
-///   onOpenSettings: () => context.go('/admin/network'),
+///   onOpenSettings: () => context.go('/settings/network'),
 /// );
 /// ```
 class ConnectionStatusView extends StatelessWidget {

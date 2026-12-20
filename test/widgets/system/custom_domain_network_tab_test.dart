@@ -13,7 +13,7 @@ import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 import '../../support/unreachable_quark.dart';
 
-/// Custom domain management on Quark admin › Network (#1558).
+/// Custom domain management on Settings › Network (#1558).
 void main() {
   final settings = AppSettings.instance;
 

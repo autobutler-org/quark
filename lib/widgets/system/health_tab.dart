@@ -10,7 +10,7 @@ import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/health/health_body.dart';
 
-/// The Quark admin page's Health tab: the Quark's live device metrics and
+/// Settings' Health section: the Quark's live device metrics and
 /// host feature availability, refreshed every 15 seconds while on screen.
 class HealthTab extends StatefulWidget {
   const HealthTab({

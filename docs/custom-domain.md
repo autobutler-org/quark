@@ -20,7 +20,7 @@ Quark also rejects single-label hostnames, IP addresses, `localhost`, `.local` n
 
 ### 1. Turn on Remote Access
 
-1. Sign in as an admin and open **Quark admin > Network**.
+1. Sign in as an admin and open **Settings > Network**.
 2. Make sure **Remote access** is turned on and connected.
 3. Once connected, Quark discovers its MagicDNS hostname (`*.ts.net`) automatically.
 
@@ -48,7 +48,7 @@ Every domain registrar uses slightly different labels for the same fields:
 
 ### 4. Check DNS propagation
 
-1. Return to **Quark admin > Network** and select **Check DNS**.
+1. Return to **Settings > Network** and select **Check DNS**.
 2. DNS changes usually propagate within a few minutes, though some providers take up to an hour.
 3. Quark checks the live `CNAME` record on demand each time you view the card or select **Check DNS**, so if your DNS record changes later, Quark reflects the current state immediately:
    - **Verified** — DNS returns a `CNAME` pointing to your Quark's MagicDNS hostname.

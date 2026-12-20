@@ -14,7 +14,7 @@ import 'package:quark/widgets/system/beta_features_list.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// The Quark admin page's Maintenance tab (#4152), which took in Settings'
+/// Settings' Maintenance section (#4152), which took in Settings'
 /// Updates and Features tabs: the Quark's version, keeping it running, the
 /// beta features (#2542) and, last, resetting it (#4151), laid out by
 /// [SettingsUpdatesTab].
@@ -162,7 +162,7 @@ class _MaintenanceTabState extends State<MaintenanceTab>
         isLoadingVersion: _installedVersion == null && _versionError == null,
         versionError: _versionError,
         onOpenReleaseNotes: _openReleaseNotes,
-        onOpenUpdates: () => context.push(AppRoutes.adminUpdates),
+        onOpenUpdates: () => context.push(AppRoutes.settingsUpdates),
         betaFeatures: _features.flags.isEmpty
             ? null
             : BetaFeaturesList(

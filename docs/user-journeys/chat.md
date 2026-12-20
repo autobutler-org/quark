@@ -918,7 +918,7 @@ open.
   everyone, so a newcomer never reads what was said before they were in it.
 - A conversation's only setting is **Add people**: no name, no members to change, and no leaving or deleting
   it.
-- **Message** is offered on every account but your own, and on Quark admin › People in each account's menu.
+- **Message** is offered on every account but your own, and on Settings › People in each account's menu.
 - On a Quark where you are the only account, **Message someone** says that no one else has an account yet, and
   there is no one to pick.
 - Private channels named for two people, the way people messaged each other before this, stay as they are:

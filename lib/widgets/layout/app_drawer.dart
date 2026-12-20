@@ -104,7 +104,7 @@ class AppDrawer extends StatefulWidget {
     QuarkDrawerSection.feeds => grantedApps.isNotEmpty,
     QuarkDrawerSection.chat => grantedApps.contains(AppId.chat),
     QuarkDrawerSection.vault => grantedApps.contains(AppId.vault),
-    QuarkDrawerSection.admin || QuarkDrawerSection.settings => true,
+    QuarkDrawerSection.settings => true,
   };
 
   /// The grantable app id governing pinning for [section], or null when
@@ -124,7 +124,6 @@ class AppDrawer extends StatefulWidget {
         QuarkDrawerSection.videos ||
         QuarkDrawerSection.feeds ||
         QuarkDrawerSection.trash ||
-        QuarkDrawerSection.admin ||
         QuarkDrawerSection.settings => null,
       };
 
@@ -238,7 +237,6 @@ class AppDrawer extends StatefulWidget {
     QuarkDrawerSection.books => AppRoutes.books,
     QuarkDrawerSection.feeds => AppRoutes.feeds,
     QuarkDrawerSection.chat => AppRoutes.chat,
-    QuarkDrawerSection.admin => AppRoutes.admin,
     QuarkDrawerSection.vault => AppRoutes.vault,
     QuarkDrawerSection.settings => AppRoutes.settings,
   };
@@ -380,16 +378,12 @@ class _AppDrawerState extends State<AppDrawer> {
                   copies: status.copies,
                   lastCheckedAt: status.lastCheckedAt,
                   onTap: admin
-                      ? () => context.go(AppRoutes.adminTab(AdminTab.storage))
+                      ? () => context.go(
+                          AppRoutes.settingsTab(SettingsTab.storage),
+                        )
                       : null,
                 ),
-          manage: [
-            // Every Quark admin tab but Jobs is admin-only (#4151), People
-            // included now that it took in the Users page (#4152); a member
-            // reaches Jobs from the jobs badge instead.
-            if (admin) QuarkDrawerSection.admin,
-            QuarkDrawerSection.settings,
-          ],
+          manage: [QuarkDrawerSection.settings],
           onSelect: (section) => section == activeSection
               ? Navigator.of(context).pop()
               : context.go(AppDrawer.routeFor(section)),

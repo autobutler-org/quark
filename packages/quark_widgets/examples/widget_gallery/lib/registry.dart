@@ -1220,10 +1220,7 @@ final List<GalleryEntry> registry = [
                 log('QuarkDrawer.onMoreAppsChanged($open)');
                 setState(() => showMore = open);
               },
-              manage: const [
-                QuarkDrawerSection.admin,
-                QuarkDrawerSection.settings,
-              ],
+              manage: const [QuarkDrawerSection.settings],
               pinnedApps: pinned.toSet(),
               pinnableApps: pinned.isEmpty
                   ? pinnable
@@ -12004,7 +12001,7 @@ const List<UploadTarget> _galleryTargets = [
   UploadTarget(
     serial: 'usb-2',
     name: 'Old drive',
-    unavailableReason: 'Not enabled. Mount it under Quark admin > Storage.',
+    unavailableReason: 'Not enabled. Mount it under Settings > Storage.',
   ),
 ];
 

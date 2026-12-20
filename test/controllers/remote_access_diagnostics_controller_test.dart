@@ -3,7 +3,7 @@ import 'package:quark/controllers/remote_access_diagnostics_controller.dart';
 import 'package:quark/services/remote_access_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// #3613: the Quark's remote access details on Quark admin › Network.
+/// #3613: the Quark's remote access details on Settings › Network.
 void main() {
   final at = DateTime.utc(2026, 12, 14, 9, 41);
 

@@ -122,7 +122,6 @@ void main() {
       QuarkDrawerSection.books,
       QuarkDrawerSection.feeds,
       QuarkDrawerSection.chat,
-      QuarkDrawerSection.admin,
       QuarkDrawerSection.vault,
       QuarkDrawerSection.settings,
     ]) {
@@ -168,7 +167,7 @@ void main() {
     expect(find.byKey(const ValueKey('drawer_slides')), findsOneWidget);
     expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
     expect(find.text('Manage'), findsOneWidget);
-    // #4151: Quark admin (Health and Storage) is admin-only.
+    // #5166: Quark admin is part of Settings, with no row of its own.
     expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
     expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
     expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
@@ -176,33 +175,16 @@ void main() {
 
   // #2046: the apps lead and the pages for looking after the Quark follow
   // under "Manage".
-  testWidgets('an admin gets Quark admin and Settings under Manage', (
-    tester,
-  ) async {
+  testWidgets('an admin gets Settings alone under Manage', (tester) async {
     settings.isAdmin.value = true;
     await pumpDrawer(tester);
 
     expect(find.text('Manage'), findsOneWidget);
-    // #4152: people are a tab of Quark admin now, with no row of their own.
+    // #4152, #5166: people and the rest of the Quark's upkeep are sections
+    // of Settings, with no rows of their own, for an admin either.
     expect(find.byKey(const ValueKey('drawer_users')), findsNothing);
-    expect(find.byKey(const ValueKey('drawer_admin')), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
     expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
-  });
-
-  testWidgets('follows the admin flag while the drawer is open', (
-    tester,
-  ) async {
-    await pumpDrawer(tester);
-    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
-
-    settings.isAdmin.value = true;
-    await tester.pump();
-    expect(find.byKey(const ValueKey('drawer_admin')), findsOneWidget);
-
-    // A demoted admin loses Quark admin without signing out.
-    settings.isAdmin.value = false;
-    await tester.pump();
-    expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
   });
 
   testWidgets('a row goes to its page', (tester) async {
@@ -330,7 +312,6 @@ void main() {
       for (final section in AppDrawer.apps) {
         expect(find.byKey(ValueKey('drawer_${section.name}')), findsNothing);
       }
-      expect(find.byKey(const ValueKey('drawer_admin')), findsOneWidget);
       expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
     });
 
@@ -487,7 +468,6 @@ void main() {
         expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
         expect(find.byKey(const ValueKey('drawer_more_apps')), findsOneWidget);
         expect(find.byKey(const ValueKey('drawer_music')), findsNothing);
-        expect(find.byKey(const ValueKey('drawer_admin')), findsNothing);
         expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
 
         final filesTop = top(tester, 'drawer_files');
@@ -516,7 +496,7 @@ void main() {
     );
 
     testWidgets(
-      '360x640 admin with no pins sees every app in order and Quark admin',
+      '360x640 admin with no pins sees every app in order and Settings',
       (tester) async {
         settings.isAdmin.value = true;
         settings.setApps(AppId.all);
@@ -540,7 +520,6 @@ void main() {
           50,
           scrollable: list,
         );
-        expect(find.byKey(const ValueKey('drawer_admin')), findsOneWidget);
         expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
       },
     );

@@ -27,7 +27,15 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark/widgets/settings/settings_hub_groups.dart';
+import 'package:quark/widgets/system/health_tab.dart';
+import 'package:quark/widgets/system/jobs_tab.dart';
+import 'package:quark/widgets/system/maintenance_tab.dart';
+import 'package:quark/widgets/system/network_tab.dart';
+import 'package:quark/widgets/system/people_tab.dart';
+import 'package:quark/widgets/system/storage_tab.dart';
 import 'package:quark/widgets/notifications/notification_preferences_card.dart';
 import 'package:quark/widgets/settings/calendar_color_setting.dart';
 import 'package:quark/widgets/settings/calendar_alerts_setting_section.dart';
@@ -144,16 +152,29 @@ String shortGitSha(String commit) => (commit.isEmpty || commit == 'NOCOMMIT')
     ? ''
     : commit.substring(0, commit.length.clamp(0, 7));
 
-/// The Settings page, this device and this account, in tabs that each have
-/// their own URL (#2350): General (backend hosts, theme, auto-refresh, demo
-/// mode, a link to the drives, and this device's own remote access), Account
-/// (sign out, then deleting the account) and About (the app's version, help
-/// and terms, the software bill of materials). What belongs to the whole
-/// Quark, its network, its upkeep and its people, is on Quark admin (#4152, #4213).
+/// The Settings page (#5166): one list of sections, each with its own URL
+/// (#2350). On a phone the list is the page and a section opens from it; on
+/// a wide window the list is a sidebar beside the open section.
+///
+/// **For you** is this device and this account: General (backend hosts,
+/// theme, auto-refresh, demo mode, and this device's own remote access) and
+/// Account (sign out, then deleting the account). **This Quark** is the
+/// whole Quark, a page of its own called Quark admin until #5166: People
+/// (accounts, groups and requests), Storage (the drives it can see), Health
+/// (its live metrics), Jobs (the work on its queue), Network (remote access,
+/// connected devices, its name and SSH) and Maintenance (its version,
+/// upkeep, beta features and reset). **Help** is About (the app's version,
+/// help and terms, the software bill of materials).
+///
+/// Every **This Quark** section but Jobs is an admin's (#4151, #4152): the
+/// router keeps a member out of them, and the list shows a member only Jobs.
 ///
 /// The router passes the [tab] to show and [onTabSelected] to move to
-/// another. The page loads every tab's data up front, so one unreachable
-/// Quark raises one banner above the tabs whichever is showing.
+/// another. The page loads General, Account and About up front, so one
+/// unreachable Quark raises one banner whichever is showing. Each **This
+/// Quark** section loads and refreshes itself, and only the one on screen is
+/// built, so Health stops polling once the user moves on. The app bar's
+/// refresh slot drives the section on screen.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     this.tab = SettingsTab.general,
@@ -161,17 +182,47 @@ class SettingsPage extends StatefulWidget {
     super.key,
   });
 
-  /// The tab to show.
-  final SettingsTab tab;
+  /// The route page key `/settings` and `/settings/:tab` share, so the page
+  /// keeps its state from the list to a section and back.
+  static const pageKey = ValueKey<String>('settings');
 
-  /// Called with the tab the user picked. Null keeps the choice in the view.
-  final ValueChanged<SettingsTab>? onTabSelected;
+  /// The section to show. Null is bare `/settings`: the list on a phone, and
+  /// the first section beside it on a wide window.
+  final SettingsTab? tab;
+
+  /// Called with the section the user picked, or null for back to the list.
+  /// Null keeps the page where it is.
+  final ValueChanged<SettingsTab?>? onTabSelected;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  /// The sections that load themselves, each reached by its key so the app
+  /// bar's refresh slot can drive the one on screen.
+  final _quarkTabs = {
+    for (final tab in const [
+      SettingsTab.people,
+      SettingsTab.storage,
+      SettingsTab.health,
+      SettingsTab.jobs,
+      SettingsTab.network,
+      SettingsTab.maintenance,
+    ])
+      tab: GlobalKey<AutoRefreshMixin>(),
+  };
+  final _refreshing = <SettingsTab, bool>{};
+
+  /// Records whether [tab] is refreshing. A section reports from its
+  /// initState, in the middle of this page's build, so the change waits for
+  /// the frame.
+  void _onRefreshingChanged(SettingsTab tab, bool refreshing) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _refreshing[tab] = refreshing);
+    });
+  }
+
   bool _highContrast = false;
   bool _demoMode = false;
 
@@ -317,20 +368,68 @@ class _SettingsPageState extends State<SettingsPage> {
     final banner = _disconnected
         ? QuarkDisconnectedBanner(onRetry: _load)
         : null;
-    return QuarkPageScaffold(
-      title: 'Settings',
-      icon: QuarkIcons.settings_outlined,
-
-      drawer: const AppDrawer(activeSection: QuarkDrawerSection.settings),
-      body: QuarkTabView(
-        selectedIndex: widget.tab.index,
-        onTabSelected: widget.onTabSelected == null
+    final tab = widget.tab;
+    final refreshKey = _quarkTabs[tab];
+    // A member is shown only the section the router lets them open (#4152).
+    // Any other one on screen got past the router's own ask of the Quark,
+    // which settles it before [AppSettings.isAdmin] does on a cold start.
+    final showQuark = isAdmin || adminRoutes.contains(_routeOf(tab));
+    return PopScope(
+      // The system back button on a section returns to the list.
+      canPop: tab == null || widget.onTabSelected == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) widget.onTabSelected?.call(null);
+      },
+      child: QuarkPageScaffold(
+        title: 'Settings',
+        icon: QuarkIcons.settings_outlined,
+        onRefresh: refreshKey == null
             ? null
-            : (index) => widget.onTabSelected!(SettingsTab.values[index]),
-        tabs: [
-          QuarkTab(
-            label: 'General',
-            child: SettingsGeneralTab(
+            : () => refreshKey.currentState?.manualRefresh(),
+        isRefreshing: _refreshing[tab] ?? false,
+        drawer: const AppDrawer(activeSection: QuarkDrawerSection.settings),
+        body: QuarkSettingsHub(
+          title: 'Settings',
+          groups: settingsHubGroups(showQuark: showQuark),
+          header: banner,
+          selectedId: tab?.slug,
+          onSelect: (id) => widget.onTabSelected?.call(
+            SettingsTab.values.firstWhere((tab) => tab.slug == id),
+          ),
+          onBack: () => widget.onTabSelected?.call(null),
+          contentBuilder: (context, id) => switch (SettingsTab.values
+              .firstWhere((tab) => tab.slug == id)) {
+            SettingsTab.people => PeopleTab(
+              key: _quarkTabs[SettingsTab.people],
+              onRefreshingChanged: (r) =>
+                  _onRefreshingChanged(SettingsTab.people, r),
+            ),
+            SettingsTab.storage => StorageTab(
+              key: _quarkTabs[SettingsTab.storage],
+              onRefreshingChanged: (r) =>
+                  _onRefreshingChanged(SettingsTab.storage, r),
+            ),
+            SettingsTab.health => HealthTab(
+              key: _quarkTabs[SettingsTab.health],
+              onRefreshingChanged: (r) =>
+                  _onRefreshingChanged(SettingsTab.health, r),
+            ),
+            SettingsTab.jobs => JobsTab(
+              key: _quarkTabs[SettingsTab.jobs],
+              onRefreshingChanged: (r) =>
+                  _onRefreshingChanged(SettingsTab.jobs, r),
+            ),
+            SettingsTab.network => NetworkTab(
+              key: _quarkTabs[SettingsTab.network],
+              onRefreshingChanged: (r) =>
+                  _onRefreshingChanged(SettingsTab.network, r),
+            ),
+            SettingsTab.maintenance => MaintenanceTab(
+              key: _quarkTabs[SettingsTab.maintenance],
+              onRefreshingChanged: (r) =>
+                  _onRefreshingChanged(SettingsTab.maintenance, r),
+            ),
+            SettingsTab.general => SettingsGeneralTab(
               header: banner,
               theme: settings.themeMode.value,
               onThemeChanged: _setThemeMode,
@@ -452,7 +551,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ? () => context.push(AppRoutes.cloudImport)
                   : null,
               onOpenStorage: hasHost
-                  ? () => context.go(AppRoutes.adminTab(AdminTab.storage))
+                  ? () => context.go(AppRoutes.settingsTab(SettingsTab.storage))
                   : null,
               onOpenGoogleDriveImport: hasHost && settings.sessionToken != null
                   ? () => context.push(AppRoutes.googleDriveImport)
@@ -477,10 +576,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     )
                   : null,
             ),
-          ),
-          QuarkTab(
-            label: 'Account',
-            child: ValueListenableBuilder<bool>(
+            SettingsTab.account => ValueListenableBuilder<bool>(
               valueListenable: settings.shortRecoveryPhrase,
               builder: (context, shortRecoveryPhrase, _) => SettingsAccountTab(
                 header: banner,
@@ -583,13 +679,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 onOpenAccountAndData: () =>
                     context.push(AppRoutes.accountAndData),
                 onOpenUsers: () =>
-                    context.go(AppRoutes.adminTab(AdminTab.people)),
+                    context.go(AppRoutes.settingsTab(SettingsTab.people)),
               ),
             ),
-          ),
-          QuarkTab(
-            label: 'About',
-            child: SettingsAboutTab(
+            SettingsTab.about => SettingsAboutTab(
               header: banner,
               // Distinct from the Quark's own version: a bug report names
               // both (#1606).
@@ -607,11 +700,14 @@ class _SettingsPageState extends State<SettingsPage> {
               flutterSbom: _flutterSbom,
               goSbom: _goSbom,
             ),
-          ),
-        ],
+          },
+        ),
       ),
     );
   }
+
+  static String? _routeOf(SettingsTab? tab) =>
+      tab == null ? null : AppRoutes.settingsTab(tab);
 
   Future<void> _setHighContrast(bool enabled) async {
     setState(() => _highContrast = enabled);

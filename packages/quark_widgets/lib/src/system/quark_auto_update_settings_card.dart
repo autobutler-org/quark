@@ -7,7 +7,7 @@ import '../models/quark_update_status.dart';
 import '../settings/settings_row.dart';
 import '../theme/quark_tokens.dart';
 
-/// Automatic update controls for Quark admin: an on/off switch and a local
+/// Automatic update controls for Settings: an on/off switch and a local
 /// quiet-time picker, or a plain-language notice when automatic updates are
 /// managed outside Quark.
 ///

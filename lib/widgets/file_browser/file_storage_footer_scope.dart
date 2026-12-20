@@ -18,7 +18,7 @@ class FileStorageFooterScope {
   });
 
   /// Sums the [devices] whose `devicePath` is in [activeDevicePaths], the
-  /// same per-device figures Quark admin → Storage lists.
+  /// same per-device figures Settings → Storage lists.
   ///
   /// A drive that is not mounted holds no files the view could show, so it is
   /// left out. With no drive left — the device list has not loaded, or could

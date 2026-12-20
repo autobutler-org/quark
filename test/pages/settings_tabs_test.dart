@@ -11,10 +11,11 @@ import '../support/tap_target_guidelines.dart' show setViewport;
 import '../support/unreachable_quark.dart';
 import '../support/secure_storage.dart';
 
-/// #2350: Settings is tabs, each with its own URL; since #4152 three of them,
-/// this device and this account. Every tab lays out on a phone and on a
-/// desktop, shows what it is meant to hold, and reports a tab the user picks
-/// so the router can move the address bar.
+/// #2350, #5166: Settings is sections, each with its own URL. General,
+/// Account and About are this device and this account (#4152); they show
+/// what they are meant to hold, and the page reports a section the user
+/// picks so the router can move the address bar. The sections for the whole
+/// Quark are in `settings_quark_sections_test.dart`.
 void main() {
   final settings = AppSettings.instance;
 
@@ -59,14 +60,14 @@ void main() {
 
   /// Pumps Settings on [tab] at [size]. It never settles, since the SBOM
   /// spinner keeps turning, so it pumps far enough for every load to fail.
-  Future<List<SettingsTab>> pumpAt(
+  Future<List<SettingsTab?>> pumpAt(
     WidgetTester tester,
     SettingsTab tab,
     Size size,
   ) async {
     setViewport(tester, size);
 
-    final selected = <SettingsTab>[];
+    final selected = <SettingsTab?>[];
     await tester.pumpWidget(
       MaterialApp(
         home: SettingsPage(tab: tab, onTabSelected: selected.add),
@@ -78,45 +79,20 @@ void main() {
     return selected;
   }
 
-  /// The open tab's list. Found by type, since the tab bar and the pages
-  /// under it scroll too.
+  /// The open section's list. Found under the section, since the list of
+  /// sections beside it scrolls too.
   Finder tabList() => find
-      .descendant(of: find.byType(ListView), matching: find.byType(Scrollable))
+      .descendant(
+        of: find.byKey(const ValueKey('settings_hub_content_general')),
+        matching: find.byType(Scrollable),
+      )
       .first;
 
-  testWidgets('keeps the destructive entries off the first tab', (
-    tester,
-  ) async {
+  testWidgets('keeps the destructive entries off General', (tester) async {
     await pumpAt(tester, SettingsTab.general, const Size(1280, 800));
 
     expect(find.byKey(const ValueKey('settings_delete_account')), findsNothing);
     expect(find.byKey(const ValueKey('settings_reset_quark')), findsNothing);
-  });
-
-  // #4152: the Quark-wide tabs moved to System, even for an admin.
-  testWidgets('shows an admin only General, Account and About', (tester) async {
-    await pumpAt(tester, SettingsTab.general, const Size(1280, 800));
-
-    for (final gone in ['network', 'updates', 'features']) {
-      expect(find.byKey(ValueKey('tab_$gone')), findsNothing);
-    }
-    for (final kept in ['general', 'account', 'about']) {
-      expect(find.byKey(ValueKey('tab_$kept')), findsOneWidget);
-    }
-  });
-
-  // #4152: a 390 dp phone shows all three without scrolling the row.
-  testWidgets('the three tabs fit a phone side by side', (tester) async {
-    await pumpAt(tester, SettingsTab.general, const Size(390, 844));
-
-    expect(tester.takeException(), isNull);
-    expect(tester.widget<TabBar>(find.byType(TabBar)).isScrollable, isFalse);
-    final bar = tester.getRect(find.byType(TabBar));
-    for (final kept in ['general', 'account', 'about']) {
-      final tab = tester.getRect(find.byKey(ValueKey('tab_$kept')));
-      expect(tab.left, greaterThanOrEqualTo(bar.left));
-      expect(tab.right, lessThanOrEqualTo(bar.right));
-    }
   });
 
   // #4152: remote access on this phone moved from Network to General, under
@@ -155,14 +131,14 @@ void main() {
     expect(find.byKey(const ValueKey('settings_open_storage')), findsOneWidget);
   });
 
-  testWidgets('reports the tab the user picks', (tester) async {
+  testWidgets('reports the section the user picks', (tester) async {
     final selected = await pumpAt(
       tester,
       SettingsTab.general,
       const Size(1280, 800),
     );
 
-    await tester.tap(find.byKey(const ValueKey('tab_about')));
+    await tester.tap(find.byKey(const ValueKey('settings_hub_row_about')));
     await tester.pump();
 
     expect(selected, [SettingsTab.about]);

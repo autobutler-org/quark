@@ -5,14 +5,14 @@ import 'package:quark/widgets/layout/chrome_app_bar.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// Admin > Maintenance > Updates screen (#3113).
+/// Settings > Maintenance > Updates screen (#3113).
 ///
 /// Shows the current and available Quark version, plain-language status (up to
 /// date, update ready, installing, waiting, returned to previous version, or
 /// paused), an automatic-updates toggle with a local quiet-time picker, manual
 /// check and postpone buttons, and recent update activity.
 ///
-/// A drill-down at `/admin/maintenance/updates`, gated to admins by the router.
+/// A drill-down at `/settings/maintenance/updates`, gated to admins by the router.
 /// Pull down to refresh; live admin events also keep the screen current.
 class UpdatesPage extends StatefulWidget {
   /// Creates the Updates page over [controller], or the real services when

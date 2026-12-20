@@ -7,7 +7,7 @@ import 'package:quark/services/identity_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 
-/// Connect a device in Quark admin's Network tab (#3217): the Quark's home
+/// Connect a device in Settings' Network section (#3217): the Quark's home
 /// address, its ID and the pairing link a QR code shows.
 ///
 /// Renaming the Quark moves its address, so a `hostname_changed` event, or a

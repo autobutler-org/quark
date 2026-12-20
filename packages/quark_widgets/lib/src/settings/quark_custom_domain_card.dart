@@ -8,7 +8,7 @@ import 'quark_custom_domain_card/custom_domain_badge.dart';
 import 'quark_custom_domain_card/custom_domain_form.dart';
 import 'quark_custom_domain_card/custom_domain_record_box.dart';
 
-/// Admin card for configuring a tailnet-only custom subdomain on Quark admin ›
+/// Admin card for configuring a tailnet-only custom subdomain on Settings ›
 /// Network (#1558): subdomain input with inline validation, Save / Clear /
 /// Check DNS controls, copyable CNAME record instructions, a live verification
 /// badge, and a concise tailnet-only note.

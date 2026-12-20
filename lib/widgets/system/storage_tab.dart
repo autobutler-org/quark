@@ -37,7 +37,7 @@ import 'package:quark/widgets/storage_devices/storage_devices_body.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Quark admin's Storage tab: how protected the files are, the drives the
+/// Settings' Storage section: how protected the files are, the drives the
 /// Quark can see, their status, role and backup state, and the actions to
 /// mount, eject, rename or back up onto them. A backup running onto a drive
 /// is found from the device list, so one started elsewhere shows here too.

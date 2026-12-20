@@ -20,7 +20,7 @@ import 'package:quark/widgets/settings/remote_access_setup_sheet.dart';
 import 'package:quark/widgets/settings/settings_network_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Quark admin page's Network tab (#4152), which was Settings' Network tab:
+/// Settings' Network section (#4152), which was Settings' Network tab:
 /// the Quark's remote access for the whole household (#2857), the devices
 /// connected to it, its name on the network and SSH access, laid out by
 /// [SettingsNetworkTab].

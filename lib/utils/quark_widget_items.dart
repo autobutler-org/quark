@@ -150,7 +150,7 @@ extension StorageDeviceToTarget on StorageDevice {
         ? null
         : needsRestart
         ? Errors.driveNeedsRestart
-        : 'Not enabled. Mount it under Quark admin > Storage.',
+        : 'Not enabled. Mount it under Settings > Storage.',
   );
 }
 

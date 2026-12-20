@@ -1,6 +1,6 @@
 # Storage Devices Journeys
 
-Covers the Quark admin page's Storage tab (`/admin/storage`) — listing, mounting, renaming, assigning roles to, backing up onto, listing and deleting the backups on, restoring files from, and importing camera photos from storage devices connected to the quark.
+Covers Settings' Storage section (`/settings/storage`) — listing, mounting, renaming, assigning roles to, backing up onto, listing and deleting the backups on, restoring files from, and importing camera photos from storage devices connected to the quark.
 
 ---
 
@@ -10,7 +10,7 @@ Covers the Quark admin page's Storage tab (`/admin/storage`) — listing, mounti
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 
 **Expected result:**
 
@@ -19,9 +19,9 @@ Covers the Quark admin page's Storage tab (`/admin/storage`) — listing, mounti
 
 **Notes:**
 
-- The **Storage** tab of the Quark admin page, which **Quark admin** in the drawer opens. The old `/devices` address
+- The **Storage and backups** section of Settings, under **This Quark** (JN-ST-001). The old `/devices` address
   redirects here.
-- Admins only (#4151). Other accounts get no **Quark admin** row in the drawer, and a link here lands them in Files
+- Admins only (#4151). Other accounts get no **Storage and backups** row in Settings, and a link here lands them in Files
   with the note "Only an admin can open that page." shown.
 
 ---
@@ -32,7 +32,7 @@ Covers the Quark admin page's Storage tab (`/admin/storage`) — listing, mounti
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 
 **Expected result:**
 
@@ -46,7 +46,7 @@ Covers the Quark admin page's Storage tab (`/admin/storage`) — listing, mounti
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Find the unmounted device in the list.
 3. Tap **Mount**.
 
@@ -60,7 +60,7 @@ Covers the Quark admin page's Storage tab (`/admin/storage`) — listing, mounti
 
 ### JN-SD-004: Auto-refresh device list
 
-**Preconditions:** User is on `/admin/storage`.
+**Preconditions:** User is on `/settings/storage`.
 
 **Steps:**
 
@@ -75,7 +75,7 @@ Covers the Quark admin page's Storage tab (`/admin/storage`) — listing, mounti
 
 ### JN-SD-005: Manually refresh device list
 
-**Preconditions:** User is on `/admin/storage`.
+**Preconditions:** User is on `/settings/storage`.
 
 **Steps:**
 
@@ -93,7 +93,7 @@ Covers the Quark admin page's Storage tab (`/admin/storage`) — listing, mounti
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Tap the rename action on a device (or long-press for context menu).
 3. Enter a new name.
 4. Confirm.
@@ -110,7 +110,7 @@ Covers the Quark admin page's Storage tab (`/admin/storage`) — listing, mounti
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 
 **Expected result:**
 
@@ -126,7 +126,7 @@ one other drive holds files.
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Tap **Back up onto this drive** on the backup drive's card.
 3. Read the dialog, uncheck any data drive to leave out, then tap **Start Backup**.
 4. Watch the backup drive's card until the backup finishes.
@@ -199,7 +199,7 @@ including one that is not mounted.
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 
 **Expected result:**
 
@@ -220,7 +220,7 @@ including one that is not mounted.
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Tap **Set Role** on a device.
 3. Choose **Default Storage**, **Backup drive** or **Unassigned**.
 4. Confirm your credentials.
@@ -266,7 +266,7 @@ including one that is not mounted.
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Read the protection card at the top of the drive list.
 3. Read the chip on each data drive's card, then tap one that has copies.
 4. Read a backup drive's card.
@@ -328,7 +328,7 @@ including one that is not mounted.
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Read the health on a drive and the sentence under it.
 3. Tap **Show details**.
 4. As an admin, tap **Set Role** on a **Replace soon** drive, choose **Default Storage** or **Backup drive**, and read the acknowledgment.
@@ -358,7 +358,7 @@ including one that is not mounted.
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Tap **Eject** on the drive.
 3. Read the confirmation, then tap **Eject**.
 
@@ -378,7 +378,7 @@ including one that is not mounted.
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Tap **Restore files** on the backup drive.
 3. Read which backup the dialog names. On a drive with more than one, pick another from the **Backup** menu.
 4. Read the confirmation, then tap **Restore**.
@@ -410,7 +410,7 @@ at least one backup onto it has completed (JN-SD-008).
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Read the backups line on the backup drive's card.
 3. Tap it to open the list, then tap it again.
 
@@ -444,7 +444,7 @@ onto it is running.
 
 **Steps:**
 
-1. Navigate to `/admin/storage` and open the backup drive's backups list (JN-SD-016).
+1. Navigate to `/settings/storage` and open the backup drive's backups list (JN-SD-016).
 2. Tap **Delete backup** on a row.
 3. Read the confirmation, then tap **Delete**.
 
@@ -476,7 +476,7 @@ free space than the next backup needs to copy.
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Tap **Back up onto this drive** on the backup drive, then **Start Backup** (JN-SD-008).
 3. Watch the card until the backup finishes, then open its backups list (JN-SD-016).
 
@@ -510,7 +510,7 @@ one other drive holds files.
 
 **Steps:**
 
-1. Navigate to `/admin/storage`.
+1. Navigate to `/settings/storage`.
 2. Tap **Schedule** on the backup drive's card.
 3. Choose **Daily**, **Weekly** or **Monthly**, uncheck any data drive to leave out, then tap **Save**.
 
@@ -552,7 +552,7 @@ is waiting for approval. The caller is an admin.
 
 **Steps:**
 
-1. Navigate to `/admin/storage` and tap **Restore albums and favorites** on the backup drive.
+1. Navigate to `/settings/storage` and tap **Restore albums and favorites** on the backup drive.
 2. The dialog is titled **Restore albums and favorites from this drive**. It says the restore brings back everyone's
    albums, favorites and personal settings, and is refused, changing nothing, if anyone already has albums or
    favorites. It says the restore only goes back onto the accounts the backup was taken from, and is refused,
@@ -604,7 +604,7 @@ Quark.
 
 1. Plug the card in. The notification bell shows **Camera card connected**: "It holds 214 photos and 6 videos.
    Open Storage to import them."
-2. Tap the notification, or navigate to `/admin/storage`, and tap **Import photos** on the card.
+2. Tap the notification, or navigate to `/settings/storage`, and tap **Import photos** on the card.
 3. The dialog, **Import from** the card's name, says what the card holds and offers the folder the last import
    used, **Camera imports** on built-in storage the first time. Choose another drive from the menu, or tap
    **Change folder** to pick a folder.
@@ -646,7 +646,7 @@ for example from a schedule (JN-SD-019).
 **Steps:**
 
 1. Let a backup onto the drive finish, then wait up to 15 minutes.
-2. As an admin, navigate to `/admin/storage` and read the backup drive's card.
+2. As an admin, navigate to `/settings/storage` and read the backup drive's card.
 3. Leave the drive plugged in for a week with no new backup.
 
 **Expected result:**
@@ -690,7 +690,7 @@ for example from a schedule (JN-SD-019).
   - "Only on this Quark." when no copy counts.
 - The copies counted are those of the least protected drive, the same drive the protection card's sentence is
   written from (JN-SD-012).
-- After step 3, an admin lands on `/admin/storage`. For anyone else the line is text and does nothing when tapped.
+- After step 3, an admin lands on `/settings/storage`. For anyone else the line is text and does nothing when tapped.
 
 **Notes:**
 

@@ -86,9 +86,16 @@ void main() {
   /// Checks the screen, then scrolls the page's list a screen at a time and
   /// checks again, so rows a lazy list has not built yet are checked too.
   Future<void> expectWholePageAccessible(WidgetTester tester) async {
+    // On Settings, the open section's list and not the list of sections
+    // beside it.
+    final section = find.byWidgetPredicate((widget) {
+      final key = widget.key;
+      return key is ValueKey<String> &&
+          key.value.startsWith('settings_hub_content_');
+    });
     final list = find
         .descendant(
-          of: find.byType(ListView),
+          of: section.evaluate().isEmpty ? find.byType(ListView) : section,
           matching: find.byType(Scrollable),
         )
         .first;
@@ -97,7 +104,10 @@ void main() {
       await expectTapTargetGuidelines(tester);
       final position = tester.state<ScrollableState>(list).position;
       if (position.pixels >= position.maxScrollExtent) break;
-      position.jumpTo(position.pixels + position.viewportDimension * 0.8);
+      // A row cut off by the top of the list reads as a short tap target,
+      // and which rows a step cuts depends on the list's height. The same
+      // row fails on main at a step of 0.5 (#5171).
+      position.jumpTo(position.pixels + position.viewportDimension * 0.7);
       await tester.pump();
     }
   }
@@ -108,8 +118,10 @@ void main() {
     SettingsTab.about: 'Software Bill of Materials',
   };
 
-  for (final tab in SettingsTab.values) {
-    testLargeText('the ${tab.slug} tab lays out', (tester, _) async {
+  // The sections for the whole Quark lay out in
+  // `settings_quark_sections_test.dart`.
+  for (final tab in tabMarkers.keys) {
+    testLargeText('the ${tab.slug} section lays out', (tester, _) async {
       await pumpPage(tester, SettingsPage(tab: tab, onTabSelected: (_) {}));
       await expectWholePageAccessible(tester);
       await tester.scrollUntilVisible(
@@ -117,13 +129,13 @@ void main() {
         -200,
         scrollable: find
             .descendant(
-              of: find.byType(ListView),
+              of: find.byKey(ValueKey('settings_hub_content_${tab.slug}')),
               matching: find.byType(Scrollable),
             )
             .first,
       );
       expect(find.text(tabMarkers[tab]!), findsOneWidget);
-      for (final other in SettingsTab.values.where((t) => t != tab)) {
+      for (final other in tabMarkers.keys.where((t) => t != tab)) {
         expect(find.text(tabMarkers[other]!), findsNothing);
       }
     });
@@ -227,12 +239,7 @@ void main() {
     final testRouter = GoRouter(
       initialLocation: AppRoutes.settingsTab(SettingsTab.about),
       routes: [
-        ...tabbedRoutes(
-          path: AppRoutes.settings,
-          tabs: SettingsTab.values,
-          builder: (tab, onTabSelected) =>
-              SettingsPage(tab: tab, onTabSelected: onTabSelected),
-        ),
+        ...settingsRoutes,
         GoRoute(
           path: AppRoutes.privacy,
           builder: (_, state) {

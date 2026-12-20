@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:quark/pages/admin_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
@@ -16,9 +15,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 import '../support/text_scale.dart';
 
-/// The Quark admin page (#2351, System until #4213): the whole Quark as tabs
-/// of one page, each at its own URL. #4152 brought in People, Network and Maintenance from the Users
-/// page and Settings; a member is shown only Jobs.
+/// Settings' sections for the whole Quark (#5166): Health, People, Storage,
+/// Network, Maintenance and Jobs, each at its own URL. They were the tabs of
+/// the Quark admin page (#2351, System until #4213). A member is shown only
+/// Jobs.
 void main() {
   final settings = AppSettings.instance;
 
@@ -60,22 +60,14 @@ void main() {
     await clearHosts();
   });
 
-  Future<GoRouter> pumpAdmin(
+  Future<GoRouter> pumpSettings(
     WidgetTester tester,
     String location,
     Size size,
   ) async {
     setViewport(tester, size);
 
-    final r = GoRouter(
-      initialLocation: location,
-      routes: tabbedRoutes(
-        path: AppRoutes.admin,
-        tabs: AdminTab.values,
-        builder: (tab, onTabSelected) =>
-            AdminPage(tab: tab, onTabSelected: onTabSelected),
-      ),
-    );
+    final r = GoRouter(initialLocation: location, routes: settingsRoutes);
     addTearDown(r.dispose);
     await tester.pumpWidget(
       MaterialApp.router(
@@ -91,52 +83,123 @@ void main() {
 
   int healthCalls() => requests.where((p) => p == '/api/v0/health').length;
 
+  const quarkTabs = [
+    SettingsTab.people,
+    SettingsTab.storage,
+    SettingsTab.health,
+    SettingsTab.jobs,
+    SettingsTab.network,
+    SettingsTab.maintenance,
+  ];
+
+  Finder row(SettingsTab tab) =>
+      find.byKey(ValueKey('settings_hub_row_${tab.slug}'));
+
+  testWidgets('a phone opens on the list, with every section for an admin '
+      'under one line saying whose they are', (tester) async {
+    final r = await pumpSettings(
+      tester,
+      AppRoutes.settings,
+      const Size(360, 1400),
+    );
+
+    expect(at(r), '/settings');
+    for (final tab in SettingsTab.values) {
+      expect(row(tab), findsOneWidget, reason: tab.slug);
+    }
+    expect(
+      find.text('Changes here apply to the whole household.'),
+      findsOneWidget,
+    );
+    // The list asks the Quark for no section's data.
+    expect(healthCalls(), 0);
+    expect(requests, isNot(contains('/api/v0/jobs')));
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a phone drills into a section and comes back to the list', (
+    tester,
+  ) async {
+    final r = await pumpSettings(
+      tester,
+      AppRoutes.settings,
+      const Size(360, 1400),
+    );
+
+    await tester.tap(row(SettingsTab.health));
+    await tester.pumpAndSettle();
+    expect(at(r), '/settings/health');
+    expect(find.byType(HealthTab), findsOneWidget);
+    expect(row(SettingsTab.health), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('settings_hub_back')));
+    await tester.pumpAndSettle();
+    expect(at(r), '/settings');
+    expect(find.byType(HealthTab), findsNothing);
+    expect(row(SettingsTab.health), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the system back button on a section returns to the list', (
+    tester,
+  ) async {
+    final r = await pumpSettings(
+      tester,
+      AppRoutes.settingsTab(SettingsTab.jobs),
+      const Size(360, 800),
+    );
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(at(r), '/settings');
+    expect(row(SettingsTab.jobs), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a wide window keeps the list beside the open section', (
+    tester,
+  ) async {
+    await pumpSettings(
+      tester,
+      AppRoutes.settingsTab(SettingsTab.health),
+      const Size(1280, 800),
+    );
+
+    expect(find.byType(HealthTab), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings_hub_back')), findsNothing);
+    expect(tester.widget<ListTile>(row(SettingsTab.health)).selected, isTrue);
+    expect(
+      tester.getRect(find.byType(HealthTab)).left,
+      greaterThanOrEqualTo(tester.getRect(row(SettingsTab.health)).right),
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final (name, size) in [
     ('narrow', const Size(360, 640)),
     ('wide', const Size(1280, 800)),
   ]) {
-    testWidgets('$name: /admin opens on Health under one Quark admin bar', (
+    testWidgets('$name: Health stops polling once another section is shown', (
       tester,
     ) async {
-      final r = await pumpAdmin(tester, AppRoutes.admin, size);
-
-      expect(at(r), '/admin/health');
-      expect(find.text('Quark admin'), findsOneWidget);
-      // One line says whose settings these are (#4213).
-      expect(
-        find.text(
-          'Everything here changes the Quark for the whole household. '
-          'Your own settings are under Settings.',
-        ),
-        findsOneWidget,
-      );
-      for (final tab in AdminTab.values) {
-        expect(find.byKey(ValueKey('tab_${tab.slug}')), findsOneWidget);
-      }
-      expect(find.byType(HealthTab), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      // Disposing the page stops its refresh timers.
-      await tester.pumpWidget(const SizedBox());
-    });
-
-    testWidgets('$name: Health stops polling once another tab is shown', (
-      tester,
-    ) async {
-      final r = await pumpAdmin(
+      final r = await pumpSettings(
         tester,
-        AppRoutes.adminTab(AdminTab.health),
+        AppRoutes.settingsTab(SettingsTab.health),
         size,
       );
       expect(healthCalls(), 1);
 
-      // Six tabs scroll sideways on a phone, so Jobs is brought into view.
-      await tester.ensureVisible(find.byKey(const ValueKey('tab_jobs')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('tab_jobs')));
+      r.go(AppRoutes.settingsTab(SettingsTab.jobs));
       await tester.pumpAndSettle();
 
-      expect(at(r), '/admin/jobs');
+      expect(at(r), '/settings/jobs');
       expect(find.byType(HealthTab), findsNothing);
       expect(requests, contains('/api/v0/jobs'));
 
@@ -149,10 +212,10 @@ void main() {
     });
   }
 
-  testWidgets('the bar refreshes the tab on screen', (tester) async {
-    await pumpAdmin(
+  testWidgets('the bar refreshes the section on screen', (tester) async {
+    await pumpSettings(
       tester,
-      AppRoutes.adminTab(AdminTab.jobs),
+      AppRoutes.settingsTab(SettingsTab.jobs),
       const Size(1280, 800),
     );
     final jobsCalls = requests.where((p) => p == '/api/v0/jobs').length;
@@ -173,10 +236,12 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('a tab URL opens that tab on a cold load', (tester) async {
-    await pumpAdmin(
+  testWidgets('a section URL opens that section on a cold load', (
+    tester,
+  ) async {
+    await pumpSettings(
       tester,
-      AppRoutes.adminTab(AdminTab.storage),
+      AppRoutes.settingsTab(SettingsTab.storage),
       const Size(1280, 800),
     );
 
@@ -186,12 +251,12 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
-  // #4152: what moved in from the Users page and Settings renders in its new
-  // tab, and the six tabs scroll on a phone with the open one in view.
+  // #4152: what moved in from the Users page and the old Settings tabs
+  // renders in its section.
   for (final (tab, sections) in [
-    (AdminTab.people, ['Requests', 'People', 'Groups']),
-    (AdminTab.network, ['Remote access', 'Connected devices']),
-    (AdminTab.maintenance, ['Updates', 'Keep it running']),
+    (SettingsTab.people, ['Requests', 'People', 'Groups']),
+    (SettingsTab.network, ['Remote access', 'Connected devices']),
+    (SettingsTab.maintenance, ['Updates', 'Keep it running']),
   ]) {
     for (final (name, size) in [
       ('narrow', const Size(360, 640)),
@@ -201,20 +266,20 @@ void main() {
         tester,
       ) async {
         // Tall, so the start of the tab's list is built whatever it holds.
-        final r = await pumpAdmin(
+        final r = await pumpSettings(
           tester,
-          AppRoutes.adminTab(tab),
+          AppRoutes.settingsTab(tab),
           Size(size.width, 2000),
         );
 
-        expect(at(r), AppRoutes.adminTab(tab));
+        expect(at(r), AppRoutes.settingsTab(tab));
         for (final section in sections) {
           expect(find.text(section), findsWidgets, reason: section);
         }
-        final shown = tester.getRect(find.byKey(ValueKey('tab_${tab.slug}')));
-        final bar = tester.getRect(find.byType(TabBar));
-        expect(shown.left, greaterThanOrEqualTo(bar.left));
-        expect(shown.right, lessThanOrEqualTo(bar.right));
+        expect(
+          find.byKey(ValueKey('settings_hub_content_${tab.slug}')),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(const SizedBox());
@@ -222,25 +287,45 @@ void main() {
     }
   }
 
-  testWidgets('a member is shown only the Jobs tab', (tester) async {
+  testWidgets('a member is shown only Jobs under This Quark', (tester) async {
     settings.isAdmin.value = false;
-    await pumpAdmin(
+    await pumpSettings(tester, AppRoutes.settings, const Size(390, 1400));
+
+    expect(row(SettingsTab.jobs), findsOneWidget);
+    for (final tab in quarkTabs.where((t) => t != SettingsTab.jobs)) {
+      expect(row(tab), findsNothing, reason: tab.slug);
+    }
+    for (final tab in [
+      SettingsTab.general,
+      SettingsTab.account,
+      SettingsTab.about,
+    ]) {
+      expect(row(tab), findsOneWidget, reason: tab.slug);
+    }
+    expect(
+      find.text('Changes here apply to the whole household.'),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a member opens Jobs', (tester) async {
+    settings.isAdmin.value = false;
+    await pumpSettings(
       tester,
-      AppRoutes.adminTab(AdminTab.jobs),
+      AppRoutes.settingsTab(SettingsTab.jobs),
       const Size(390, 844),
     );
 
-    expect(find.byKey(const ValueKey('tab_jobs')), findsOneWidget);
-    for (final tab in AdminTab.values.where((t) => t != AdminTab.jobs)) {
-      expect(find.byKey(ValueKey('tab_${tab.slug}')), findsNothing);
-    }
     expect(requests, contains('/api/v0/jobs'));
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
   });
 
-  // #2606, #2603, #2605: every tab survives 200% text on a phone and a
+  // #2606, #2603, #2605: every one of these sections survives 200% text on a phone and a
   // desktop, loaded or failed, and every control on it is labeled and big
   // enough to hit.
   const loaded = {
@@ -286,37 +371,41 @@ void main() {
   };
 
   // #4213: the "Where things live" card (AdminMapCard) explained the old
-  // split between Settings, System and Users. The page now says what it is
-  // in one line, so no tab that carried the card shows it any more.
-  for (final tab in [AdminTab.people, AdminTab.storage, AdminTab.network]) {
+  // split between Settings, System and Users. No section that carried the
+  // card shows it any more.
+  for (final tab in [
+    SettingsTab.people,
+    SettingsTab.storage,
+    SettingsTab.network,
+  ]) {
     testWidgets('${tab.slug} no longer shows Where things live', (
       tester,
     ) async {
       responses.addAll(loaded);
-      await pumpAdmin(tester, AppRoutes.adminTab(tab), const Size(1280, 2000));
+      await pumpSettings(
+        tester,
+        AppRoutes.settingsTab(tab),
+        const Size(1280, 2000),
+      );
 
       expect(find.text('Where things live'), findsNothing);
       expect(find.byKey(const ValueKey('admin_map')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('admin_household_note')),
-        findsOneWidget,
-      );
 
       await tester.pumpWidget(const SizedBox());
     });
   }
 
-  for (final tab in AdminTab.values) {
+  for (final tab in quarkTabs) {
     for (final (state, served) in [
       ('loaded', loaded),
       ('failed', const <String, Object>{}),
     ]) {
-      testLargeText('the ${tab.slug} tab lays out $state', (
+      testLargeText('the ${tab.slug} section lays out $state', (
         tester,
         size,
       ) async {
         responses.addAll(served);
-        await pumpAdmin(tester, AppRoutes.adminTab(tab), size);
+        await pumpSettings(tester, AppRoutes.settingsTab(tab), size);
 
         expect(tester.takeException(), isNull);
         await expectTapTargetGuidelines(tester);

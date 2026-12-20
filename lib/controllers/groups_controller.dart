@@ -10,7 +10,7 @@ typedef RenameGroupFn = Future<void> Function(int id, String name);
 typedef DeleteGroupFn = Future<void> Function(int id);
 typedef GroupMemberFn = Future<void> Function(int groupId, int userId);
 
-/// State behind the Groups section of Quark admin › People (#1910, #4152): the groups on the
+/// State behind the Groups section of Settings › People (#1910, #4152): the groups on the
 /// Quark, creating and renaming one through a dialog, deleting one, and
 /// adding and removing members.
 ///

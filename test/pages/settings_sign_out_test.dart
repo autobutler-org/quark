@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:quark/pages/settings_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
@@ -69,12 +68,7 @@ void main() {
     final router = GoRouter(
       initialLocation: AppRoutes.settingsTab(SettingsTab.account),
       routes: [
-        ...tabbedRoutes(
-          path: AppRoutes.settings,
-          tabs: SettingsTab.values,
-          builder: (tab, onTabSelected) =>
-              SettingsPage(tab: tab, onTabSelected: onTabSelected),
-        ),
+        ...settingsRoutes,
         GoRoute(
           path: AppRoutes.login,
           builder: (_, _) => const Scaffold(body: Text('login page')),

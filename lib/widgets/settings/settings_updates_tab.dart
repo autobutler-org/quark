@@ -7,7 +7,7 @@ import 'package:quark/widgets/settings/restart_quark_section.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The content of Quark admin's Maintenance tab (#4152), which was Settings'
+/// The content of Settings' Maintenance section (#4152), which was Settings'
 /// Updates tab (#2350): **Updates**, the Quark's installed version; then, for
 /// an admin, **Keep it running**: restarting Quark, scanning the music library
 /// again (#3283) and the offline map (#4278); the [betaFeatures] (#2542); and
@@ -58,7 +58,7 @@ class SettingsUpdatesTab extends StatelessWidget {
   /// Opens release notes at the given URL.
   final ValueChanged<String> onOpenReleaseNotes;
 
-  /// Opens the Admin > Maintenance > Updates screen (#3113). Null hides the
+  /// Opens the Settings > Maintenance > Updates screen (#3113). Null hides the
   /// drill-down row.
   final VoidCallback? onOpenUpdates;
 

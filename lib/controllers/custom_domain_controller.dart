@@ -4,7 +4,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Custom domain state on Quark admin › Network (#1558): loads the configured
+/// Custom domain state on Settings › Network (#1558): loads the configured
 /// subdomain and expected MagicDNS CNAME target, saves or clears it, and runs
 /// live on-demand DNS CNAME verification.
 ///

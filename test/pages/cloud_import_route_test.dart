@@ -130,7 +130,7 @@ void main() {
     final importRow = find.byKey(const ValueKey('settings_import_cloud'));
     final list = find
         .descendant(
-          of: find.byType(ListView),
+          of: find.byKey(const ValueKey('settings_hub_content_general')),
           matching: find.byType(Scrollable),
         )
         .first;

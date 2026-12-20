@@ -53,10 +53,6 @@ enum QuarkDrawerSection {
   /// Chat.
   chat(QuarkIcons.forum_outlined, 'Chat'),
 
-  /// Quark admin, the Quark itself (#4213): its health, its people, its
-  /// drives, its network, its upkeep and its jobs.
-  admin(QuarkIcons.admin_panel_settings_outlined, 'Quark admin'),
-
   /// The encrypted vault.
   vault(QuarkIcons.lock_outline, 'Vault'),
 
@@ -84,8 +80,7 @@ enum QuarkDrawerSection {
 ///   [moreAppsExpanded] is true. The drawer keeps no state of its own:
 ///   tapping the row calls [onMoreAppsChanged] with the opposite of
 ///   [moreAppsExpanded], and the caller remembers it. Empty draws no row.
-/// - [manage] follows under a "Manage" heading (#2046), such as Settings, and
-///   Quark admin for an admin.
+/// - [manage] follows under a "Manage" heading (#2046), such as Settings.
 ///
 /// Each heading is drawn only when it has a row under it, and a screen reader
 /// hears it as a heading, so either group can be jumped to (#3187). A section
@@ -115,7 +110,7 @@ enum QuarkDrawerSection {
 /// [manage] are never pinnable.
 ///
 /// Key prefixes: `drawer_<section>` on each row, for example `drawer_photos`
-/// and `drawer_admin`; `drawer_menu_<section>`, `drawer_pin_<section>`, and
+/// and `drawer_settings`; `drawer_menu_<section>`, `drawer_pin_<section>`, and
 /// `drawer_unpin_<section>` on pinnable app rows and their menu items;
 /// `drawer_chat_unread` on the Chat row's unread dot; `drawer_more_apps` on
 /// the "More apps" row and `drawer_more_apps_unread` on its dot;

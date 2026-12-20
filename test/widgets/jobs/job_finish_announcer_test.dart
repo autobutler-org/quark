@@ -104,7 +104,7 @@ void main() {
     expect(harness.navigated, ['/files/videos?serial=SN1']);
   });
 
-  testWidgets('keeps View action for /admin/jobs regardless of app grants', (
+  testWidgets('keeps View action for /settings/jobs regardless of app grants', (
     tester,
   ) async {
     AppSettings.instance.setApps([AppId.photos]);
@@ -123,6 +123,6 @@ void main() {
 
     await tester.tap(find.text('View'));
     await tester.pump();
-    expect(harness.navigated, ['/admin/jobs']);
+    expect(harness.navigated, ['/settings/jobs']);
   });
 }

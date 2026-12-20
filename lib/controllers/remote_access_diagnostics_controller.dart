@@ -7,7 +7,7 @@ import 'package:quark/utils/remote_access_report.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Quark's remote access diagnostics on Quark admin › Network (#3613):
+/// The Quark's remote access diagnostics on Settings › Network (#3613):
 /// reads them, runs Test connection, and builds the report to copy.
 ///
 /// Service calls arrive as function parameters defaulting to the real static

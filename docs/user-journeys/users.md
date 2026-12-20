@@ -1,25 +1,25 @@
 # Users Journeys
 
-Covers the admin-only **People** tab of the Quark admin page (`/admin/people`): the accounts on a Quark, and what an
-admin can do with each. It was the Users page until #4152; `/users` and every path under it now open
-`/admin/people`, as does the old `/system/people` from before the page was renamed (#4213). The tab is one list: **Requests**, **People**, **Groups**, then **Recent decisions**.
+Covers the admin-only **People** section of Settings (`/settings/people`): the accounts on a Quark, and what an
+admin can do with each. It was the Users page until #4152 and a tab of Quark admin until #5166; `/users` and every
+path under it now open `/settings/people`, as do the old `/admin/people` and `/system/people`. The section is one list: **Requests**, **People**, **Groups**, then **Recent decisions**.
 
 Every journey assumes the user is signed in as an admin unless its preconditions say otherwise.
 
 ---
 
-### JN-USR-001: Open the People tab
+### JN-USR-001: Open the People section
 
 **Preconditions:** User is signed in as an admin.
 
 **Steps:**
 
 1. Open the navigation drawer.
-2. Tap **Quark admin**, then the **People** tab.
+2. Tap **Settings**, then **People** under **This Quark**.
 
 **Expected result:**
 
-- App navigates to `/admin/people`. **Groups** follow the people further down the same list (JN-USR-015).
+- App navigates to `/settings/people`. **Groups** follow the people further down the same list (JN-USR-015).
 - The drawer has no **Users** row of its own (#4152).
 - The **People** section lists every account on the Quark. Admins are marked **Admin**, and disabled accounts
   **Disabled**.
@@ -38,16 +38,16 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 **Steps:**
 
 1. Open the navigation drawer.
-2. Type `/admin/people` into the address bar, then an old link, `/users`.
+2. Type `/settings/people` into the address bar, then an old link, `/users`.
 
 **Expected result:**
 
-- The drawer has no **Quark admin** entry and no **Users** entry.
+- The drawer has no **Users** entry, and Settings lists no **People** row.
 - Both addresses land on `/files`, with a note that the page is for admins.
 
 **Notes:**
 
-- The redirect asks the Quark whether the account is an admin, so an admin opening a `/admin/people` or `/users`
+- The redirect asks the Quark whether the account is an admin, so an admin opening a `/settings/people` or `/users`
   link lands on the tab.
 - The Quark refuses every account request from a non-admin with 403 either way.
 
@@ -59,14 +59,14 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Make admin**.
 
 **Expected result:**
 
 - The row is marked **Admin**.
-- That person's drawer gains **Quark admin**, with its **People** tab, without signing out.
+- That person's Settings gains the **This Quark** sections, **People** among them, without signing out.
 
 ---
 
@@ -76,15 +76,15 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Tap the actions menu on the other admin's row.
 3. Tap **Remove admin**.
 
 **Expected result:**
 
 - The row is no longer marked **Admin**.
-- That person loses **Quark admin** from their drawer without signing out, and is moved to `/files` if they were on an
-  admin tab.
+- That person loses every **This Quark** section of Settings but Jobs without signing out, and is moved to `/files`
+  if they were on one.
   Their own vault stays theirs.
 
 ---
@@ -95,7 +95,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Find your own row.
 
 **Expected result:**
@@ -115,7 +115,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Tap **Add user**.
 3. Enter `dee` as the username, and an initial password twice.
 4. Tap **Add user** in the dialog.
@@ -145,7 +145,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Tap **Add user**, and enter `eli` with a password.
 3. Tap **Add user** in the dialog.
 
@@ -168,7 +168,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. In **Requests**, find the requested username.
 3. Tap **Approve**.
 
@@ -197,7 +197,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. In **Requests**, find the requested username.
 3. Tap **Deny**.
 
@@ -215,7 +215,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Turn off **Allow account requests**.
 
 **Expected result:**
@@ -232,7 +232,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Disable**.
 
@@ -251,7 +251,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Tap the actions menu on the disabled account's row.
 3. Tap **Enable**.
 
@@ -268,7 +268,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Delete**.
 4. Read the confirmation, and tap **Delete**.
@@ -288,7 +288,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Find your own row.
 
 **Expected result:**
@@ -307,7 +307,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Scroll to **Groups**, below the people.
 
 **Expected result:**
@@ -324,7 +324,7 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 
 ### JN-USR-016: Create a group
 
-**Preconditions:** User is on Quark admin › People, at **Groups**.
+**Preconditions:** User is on Settings › People, at **Groups**.
 
 **Steps:**
 
@@ -470,8 +470,8 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 ### JN-USR-022: See where people, clients, disks and access are managed
 
 **Status:** Retired (#4213). The **Where things live** card explained the old split between Settings, System and
-Users. People, clients and disks are now tabs of one page, Quark admin, whose first line says it changes the Quark
-for the whole household. Folder access is still set from **Share…** in Files (JN-FB-027).
+Users. People, clients and disks are now sections of Settings under **This Quark**, a group whose first line says
+changes there apply to the whole household (#5166). Folder access is still set from **Share…** in Files (JN-FB-027).
 
 ---
 
@@ -481,7 +481,7 @@ for the whole household. Folder access is still set from **Share…** in Files (
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. In **People**, tap **Default apps**.
 3. Turn **Photos** off and tap **Save**.
 
@@ -501,7 +501,7 @@ for the whole household. Folder access is still set from **Share…** in Files (
   the default; changing them gives it apps of its own.
 - **Edit apps** on an account that follows the default works the same way: saving it with the default apps, or
   changing only **Opens on**, leaves it following the default.
-- An admin always reaches Quark admin and Settings, even with no apps at all, so the default can be put back.
+- An admin always reaches Settings and its **This Quark** sections, even with no apps at all, so the default can be put back.
 
 ---
 
@@ -511,7 +511,7 @@ for the whole household. Folder access is still set from **Share…** in Files (
 
 **Steps:**
 
-1. Navigate to `/admin/people`.
+1. Navigate to `/settings/people`.
 2. Open `bob`'s menu, tap **Edit apps**, turn **Chat** off and tap **Save**.
 3. Open `bob`'s menu again and tap **Use default apps**.
 

@@ -4,7 +4,7 @@ import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Connect a device section of Quark admin's Network tab (#3217): a
+/// The Connect a device section of Settings' Network section (#3217): a
 /// heading over the [ConnectDevicePanel], fed by a
 /// [ConnectDeviceController] and copying through the app's clipboard.
 ///
