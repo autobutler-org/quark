@@ -63,7 +63,7 @@ jobs:
 
           BOARD="${INPUT_BOARD:-all}"
           if [ "${BOARD}" = "all" ]; then
-            BOARDS='["rpi4b","odroidn2","odroidc4","odroidm1s"]'
+            BOARDS='["rpi4b","odroidn2"]'
           else
             if [[ ! "${BOARD}" =~ ^[a-z0-9-]+$ ]]; then
               echo "Invalid board name: ${BOARD}" >&2

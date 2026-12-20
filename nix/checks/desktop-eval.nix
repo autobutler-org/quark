@@ -48,18 +48,6 @@ let
       gpuProfile = "panfrost";
       dtb = "amlogic/meson-g12b-odroid-n2-plus.dtb";
     }
-    {
-      name = "odroidc4-desktop";
-      headless = "odroidc4";
-      gpuProfile = "panfrost";
-      dtb = "amlogic/meson-sm1-odroid-c4.dtb";
-    }
-    {
-      name = "odroidm1s-desktop";
-      headless = "odroidm1s";
-      gpuProfile = "panfrost";
-      dtb = "rockchip/rk3566-odroid-m1s.dtb";
-    }
   ];
 
   armPkgs = self.packages.aarch64-linux;

@@ -28,7 +28,6 @@
       allowUnfreeFirmware =
         pkg:
         builtins.elem (nixpkgs.lib.getName pkg) [
-          "rkbin"
           "amlogic-boot-fip"
         ];
       forAllSystems =
@@ -82,21 +81,10 @@
             # Armbian's fix for unreliable eMMC reads in U-Boot on the N2+ (#5203).
             extraPatches = [ ./nix/packages/patches/uboot-meson-gx-mmc-limit-f-max-24mhz.patch ];
           };
-          uboot-odroidc4 = pkgs.callPackage ./nix/packages/uboot-odroid-amlogic.nix {
-            gxlimg = pkgs.buildPackages.callPackage ./nix/packages/gxlimg.nix { };
-            defconfig = "odroid-c4_defconfig";
-            fipDir = "odroid-c4";
-            boardName = "ODROID-C4";
-          };
-          uboot-odroidm1s = pkgs.callPackage ./nix/packages/uboot-odroid-m1s.nix { };
           sd-image-rpi4b = sdImage "rpi4b";
           sd-image-rpi4b-desktop = sdImage "rpi4b-desktop";
           sd-image-odroidn2 = sdImage "odroidn2";
           sd-image-odroidn2-desktop = sdImage "odroidn2-desktop";
-          sd-image-odroidc4 = sdImage "odroidc4";
-          sd-image-odroidc4-desktop = sdImage "odroidc4-desktop";
-          sd-image-odroidm1s = sdImage "odroidm1s";
-          sd-image-odroidm1s-desktop = sdImage "odroidm1s-desktop";
         }
       );
 
@@ -117,8 +105,6 @@
           ];
         };
         odroidn2 = mkOdroidSystem { boardModule = ./nix/boards/odroidn2.nix; };
-        odroidc4 = mkOdroidSystem { boardModule = ./nix/boards/odroidc4.nix; };
-        odroidm1s = mkOdroidSystem { boardModule = ./nix/boards/odroidm1s.nix; };
         rpi4b-desktop = nixpkgs.lib.nixosSystem {
           system = "aarch64-linux";
           modules = [
@@ -130,14 +116,6 @@
         };
         odroidn2-desktop = mkOdroidSystem {
           boardModule = ./nix/boards/odroidn2-desktop.nix;
-          desktop = true;
-        };
-        odroidc4-desktop = mkOdroidSystem {
-          boardModule = ./nix/boards/odroidc4-desktop.nix;
-          desktop = true;
-        };
-        odroidm1s-desktop = mkOdroidSystem {
-          boardModule = ./nix/boards/odroidm1s-desktop.nix;
           desktop = true;
         };
       };
