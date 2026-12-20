@@ -343,7 +343,7 @@ class BookReaderController extends ChangeNotifier
     this.clock = DateTime.now,
     this.keepScreenOn = _defaultKeepScreenOn,
     this.keepScreenOnIdleTimeout = ReaderConfig.keepScreenOnIdleTimeout,
-    this.setOrientations = SystemChrome.setPreferredOrientations,
+    this.setOrientations = _defaultSetOrientations,
     bool? canLockRotation,
     bool? hasVolumeKeys,
     QuarkBookViewController? view,
@@ -408,6 +408,18 @@ class BookReaderController extends ChangeNotifier
         debugPrint('[book_reader_controller.dart] wakelock error: $e');
       }),
     );
+  }
+
+  // A screen that cannot be held one way still reads, so a failure goes no
+  // further than the log.
+  static Future<void> _defaultSetOrientations(
+    List<DeviceOrientation> orientations,
+  ) async {
+    try {
+      await SystemChrome.setPreferredOrientations(orientations);
+    } catch (e) {
+      debugPrint('[book_reader_controller.dart] orientation error: $e');
+    }
   }
 
   static ReaderSettings? _storedReaderSettings() =>
