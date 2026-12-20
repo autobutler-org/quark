@@ -372,6 +372,17 @@ type FeedEntryState struct {
 	UpdatedAt time.Time
 }
 
+type FeedGroup struct {
+	FeedID  int64
+	GroupID int64
+}
+
+type FeedHide struct {
+	UserID    int64
+	FeedID    int64
+	CreatedAt time.Time
+}
+
 type FeedNotificationBatch struct {
 	ID          int64
 	UserID      int64
@@ -382,6 +393,13 @@ type FeedNotificationBatch struct {
 	FeedName    string
 	CreatedAt   time.Time
 	DismissedAt sql.NullTime
+}
+
+type FeedViewer struct {
+	UserID    int64
+	FeedID    int64
+	Published bool
+	Hidden    bool
 }
 
 type FileContent struct {

@@ -49,7 +49,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /admin/demote/{username}": {
 		Summary:     "Demote admin to regular user",
-		Description: "Removes admin role from the given username. Refused with 409 while the Quark has at most one active admin. Admin-only.",
+		Description: "Removes admin role from the given username. Refused with 409 while the Quark has at most one active admin. Publishes account_changed, and feed_changed to the account when any feed is published, since admins see every published feed. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "username", In: "path", Required: true, Description: "Username to demote"},
@@ -103,7 +103,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"DELETE /admin/groups/{id}": {
 		Summary:     "Delete a group",
-		Description: "Deletes a group, its memberships and every share made to it, so its members lose what only the group gave them. Its folder in groups and its content stay, admin-only from then on. The everyone group can't be deleted. Publishes access_changed with no path. Admin-only.",
+		Description: "Deletes a group, its memberships and every share made to it, so its members lose what only the group gave them. Its folder in groups and its content stay, admin-only from then on. A feed published only to it goes back to its publisher as a personal feed, entries and read state kept, and one published to other groups too just loses it. The everyone group can't be deleted. Publishes access_changed with no path, and feed_changed to everyone who saw a feed published to it. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Group id"},
@@ -126,7 +126,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"DELETE /admin/groups/{id}/members/{userId}": {
 		Summary:     "Take an account out of a group",
-		Description: "Takes an account out of a group, whatever the account's status, so it loses what only the group gave it. Members of the everyone group can't be changed. Publishes access_changed with no path. Admin-only.",
+		Description: "Takes an account out of a group, whatever the account's status, so it loses what only the group gave it. Members of the everyone group can't be changed. Publishes access_changed with no path, and feed_changed to the account when a feed is published to the group. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Group id"},
@@ -137,7 +137,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /admin/groups/{id}/members/{userId}": {
 		Summary:     "Add an account to a group",
-		Description: "Puts an active account in a group, so it reaches what the group was shared. Adding a member again changes nothing. Members of the everyone group can't be changed. Publishes access_changed with no path when the membership is new. Admin-only.",
+		Description: "Puts an active account in a group, so it reaches what the group was shared. Adding a member again changes nothing. Members of the everyone group can't be changed. Publishes access_changed with no path when the membership is new, and then feed_changed to the account when a feed is published to the group. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Group id"},
@@ -148,7 +148,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /admin/promote/{username}": {
 		Summary:     "Promote user to admin",
-		Description: "Grants admin role to the given username. Only an active account can be promoted. Admin-only.",
+		Description: "Grants admin role to the given username. Only an active account can be promoted. Publishes account_changed, and feed_changed to the account when any feed is published, since admins see every published feed. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "username", In: "path", Required: true, Description: "Username to promote"},

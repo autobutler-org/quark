@@ -82,6 +82,10 @@ var (
 	// ErrUserNotFound reports a username that names no account the action
 	// applies to.
 	ErrUserNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no account has that username")
+	// ErrPublishedFeedConflict refuses deleting an account that published a
+	// feed whose address the heir also subscribes to: the heir cannot hold two
+	// rows for one address (#5175).
+	ErrPublishedFeedConflict error = serverutil.NewHttpError(http.StatusConflict, "this account published a feed you also subscribe to; unsubscribe from your copy, then delete the account again")
 	// ErrRequestNotFound reports a username that names no pending request.
 	ErrRequestNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no account request has that username")
 	// ErrUsernameTaken refuses a new account whose username an account or a
@@ -1738,8 +1742,8 @@ func EnableUser(ctx context.Context, queries db.Querier, params EnableUserParams
 }
 
 // DeleteUser deletes an account without orphaning its files, in one
-// transaction: every path it owned is handed to an heir, then its sessions and
-// row go, and ON DELETE CASCADE takes its remaining access rows and group
+// transaction: every path it owned and every feed it published to groups is
+// handed to an heir, then its sessions and row go, and ON DELETE CASCADE takes its remaining access rows and group
 // memberships. Files stay where they are.
 //
 // An admin's delete (ActorUserID set) hands the paths to that admin and refuses
@@ -1747,7 +1751,8 @@ func EnableUser(ctx context.Context, queries db.Querier, params EnableUserParams
 // to the longest-standing active admin. Deleting the only active admin returns
 // ErrLastAdmin while any other active or disabled account exists; when only
 // pending requests are left, they are deleted too and the Quark returns to
-// setup. A username with no account returns ErrUserNotFound.
+// setup. A username with no account returns ErrUserNotFound, and an heir who
+// subscribes to an address the account published ErrPublishedFeedConflict.
 func DeleteUser(ctx context.Context, params DeleteUserParams) (DeleteUserResult, error) {
 	if params.Database == nil {
 		return DeleteUserResult{}, errors.New("database not initialized")
@@ -1805,6 +1810,16 @@ func DeleteUser(ctx context.Context, params DeleteUserParams) (DeleteUserResult,
 				return fmt.Errorf("hand over owned paths: %w", err)
 			}
 			result.HeirUserID, result.OwnerRowsReassigned = heir, reassigned
+			// A feed published to groups outlives its publisher (#5175).
+			if _, err := q.ReassignPublishedFeeds(ctx, db.ReassignPublishedFeedsParams{
+				ToUserID:   heir,
+				FromUserID: target.ID,
+			}); err != nil {
+				if sqlutil.IsUniqueConstraintErr(err) {
+					return ErrPublishedFeedConflict
+				}
+				return fmt.Errorf("hand over published feeds: %w", err)
+			}
 		}
 
 		if err := q.DeleteUserSessions(ctx, target.ID); err != nil {

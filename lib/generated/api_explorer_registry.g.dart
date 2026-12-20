@@ -401,7 +401,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Demote admin to regular user',
-    description: 'Removes admin role from the given username. Refused with 409 while the Quark has at most one active admin. Admin-only.',
+    description: 'Removes admin role from the given username. Refused with 409 while the Quark has at most one active admin. Publishes account_changed, and feed_changed to the account when any feed is published, since admins see every published feed. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'username',
@@ -742,7 +742,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Delete a group',
-    description: 'Deletes a group, its memberships and every share made to it, so its members lose what only the group gave them. Its folder in groups and its content stay, admin-only from then on. The everyone group can\'t be deleted. Publishes access_changed with no path. Admin-only.',
+    description: 'Deletes a group, its memberships and every share made to it, so its members lose what only the group gave them. Its folder in groups and its content stay, admin-only from then on. A feed published only to it goes back to its publisher as a personal feed, entries and read state kept, and one published to other groups too just loses it. The everyone group can\'t be deleted. Publishes access_changed with no path, and feed_changed to everyone who saw a feed published to it. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -791,7 +791,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Add an account to a group',
-    description: 'Puts an active account in a group, so it reaches what the group was shared. Adding a member again changes nothing. Members of the everyone group can\'t be changed. Publishes access_changed with no path when the membership is new. Admin-only.',
+    description: 'Puts an active account in a group, so it reaches what the group was shared. Adding a member again changes nothing. Members of the everyone group can\'t be changed. Publishes access_changed with no path when the membership is new, and then feed_changed to the account when a feed is published to the group. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -847,7 +847,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Take an account out of a group',
-    description: 'Takes an account out of a group, whatever the account\'s status, so it loses what only the group gave it. Members of the everyone group can\'t be changed. Publishes access_changed with no path. Admin-only.',
+    description: 'Takes an account out of a group, whatever the account\'s status, so it loses what only the group gave it. Members of the everyone group can\'t be changed. Publishes access_changed with no path, and feed_changed to the account when a feed is published to the group. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -903,7 +903,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['admin'],
     summary: 'Promote user to admin',
-    description: 'Grants admin role to the given username. Only an active account can be promoted. Admin-only.',
+    description: 'Grants admin role to the given username. Only an active account can be promoted. Publishes account_changed, and feed_changed to the account when any feed is published, since admins see every published feed. Admin-only.',
     parameters: [
       ApiParameter(
         name: 'username',
@@ -7249,13 +7249,13 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/feeds',
     inSwagger: true,
     tags: ['feeds'],
-    summary: 'List the caller\'s feed subscriptions',
-    description: 'Returns the caller\'s subscriptions, folders first, then by the caller\'s name or the publisher\'s title. Another account\'s subscriptions are not included. An account with none gets an empty list.',
+    summary: 'List the caller\'s feeds',
+    description: 'Returns the caller\'s subscriptions and every feed published to a group the caller is in (published), folders first, then by the label or the publisher\'s title. The publisher always sees a feed it published, and an admin sees every published feed, so it can manage one outside its groups. A published feed the caller hid is included with hidden true so it can be shown again. On a published feed url is empty, siteLink is cut to scheme, host and path, and groups is empty unless the caller is an admin; groups lists the groups it is published to, everyone first. Another account\'s subscriptions are not included. An account with none gets an empty list.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"dedupeAnomaly":{"type":"boolean"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"notifyMode":{"type":"string"},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","notifyMode","dedupeAnomaly","unreadCount","createdAt","updatedAt"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"dedupeAnomaly":{"type":"boolean"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"groups":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"hidden":{"type":"boolean"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"notifyMode":{"type":"string"},"published":{"type":"boolean"},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","published","groups","hidden","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","notifyMode","dedupeAnomaly","unreadCount","createdAt","updatedAt"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '401',
@@ -7275,8 +7275,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/feeds',
     inSwagger: true,
     tags: ['feeds'],
-    summary: 'Subscribe to a feed',
-    description: 'Subscribes the caller to a feed. Without discover, url is the feed address and nothing is fetched. With discover, url is a site page: it is fetched and searched for a feed link. One link is subscribed to. Several links return 409 and the candidates, and store nothing; the caller subscribes to the chosen candidate with discover left false. The address must be http or https and must not resolve to a private, loopback or link-local range. A feed address can carry a private token, and no error repeats it. name is the caller\'s label and folder is the one folder they file it under. Publishes feed_changed to the caller\'s sessions.',
+    summary: 'Subscribe to a feed, or publish one to groups',
+    description: 'Subscribes the caller to a feed. Without discover, url is the feed address and nothing is fetched. With discover, url is a site page: it is fetched and searched for a feed link. One link is subscribed to. Several links return 409 and the candidates, and store nothing; the caller subscribes to the chosen candidate with discover left false. The address must be http or https and must not resolve to a private, loopback or link-local range. A feed address can carry a private token, and no error repeats it. name is the label and folder is the one folder it is filed under. With groupIds, an admin publishes the feed to those groups (the built-in everyone group reaches every account, current and future), with notifications off; a caller who is not an admin gets 403, a group id that names no group 404, an address another published feed has 409, and an address the admin already subscribes to 409 (publish that subscription with PATCH instead). Anyone else\'s personal subscription to the same address is unaffected. Publishes feed_changed to the caller\'s sessions, or to everyone who sees a published feed.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -7286,12 +7286,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The feed or site address',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_AddRequest.json"],"format":"uri","readOnly":true,"type":"string"},"discover":{"type":"boolean"},"folder":{"type":"string"},"name":{"type":"string"},"url":{"type":"string"}},"required":["url","name","folder","discover"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_AddRequest.json"],"format":"uri","readOnly":true,"type":"string"},"discover":{"type":"boolean"},"folder":{"type":"string"},"groupIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"name":{"type":"string"},"url":{"type":"string"}},"required":["url","name","folder","discover","groupIds"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '201',
         description: 'Created',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"dedupeAnomaly":{"type":"boolean"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"notifyMode":{"type":"string"},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","notifyMode","dedupeAnomaly","unreadCount","createdAt","updatedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"dedupeAnomaly":{"type":"boolean"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"groups":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"hidden":{"type":"boolean"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"notifyMode":{"type":"string"},"published":{"type":"boolean"},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","published","groups","hidden","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","notifyMode","dedupeAnomaly","unreadCount","createdAt","updatedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7301,6 +7301,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '401',
         description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -7327,7 +7332,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['feeds'],
     summary: 'List the caller\'s feed entries',
-    description: 'Returns paginated entries from the caller\'s subscriptions newest-first, joined with per-account read and starred state. Supports optional feedId, folder, unreadOnly, starredOnly, limit, and offset filters.',
+    description: 'Returns paginated entries from the caller\'s subscriptions and the published feeds the caller sees and has not hidden, newest-first, joined with per-account read and starred state. Supports optional feedId, folder, unreadOnly, starredOnly, limit, and offset filters.',
     parameters: [
       ApiParameter(
         name: 'feedId',
@@ -7702,7 +7707,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Export the caller\'s feed subscriptions as OPML 2.0',
-    description: 'Exports all of the caller\'s subscriptions as a valid OPML 2.0 XML document, grouping subscriptions with a folder inside folder <outline> containers and keeping unfiled feeds at the top level. Never includes another account\'s feeds, and sets Cache-Control: private, no-store because feed URLs may carry private tokens.',
+    description: 'Exports all of the caller\'s subscriptions (never a published feed, for an admin too) as a valid OPML 2.0 XML document, grouping subscriptions with a folder inside folder <outline> containers and keeping unfiled feeds at the top level. Never includes another account\'s feeds, and sets Cache-Control: private, no-store because feed URLs may carry private tokens.',
     responses: [
       ApiResponse(
         status: '200',
@@ -7773,7 +7778,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Preview an OPML feed subscription import',
-    description: 'Parses an OPML 1.0/2.0 document (raw XML body, multipart file upload, or JSON {opml}), preserves folder hierarchy, validates every feed URL against SSRF rules, resolves duplicates against existing subscriptions and earlier entries in the file, and returns a per-item preview without modifying the database. Partial failures never abort valid entries.',
+    description: 'Parses an OPML 1.0/2.0 document (raw XML body, multipart file upload, or JSON {opml}), preserves folder hierarchy, validates every feed URL against SSRF rules, resolves duplicates against the caller\'s existing subscriptions (a published feed is not one) and earlier entries in the file, and returns a per-item preview without modifying the database. Partial failures never abort valid entries.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -7818,7 +7823,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Sync the caller\'s feed subscriptions',
-    description: 'Polls all subscriptions owned by the caller immediately, honoring conditional GET and backoff rules. Never polls another account\'s feeds. Publishes feed_synced with IDs and counts.',
+    description: 'Polls all subscriptions owned by the caller immediately, and every published feed when the caller is an admin, honoring conditional GET and backoff rules. Never polls another account\'s subscriptions. Publishes feed_synced with IDs and counts.',
     responses: [
       ApiResponse(
         status: '200',
@@ -7843,8 +7848,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/feeds/{id}',
     inSwagger: true,
     tags: ['feeds'],
-    summary: 'Get one of the caller\'s feed subscriptions',
-    description: 'Returns one subscription of the caller\'s. Another account\'s id, or one that names nothing, is a 404, for an admin too.',
+    summary: 'Get one of the caller\'s feeds',
+    description: 'Returns one subscription of the caller\'s, or a published feed the caller sees (hidden or not; url and groups empty, and siteLink cut to scheme, host and path, unless the caller is an admin). Another account\'s subscription id, a published feed the caller does not see, or one that names nothing, is a 404, for an admin too.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -7858,7 +7863,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"dedupeAnomaly":{"type":"boolean"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"notifyMode":{"type":"string"},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","notifyMode","dedupeAnomaly","unreadCount","createdAt","updatedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"dedupeAnomaly":{"type":"boolean"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"groups":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"hidden":{"type":"boolean"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"notifyMode":{"type":"string"},"published":{"type":"boolean"},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","published","groups","hidden","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","notifyMode","dedupeAnomaly","unreadCount","createdAt","updatedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -7883,8 +7888,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/feeds/{id}',
     inSwagger: true,
     tags: ['feeds'],
-    summary: 'Rename a feed, file it in a folder, or set notification mode',
-    description: 'Changes the caller\'s label, the folder they file the subscription under, its notifyMode (off, all, or digest), or any combination. A missing field is left as it is. An empty name clears the label, so the publisher\'s title shows, and an empty folder takes the feed out of its folder. Another account\'s id, or one that names nothing, is a 404, for an admin too, and changes nothing. The feed URL is not changed. Publishes feed_changed to the caller\'s sessions.',
+    summary: 'Rename a feed, file it in a folder, set notification mode, or set the groups it is published to',
+    description: 'Changes the label, the folder the feed is filed under, its notifyMode (off, all, or digest), the groups it is published to, or any combination. A missing field is left as it is. An empty name clears the label, so the publisher\'s title shows, and an empty folder takes the feed out of its folder. groupIds replaces the groups: on the caller\'s own subscription it publishes it, with notifications off; on a published feed it adds and removes groups, and an empty list unpublishes it back to its publisher\'s personal subscription, entries and read state kept. Only an admin may send groupIds or change a published feed, whoever published it (403 otherwise); a group id that names no group is a 404 and changes nothing; a notifyMode other than off on a published feed is a 400. Publishing an address another published feed has is a 409. Another account\'s subscription id, a published feed the caller does not see, or one that names nothing, is a 404 and changes nothing. The feed URL is not changed. Publishes feed_changed to the caller\'s sessions, or to everyone who saw the feed before or sees it after.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -7898,15 +7903,15 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.body,
         required: true,
         type: 'object',
-        description: 'The label, folder, and/or notifyMode',
+        description: 'The label, folder, notifyMode, and/or groupIds',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_UpdateRequest.json"],"format":"uri","readOnly":true,"type":"string"},"folder":{"type":["string","null"]},"name":{"type":["string","null"]},"notifyMode":{"type":["string","null"]}},"required":["name","folder","notifyMode"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_UpdateRequest.json"],"format":"uri","readOnly":true,"type":"string"},"folder":{"type":["string","null"]},"groupIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"name":{"type":["string","null"]},"notifyMode":{"type":["string","null"]}},"required":["name","folder","notifyMode","groupIds"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"dedupeAnomaly":{"type":"boolean"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"notifyMode":{"type":"string"},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","notifyMode","dedupeAnomaly","unreadCount","createdAt","updatedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/feeds_Feed.json"],"format":"uri","readOnly":true,"type":"string"},"consecutiveFailures":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"dedupeAnomaly":{"type":"boolean"},"etag":{"type":"string"},"failing":{"type":"boolean"},"folder":{"type":"string"},"groups":{"items":{"additionalProperties":false,"properties":{"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]},"hidden":{"type":"boolean"},"icon":{"type":"string"},"id":{"format":"int64","type":"integer"},"lastError":{"type":"string"},"lastFetchedAt":{"format":"date-time","type":["string","null"]},"lastModified":{"type":"string"},"name":{"type":"string"},"nextFetchAt":{"format":"date-time","type":["string","null"]},"notifyMode":{"type":"string"},"published":{"type":"boolean"},"siteLink":{"type":"string"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"},"url":{"type":"string"}},"required":["id","url","published","groups","hidden","title","name","siteLink","icon","folder","etag","lastModified","lastFetchedAt","nextFetchAt","lastError","consecutiveFailures","failing","notifyMode","dedupeAnomaly","unreadCount","createdAt","updatedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7919,8 +7924,18 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
         status: '404',
         description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -7941,8 +7956,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/feeds/{id}',
     inSwagger: true,
     tags: ['feeds'],
-    summary: 'Unsubscribe from a feed',
-    description: 'Deletes one of the caller\'s subscriptions and the entries stored for it. Another account\'s id, or one that names nothing, is a 404, for an admin too, and deletes nothing. Publishes feed_changed with the subscription\'s id to the caller\'s sessions.',
+    summary: 'Unsubscribe from a feed, or remove a published feed',
+    description: 'Deletes one of the caller\'s subscriptions and the entries stored for it. On a published feed it removes the feed for every account; any admin may, whoever published it, and anyone else gets 403 (hiding it is PUT /feeds/{id}/hidden). Another account\'s subscription id, a published feed the caller does not see, or one that names nothing, is a 404 and deletes nothing. Publishes feed_changed with the feed\'s id to the caller\'s sessions, or to everyone who saw a published feed.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -7950,6 +7965,50 @@ const List<ApiEndpoint> apiEndpoints = [
         required: true,
         type: 'integer',
         description: 'Subscription id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FeedsService.deleteFeed'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/feeds/{id}/hidden',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Hide a published feed',
+    description: 'Hides a published feed the caller sees from the caller\'s account only: its entries and unread count leave the caller\'s lists, and it stays in GET /feeds with hidden true. Its publisher and admins may hide it too. Hiding it again is not an error. Any id that is not a published feed the caller sees, a personal subscription included, is a 404. Publishes feed_changed to the caller\'s sessions.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Feed id',
       ),
     ],
     responses: [
@@ -7973,7 +8032,44 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['FeedsService.deleteFeed'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/feeds/{id}/hidden',
+    inSwagger: true,
+    tags: ['feeds'],
+    summary: 'Show a hidden published feed again',
+    description: 'Shows a published feed that the caller hid. Showing one that is not hidden is not an error. Any id that is not a published feed the caller sees, a personal subscription included, is a 404. Publishes feed_changed to the caller\'s sessions.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Feed id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -7981,7 +8077,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['feeds'],
     summary: 'Sync one feed subscription',
-    description: 'Polls one of the caller\'s subscriptions immediately. Another account\'s id, or one that names nothing, is a 404, for an admin too. Publishes feed_synced with IDs and counts.',
+    description: 'Polls one of the caller\'s subscriptions immediately, or a published feed when the caller is an admin (403 otherwise). Another account\'s subscription id, or one that names nothing, is a 404, for an admin too. Publishes feed_synced with IDs and counts.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -8000,6 +8096,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '401',
         description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(

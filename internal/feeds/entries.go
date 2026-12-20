@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -531,7 +532,13 @@ func MarkAllRead(params MarkAllReadParams) (MarkAllReadOutcome, error) {
 				if err != nil {
 					return scrubStore(err)
 				}
-				if len(counts) == 0 {
+				// Batches only name personal feeds, so unread published
+				// entries do not keep them.
+				personal := make(map[int64]bool, len(feedsInAccount))
+				for _, f := range feedsInAccount {
+					personal[f.ID] = true
+				}
+				if !slices.ContainsFunc(counts, func(c db.CountUnreadByFeedForUserRow) bool { return personal[c.FeedID] }) {
 					n, err := q.DismissFeedNotificationBatches(params.Ctx, db.DismissFeedNotificationBatchesParams{
 						DismissedAt: now,
 						UserID:      params.UserID,
@@ -560,7 +567,7 @@ func MarkAllRead(params MarkAllReadParams) (MarkAllReadOutcome, error) {
 			return nil
 		}
 
-		feeds, err := q.ListFeeds(params.Ctx, params.UserID)
+		feeds, err := q.ListFeedsForUser(params.Ctx, params.UserID)
 		if err != nil {
 			return scrubStore(err)
 		}
@@ -574,10 +581,10 @@ func MarkAllRead(params MarkAllReadParams) (MarkAllReadOutcome, error) {
 		}
 		unreadCounts = make(map[int64]int64)
 		for _, f := range feeds {
-			if cleanedFolder != nil && f.Folder != *cleanedFolder {
+			if f.Hidden || (cleanedFolder != nil && f.Feed.Folder != *cleanedFolder) {
 				continue
 			}
-			unreadCounts[f.ID] = byFeed[f.ID]
+			unreadCounts[f.Feed.ID] = byFeed[f.Feed.ID]
 		}
 		return nil
 	})

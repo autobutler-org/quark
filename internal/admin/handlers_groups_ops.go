@@ -89,15 +89,17 @@ func (r *router) deleteGroup(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 
+	readers, err := GroupFeedReaders(c.Request.Context(), r.deps.Database, groupID)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
 	if err := DeleteGroup(c.Request.Context(), DeleteGroupParams{
 		Database: r.deps.Database,
 		GroupID:  groupID,
 	}); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	if r.deps.EventBus != nil {
-		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccessChanged})
-	}
+	r.publishGroupChanged(eventbus.FeedChanged{Audience: readers}, len(readers) > 0)
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
 
@@ -122,8 +124,8 @@ func (r *router) addGroupMember(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	if r.deps.EventBus != nil && result.Added {
-		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccessChanged})
+	if result.Added {
+		return r.memberChanged(c, groupID, userID)
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
@@ -148,10 +150,31 @@ func (r *router) removeGroupMember(c *gin.Context) *serverutil.Response {
 	}); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	if r.deps.EventBus != nil {
-		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccessChanged})
+	return r.memberChanged(c, groupID, userID)
+}
+
+// memberChanged answers a membership change: access_changed for everyone,
+// and feed_changed for the account when the group has a published feed, so
+// its Feeds reload (#5175).
+func (r *router) memberChanged(c *gin.Context, groupID, userID int64) *serverutil.Response {
+	readers, err := GroupFeedReaders(c.Request.Context(), r.deps.Database, groupID)
+	if err != nil {
+		return serverutil.InternalServerError(err)
 	}
+	r.publishGroupChanged(eventbus.FeedChanged{UserID: userID}, len(readers) > 0)
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+// publishGroupChanged publishes access_changed, then feed with feed_changed
+// when feeds is set.
+func (r *router) publishGroupChanged(feed eventbus.FeedChanged, feeds bool) {
+	if r.deps.EventBus == nil {
+		return
+	}
+	r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccessChanged})
+	if feeds {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventFeedChanged, Data: feed})
+	}
 }
 
 func (r *router) getRestartStatus(_ *gin.Context) *serverutil.Response {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -214,5 +215,73 @@ func TestDeleteUser_AdminRefusals(t *testing.T) {
 	}
 	if _, err := authutil.DeleteUser(ctx, authutil.DeleteUserParams{Database: database, ActorUserID: adminID, Username: "nobody"}); !errors.Is(err, authutil.ErrUserNotFound) {
 		t.Errorf("delete unknown = %v, want ErrUserNotFound", err)
+	}
+}
+
+// TestDeleteUser_HandsPublishedFeedsToActor checks deleting the admin who
+// published a feed to a group keeps the feed, its groups, its entries and
+// every other account's state on it, hands the row to the admin doing the
+// delete, and still removes the deleted admin's personal feeds. When the heir
+// subscribes to the same address the delete is refused and changes nothing.
+func TestDeleteUser_HandsPublishedFeedsToActor(t *testing.T) {
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	ctx := context.Background()
+	setupFounder(t, database, vfstest.NewMemVFS("files"))
+	mkStatusUser(t, q, "bob", authutil.StatusActive)
+	mkStatusUser(t, q, "carol", authutil.StatusActive)
+	for _, name := range []string{"bob", "carol"} {
+		if err := authutil.PromoteToAdmin(ctx, q, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	adminID, bobID, carolID := userID(t, q, "admin"), userID(t, q, "bob"), userID(t, q, "carol")
+	family, err := q.CreateGroup(ctx, "family")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	published, err := q.CreateFeed(ctx, db.CreateFeedParams{UserID: bobID, Url: "https://203.0.113.5/town.xml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := q.AddFeedGroups(ctx, db.AddFeedGroupsParams{FeedID: published.ID, GroupIds: fmt.Sprintf("[%d]", family.ID)}); err != nil || n != 1 {
+		t.Fatalf("AddFeedGroups = %d %v", n, err)
+	}
+	personal, err := q.CreateFeed(ctx, db.CreateFeedParams{UserID: bobID, Url: "https://203.0.113.5/own.xml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entryID, err := q.InsertFeedEntryIfAbsent(ctx, db.InsertFeedEntryIfAbsentParams{FeedID: published.ID, Guid: "g1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.UpsertFeedEntryStarred(ctx, db.UpsertFeedEntryStarredParams{UserID: carolID, EntryID: entryID, Starred: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Carol subscribes to the address herself: deleting bob as carol would
+	// give her two rows for it, so it is refused.
+	if _, err := q.CreateFeed(ctx, db.CreateFeedParams{UserID: carolID, Url: "https://203.0.113.5/town.xml"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := authutil.DeleteUser(ctx, authutil.DeleteUserParams{Database: database, ActorUserID: carolID, Username: "bob"}); !errors.Is(err, authutil.ErrPublishedFeedConflict) {
+		t.Fatalf("DeleteUser by carol = %v, want ErrPublishedFeedConflict", err)
+	}
+	if n := count(t, database, `SELECT COUNT(*) FROM users WHERE id = $1`, bobID); n != 1 {
+		t.Fatal("a refused delete removed bob")
+	}
+
+	if _, err := authutil.DeleteUser(ctx, authutil.DeleteUserParams{Database: database, ActorUserID: adminID, Username: "bob"}); err != nil {
+		t.Fatalf("DeleteUser: %v", err)
+	}
+	if n := count(t, database, `SELECT COUNT(*) FROM feeds AS f JOIN feed_groups AS fg ON fg.feed_id = f.id WHERE f.id = $1 AND f.user_id = $2 AND fg.group_id = $3`, published.ID, adminID, family.ID); n != 1 {
+		t.Errorf("published feed not handed to the admin with its group (%d rows)", n)
+	}
+	if n := count(t, database, `SELECT COUNT(*) FROM feeds WHERE id = $1`, personal.ID); n != 0 {
+		t.Errorf("deleted admin's personal feed survived")
+	}
+	if n := count(t, database, `SELECT COUNT(*) FROM feed_entry_states WHERE user_id = $1 AND entry_id = $2 AND starred`, carolID, entryID); n != 1 {
+		t.Errorf("carol's state on the published entry was lost")
 	}
 }

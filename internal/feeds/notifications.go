@@ -76,7 +76,8 @@ func (e *SyncEngine) recordNotificationBatches(ctx context.Context, outcomes []s
 	}
 	byUser := map[int64]*userBuckets{}
 	for _, o := range outcomes {
-		if o.summary.Failed || o.summary.NotModified || o.summary.FirstSync || o.summary.DedupeAnomaly || o.summary.NewEntries <= 0 {
+		// A published feed notifies nobody (#5175).
+		if o.summary.Published || o.summary.Failed || o.summary.NotModified || o.summary.FirstSync || o.summary.DedupeAnomaly || o.summary.NewEntries <= 0 {
 			continue
 		}
 		if o.notifyMode != NotifyModeAll && o.notifyMode != NotifyModeDigest {
