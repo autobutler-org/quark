@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/utils/shared_library_copy.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The photo viewer's "More options" menu, opened at the pointer from the
@@ -30,6 +31,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [onTogglePrivate] adds "Move to private", or "Remove from private" when
 /// [isPrivate] (#4487): the signed-in account's own marks, read from the
 /// photo's metadata.
+///
+/// [onToggleSharedLibrary] adds "Add to shared library", or "Remove from
+/// shared library" when [inSharedLibrary] (#4181).
 ///
 /// [onSlideshow] adds Slideshow, including for a photo only this phone has.
 /// [onSaveToPhone] adds "Save to phone" for a photo on the Quark (#4167),
@@ -71,6 +75,8 @@ class ImageViewerMoreMenu {
     this.isPrivate = false,
     this.onToggleArchived,
     this.onTogglePrivate,
+    this.inSharedLibrary = false,
+    this.onToggleSharedLibrary,
   });
 
   /// Whether to offer rotate and download, which a wide bar shows as buttons.
@@ -178,6 +184,14 @@ class ImageViewerMoreMenu {
   /// Null leaves the entry out.
   final VoidCallback? onTogglePrivate;
 
+  /// Whether the photo is in the household's shared library, which words
+  /// [onToggleSharedLibrary]'s entry Remove from shared library.
+  final bool inSharedLibrary;
+
+  /// Moves the photo into the shared library, or out when [inSharedLibrary].
+  /// Null leaves the entry out, as while there is no shared library.
+  final VoidCallback? onToggleSharedLibrary;
+
   /// Whether the menu has anything to offer.
   bool get isEmpty =>
       !includeBarActions && relPath == null && onSlideshow == null;
@@ -260,6 +274,12 @@ class ImageViewerMoreMenu {
             'private',
             isPrivate ? 'Remove from private' : 'Move to private',
             onTogglePrivate,
+          ),
+        if (onToggleSharedLibrary != null)
+          entry(
+            'shared_library',
+            SharedLibraryCopy.label(add: !inSharedLibrary),
+            onToggleSharedLibrary,
           ),
         entry('copy', 'Copy', copyUnavailableReason == null ? onCopy : null),
         entry('duplicate', 'Duplicate', onDuplicate),

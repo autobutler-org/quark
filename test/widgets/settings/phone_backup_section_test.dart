@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/phone_free_up_controller.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/models/shared_library.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/phone_backup_background.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
@@ -47,6 +48,7 @@ void main() {
   late int pickerOpened;
   late bool devicesFail;
   late _Background background;
+  late SharedLibrary library;
 
   setUp(() {
     background = _Background();
@@ -54,17 +56,20 @@ void main() {
     access = PhoneBackupAccess.full;
     pickerOpened = 0;
     devicesFail = false;
+    library = const SharedLibrary.off();
   });
 
   /// Runs [body] against both viewports every widget has to survive.
   void testBothViewports(
     String description,
-    Future<void> Function(WidgetTester tester) body,
-  ) {
+    Future<void> Function(WidgetTester tester) body, {
+    void Function()? given,
+  }) {
     for (final size in [narrowViewport, wideViewport]) {
       final label = size == narrowViewport ? 'narrow' : 'wide';
       testWidgets('$description ($label)', (tester) async {
         setViewport(tester, size);
+        given?.call();
         final controller = PhoneBackupController(
           access: ({bool request = false}) async => access,
           chooseAllowedPhotos: () async => pickerOpened++,
@@ -81,6 +86,7 @@ void main() {
           openSessions: (_) async => InMemoryUploadSessionStore(),
           loadSettings: (_) async => settings,
           saveSettings: (_, saved) async => settings = saved,
+          getSharedLibrary: () async => library,
           account: () => (key: 'quark-ada', home: '/users/ada'),
           isAdmin: () => true,
           isSupported: () => true,
@@ -128,6 +134,40 @@ void main() {
     expect(wifiOnly, findsNothing);
     expect(chargingOnly, findsNothing);
   });
+
+  final toShared = find.byKey(
+    const ValueKey('settings_phone_backup_shared_library'),
+  );
+
+  testBothViewports(
+    'offers the shared library while there is one, off at first (#4181)',
+    given: () {
+      settings = const PhoneBackupSettings(enabled: true, serial: '');
+      library = const SharedLibrary(path: 'groups/everyone/Shared library');
+    },
+    (tester) async {
+      expect(isOn(tester, toShared), isFalse);
+
+      await tester.ensureVisible(toShared);
+      await tester.tap(
+        find.descendant(of: toShared, matching: find.byType(Switch)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(settings.toSharedLibrary, isTrue);
+      expect(isOn(tester, toShared), isTrue);
+    },
+  );
+
+  testBothViewports(
+    'offers no shared library while there is none (#4181)',
+    given: () =>
+        settings = const PhoneBackupSettings(enabled: true, serial: ''),
+    (tester) async {
+      expect(wifiOnly, findsOneWidget);
+      expect(toShared, findsNothing);
+    },
+  );
 
   testBothViewports('turning it on shows the device, the name and Wi-Fi only', (
     tester,

@@ -768,6 +768,7 @@ class QuarkIcons {
   static const IconData logout = Icons.logout;
   static const IconData person_outline = Icons.person_outline;
   static const IconData group_outlined = Icons.group_outlined;
+  static const IconData group_off_outlined = Icons.group_off_outlined;
 
   /// The Quark's network: remote access, connected devices, its name.
   /// Outlined.

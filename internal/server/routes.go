@@ -31,6 +31,7 @@ import (
 	"github.com/autobutler-org/quark/internal/server/frame"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/settings"
+	"github.com/autobutler-org/quark/internal/sharedlibrary"
 	"github.com/autobutler-org/quark/internal/storage"
 	"github.com/autobutler-org/quark/internal/thumbnails"
 	"github.com/autobutler-org/quark/internal/trash"
@@ -75,6 +76,14 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		Remote:                deps.Remote,
 		Settings:              deps.Settings,
 		MultiInstance:         deps.MultiInstance,
+	}
+	sharedLibraryDeps := sharedlibrary.Deps{
+		Database:     deps.Database,
+		EventBus:     deps.EventBus,
+		PhotoUnlocks: deps.PhotoUnlocks,
+		Settings:     deps.Settings,
+		Storage:      deps.StorageService,
+		VFSRegistry:  deps.VFSRegistry,
 	}
 
 	group := engine.Group("/api/v0")
@@ -145,6 +154,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			SyncEngine: deps.FeedSync,
 		}),
 		settings.NewRouter(settingsDeps),
+		sharedlibrary.NewSettingsRouter(sharedLibraryDeps),
 		storage.NewRouter(storageDeps),
 		users.NewRouter(users.Deps{
 			Database: deps.Database,
@@ -274,6 +284,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
 		}),
+		sharedlibrary.NewRouter(sharedLibraryDeps),
 		photos.NewTagsRouter(photos.TagsDeps{
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,
@@ -388,6 +399,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			PhotoIndex: deps.PhotoIndex,
 		}),
 		settings.NewAdminRouter(settingsDeps),
+		sharedlibrary.NewAdminRouter(sharedLibraryDeps),
 		system.NewSSHRouter(system.SSHDeps{
 			SSHSystem: deps.SSHSystem,
 		}),

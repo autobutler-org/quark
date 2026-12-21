@@ -723,6 +723,31 @@ void main() {
       expect(events, ['smart:recently_added', 'smart:recently_deleted']);
     });
 
+    testBothViewports('the shared library sits right under All photos', (
+      tester,
+      size,
+    ) async {
+      final events = <String>[];
+      await pumpAt(
+        tester,
+        bounded(
+          sidebar(withAllPhotos: true, withSmartAlbums: true, events: events),
+        ),
+        size: size,
+      );
+
+      const shared = ValueKey('album_sidebar_shared_library');
+      final all = tester.getTopLeft(find.byKey(_allPhotos)).dy;
+      final library = tester.getTopLeft(find.byKey(shared)).dy;
+      expect(all, lessThan(library));
+      expect(library, lessThan(tester.getTopLeft(find.text('Favorites')).dy));
+      expect(find.byKey(recentlyAdded), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(shared));
+      expect(events, ['smart:shared_library']);
+    });
+
     testBothViewports('shrink-wrap under unbounded height', (
       tester,
       size,

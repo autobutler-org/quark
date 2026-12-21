@@ -4216,6 +4216,10 @@ final List<GalleryEntry> registry = [
           onCopy: () => log('PhotoSelectionBar.onCopy'),
           onCollage: () => log('PhotoSelectionBar.onCollage'),
           onAnimation: () => log('PhotoSelectionBar.onAnimation'),
+          onAddToSharedLibrary: () =>
+              log('PhotoSelectionBar.onAddToSharedLibrary'),
+          onRemoveFromSharedLibrary: () =>
+              log('PhotoSelectionBar.onRemoveFromSharedLibrary'),
           onArchive: () => log('PhotoSelectionBar.onArchive'),
           onPrivate: () => log('PhotoSelectionBar.onPrivate'),
           onApplyPreset: () => log('PhotoSelectionBar.onApplyPreset'),
@@ -5257,6 +5261,17 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'SharedLibraryBadge',
+    group: 'Photos',
+    build: (context, log) => Container(
+      width: 300,
+      color: const Color(0xFF7C8AA0),
+      alignment: Alignment.topLeft,
+      padding: const EdgeInsets.all(4),
+      child: const SharedLibraryBadge(),
+    ),
+  ),
+  GalleryEntry(
     name: 'StackBadge',
     group: 'Photos',
     build: (context, log) => Container(
@@ -5351,6 +5366,17 @@ final List<GalleryEntry> registry = [
               name: 'PANO_0031.jpg',
               isFavorite: true,
               projection: PanoramaKind.panorama,
+            ),
+            false,
+            false,
+          ),
+          (
+            'shared library, favorite',
+            PhotoItem(
+              id: 'p10',
+              name: 'lake.jpg',
+              isFavorite: true,
+              inSharedLibrary: true,
             ),
             false,
             false,

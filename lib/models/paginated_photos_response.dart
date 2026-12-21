@@ -90,6 +90,10 @@ class PhotoItem {
   /// kind this app does not know.
   final PanoramaKind? projection;
 
+  /// Whether the photo is in the household's shared library (#4181), whoever
+  /// added it.
+  final bool inSharedLibrary;
+
   const PhotoItem({
     required this.relPath,
     required this.fileName,
@@ -105,6 +109,7 @@ class PhotoItem {
     this.stackId,
     this.stackKind,
     this.projection,
+    this.inSharedLibrary = false,
   });
 
   factory PhotoItem.fromJson(Map<String, dynamic> json) {
@@ -130,6 +135,7 @@ class PhotoItem {
         'sphere' => PanoramaKind.sphere,
         _ => null,
       },
+      inSharedLibrary: json['inSharedLibrary'] as bool? ?? false,
     );
   }
 
@@ -150,5 +156,6 @@ class PhotoItem {
     if (stackId != null) 'stackId': stackId,
     if (stackKind != null) 'stackKind': stackKind,
     if (projection case final projection?) 'projection': projection.name,
+    if (inSharedLibrary) 'inSharedLibrary': true,
   };
 }

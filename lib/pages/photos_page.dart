@@ -54,6 +54,7 @@ import 'package:quark/widgets/photos/album_actions_menu.dart';
 import 'package:quark/widgets/photos/export/export_photos_dialog.dart';
 import 'package:quark/widgets/photos/show_photo_location_dialog.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/utils/shared_library_copy.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/photos/library_photo_menu.dart';
 import 'package:quark/widgets/photos/album_item_menu.dart';
@@ -643,6 +644,8 @@ class PhotosPageState extends State<PhotosPage>
             // Only a user album offers "remove from this album" in the viewer;
             // the Quark fills system albums itself (#992).
             sourceAlbum: _demo || (album?.isSystemAlbum ?? true) ? null : album,
+            sharedLibrary: _controller.sharedLibrary,
+            moveToShared: _controller.moveToShared,
           ),
         ),
       );
@@ -673,6 +676,8 @@ class PhotosPageState extends State<PhotosPage>
             relPath: relPath,
             serial: serial,
             onLoadImage: _lookBack.loadPhotoAt,
+            sharedLibrary: _controller.sharedLibrary,
+            moveToShared: _controller.moveToShared,
           ),
         ),
       );
@@ -1132,6 +1137,41 @@ class PhotosPageState extends State<PhotosPage>
     );
   }
 
+  /// Moves the selection into the shared library when [add], or back out
+  /// (#4181), and says how many went and why any did not.
+  Future<void> _moveSelectionToShared({required bool add}) async {
+    final outcome = await _controller.moveSelectedToShared(add: add);
+    if (!mounted || outcome.total == 0) return;
+    showMessage(
+      context,
+      outcome.failed == 0
+          ? SharedLibraryCopy.done(add: add, count: outcome.done)
+          : Errors.selection(
+              outcome.error,
+              (photos) => SharedLibraryCopy.action(photos, add: add),
+              failed: outcome.failed,
+              total: outcome.total,
+            ),
+    );
+  }
+
+  /// The same for the one photo at [path], from its menu.
+  Future<void> _movePhotoToShared(
+    ({String serial, String relPath}) path, {
+    required bool add,
+  }) async {
+    try {
+      await _controller.moveToShared(path, add: add);
+      if (mounted) showMessage(context, SharedLibraryCopy.done(add: add));
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(
+        context,
+        Errors.message(e, SharedLibraryCopy.action('the photo', add: add)),
+      );
+    }
+  }
+
   Future<void> _removeSelectionFromAlbum() async {
     final count = _controller.selectedIds.length;
     final one = count == 1;
@@ -1346,6 +1386,7 @@ class PhotosPageState extends State<PhotosPage>
     final asJpeg = downloadsAsJpeg(photo.name);
     final locationDownload = flippedLocationDownload(photo.name);
     final stack = _controller.stackOf(photo.id);
+    final inShared = _controller.isInSharedLibrary(photo.id);
     LibraryPhotoMenu(
       // A stack's tile acts on the photo it shows, and says so; its own
       // entries reach the rest (#4184).
@@ -1376,6 +1417,10 @@ class PhotosPageState extends State<PhotosPage>
       onCopy: photo.isVideo ? null : () => _copyToClipboard(photo.id),
       copyUnavailableReason: imageClipboardUnavailableReason,
       onDuplicate: photo.isVideo ? null : () => _duplicatePhoto(photo.id),
+      inSharedLibrary: inShared,
+      onToggleSharedLibrary: _controller.sharedLibrary.enabled
+          ? () => _movePhotoToShared(path, add: !inShared)
+          : null,
       onDelete: () => _deletePhoto(photo),
       otherFormatDownload: offersJpegDownload(photo.name)
           ? (
@@ -1996,6 +2041,14 @@ class PhotosPageState extends State<PhotosPage>
                         'Photos you upload or back up from '
                         'your phone show here.',
                   )
+                : smart == SmartAlbum.sharedLibrary && !c.quarkUnreachable
+                ? const EmptyStateWidget(
+                    icon: QuarkIcons.group_outlined,
+                    headline: 'No photos in the shared library yet',
+                    subtext:
+                        'Select photos and choose Add to shared library. '
+                        'Everyone in it can see them.',
+                  )
                 : PhotosEmptyState(
                     unreachable: c.quarkUnreachable,
                     showingFavorites: showingFavorites,
@@ -2178,6 +2231,12 @@ class PhotosPageState extends State<PhotosPage>
                       onPrivate: _demo
                           ? null
                           : () => _markSelection(PhotoMark.private),
+                      onAddToSharedLibrary: c.canAddSelectedToShared
+                          ? () => _moveSelectionToShared(add: true)
+                          : null,
+                      onRemoveFromSharedLibrary: c.canRemoveSelectedFromShared
+                          ? () => _moveSelectionToShared(add: false)
+                          : null,
                       onSlideshow: _playSlideshow,
                       onRemoveFromAlbum: showingFavorites
                           ? () => _favoriteSelection(favorite: false)

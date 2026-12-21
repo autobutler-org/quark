@@ -34,6 +34,7 @@ class PhotoItem {
     this.stackKind,
     this.stackExpanded = false,
     this.projection,
+    this.inSharedLibrary = false,
   }) : isPlaceholder = false;
 
   /// Creates a slot for a photo the caller knows is there but has not loaded
@@ -51,6 +52,7 @@ class PhotoItem {
       stackKind = null,
       stackExpanded = false,
       projection = null,
+      inSharedLibrary = false,
       isPlaceholder = true;
 
   /// The photo's stable identifier, unique across every source, and what
@@ -97,6 +99,10 @@ class PhotoItem {
   /// compact `PanoramaBadge` (#4505). Null for a flat photo.
   final PanoramaKind? projection;
 
+  /// Whether the photo is in the household's shared library, which earns it
+  /// a `SharedLibraryBadge` (#4181).
+  final bool inSharedLibrary;
+
   /// Whether this item stands for a stack, open or folded.
   bool get isStack => stackCount > 1 && stackKind != null;
 
@@ -115,7 +121,8 @@ class PhotoItem {
           other.stackKind == stackKind &&
           other.stackExpanded == stackExpanded &&
           other.isPlaceholder == isPlaceholder &&
-          other.projection == projection;
+          other.projection == projection &&
+          other.inSharedLibrary == inSharedLibrary;
 
   @override
   int get hashCode => Object.hash(
@@ -131,5 +138,6 @@ class PhotoItem {
     stackExpanded,
     isPlaceholder,
     projection,
+    inSharedLibrary,
   );
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/paginated_photos_response.dart';
 import 'package:quark/models/photo_filter.dart';
 import 'package:quark/services/files_service.dart';
 
@@ -42,6 +43,32 @@ void main() {
     expect(months.path, '/api/v0/photos/timeline');
     expect(months.queryParametersAll['tag'], ['3', '1']);
     expect(months.queryParameters['favorite'], 'true');
+  });
+
+  test('lists and counts the shared library alone (#4181)', () async {
+    answer(200, {
+      'photos': [
+        {'relPath': 'a.jpg', 'serial': '', 'inSharedLibrary': true},
+        {'relPath': 'b.jpg', 'serial': ''},
+      ],
+      'total': 2,
+    });
+    const filter = PhotoFilter(shared: true);
+
+    final page = await FilesService.getPhotos(filter: filter);
+
+    expect(requests.single.url.queryParameters['under'], 'shared');
+    expect(page.photos.map((p) => p.inSharedLibrary), [true, false]);
+    // The cached listing a cold launch shows keeps the mark.
+    expect(
+      page.photos.map((p) => PhotoItem.fromJson(p.toJson()).inSharedLibrary),
+      [true, false],
+    );
+
+    requests.clear();
+    answer(200, {'months': <Object>[], 'total': 0});
+    await FilesService.getPhotoTimeline(filter: filter);
+    expect(requests.single.url.queryParameters['under'], 'shared');
   });
 
   test('an empty filter adds nothing to the listing', () async {

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/models/shared_library.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/phone_backup_background.dart';
@@ -76,6 +77,11 @@ void main() {
       openSessions: (_) async => sessions,
       loadSettings: (_) async => settings,
       saveSettings: (_, saved) async => settings = saved,
+      getSharedLibrary: () async {
+        quark.sharedLibraryAsked++;
+        if (quark.sharedLibraryError case final error?) throw error;
+        return quark.sharedLibrary;
+      },
       account: account ?? () => (key: 'quark-ada', home: '/users/ada'),
       isAdmin: () => isAdmin,
       isSupported: () => true,
@@ -1946,6 +1952,194 @@ void main() {
     );
   });
 
+  group('backing up to the shared library (#4181)', () {
+    const home = 'users/ada/Phone backup/Pixel 8/2024/03';
+    const shared = 'groups/everyone/Shared library/Phone backup/Pixel 8';
+
+    setUp(() {
+      quark.sharedLibrary = const SharedLibrary(
+        path: 'groups/everyone/Shared library',
+      );
+      phone.add('a', name: 'IMG_0001.HEIC', created: DateTime(2024, 3, 9));
+    });
+
+    test('is off by default, and then no photo goes there', () async {
+      expect(const PhoneBackupSettings().toSharedLibrary, isFalse);
+      expect(PhoneBackupSettings.fromJson(const {}).toSharedLibrary, isFalse);
+
+      await build().run();
+
+      expect(quark.landed.keys, ['$home/IMG_0001.HEIC']);
+    });
+
+    test('on, new photos go there, on built-in storage', () async {
+      // The drive chosen for the personal backup isn't even plugged in.
+      settings = settings.copyWith(serial: 'USB1', toSharedLibrary: true);
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.landed.keys, ['$shared/2024/03/IMG_0001.HEIC']);
+      expect(quark.created.single.serial, isNull);
+      expect(quark.dated.keys, ['$shared/2024/03/IMG_0001.HEIC']);
+      expect(quark.datedSerials, [null]);
+      expect(ledger.entry('a', PhoneBackupFile.mainPart)!.serial, '');
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+    });
+
+    test('photos already backed up stay where they are', () async {
+      final controller = build();
+      await controller.run();
+      await controller.setToSharedLibrary(true);
+      phone.add('b', name: 'IMG_0002.HEIC', created: DateTime(2024, 3, 10));
+
+      await controller.run();
+
+      expect(quark.landed.keys, [
+        '$home/IMG_0001.HEIC',
+        '$shared/2024/03/IMG_0002.HEIC',
+      ]);
+    });
+
+    test('goes home once the library is turned off', () async {
+      settings = settings.copyWith(toSharedLibrary: true);
+      quark.sharedLibrary = const SharedLibrary.off();
+
+      await build().run();
+
+      expect(quark.landed.keys, ['$home/IMG_0001.HEIC']);
+    });
+
+    test('an unanswered question about the library sends nothing', () async {
+      settings = settings.copyWith(toSharedLibrary: true);
+      quark.sharedLibraryError = http.ClientException('no route');
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.created, isEmpty);
+      expect(controller.status.phase, PhoneBackupPhase.interrupted);
+
+      quark.sharedLibraryError = null;
+      await controller.run();
+      expect(quark.landed.keys, ['$shared/2024/03/IMG_0001.HEIC']);
+    });
+
+    test('with the choice off, a run never asks about the library', () async {
+      quark.sharedLibraryError = http.ClientException('no route');
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.sharedLibraryAsked, 0);
+      expect(quark.landed.keys, ['$home/IMG_0001.HEIC']);
+    });
+
+    for (final toShared in [false, true]) {
+      test('an upload cut off before the choice turned '
+          '${toShared ? 'on' : 'off'} is not finished there', () async {
+        settings = settings.copyWith(toSharedLibrary: !toShared);
+        quark.dropChunksFrom = 4;
+        final controller = build();
+        await controller.run();
+        expect(quark.landed, isEmpty);
+
+        quark.dropChunksFrom = null;
+        await controller.setToSharedLibrary(toShared);
+        await pumpEventQueue();
+
+        expect(quark.created, hasLength(2));
+        expect(quark.landed.keys, [
+          if (toShared)
+            '$shared/2024/03/IMG_0001.HEIC'
+          else
+            '$home/IMG_0001.HEIC',
+        ]);
+      });
+    }
+
+    test('turning it off stops the run before its next chunk', () async {
+      settings = settings.copyWith(toSharedLibrary: true);
+      final controller = build();
+      Future<void>? turnedOff;
+      quark.onChunk = (_) => turnedOff ??= controller.setToSharedLibrary(false);
+
+      await controller.run();
+      await turnedOff;
+      await pumpEventQueue();
+
+      expect(quark.landed.keys, ['$home/IMG_0001.HEIC']);
+    });
+
+    test('turning it off gives up what the phone is still sending', () async {
+      phone.remove('a');
+      phone.add(
+        'v',
+        name: 'VID_0001.MOV',
+        size: _bigFile,
+        created: DateTime(2024, 3, 9),
+      );
+      settings = settings.copyWith(toSharedLibrary: true);
+      final background = _Background();
+      final controller = build(background: background);
+      await controller.run();
+      final sent = background.handedOff.single;
+
+      await controller.setToSharedLibrary(false);
+      await pumpEventQueue();
+      expect(quark.deleted, ['session-1']);
+
+      // The uploader's next chunk finds the session gone.
+      background.finish(sent.id, 404, '');
+      await controller.run();
+
+      expect(background.handedOff, hasLength(2));
+      expect(quark.created.last.rootDir, home);
+    });
+
+    test('a file sent there is dated by a later run to a drive', () async {
+      quark.dateError = Exception('temporarily down');
+      settings = settings.copyWith(toSharedLibrary: true);
+      final controller = build();
+      await controller.run();
+      quark.dateError = null;
+      quark.devices = [_device(serial: 'USB1', name: 'Drive 1')];
+      settings = settings.copyWith(serial: 'USB1', toSharedLibrary: false);
+
+      await controller.run();
+
+      expect(quark.dated.keys, ['$shared/2024/03/IMG_0001.HEIC']);
+      expect(quark.datedSerials, [null]);
+    });
+
+    test('is offered only while there is a library', () async {
+      final controller = build();
+      expect(controller.offersSharedLibrary, isFalse);
+      await controller.load();
+      await pumpEventQueue();
+      expect(controller.offersSharedLibrary, isTrue);
+
+      quark.sharedLibraryError = http.ClientException('no route');
+      await controller.refreshSharedLibrary();
+      expect(controller.offersSharedLibrary, isTrue);
+
+      quark
+        ..sharedLibraryError = null
+        ..sharedLibrary = const SharedLibrary.off();
+      await controller.refreshSharedLibrary();
+      expect(controller.offersSharedLibrary, isFalse);
+    });
+
+    test('the choice is kept', () {
+      expect(
+        PhoneBackupSettings.fromJson(
+          const PhoneBackupSettings(toSharedLibrary: true).toJson(),
+        ).toSharedLibrary,
+        isTrue,
+      );
+    });
+  });
+
   test('a phone name keeps nothing a folder name cannot hold', () {
     expect(
       PhoneBackupController.cleanPhoneName(' Ada/s  phone. '),
@@ -2422,6 +2616,14 @@ class _Quark implements ResumableUploadClient {
   /// Every session opened, in order.
   final List<_Session> created = [];
 
+  /// The household's shared library as this account sees it (#4181).
+  SharedLibrary sharedLibrary = const SharedLibrary.off();
+  Object? sharedLibraryError;
+  int sharedLibraryAsked = 0;
+
+  /// The ids of the sessions the phone gave up.
+  final List<String> deleted = [];
+
   /// Every file in place: path to the hash it was verified against.
   final Map<String, String> landed = {};
 
@@ -2645,6 +2847,7 @@ class _Quark implements ResumableUploadClient {
   @override
   Future<void> deleteSession(String sessionId) async {
     _sessions.remove(sessionId);
+    deleted.add(sessionId);
   }
 
   @override

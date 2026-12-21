@@ -104,6 +104,9 @@ type Settings struct {
 	// AutoUpdateState holds the persisted outcome and backoff state of
 	// automatic update runs (#3113).
 	AutoUpdateState *AutoUpdateState `json:"automaticUpdatesState,omitempty"`
+	// SharedLibraryGroup is the id of the group whose folder holds the
+	// household's shared photo library (#4181). Zero means it is off.
+	SharedLibraryGroup int64 `json:"photos.sharedLibrary,omitempty"`
 }
 
 // DefaultAutoUpdateQuietHour is the default local hour (3:00 AM) when
@@ -331,6 +334,12 @@ func (s *Store) GetSharedScreens() bool {
 // SetSharedScreens turns shared screens on or off and persists it.
 func (s *Store) SetSharedScreens(enabled bool) error {
 	return s.set("sharedScreens", enabled)
+}
+
+// SetSharedLibraryGroup makes groupID's folder the household's shared photo
+// library (#4181). Zero turns the library off.
+func (s *Store) SetSharedLibraryGroup(groupID int64) error {
+	return s.set("photos.sharedLibrary", groupID)
 }
 
 // GetThemeColor returns the Quark's theme color, or the empty string when an admin has

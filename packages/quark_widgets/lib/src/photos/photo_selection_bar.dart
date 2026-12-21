@@ -47,6 +47,8 @@ import '../theme/quark_tokens.dart';
 /// `photo_selection_adjust_date`,
 /// `photo_selection_share`, `photo_selection_copy`,
 /// `photo_selection_collage`, `photo_selection_animation`,
+/// `photo_selection_shared_library_add`,
+/// `photo_selection_shared_library_remove`,
 /// `photo_selection_archive`, `photo_selection_private`,
 /// `photo_selection_apply_preset`, `photo_selection_paste_edits`,
 /// `photo_selection_remove_from_album`, `photo_selection_delete`, and `photo_selection_more` on the More menu.
@@ -78,6 +80,8 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onCopy,
     this.onCollage,
     this.onAnimation,
+    this.onAddToSharedLibrary,
+    this.onRemoveFromSharedLibrary,
     this.onArchive,
     this.archived = false,
     this.onPrivate,
@@ -156,6 +160,14 @@ class PhotoSelectionBar extends StatelessWidget {
   /// Opens the animated GIF editor on the selection. Null leaves the action
   /// out.
   final VoidCallback? onAnimation;
+
+  /// Moves the selection into the household's shared library (#4181). Null
+  /// leaves the action out.
+  final VoidCallback? onAddToSharedLibrary;
+
+  /// Moves the selection out of the shared library, to the person's own
+  /// photos. Null leaves the action out. A mixed selection takes both.
+  final VoidCallback? onRemoveFromSharedLibrary;
 
   /// Archives the selection, or unarchives it when [archived]. Null leaves
   /// the action out.
@@ -291,6 +303,20 @@ class PhotoSelectionBar extends StatelessWidget {
               icon: QuarkIcons.gif,
               label: 'Make an animated GIF',
               onPressed: onAnimation,
+            ),
+          if (onAddToSharedLibrary case final onAdd?)
+            (
+              key: 'photo_selection_shared_library_add',
+              icon: QuarkIcons.group_outlined,
+              label: 'Add to shared library',
+              onPressed: onAdd,
+            ),
+          if (onRemoveFromSharedLibrary case final onRemove?)
+            (
+              key: 'photo_selection_shared_library_remove',
+              icon: QuarkIcons.group_off_outlined,
+              label: 'Remove from shared library',
+              onPressed: onRemove,
             ),
           if (onArchive case final onArchive?)
             (

@@ -328,6 +328,21 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			},
 		},
 		{
+			name: "shared library move gate",
+			app:  authutil.AppPhotos,
+			makeRequest: func(tok string) *httptest.ResponseRecorder {
+				return h.doJSON(http.MethodPost, "/api/v0/photos/shared-library", tok,
+					map[string]any{"action": "add", "photos": []map[string]any{{"relPath": "shared/photo.jpg"}}})
+			},
+			// Off until an admin turns it on.
+			expectNon403: func(t *testing.T, w *httptest.ResponseRecorder) {
+				t.Helper()
+				if w.Code != http.StatusNotFound {
+					t.Fatalf("status = %d, want 404", w.Code)
+				}
+			},
+		},
+		{
 			name: "calendar events",
 			app:  authutil.AppCalendar,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
@@ -412,6 +427,11 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 	}
 	if w := h.doJSON(http.MethodGet, "/api/v0/files", bareAdmin.token, nil); w.Code != http.StatusOK {
 		t.Errorf("admin reset to a default of files: GET /files = %d, want 200; body = %s", w.Code, w.Body.String())
+	}
+
+	// Phone backup asks where the shared library is with any app or none (#4181).
+	if w := h.doJSON(http.MethodGet, "/api/v0/settings/shared-library", bareAdmin.token, nil); w.Code != http.StatusOK {
+		t.Errorf("GET /settings/shared-library = %d, want 200; body = %s", w.Code, w.Body.String())
 	}
 
 	// Docs, Sheets, and Slides do not authorize arbitrary folder listings,

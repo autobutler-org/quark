@@ -331,6 +331,9 @@ type PhotoSummary struct {
 	// file has been read and found to be one, for the grid to mark (#4505).
 	// Empty, and left out, for a flat photo and one not read yet.
 	Projection string `json:"projection,omitempty" enum:"panorama,sphere"`
+	// InSharedLibrary marks a photo in the household's shared library
+	// (#4181), for a caller who is in it.
+	InSharedLibrary bool `json:"inSharedLibrary,omitempty"`
 }
 
 // ListPhotosParams describes one page of the photo library.
@@ -386,6 +389,10 @@ type ListPhotosParams struct {
 	// lists every folder; the backfill and the library export pass nil, so
 	// duplicates and exports still cover the whole drive.
 	Folders *FolderFilter
+	// SharedLibrary is the shared library the caller is in (#4181), which
+	// sets InSharedLibrary on its photos. SharedOnly lists only those.
+	SharedLibrary SharedLibrary
+	SharedOnly    bool
 	// AddedSince keeps only the photos added at or after it, by the same
 	// date the SortAdded order uses, for the Recently added view (#4180).
 	// Zero keeps every photo.
@@ -750,7 +757,9 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 			slides = append(slides, DuplicatePhoto{DeviceSerial: serial, RelPath: fi.Path})
 		}
 		listed := strings.HasPrefix(fi.MimeType, "image/") || (isVideo && params.IncludeVideos)
+		inShared := params.SharedLibrary.Contains(serial, fi.Path)
 		if !listed ||
+			(params.SharedOnly && !inShared) ||
 			!params.Folders.Keeps(serial, fi.Path) ||
 			!params.Access.Check(serial, fi.Path, accessutil.Read).Readable ||
 			!params.Visibility.InCollection(params.Collection, serial, fi.Path) ||
@@ -765,6 +774,8 @@ func libraryItems(params ListPhotosParams, withCompanions bool) ([]PhotoSummary,
 			MTime:    fi.ModTime.Unix(),
 			Serial:   serial,
 			IsVideo:  isVideo,
+
+			InSharedLibrary: inShared,
 		})
 	})
 	if err != nil {

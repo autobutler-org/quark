@@ -26,6 +26,10 @@ void main() {
       ('users/ann', false),
       ('users/ann/Photos/Phone backup', false),
       ('groups/fam/Phone backup', false),
+      ('groups/fam/Shared library', false),
+      ('groups/fam/Shared library/2026/08', false),
+      ('groups/fam/Shared library/Phone backup', true),
+      ('groups/fam/Shared library/Phone backup/Pixel 8/2026', true),
       ('Phone backup', false),
     ]) {
       test('$path is ${want ? '' : 'not '}one', () {

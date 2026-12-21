@@ -12,7 +12,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 /// The General tab of Settings (#2350): backend hosts, theme, the high
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
-/// (#2521) with the [morningSummary] under it (#4852), the [newEventReminders] a new event starts with (#4850), the [calendarColor] (#4838), the [calendarAlerts] switch (#4845), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), [musicLeveling] (#4765), the [musicEqualizer] (#4766), the auto-refresh interval and demo mode, plus a link to the
+/// (#2521) with the [morningSummary] under it (#4852), the [newEventReminders] a new event starts with (#4850), the [calendarColor] (#4838), the [calendarAlerts] switch (#4845), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), the [sharedLibrary] section (#4181), [musicLeveling] (#4765), the [musicEqualizer] (#4766), the auto-refresh interval and demo mode, plus a link to the
 /// drives, and last a **This device** section with [thisPhone], this
 /// device's own remote access (#4152). Beta switches live on Settings'
 /// Maintenance section (#2542).
@@ -49,6 +49,7 @@ class SettingsGeneralTab extends StatelessWidget {
     this.photoFolders,
     this.photoMap,
     this.lookBack,
+    this.sharedLibrary,
     this.musicLeveling,
     this.musicEqualizer,
     required this.refreshIntervalSeconds,
@@ -162,6 +163,10 @@ class SettingsGeneralTab extends StatelessWidget {
   /// The switch for the look-back in Photos (#3497), shown under
   /// [photoFolders]; null shows nothing, as signed out.
   final Widget? lookBack;
+
+  /// The section turning on the household's shared library (#4181), shown
+  /// under [lookBack]; null shows nothing, as for anyone but an admin.
+  final Widget? sharedLibrary;
 
   /// The section choosing music volume leveling (#4765), shown under
   /// [phoneBackup]; null shows nothing.
@@ -352,6 +357,7 @@ class SettingsGeneralTab extends StatelessWidget {
         if (downloadPrivacy != null) ...[sectionGap, downloadPrivacy!],
         if (photoFolders != null) ...[sectionGap, photoFolders!],
         if (lookBack != null) ...[sectionGap, lookBack!],
+        if (sharedLibrary != null) ...[sectionGap, sharedLibrary!],
         if (phoneBackup != null) ...[sectionGap, phoneBackup!],
         if (musicLeveling != null) ...[sectionGap, musicLeveling!],
         if (musicEqualizer != null) ...[sectionGap, musicEqualizer!],

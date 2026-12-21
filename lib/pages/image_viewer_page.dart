@@ -19,6 +19,7 @@ import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/widgets/photos/show_photo_location_dialog.dart';
 import 'package:quark/models/photo_tag.dart';
 import 'package:quark/models/save_to_phone.dart';
+import 'package:quark/models/shared_library.dart';
 import 'package:quark/router.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/services/album_service.dart';
@@ -69,6 +70,7 @@ import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
 import 'package:quark/widgets/photos/export/photo_export_sheet.dart';
 import 'package:quark/widgets/photos/save_to_phone/save_to_phone_dialog.dart';
 import 'package:quark/utils/quark_widget_items.dart';
+import 'package:quark/utils/shared_library_copy.dart';
 import 'package:quark/utils/thumbnail_version.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
@@ -181,6 +183,16 @@ class ImageViewerPage extends StatefulWidget {
   /// "Remove from [Album]" instead of "Add to Album."
   final PhotoAlbum? sourceAlbum;
 
+  /// The household's shared library (#4181), and what moves a photo into it
+  /// when `add`, or back out. The more menu offers the move only with both,
+  /// and only for a library that is on.
+  final SharedLibrary sharedLibrary;
+  final Future<void> Function(
+    ({String serial, String relPath}) photo, {
+    required bool add,
+  })?
+  moveToShared;
+
   /// Where the item at an index streams from when it is a video, or null for
   /// a photo. A video's page is never loaded through [onLoadImage].
   final ({Uri url, String name})? Function(int index)? videoAt;
@@ -257,6 +269,8 @@ class ImageViewerPage extends StatefulWidget {
     this.relPath,
     this.serial,
     this.sourceAlbum,
+    this.sharedLibrary = const SharedLibrary.off(),
+    this.moveToShared,
     this.videoAt,
     this.playVideo = pushVideoPlayer,
     this.onClose,
@@ -1774,6 +1788,29 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     }
   }
 
+  /// Moves the photo on screen into the shared library when [add], or back
+  /// out (#4181). It has another path after that, so the viewer closes.
+  Future<void> _moveToShared({required bool add}) async {
+    final relPath = _currentRelPath;
+    if (relPath == null) return;
+    try {
+      await widget.moveToShared!((
+        serial: _currentSerial ?? '',
+        relPath: relPath,
+      ), add: add);
+      if (!mounted) return;
+      _listChanged = true;
+      showMessage(context, SharedLibraryCopy.done(add: add));
+      _close();
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(
+        context,
+        Errors.message(e, SharedLibraryCopy.action('the photo', add: add)),
+      );
+    }
+  }
+
   void _close() {
     final onClose = widget.onClose;
     if (onClose != null) {
@@ -1913,6 +1950,10 @@ class _ImageViewerPageState extends State<ImageViewerPage>
         ? _editDate
         : null;
     final video = _currentVideo;
+    final inSharedLibrary = widget.sharedLibrary.contains(
+      _currentSerial ?? '',
+      _currentRelPath ?? '',
+    );
     final moreMenu = ImageViewerMoreMenu(
       includeBarActions: !isDesktop,
       relPath: _currentRelPath,
@@ -1968,6 +2009,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onTogglePrivate: metadata == null
           ? null
           : () => _setMark(PhotoMark.private, marked: !metadata.isPrivate),
+      inSharedLibrary: inSharedLibrary,
+      onToggleSharedLibrary:
+          widget.moveToShared == null || !widget.sharedLibrary.enabled
+          ? null
+          : () => _moveToShared(add: !inSharedLibrary),
     );
     final photoArea = PhotoArea(
       currentPhoto: video != null

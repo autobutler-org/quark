@@ -33,6 +33,7 @@ void main() {
     int stackCount = 0,
     bool stackExpanded = false,
     bool isPick = true,
+    bool? inSharedLibrary,
   }) async {
     setViewport(tester, size);
 
@@ -64,6 +65,10 @@ void main() {
                     copyUnavailableReason: copyUnavailableReason,
                     onDuplicate: video ? null : () => events.add('duplicate'),
                     onDelete: () => events.add('delete'),
+                    inSharedLibrary: inSharedLibrary ?? false,
+                    onToggleSharedLibrary: inSharedLibrary == null
+                        ? null
+                        : () => events.add('shared_library'),
                     otherFormatDownload: heic
                         ? (
                             label: 'Download as JPEG',
@@ -232,6 +237,41 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(action('download_other_format'), findsNothing);
+  });
+
+  for (final (inShared, label, size) in [
+    (false, 'Add to shared library', narrowViewport),
+    (true, 'Remove from shared library', wideViewport),
+  ]) {
+    testWidgets('offers "$label" while there is one (#4181)', (tester) async {
+      final events = <String>[];
+      await pumpTile(
+        tester,
+        size: size,
+        events: events,
+        inSharedLibrary: inShared,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsOneWidget);
+      await tester.tap(action('shared_library'));
+      await tester.pumpAndSettle();
+
+      expect(events, ['shared_library']);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('without a shared library there is no such entry (#4181)', (
+    tester,
+  ) async {
+    await pumpTile(tester, size: narrowViewport, events: <String>[]);
+
+    await tester.tap(find.byKey(const ValueKey('photo_tile_menu_p1')));
+    await tester.pumpAndSettle();
+
+    expect(action('shared_library'), findsNothing);
   });
 
   group('a stack (#4184)', () {
