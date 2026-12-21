@@ -10,8 +10,9 @@ import (
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
 
-// The device has no HEIC decoder (#2382): a ?format=jpeg download of a HEIC
-// or HEIF serves the stored bytes, while any other image is still converted.
+// A ?format=jpeg download of a HEIC or HEIF serves the stored bytes: the client
+// makes a JPEG copy itself, with the photo's EXIF (#4188). Any other image is
+// converted.
 func TestOpenVFSDownload_ServesHEICAsStored(t *testing.T) {
 	ctx := context.Background()
 	fsys := vfstest.NewMemVFS("files")

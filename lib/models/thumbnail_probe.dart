@@ -11,7 +11,7 @@ class ThumbnailProbe {
   final bool served;
 
   /// The Quark has none and cannot make one, and a client may render it and
-  /// PUT it: a video or HEIC the device does not decode.
+  /// PUT it: a video, or a HEIC the Quark could not decode.
   final bool clientRender;
 
   /// The file's modification time as the Quark reported it, naming the

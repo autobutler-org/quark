@@ -135,6 +135,13 @@ pkgs.testers.runNixOSTest {
     assert unit_path, f"PATH missing in quark.service Environment: {unit_env}"
     for tool in ["pg_dump", "pg_restore", "psql", "restic", "exiftool"]:
         machine.succeed(f"PATH='{unit_path}' command -v {tool}")
-    machine.fail("ls /nix/store | grep -E 'ffmpeg|libheif|libde265'")
+    # quark.service can open libheif by the name it looks for (#4202).
+    lib_path = next(
+        (tok[len("LD_LIBRARY_PATH="):] for tok in unit_env.split() if tok.startswith("LD_LIBRARY_PATH=")),
+        "",
+    )
+    assert lib_path, f"LD_LIBRARY_PATH missing in quark.service Environment: {unit_env}"
+    machine.succeed(f"test -e '{lib_path}/libheif.so'")
+    machine.fail("ls /nix/store | grep -E 'ffmpeg|x265'")
   '';
 }

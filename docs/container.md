@@ -12,8 +12,8 @@ It carries a released binary and its runtime dependencies — no Go toolchain an
 a Raspberry Pi.
 
 The image bundles `postgresql-client-19` (`pg_dump`, `pg_restore`, and `psql`, supporting
-PostgreSQL 14–19), `restic`, `dcraw`, and `libimage-exiftool-perl`. It carries no `ffmpeg`, `libheif`,
-or `libde265` (#2378, #2382). A video's thumbnail is a keyframe decoded in pure Go for AV1 and VP8
+PostgreSQL 14–19), `restic`, `dcraw`, `libimage-exiftool-perl`, and `libheif1` with its `libde265`
+decoder plugin, which decodes HEIC photos (#4202). It carries no `ffmpeg` and no HEVC encoder (#2378). A video's thumbnail is a keyframe decoded in pure Go for AV1 and VP8
 (or rendered by the client for other codecs), and probing, trimming, and converting video copy
 streams in pure Go. A RAW photo's preview is decoded from the embedded JPEG in pure Go (#4198),
 falling back to `dcraw` or `exiftool` when needed. Quark requires a PostgreSQL database configured

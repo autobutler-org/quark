@@ -403,6 +403,32 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 
 ---
 
+### JN-PH-089: See a HEIC photo no app has made a thumbnail for
+
+**Preconditions:** Logged in (JN-AUTH-002), with a HEIC photo (`.heic` or `.heif`) that reached the Quark without
+an app uploading it, such as one copied onto a USB drive or extracted from an archive.
+
+**Steps:**
+
+1. Open `/photos` in a browser that cannot decode HEIC (most besides Safari), or on an Android phone.
+2. Find the photo in the grid and tap it.
+
+**Expected result:**
+
+- The tile shows a thumbnail of the photo, the right way up.
+- The viewer shows the photo upright, at screen size.
+
+**Notes:**
+
+- The Quark decodes the HEIC itself with libheif (#4202) and makes the thumbnail and preview from the file. One an
+  app sent is used only when the Quark cannot decode the file. The Docker and NixOS images carry libheif.
+- A Quark installed without libheif (`libheif-dev` on Debian and Ubuntu, `libheif` in Homebrew) uses a built-in
+  decoder, which is slower, needs more memory and stops at 16 megapixels. A larger HEIC then waits for an app that
+  can decode it, as every HEIC did before.
+- An animated HEIC (an image sequence) and one over 64 MiB are not decoded.
+
+---
+
 ### JN-PH-072: See an AVIF photo
 
 **Preconditions:** Logged in (JN-AUTH-002), with an AVIF photo (`.avif`) on the Quark, such as one saved by an
@@ -585,11 +611,10 @@ by date (JN-PH-018).
 - Beside **Download**, a HEIC photo's menu, here and in the image viewer's More options, offers the other format for
   that one photo: **Download as JPEG** under Original, **Download as HEIC** (or HEIF) under Most compatible. Settings
   stays as it is.
-- The phone or browser doing the download converts it, because the Quark has no HEIC decoder yet (#2382, #4202). The
+- The phone or browser doing the download converts it; the Quark sends the file as stored. The
   choice and the entry show on iOS, Android and the web app, and not in the desktop apps, which cannot decode HEIC.
   A browser that cannot decode HEIC either (most besides Safari) saves the original and says that it could not
-  convert it. Downloading a selection or a folder zip gives the files as stored until the Quark can convert
-  them itself (#4202), less their location (JN-PH-042).
+  convert it. Downloading a selection or a folder zip gives the files as stored, less their location (JN-PH-042).
 
 ---
 
@@ -778,8 +803,8 @@ photo frame or a tablet, on the same network as the Quark.
 - A photo arrives as a screen-sized copy, its long edge at most 2048 px, a few hundred KB instead of the several MB
   of the original. A photo the Quark cannot make that copy of is shown from the original instead, and a GIF always is.
 - RAW photos are shown as JPEG, from the preview the camera embedded in the file (#4198). A HEIC is shown whole at
-  screen size from the copy the app that uploaded or opened it made (#4470), and without one as its stored thumbnail;
-  a HEIC no app has made either for yet is skipped. Videos and other files in the album are skipped.
+  screen size from the copy the Quark makes of it (#4202), or when the Quark cannot decode it, from one an app made
+  (#4470); a HEIC with neither is skipped. Videos and other files in the album are skipped.
 - If the Quark cannot be reached, the screen keeps the picture it has, says so at the bottom, and tries again every
   thirty seconds. If the sign-in has ended, the screen goes back to the sign-in form.
 - The menu has **Albums**, **Calendar** (JN-PH-083), **Now playing**, **Show clock**, **Turn off reminders**
@@ -937,8 +962,8 @@ results (JN-PH-023).
 - **Slideshow** in the library, a category, and search results plays the photos that grid shows, in its order. On a phone it is in the Tools menu.
 - **Slideshow** in the photo viewer's menu starts at the photo that is open.
 - On a desktop, the arrow keys step, space pauses and Escape exits.
-- Videos are skipped. Photos show as their screen-sized preview (#4220); RAW shows as JPEG, and HEIC as the
-  screen-sized copy an app made of it (#4470) or else its stored thumbnail, as in the viewer.
+- Videos are skipped. Photos show as their screen-sized preview (#4220); RAW and HEIC
+  show as JPEG, as in the viewer.
 - After the last photo it starts over.
 - The music button is hidden when the Quark has no music. It lists the music library's albums.
 - The screen stays on during the slideshow on a phone.
@@ -1642,7 +1667,7 @@ Quark.
 
 - The Quark draws the preview and the saved photo with the same formula (`docs/architecture/photo-edits.md`), so
   they match. Each preview decodes the whole photo on the Quark, so a large photo can take a second or two to update.
-- A photo the Quark cannot decode (a camera RAW file, or a HEIC on a Quark without a HEIC decoder) says it cannot
+- A photo the Quark cannot decode (a camera RAW file, or a damaged one) says it cannot
   be shown instead of a blank editor.
 - Levels and curves are JN-PH-071, per-color hue, saturation and luminance JN-PH-072, and sharpening, noise
   reduction, clarity, vignette and grain JN-PH-073.
@@ -2201,7 +2226,7 @@ the top, or one taken with a wide lens that bows straight lines out.
 
 - A collage takes 2 to 9 photos and a GIF 2 to 30; outside that the actions do not show. Videos in the selection
   are left out, and a selection holding a photo only this phone has turns both actions off.
-- A photo the Quark can't open, a HEIC today, is left out: its collage tile is the border color, and the message
+- A photo the Quark can't open, such as a damaged file, is left out: its collage tile is the border color, and the message
   after saving names it. When too few are left to make anything, the save says so and nothing is written.
 - A photo the account has rotated is used as the library shows it, turned.
 
@@ -2374,7 +2399,7 @@ location on.
 
 - **Remove location and camera details** also drops the camera's make, model, lens and serial numbers. **Keep all**
   keeps the location. Every choice turns the photo upright, including a turn saved in the viewer.
-- A HEIC or RAW photo, or one over 64 megapixels, can't be exported yet, and the sheet says so.
+- A RAW photo, or one over 64 megapixels, can't be exported yet, and the sheet says so.
 
 ---
 

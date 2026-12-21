@@ -1,6 +1,6 @@
 # NixOS appliance module for Quark: provisions the unprivileged quark service,
 # local Unix-socket PostgreSQL, udisks2, Tailscale, Avahi, SSH, polkit rules,
-# mutable hostname support, and the #2378 patent-free closure guard.
+# mutable hostname support, and the #2378 media codec closure guard.
 self:
 {
   config,
@@ -12,6 +12,8 @@ self:
 let
   cfg = config.services.quark-appliance;
   quarkVersion = lib.getVersion cfg.package;
+  # Quark only decodes HEIC, so the HEVC encoder stays out of the image.
+  libheif = pkgs.libheif.override { x265 = null; };
   initrdRelease = pkgs.writeText "initrd-release" ''
     ID=nixos
     NAME=Quark
@@ -68,7 +70,7 @@ in
     enforcePatentFreeClosure = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Reject patent-encumbered media codecs (#2378) from the NixOS system closure.";
+      description = "Reject ffmpeg and the x265 encoder (#2378) from the NixOS system closure. libheif and its HEVC decoder are allowed, to show HEIC photos (#4202).";
     };
   };
 
@@ -176,7 +178,7 @@ in
 
     # fastfetch prints the Quark logo beside the board details (#5141).
     # fastfetch-unwrapped loads its optional libraries only when present, which
-    # keeps the wrapped package's imagemagick (and libheif) out of the closure.
+    # keeps the wrapped package's imagemagick out of the closure.
     # Every module reads /proc, /sys or disk usage: none spawns a process or touches
     # the network, and none names the household (user, hostname, address, tailnet).
     environment.systemPackages = [ pkgs.fastfetch-unwrapped ];
@@ -330,6 +332,8 @@ in
         QUARK_DATABASE_URL = "postgres:///quark?host=/run/postgresql";
         HTTPS_PORT = toString cfg.httpsPort;
         GIN_MODE = "release";
+        # internal/photos/heic.go opens libheif.so by name to decode HEIC (#4202).
+        LD_LIBRARY_PATH = "${lib.getLib libheif}/lib";
       };
       serviceConfig = {
         User = "quark";
@@ -348,8 +352,7 @@ in
 
     system.forbiddenDependenciesRegexes = lib.mkIf cfg.enforcePatentFreeClosure [
       "ffmpeg"
-      "libheif"
-      "libde265"
+      "x265"
     ];
   };
 }

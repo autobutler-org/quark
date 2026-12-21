@@ -70,9 +70,9 @@ State lives under `/var/lib/quark/ota/` (`0750 root:quark`, state files `0640 ro
 
 `/etc/os-release` names the system Quark in `NAME`, `PRETTY_NAME`, `VERSION`, `HOME_URL` and `LOGO`. `ID` and `VERSION_ID` keep NixOS's values, because other software branches on them. The OTA scripts do not read `os-release` themselves, but the `switch-to-configuration` they call does: it checks for `/etc/NIXOS` or `ID=nixos` before it runs. The initrd's copy leaves out the Quark version, so a Quark release does not rebuild the initrd and add it to the update download.
 
-## Patent-Free Closure Guard & Verification
+## Codec Closure Guard & Verification
 
-Enabling `services.quark-appliance.ota.enable` preserves `system.forbiddenDependenciesRegexes = [ "ffmpeg" "libheif" "libde265" ]` from [`nix/modules/appliance.nix`](../../nix/modules/appliance.nix) (`enforcePatentFreeClosure = true` by default).
+Enabling `services.quark-appliance.ota.enable` preserves `system.forbiddenDependenciesRegexes = [ "ffmpeg" "x265" ]` from [`nix/modules/appliance.nix`](../../nix/modules/appliance.nix) (`enforcePatentFreeClosure = true` by default). The guard allows `libheif` and its `libde265` decoder, which the Quark uses to show HEIC photos (#4202); the image's `libheif` is built without the `x265` encoder.
 
 Verification lives in:
 

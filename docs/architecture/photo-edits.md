@@ -57,7 +57,7 @@ A tool that renders its edit on the Quark goes through `pkg/util/photorenderutil
 and writes a photo the same way, and only the pixels differ.
 
 - **`Decode`** reads the photo's EXIF orientation and decodes it once through `photoutil.DecodeImage`, which refuses
-  an image over the decode budget (`413`). A format it cannot decode, such as HEIC or camera RAW, is `415`. The tool
+  an image over the decode budget (`413`). A format it cannot decode, such as camera RAW, is `415`. The tool
   sees the photo upright (`Photo.At`, `Photo.Size`), the way a person does, whatever orientation the file carries.
   A tool that maps each output pixel to a point between source pixels reads it with `Photo.Sample`, bilinearly
   between the pixel centers around it.

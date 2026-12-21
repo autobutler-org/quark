@@ -70,8 +70,8 @@ func IsDocumentMedia(ctx context.Context, fsys vfs.VFS, relPath string) bool {
 }
 
 // IsHEICFile reports whether filePath names a HEIC or HEIF image. The device
-// has no HEIC decoder (#2382): such a file is served as it is, and its
-// thumbnail is one a client rendered.
+// makes its thumbnail and preview (#4202), and the ones a client rendered
+// stand in when it cannot.
 func IsHEICFile(filePath string) bool {
 	switch strings.ToLower(filepath.Ext(filePath)) {
 	case ".heic", ".heif":

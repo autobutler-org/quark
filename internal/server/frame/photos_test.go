@@ -76,8 +76,7 @@ process.stdout.write(JSON.stringify([
 			"/api/v0/thumbnails/users/ann/a%20b%26c.jpg?size=preview",
 			"/api/v0/files/download?filePath=users" + slash + "ann" + slash + "a%20b%26c.jpg",
 		},
-		// The Quark does not decode HEIC (#2382): the frame asks for the preview a client uploaded (#4470), and
-		// shows the stored thumbnail without one.
+		// Few browsers show a HEIC, so the frame falls back to its thumbnail, never to the file.
 		{
 			"/api/v0/thumbnails/Camera/IMG_1.HEIC?size=preview&serial=ABC%201",
 			"/api/v0/thumbnails/Camera/IMG_1.HEIC?size=lg&serial=ABC%201",

@@ -332,7 +332,7 @@ pkgs.testers.runNixOSTest {
       assert post_boot_status["lastGoodVersion"] == "v2-good", post_boot_status
       assert post_boot_status["enabled"] is True, post_boot_status
       assert post_boot_status["quietHour"] == 4, post_boot_status
-      appliance.fail("ls /nix/store | grep -E 'ffmpeg|libheif|libde265'")
+      appliance.fail("ls /nix/store | grep -E 'ffmpeg|x265'")
 
       # (c) Signed broken v2Bad closure triggers healthcheck rollback back to v2Good.
       publish_manifest("v2-bad", v2_bad, tamper=False)

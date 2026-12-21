@@ -1,5 +1,5 @@
 // Package thumbnails serves HTTP endpoints for fetching and uploading file thumbnails, and the screen-sized
-// previews clients render for HEIC and video (#4470).
+// previews clients render for video, and for a HEIC it cannot decode (#4470).
 package thumbnails
 
 import (
@@ -220,7 +220,8 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	size := photos.ParseSize(c.Query("size"))
 	// A preview is a screen-sized rendition of the photo (#4220), and a
 	// client's thumbnail is a 400px one, so the preview is never made from
-	// it. A HEIC's or a video's is the rendition a client uploaded (#4470).
+	// it. A video's is the rendition a client uploaded (#4470), and so is that
+	// of a HEIC the device cannot decode.
 	isPreview := size == photos.SizePreview
 	takesClientPreview := isPreview && photos.TakesClientPreview(relPath)
 
@@ -241,17 +242,22 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 		return serveCachedThumbnail(c, tier.CachedPath, tier.CachedModTime, "image/jpeg", version)
 	}
 
-	// A picture a client rendered comes first (#2379, #4470); generating one
-	// here is the fallback.
-	clientResp := clientThumbnailFallthrough
-	switch {
-	case takesClientPreview:
-		clientResp = getClientPreview(c, relPath, serial, srcInfo, version)
-	case !isPreview:
-		clientResp = r.getClientThumbnail(c, relPath, filePath, serial, srcInfo, version)
+	clientPicture := func() *serverutil.Response {
+		switch {
+		case takesClientPreview:
+			return getClientPreview(c, relPath, serial, srcInfo, version)
+		case !isPreview:
+			return r.getClientThumbnail(c, relPath, filePath, serial, srcInfo, version)
+		}
+		return clientThumbnailFallthrough
 	}
-	if clientResp != clientThumbnailFallthrough {
-		return clientResp
+	// A picture a client rendered comes first (#2379, #4470); generating one
+	// here is the fallback. A HEIC is the other way around (#4202).
+	isHEIC := photos.IsHEICFile(relPath)
+	if !isHEIC {
+		if resp := clientPicture(); resp != clientThumbnailFallthrough {
+			return resp
+		}
 	}
 	// The device draws no 3D model: only a client can make its thumbnail.
 	if isModel {
@@ -303,6 +309,11 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 			RotationQuarters: prepared.RotationQuarters,
 			CachedPath:       prepared.CachedPath,
 		})
+		if genErr != nil && isHEIC {
+			if resp := clientPicture(); resp != clientThumbnailFallthrough {
+				return resp
+			}
+		}
 		// A video or HEIC the device could not render is one a client can:
 		// say so, so it renders one and PUTs it (#2379), the preview as well
 		// as the thumbnail (#4470). Anything else's preview is a plain 404
@@ -743,12 +754,12 @@ func (r *router) checkTrashThumbnailAccess(
 var routeOps = map[string]serverutil.OperationSpec{
 	"GET /thumbnails/{filePath}": {
 		Summary:     "Get thumbnail for an image",
-		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, FB2, MOBI, AZW3, CBZ, CBR, CB7, CBT). A book's thumbnail is its cover: the image the books library found in the EPUB, FB2, or Kindle book, the first page of a comic archive, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries \"clientRender\": true; any other book with no cover is a 404. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. An audio file's size=peaks is its waveform: the peaks a client measured and uploaded, served as application/octet-stream exactly as sent, and without them the 404 carries \"clientRender\": true, since the device decodes no audio. A photo frame's display session gets no track's cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
+		Description: "Returns a thumbnail for the specified photo, video, 3D model (STL, OBJ, PLY), music track or book (PDF, EPUB, FB2, MOBI, AZW3, CBZ, CBR, CB7, CBT). A book's thumbnail is its cover: the image the books library found in the EPUB, FB2, or Kindle book, the first page of a comic archive, or a Calibre cover.jpg beside the book, always re-encoded as a JPEG; a PDF with neither has the first page a client rendered and uploaded, and without one the 404 carries \"clientRender\": true; any other book with no cover is a 404. A 3D model's thumbnail is only ever one a client uploaded; without one the 404 carries \"clientRender\": true. A track's thumbnail is its cover art, embedded or from its folder as the music library recorded it, and a track with none is a 404. An audio file's size=peaks is its waveform: the peaks a client measured and uploaded, served as application/octet-stream exactly as sent, and without them the 404 carries \"clientRender\": true, since the device decodes no audio. A photo frame's display session gets no track's cover but the one its account is playing (GET /music/now-playing). A Live Photo given a key photo the caller sees (PUT /photos/key-frame) shows that frame in every size, the preview included. Otherwise a photo or video's is resized from the thumbnail a client uploaded for it when there is a fresh one, generated from the file otherwise; a HEIC's is generated from the file, and resized from a client's only when the device cannot decode it. When the device cannot render a video or HEIC itself, the 404 body carries \"clientRender\": true, telling a client that may write the file to render a thumbnail (JPEG, long edge 400) and PUT it to this path. For a video, its \"reason\" says why the device could not: \"unsupported\" for a codec it has no decoder for, \"unreadable\" for a file that does not parse as a video.",
 		Tags:        []string{"thumbnails"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "path", Required: true, Description: "Path to the image file"},
 			{Name: "serial", In: "query", Description: "Device serial number (for device-specific files)"},
-			{Name: "size", In: "query", Description: "Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file's EXIF orientation applied but not the user's rotation, which a viewer applies to it as it does to the original. A preview is never made from a client's 400px thumbnail: for a HEIC or a video it is the screen-sized rendition a client uploaded (a video's is a poster frame), served whole, and without one the 404 carries \"clientRender\": true, telling a client to PUT one as a \"preview\" part. For an audio file, peaks is its waveform: up to 1024 bytes, one per equal stretch of the recording in order, each the loudest sample in it from 0 (silence) to 255 (full scale); without one the 404 carries \"clientRender\": true, telling a client to PUT one as a \"peaks\" part. Any other file has no peaks. Defaults to lg.", Enum: []string{"sm", "md", "lg", "preview", "peaks"}},
+			{Name: "size", In: "query", Description: "Thumbnail size tier: sm (96px), md (240px), lg (400px), cropped square; or preview, the whole photo uncropped with its long edge at most 2048px, always a JPEG, for a viewer to show before the original. A preview has the file's EXIF orientation applied but not the user's rotation, which a viewer applies to it as it does to the original. A preview is never made from a client's 400px thumbnail: for a video, or a HEIC the device cannot decode, it is the screen-sized rendition a client uploaded (a video's is a poster frame), served whole, and without one the 404 carries \"clientRender\": true, telling a client to PUT one as a \"preview\" part. For an audio file, peaks is its waveform: up to 1024 bytes, one per equal stretch of the recording in order, each the loudest sample in it from 0 (silence) to 255 (full scale); without one the 404 carries \"clientRender\": true, telling a client to PUT one as a \"peaks\" part. Any other file has no peaks. Defaults to lg.", Enum: []string{"sm", "md", "lg", "preview", "peaks"}},
 			{Name: "v", In: "query", Description: "The photo's version from the photo listing: its mtime and rotationQuarters joined by a dot, as in 1700000000.1, followed by .k and keyFrameVersion for a Live Photo showing a key photo, as in 1700000000.1.k9f2c. When it is current the response is cacheable as immutable; otherwise it must be revalidated by ETag"},
 		},
 		ResponseType: "image/png",
@@ -756,7 +767,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /thumbnails/{filePath}": {
 		Summary:     "Upload a client-rendered thumbnail, preview or waveform for a file",
-		Description: "Stores the thumbnail a client rendered for a photo, video, 3D model (STL, OBJ, PLY) or PDF (its first page), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named \"thumbnail\". The sm, md and lg sizes are resized from it, and a photo's thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named \"preview\" carries a screen-sized rendition (a video's poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file's orientation applied and no user rotation; it is served as size=preview. For an audio file, a part named \"peaks\" carries its waveform as a client measured it: 1 to 1024 bytes, one per equal stretch of the recording in order, each the loudest sample in it from 0 (silence) to 255 (full scale); it is served as size=peaks. Any part may come alone, and an audio file takes only peaks. All of them live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.",
+		Description: "Stores the thumbnail a client rendered for a photo, video, 3D model (STL, OBJ, PLY) or PDF (its first page), replacing any stored before: a JPEG or PNG with a long edge of 400 and rotation applied, in a part named \"thumbnail\". The sm, md and lg sizes are resized from it, and a photo's thumbnail feeds near-duplicate detection. For a HEIC or a video, a part named \"preview\" carries a screen-sized rendition (a video's poster frame): a JPEG, the whole picture uncropped, its long edge at most 2048 and never upscaled, the file's orientation applied and no user rotation; it is served as size=preview, for a HEIC only when the device cannot decode the file. For an audio file, a part named \"peaks\" carries its waveform as a client measured it: 1 to 1024 bytes, one per equal stretch of the recording in order, each the loudest sample in it from 0 (silence) to 255 (full scale); it is served as size=peaks. Any part may come alone, and an audio file takes only peaks. All of them live in the thumbnail cache, so a move, rename or cache clear drops them and a client renders them again on view. Needs write access on the file.",
 		Tags:        []string{"thumbnails"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "path", Required: true, Description: "Path to the photo, video, 3D model, PDF or audio file"},

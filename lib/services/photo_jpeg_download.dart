@@ -11,7 +11,7 @@ import 'package:quark/utils/jpeg_exif.dart';
 /// "Download as JPEG" for a HEIC photo (#4188): the most compatible copy,
 /// for a PC, an older phone or a web form that cannot open HEIC.
 ///
-/// The Quark has no HEIC decoder (#2382), so this device converts: it
+/// The Quark serves a HEIC as stored, so this device converts: it
 /// fetches the original, decodes it with the platform's own decoder at full
 /// size and upright, carries the EXIF (capture date, camera) over, and saves
 /// `<name>.jpg`. A device that cannot decode it saves the original instead,

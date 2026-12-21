@@ -201,7 +201,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "query", Description: "File path to download"},
 			{Name: "serial", In: "query", Description: "Device serial number to filter by"},
-			{Name: "format", In: "query", Description: "Output format conversion: 'jpeg' converts camera RAW and other decodable images to JPEG. HEIC and HEIF are served as they are; the device does not decode them"},
+			{Name: "format", In: "query", Description: "Output format conversion: 'jpeg' converts camera RAW and other decodable images to JPEG. HEIC and HEIF are served as they are"},
 			{Name: "stripLocation", In: "query", Type: "boolean", Description: "true removes the GPS tags from a photo, false keeps them. Left out, a download through downloadToken and a folder zip follow the caller's removeDownloadLocation setting (on unless turned off), and any other request gets the stored bytes. JPEG, PNG and WebP are stripped in place at the same length, so Range requests still work; the stored file is never changed"},
 			{Name: "stripCamera", In: "query", Type: "boolean", Description: "true also removes the camera details: make, model, lens, serial numbers and the maker note. Left out, it follows removeDownloadCamera (off unless turned on) the way stripLocation does"},
 			{Name: "downloadToken", In: "query", Description: "Token from POST /files/download-token, for a browser link that cannot send an Authorization header. It is good for one download: the first request, then retries that resume it with a Range header or start it over without one, until the file is delivered or 10 minutes pass with no request. The response is then always an attachment."},

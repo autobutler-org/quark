@@ -9,8 +9,8 @@ import 'package:quark/utils/task_pool.dart';
 typedef LoadMontagePreview = Future<MontagePreview> Function(MontagePhoto);
 
 /// The previews a collage or animated GIF editor draws from, loaded a few at
-/// a time (#4190). A photo whose preview does not load — a HEIC, which the
-/// Quark has no decoder for — stays null and is drawn as a blank square; the
+/// a time (#4190). A photo whose preview does not load — a damaged
+/// file, say — stays null and is drawn as a blank square; the
 /// Quark names it again if it cannot render it either.
 class MontagePreviews extends ChangeNotifier with SafeNotifier {
   /// Creates the previews of [photos], none loaded yet.

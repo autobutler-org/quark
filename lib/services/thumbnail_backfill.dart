@@ -13,7 +13,7 @@ import 'package:quark/utils/file_kind.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show QuarkModelMesh, ThumbnailIssue;
 
-/// Renders the thumbnail of a video, HEIC, 3D model or PDF the Quark cannot
+/// Renders the thumbnail of a video, 3D model, PDF or HEIC the Quark cannot
 /// make one for, when a tile showing it comes up empty or the model is
 /// opened, and uploads it (#2381, #3227). A PDF's is its first page, its
 /// cover (#4888), rendered once by the first client to ask and served from

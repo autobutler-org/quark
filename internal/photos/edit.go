@@ -1003,8 +1003,8 @@ func spliceAfterSOI(w io.Writer, insert []byte) io.Writer {
 
 // cspell:ignore photorenderutil photoretouchutil
 
-// ErrUnsupportedImage is a photo the Quark cannot decode, such as a HEIC or
-// a camera RAW file.
+// ErrUnsupportedImage is a photo the Quark cannot decode, such as a
+// camera RAW file or a damaged one.
 var ErrUnsupportedImage error = serverutil.NewHttpError(http.StatusUnsupportedMediaType, "the Quark cannot edit photos in this format")
 
 // LoadedPhoto is a decoded photo, seen upright. Coordinates count from its top-left

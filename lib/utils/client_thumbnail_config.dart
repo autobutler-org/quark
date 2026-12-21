@@ -64,8 +64,9 @@ bool wantsClientThumbnail(String name) {
 }
 
 /// Whether the client renders a screen-sized preview for [name] (#4470): a
-/// HEIC or a video, whose preview the Quark cannot make itself. Every other
-/// photo's preview the Quark makes from the file.
+/// video, whose preview the Quark cannot make itself, or a HEIC, for one the
+/// Quark cannot decode (#4202). Every other photo's preview the Quark makes
+/// from the file.
 bool wantsClientPreview(String name) {
   final ext = fileExtension(name);
   return ext == '.heic' ||
@@ -73,10 +74,10 @@ bool wantsClientPreview(String name) {
       fileKindForName(name) == FileKind.video;
 }
 
-/// Whether [name] is a file only a client can make a thumbnail for: a video,
-/// whose H.264 and HEVC frames the Quark does not decode, a HEIC, a 3D model
-/// ([isRenderedModel]), which it does not draw, or a PDF ([isRenderedPdf]),
-/// which it does not render. The Quark marks a missing thumbnail for these
+/// Whether [name] is a file a client may have to make the thumbnail for: a
+/// video, whose H.264 and HEVC frames the Quark does not decode, a HEIC the
+/// Quark could not decode (#4202), a 3D model ([isRenderedModel]), which it
+/// does not draw, or a PDF ([isRenderedPdf]), which it does not render. The Quark marks a missing thumbnail for these
 /// with `clientRender` (#2381).
 bool needsClientRender(String name) {
   final ext = fileExtension(name);
