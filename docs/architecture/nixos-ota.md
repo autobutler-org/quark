@@ -66,6 +66,10 @@ State lives under `/var/lib/quark/ota/` (`0750 root:quark`, state files `0640 ro
 - **Blessing**: Once healthy, it atomically writes `last-good.json` (`toplevel`, `version`, `verified_at`) and deletes `pending.json`.
 - **Rollback & boot-loop prevention**: On health-check timeout or boot-target mismatch, it atomically writes `target_toplevel` to `failed-toplevel`, deletes `pending.json`, restores `/nix/var/nix/profiles/system` to `previous_toplevel`, runs `"$previous_toplevel/bin/switch-to-configuration" boot`, and either calls `systemctl --no-block reboot` (`rollbackAction = "reboot"`, default) or switches live (`rollbackAction = "switch"`). Subsequent runs of `quark-ota-update.service` skip any manifest whose `toplevel` matches `failed-toplevel` until a newer release is published.
 
+## System Identity
+
+`/etc/os-release` names the system Quark in `NAME`, `PRETTY_NAME`, `VERSION`, `HOME_URL` and `LOGO`. `ID` and `VERSION_ID` keep NixOS's values, because other software branches on them. The OTA scripts do not read `os-release` themselves, but the `switch-to-configuration` they call does: it checks for `/etc/NIXOS` or `ID=nixos` before it runs. The initrd's copy leaves out the Quark version, so a Quark release does not rebuild the initrd and add it to the update download.
+
 ## Patent-Free Closure Guard & Verification
 
 Enabling `services.quark-appliance.ota.enable` preserves `system.forbiddenDependenciesRegexes = [ "ffmpeg" "libheif" "libde265" ]` from [`nix/modules/appliance.nix`](../../nix/modules/appliance.nix) (`enforcePatentFreeClosure = true` by default).
