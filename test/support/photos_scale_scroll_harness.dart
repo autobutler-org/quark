@@ -712,7 +712,11 @@ class PhotosScaleScrollHarness {
       }
       final elapsed = wallClock?.elapsed ?? simulatedElapsed;
       if (elapsed > _slowestResolve) _slowestResolve = elapsed;
-      if (unresolved.isEmpty) return tiles.length;
+      if (unresolved.isEmpty) {
+        // Tells a slow run from a stuck one in the device log.
+        if (liveEngine) debugPrint('PHOTOS_SCALE_PROGRESS=$where');
+        return tiles.length;
+      }
       expect(
         elapsed,
         lessThan(resolveWithin),

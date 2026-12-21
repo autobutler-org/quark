@@ -1750,11 +1750,10 @@ test/integration/photos-scale/ios/build: generate/frontend/sbom ## Build the 10k
 		--target=integration_test/photos_scale_scroll_test.dart \
 		$(PHOTOS_SCALE_DEFINES)
 
-# Separate from the build so CI can put a short timeout on it: an app that never
-# comes up in the Simulator says nothing until something stops the wait (#5211).
+# flutter drive waits forever, saying nothing, for an app that never comes up in
+# the Simulator, so this gives it 5 minutes to connect (#5211).
 .PHONY: test/integration/photos-scale/ios/run
 test/integration/photos-scale/ios/run: ## Run the built 10k-photo scroll integration test on a booted iOS Simulator
-	set -o pipefail
 	if [ ! -d "$(PHOTOS_SCALE_IOS_APP)" ]; then
 		echo "Error: $(PHOTOS_SCALE_IOS_APP) is not built." >&2
 		echo "  Fix: run 'make test/integration/photos-scale/ios/build' first." >&2
@@ -1770,12 +1769,27 @@ test/integration/photos-scale/ios/run: ## Run the built 10k-photo scroll integra
 		exit 1
 	fi
 	mkdir -p "$(PHOTOS_SCALE_REPORT_DIR)"
+	log="$(PHOTOS_SCALE_REPORT_DIR)/ios-drive.log"
+	: > "$$log"
 	PHOTOS_SCALE_REPORT_PATH="$(PHOTOS_SCALE_REPORT_DIR)/ios.json" \
 		flutter drive --verbose \
 			--driver=test_driver/integration_test.dart \
 			--target=integration_test/photos_scale_scroll_test.dart \
 			--use-application-binary="$(PHOTOS_SCALE_IOS_APP)" \
-			-d "$$device" 2>&1 | tee "$(PHOTOS_SCALE_REPORT_DIR)/ios-drive.log"
+			-d "$$device" > >(tee "$$log") 2>&1 &
+	DRIVE_PID=$$!
+	connected() { grep -q "Connected to Flutter application" "$$log"; }
+	for _ in $$(seq 1 60); do
+		if connected || ! kill -0 $$DRIVE_PID 2>/dev/null; then break; fi
+		sleep 5
+	done
+	if ! connected && kill -0 $$DRIVE_PID 2>/dev/null; then
+		echo "Error: the app did not come up in the Simulator within 5 minutes." >&2
+		echo "  Fix: see $$log for the last step it reached, then reboot the Simulator and retry." >&2
+		kill $$DRIVE_PID
+		exit 1
+	fi
+	wait $$DRIVE_PID
 
 .PHONY: test/integration/photos-scale/ios
 test/integration/photos-scale/ios: ## Build and run the 10k-photo scroll integration test on a booted iOS Simulator with frame timings
