@@ -948,6 +948,43 @@ results (JN-PH-023).
 
 ---
 
+### JN-PH-089: Cast photos to a TV
+
+**Preconditions:** JN-PH-001, with an album that has photos (JN-PH-012). A TV that supports DLNA is on, on the same
+home network as the Quark.
+
+**Steps:**
+
+1. Open the album. After a few seconds **Cast** shows in the bar, or under **Tools** on a phone. Tap it.
+2. Pick the TV.
+3. On the remote that opens, tap next, previous, then pause.
+4. Go back, tap **Cast** again, and tap **Casting to …**.
+5. Tap **Stop casting**.
+
+**Expected result:**
+
+- After step 2 the TV shows the album's first photo full screen, and moves on every five seconds in the grid's order,
+  starting over after the last. The remote shows the same photo, the TV's name and the photo's place ("3 / 24").
+- In step 3 each tap moves the TV, and pause keeps the photo on it until play.
+- After step 4 the remote is back; the TV carried on meanwhile. It carries on with the app closed too.
+- After step 5 the photo leaves the TV, the remote closes, and the TV can no longer fetch any of the photos.
+
+**Notes:**
+
+- **Cast** is hidden while the Quark finds no TV that shows photos. Speakers are left out.
+- With photos selected, **Cast** in the selection bar casts only the selection. **Cast** in the in-app slideshow
+  (JN-PH-030) carries on on the TV from the photo showing, with its interval and shuffled order.
+- Videos, and photos that are only on the phone, are skipped. HEIC and RAW are sent as JPEG, and a photo rotated in
+  Quark is sent rotated.
+- The Quark drives the TV over DLNA on the home network; nothing goes through a cloud service. The TV fetches each photo
+  from the Quark over plain HTTP on port 41910, open only while something is cast, with a random token that opens those
+  photos and nothing else, and ends with the cast or after six hours.
+- An account casts to one TV at a time, and a new cast to a TV replaces the one on it.
+- A Quark behind a firewall needs TCP and UDP port 41910 open to the home network. The appliance image opens it. A Quark
+  in a container finds TVs only with host networking (`docs/container.md`).
+
+---
+
 ### JN-PH-031: Export albums or the library
 
 **Preconditions:** Quark photos are visible (JN-PH-001), at least one user album exists (JN-PH-010), Demo mode is

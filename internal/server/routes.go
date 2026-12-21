@@ -13,6 +13,7 @@ import (
 	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/calendar"
 	"github.com/autobutler-org/quark/internal/camera"
+	"github.com/autobutler-org/quark/internal/cast"
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/favorites"
 	"github.com/autobutler-org/quark/internal/feeds"
@@ -237,8 +238,24 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 	)
 
+	thumbnailsRouter := thumbnails.NewRouter(thumbnails.Deps{
+		Database:     deps.Database,
+		IOSemaphore:  deps.IOSemaphore,
+		NowPlaying:   nowPlaying,
+		PhotoUnlocks: deps.PhotoUnlocks,
+		Storage:      deps.StorageService,
+		VFSRegistry:  deps.VFSRegistry,
+	})
 	mountAppRouters(
 		[]string{authutil.AppPhotos},
+		cast.NewRouter(cast.Deps{
+			Database:      deps.Database,
+			Manager:       deps.Cast,
+			MultiInstance: deps.MultiInstance,
+			PhotoUnlocks:  deps.PhotoUnlocks,
+			Storage:       deps.StorageService,
+			Thumbnails:    thumbnailsRouter,
+		}),
 		albums.NewRouter(albums.Deps{
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,
@@ -328,14 +345,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	// file kind to the apps it belongs to.
 	mountAppRouters(
 		[]string{authutil.AppFiles, authutil.AppPhotos, authutil.AppBooks},
-		thumbnails.NewRouter(thumbnails.Deps{
-			Database:     deps.Database,
-			IOSemaphore:  deps.IOSemaphore,
-			NowPlaying:   nowPlaying,
-			PhotoUnlocks: deps.PhotoUnlocks,
-			Storage:      deps.StorageService,
-			VFSRegistry:  deps.VFSRegistry,
-		}),
+		thumbnailsRouter,
 	)
 
 	mountAppRouters(

@@ -41,6 +41,7 @@ import '../theme/quark_tokens.dart';
 /// rest move into a menu labeled More.
 ///
 /// Key prefixes: `photo_selection_add_to_album`, `photo_selection_slideshow`,
+/// `photo_selection_cast`,
 /// `photo_selection_favorite`, `photo_selection_download`,
 /// `photo_selection_save_to_phone`, `photo_selection_export`,
 /// `photo_selection_tag`, `photo_selection_location`,
@@ -67,6 +68,7 @@ class PhotoSelectionBar extends StatelessWidget {
     this.onAddToAlbum,
     this.allFavorites = false,
     this.onSlideshow,
+    this.onCast,
     this.onFavorite,
     this.onDownload,
     this.onSaveToPhone,
@@ -115,6 +117,10 @@ class PhotoSelectionBar extends StatelessWidget {
 
   /// Plays the selection as a slideshow. Null leaves the action out.
   final VoidCallback? onSlideshow;
+
+  /// Shows the selection on a TV (#4191). Null leaves the action out, for a
+  /// network with no TV on it.
+  final VoidCallback? onCast;
 
   /// Favorites the selection, or takes it out of Favorites when [allFavorites]. Null
   /// leaves the action out.
@@ -214,6 +220,13 @@ class PhotoSelectionBar extends StatelessWidget {
               icon: QuarkIcons.play_arrow,
               label: 'Slideshow',
               onPressed: onSlideshow,
+            ),
+          if (onCast case final onCast?)
+            (
+              key: 'photo_selection_cast',
+              icon: QuarkIcons.cast,
+              label: 'Cast',
+              onPressed: onCast,
             ),
           if (onFavorite case final onFavorite?)
             (

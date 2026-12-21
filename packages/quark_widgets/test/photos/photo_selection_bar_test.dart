@@ -247,6 +247,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testBothViewports('Cast shows the selection on a TV, and is off with a '
+        'device photo in it (#4191)', (tester, size) async {
+      final events = <String>[];
+      Widget cast({String? reason}) => PhotoSelectionBar(
+        selectedCount: 2,
+        onCast: () => events.add('cast'),
+        quarkOnlyDisabledReason: reason,
+      );
+      await pumpAt(tester, cast(), size: size);
+      await tapAction(tester, 'photo_selection_cast');
+      expect(events, ['cast']);
+
+      await pumpAt(tester, cast(reason: 'On this phone'), size: size);
+      if (size == wideViewport) {
+        await tapAction(tester, 'photo_selection_cast');
+      } else {
+        expect(
+          tester
+              .widget<QuarkBarMenuButton>(find.byType(QuarkBarMenuButton))
+              .enabled,
+          isFalse,
+        );
+      }
+      expect(events, ['cast']);
+      expect(tester.takeException(), isNull);
+    });
+
     testBothViewports('a device photo in the selection turns the Quark '
         'actions off and says why', (tester, size) async {
       final events = <String>[];

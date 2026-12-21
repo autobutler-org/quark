@@ -107,6 +107,12 @@ class SlideshowController extends ChangeNotifier with SafeNotifier {
   /// The photos it plays, in the order given, without the videos.
   List<SlideshowPhoto> get photos => List.unmodifiable(_photos);
 
+  /// The photos it plays in the order they play, shuffled or not, which
+  /// [position] is a place in: what a TV takes over (#4191).
+  List<SlideshowPhoto> get playingOrder => [
+    for (final index in _order) _photos[index],
+  ];
+
   /// How many photos the slideshow plays.
   int get count => _photos.length;
 

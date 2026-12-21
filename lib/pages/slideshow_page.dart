@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/cast_controller.dart';
 import 'package:quark/controllers/slideshow_controller.dart';
 import 'package:quark/models/slideshow_photo.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/overlay_history.dart';
+import 'package:quark/widgets/cast/cast_sheet.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -76,6 +78,18 @@ class _SlideshowPageState extends State<SlideshowPage> {
 
   void _exit() => Navigator.of(context).maybePop();
 
+  /// Hands the slideshow to a TV (#4191), from the photo showing. It pauses
+  /// here, so it is where it was once the remote closes.
+  Future<void> _cast() async {
+    if (_controller.isPlaying) _controller.togglePlaying();
+    await CastSheet.open(
+      context,
+      photos: _controller.playingOrder,
+      startIndex: _controller.position,
+      intervalSeconds: _controller.intervalSeconds,
+    );
+  }
+
   Future<void> _pickMusic() async {
     final picked = await showModalBottomSheet<({String? id})>(
       context: context,
@@ -124,7 +138,10 @@ class _SlideshowPageState extends State<SlideshowPage> {
         autofocus: true,
         child: Scaffold(
           body: ListenableBuilder(
-            listenable: _controller,
+            listenable: Listenable.merge([
+              _controller,
+              CastController.instance,
+            ]),
             builder: (context, _) {
               final c = _controller;
               final image = c.image;
@@ -150,6 +167,11 @@ class _SlideshowPageState extends State<SlideshowPage> {
                 onIntervalChanged: c.setInterval,
                 onShuffleChanged: c.setShuffle,
                 onMusic: c.hasMusic ? _pickMusic : null,
+                onCast:
+                    CastController.instance.canCast &&
+                        c.photos.any(CastController.canShow)
+                    ? _cast
+                    : null,
                 onExit: _exit,
               );
             },

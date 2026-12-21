@@ -40,16 +40,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// [onSlideshow] adds "Slideshow", which plays what the grid shows (#4179).
 /// A phone's bar has no room for it beside Sort and Select, so it sits here
-/// with the tools.
+/// with the tools. [onCast] adds "Cast", which shows it on a TV (#4191), and
+/// is passed on a phone as Slideshow is.
 ///
 /// Key prefixes: `photos_library_picker` on the title chip,
 /// `photos_duplicates`, `photos_locations`, `photos_backup`,
 /// `photos_storage`, `photos_export`, `photos_trash`, `photos_slideshow`,
-/// `photos_filter` and `photos_grid_size` on the tool chips,
+/// `photos_cast`, `photos_filter` and `photos_grid_size` on the tool chips,
 /// `app_bar_bottom_menu` on the menu, and `photos_menu_duplicates`,
 /// `photos_menu_locations`,
 /// `photos_menu_backup`, `photos_menu_storage`, `photos_menu_export`,
-/// `photos_menu_trash`, `photos_menu_slideshow`, `photos_menu_filter`,
+/// `photos_menu_trash`, `photos_menu_slideshow`, `photos_menu_cast`,
+/// `photos_menu_filter`,
 /// `photos_menu_grid_size` and `photos_menu_upload_to_device` on its items.
 class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   /// Creates the row reading [title].
@@ -61,6 +63,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     this.onExport,
     this.onTrash,
     this.onSlideshow,
+    this.onCast,
     this.onFilter,
     this.filterActive = false,
     this.onLocations,
@@ -96,6 +99,9 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
 
   /// Plays what the grid shows as a slideshow. Null leaves Slideshow out.
   final VoidCallback? onSlideshow;
+
+  /// Shows what the grid shows on a TV. Null leaves Cast out.
+  final VoidCallback? onCast;
 
   /// Opens the filter: favorites and tags. Null leaves "Filter" out.
   final VoidCallback? onFilter;
@@ -143,6 +149,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     final onExport = this.onExport;
     final onTrash = this.onTrash;
     final onSlideshow = this.onSlideshow;
+    final onCast = this.onCast;
     final onFilter = this.onFilter;
     final onLocations = this.onLocations;
     final onPickLibrary = this.onPickLibrary;
@@ -178,6 +185,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             label: 'Slideshow',
             keepLabel: true,
             onPressed: onSlideshow,
+          ),
+        if (onCast != null)
+          QuarkBarChip(
+            key: const ValueKey('photos_cast'),
+            icon: QuarkIcons.cast,
+            label: 'Cast',
+            tooltip: 'Cast to a TV',
+            keepLabel: true,
+            onPressed: onCast,
           ),
         if (onFilter != null)
           QuarkBarIconButton(
@@ -258,6 +274,15 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
             child: quarkMenuLabel(
               leading: const Icon(QuarkIcons.play_arrow),
               label: const Text('Slideshow'),
+            ),
+          ),
+        if (onCast != null)
+          MenuItemButton(
+            key: const ValueKey('photos_menu_cast'),
+            onPressed: onCast,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.cast),
+              label: const Text('Cast'),
             ),
           ),
         if (onFilter != null)

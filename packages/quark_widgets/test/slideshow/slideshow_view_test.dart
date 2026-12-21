@@ -29,6 +29,7 @@ SlideshowView _view(
   bool shuffle = false,
   int intervalSeconds = 5,
   bool withMusic = true,
+  bool withCast = true,
   String? musicTitle,
   String? error,
 }) => SlideshowView(
@@ -49,6 +50,7 @@ SlideshowView _view(
   onIntervalChanged: (s) => calls.log.add('interval:$s'),
   onShuffleChanged: (on) => calls.log.add('shuffle:$on'),
   onMusic: withMusic ? () => calls.log.add('music') : null,
+  onCast: withCast ? () => calls.log.add('cast') : null,
   onExit: () => calls.log.add('exit'),
 );
 
@@ -67,6 +69,7 @@ void main() {
       'slideshow_interval',
       'slideshow_shuffle',
       'slideshow_music',
+      'slideshow_cast',
     ]) {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
     }
@@ -101,6 +104,7 @@ void main() {
       'slideshow_interval',
       'slideshow_shuffle',
       'slideshow_music',
+      'slideshow_cast',
       'slideshow_exit',
     ]) {
       await tester.tap(find.byKey(ValueKey(key)));
@@ -113,6 +117,7 @@ void main() {
       'interval:10',
       'shuffle:true',
       'music',
+      'cast',
       'exit',
     ]);
   });
@@ -137,9 +142,10 @@ void main() {
   });
 
   testWidgets('no music library leaves the music button out', (tester) async {
-    await pumpAt(tester, _view(_Calls(), withMusic: false));
+    await pumpAt(tester, _view(_Calls(), withMusic: false, withCast: false));
 
     expect(find.byKey(const ValueKey('slideshow_music')), findsNothing);
+    expect(find.byKey(const ValueKey('slideshow_cast')), findsNothing);
   });
 
   testWidgets('hidden controls take no taps; a tap shows them', (tester) async {
