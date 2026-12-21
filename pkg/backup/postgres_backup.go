@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -509,10 +510,30 @@ func restorePostgresTables(ctx context.Context, liveDB *sql.DB, backupDir string
 // vault restores make.
 const stagingSchemaPatterns = `nspname LIKE 'quark\_restore\_%' OR nspname LIKE 'quark\_vault\_restore\_%'`
 
+// lockRestoreTables keeps every other writer off tables in the quoted schema
+// live until tx ends, so what the checks saw is still true when the rows are
+// copied: no account or group is renamed, and nothing is written into the
+// tables, in between (#5182). It waits for the writers already there, and
+// readers, foreign-key checks among them, carry on.
+//
+// Raw SQL: LOCK TABLE on names built at run time, which sqlc does not express.
+func lockRestoreTables(ctx context.Context, tx *sql.Tx, live string, tables []string) error {
+	names := make([]string, len(tables))
+	for i, table := range tables {
+		names[i] = live + "." + quotePGIdent(table)
+	}
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE `+strings.Join(names, ", ")+` IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return fmt.Errorf("lock live tables for restore: %w", err)
+	}
+	return nil
+}
+
 // lockStagedRestore waits for every other staged restore on this database,
 // in any Quark process, to finish, and then drops the staging schemas a
 // restore that crashed before its own drop left behind: they hold password
-// hashes and chat rows. Holding the lock is what makes the sweep safe, since
+// hashes and chat rows. One another role owns, left by another Quark on this
+// database, is not this role's to drop: it is logged and left for that Quark's
+// next restore (#5182). Holding the lock is what makes the sweep safe, since
 // no staging schema exists outside it. The lock is a session advisory lock
 // on a connection of its own, so a crash releases it with the session. A
 // waiter polls and gives its connection back between tries: waiting inside
@@ -548,13 +569,19 @@ func lockStagedRestore(ctx context.Context, liveDB *sql.DB) (func(), error) {
 		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(`+key+`)`)
 		_ = conn.Close()
 	}
-	rows, err := conn.QueryContext(ctx, `SELECT nspname FROM pg_namespace WHERE `+stagingSchemaPatterns)
+	rows, err := conn.QueryContext(ctx, `
+		SELECT nspname, pg_has_role(nspowner, 'USAGE') FROM pg_namespace WHERE `+stagingSchemaPatterns)
 	if err == nil {
 		var leftovers []string
 		for rows.Next() {
 			var name string
-			if err = rows.Scan(&name); err != nil {
+			var droppable bool
+			if err = rows.Scan(&name, &droppable); err != nil {
 				break
+			}
+			if !droppable {
+				log.Printf("restore: leftover staging schema %s belongs to another database role; that role has to drop it", name)
+				continue
 			}
 			leftovers = append(leftovers, name)
 		}
@@ -601,6 +628,9 @@ func (r stagedRestore) apply(ctx context.Context, liveDB *sql.DB, liveSchema str
 	}
 	defer tx.Rollback()
 
+	if err := lockRestoreTables(ctx, tx, r.live, append([]string{"users", "groups"}, r.sub.tables...)); err != nil {
+		return postgresRestoreResult{}, err
+	}
 	var occupied bool
 	if err := tx.QueryRowContext(ctx, r.sub.occupiedSQL).Scan(&occupied); err != nil {
 		return postgresRestoreResult{}, fmt.Errorf("check live tables for %s: %w", backupPostgresFilename, err)
@@ -743,8 +773,15 @@ func keyMatch(key []string) string {
 	return strings.Join(match, " AND ")
 }
 
-// nameList joins names as a sentence does: "a", "a and b", "a, b and c".
+// maxListedNames is how many names nameList spells out.
+const maxListedNames = 5
+
+// nameList joins names as a sentence does: "a", "a and b", "a, b and c". Past
+// maxListedNames it counts the rest: "a, b, c, d, e and 7 more".
 func nameList(names []string) string {
+	if more := len(names) - maxListedNames; more > 0 {
+		return fmt.Sprintf("%s and %d more", strings.Join(names[:maxListedNames], ", "), more)
+	}
 	if len(names) == 1 {
 		return names[0]
 	}

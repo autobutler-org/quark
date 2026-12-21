@@ -303,15 +303,22 @@ to the server log with the admin, the drive's serial and the run.
   chat, library and vault restore first takes a session advisory lock (`lockStagedRestore`), which serializes
   restores across every Quark process on the database, and then drops every `quark_restore_*` and
   `quark_vault_restore_*` schema in the database. No staging schema exists outside the lock, so the sweep never drops
-  one in use, and a crashed process's lock goes with its session.
+  one in use, and a crashed process's lock goes with its session. A leftover owned by another database role, from
+  another Quark on the same database, cannot be dropped by this one: it is logged and left for its owner, and the
+  restore goes on (#5182).
+- **The checks hold until the commit.** The transaction that checks and copies first locks `users`, `groups` and the
+  tables it restores against other writers (`lockRestoreTables`, `SHARE ROW EXCLUSIVE`; the vault restore locks
+  `users` and its two tables). It waits for writes already in flight and then sees them, so no account is renamed and
+  no message or item is saved between the checks and the copy (#5182). Reads go on, and a write waits for the restore.
 - **Same accounts only.** Rows come back with their ids and their `user_id`s exactly as the dump holds them: server,
   channel, key-version and message ids unchanged, because a ciphertext is bound to its channel id and key version,
   message ids are what paging walks, and a key grant's signature covers its recipient's user id. So a backup account
   is the account here with the same id and the same username. When an account here has the id of a different
   account in the backup, or the username of one with another id, or is the backup's account but still `pending`
   approval (approving it would hand someone's chat to whoever registered under that name), the whole restore is
-  refused with `ErrBackupAccountMismatch`, a 409 naming the backup's usernames. A `disabled` account is a real account
-  an admin switched off, and matches. An account deleted and made again with the same id and username cannot be told
+  refused with `ErrBackupAccountMismatch`, a 409 naming the backup's usernames (the first
+  five, then a count, as for groups). A `disabled` account is a real account an admin
+  switched off, and matches. An account deleted and made again with the same id and username cannot be told
   apart from the old one, and is taken as it: only one made again under another id, or renamed, is refused. Every
   backup account counts, whether or not it has rows.
 - **Same groups only.** `users` and `groups` are the only tables outside the restore the restored rows point at; the

@@ -728,6 +728,7 @@
     "notrunc",
     "notvalid",
     "nspname",
+    "nspowner",
     "nssmdns",
     "NTFS",
     "numstmt",

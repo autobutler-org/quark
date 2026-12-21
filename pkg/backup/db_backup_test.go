@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -944,5 +945,163 @@ func TestImportChat_WaitsForAnotherRestoreWithoutAConnection(t *testing.T) {
 	unlock()
 	if _, err := ImportChat(context.Background(), live.Db, dumpDir); err != nil {
 		t.Errorf("ImportChat after the other restore finished: %v", err)
+	}
+}
+
+// importBlockedBy runs restore while a write, not yet committed, is in
+// flight, commits the write once the restore waits on it, and returns the
+// restore's error.
+func importBlockedBy(t *testing.T, live *sql.DB, write string, restore func() error) error {
+	t.Helper()
+	tx, err := live.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	var pid int
+	if err := tx.QueryRow(`SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(write); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- restore() }()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		select {
+		case err := <-done:
+			t.Fatalf("restore ended with %v before the write in flight did", err)
+		default:
+		}
+		var blocked bool
+		if err := live.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+			WHERE $1 = ANY(pg_blocking_pids(pid)))`, pid).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("restore never waited on the write in flight")
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	return <-done
+}
+
+// A write in flight when a restore makes its checks is waited for and then
+// seen by them: a renamed account receives nothing, and a chat message or
+// vault item sent meanwhile refuses the restore and survives it (#5182).
+func TestImport_ChecksSeeWritesInFlight(t *testing.T) {
+	ctx := context.Background()
+	src := dbtest.NewDB(t)
+	addTestUsers(t, src.Db, "alice", "carol")
+	seedChatAndLibrary(t, src.Db, "alice", "alice-room")
+	seedTestVault(t, src.Db, testVaultOwner{"alice", randomBytes(t, 32), []string{"alice-secret"}})
+	dumpDir := exportDatabaseForTest(t, src.Db)
+
+	const rename = `UPDATE users SET username = 'mallory' WHERE username = 'alice'`
+	importChat := func(live *sql.DB) error { _, err := ImportChat(ctx, live, dumpDir); return err }
+	importLibrary := func(live *sql.DB) error { _, err := ImportLibrary(ctx, live, dumpDir); return err }
+	importVault := func(live *sql.DB) error { _, err := ImportVault(ctx, live, dumpDir); return err }
+	for _, tc := range []struct {
+		name, write string
+		restore     func(*sql.DB) error
+		want        error
+		// table holds rows rows afterwards.
+		table string
+		rows  int
+	}{
+		{"chat, account renamed", rename, importChat, ErrBackupAccountMismatch, "chat_messages", 0},
+		{"library, account renamed", rename, importLibrary, ErrBackupAccountMismatch, "photo_favorites", 0},
+		{"vault, account renamed", rename, importVault, ErrVaultAccountMissing, "vault_keys WHERE user_id IN (SELECT id FROM users WHERE username = 'mallory')", 0},
+		{"chat, message sent", `INSERT INTO chat_messages (channel_id, author_id, key_version, ciphertext, nonce)
+			SELECT c.id, u.id, 1, '\x01'::bytea, '\x02'::bytea FROM chat_channels AS c, users AS u WHERE u.username = 'carol'`,
+			importChat, ErrChatNotEmpty, "chat_messages", 1},
+		{"vault, item saved", `INSERT INTO vault_items (user_id, ciphertext, nonce, format_version)
+			SELECT id, '\x01'::bytea, '\x02'::bytea, 1 FROM users WHERE username = 'carol'`,
+			importVault, ErrVaultNotEmpty, "vault_items", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := dbtest.NewDB(t)
+			addTestUsers(t, live.Db, "alice", "carol")
+			seedTestVault(t, live.Db, testVaultOwner{"carol", randomBytes(t, 32), nil})
+			if _, err := live.Db.Exec(`INSERT INTO chat_channel_keys (channel_id, version) SELECT id, 1 FROM chat_channels`); err != nil {
+				t.Fatal(err)
+			}
+			err := importBlockedBy(t, live.Db, tc.write, func() error { return tc.restore(live.Db) })
+			if !errors.Is(err, tc.want) {
+				t.Errorf("restore = %v, want %v", err, tc.want)
+			}
+			if got := countTableRows(t, live.Db, tc.table); got != tc.rows {
+				t.Errorf("%s = %d, want %d", tc.table, got, tc.rows)
+			}
+		})
+	}
+}
+
+// A leftover staging schema another role owns, from another Quark on the
+// database, does not stop a restore, and this role's own leftovers still go
+// (#5182).
+func TestLockStagedRestore_SkipsAnotherRolesLeftover(t *testing.T) {
+	admin := dbtest.NewDB(t)
+	suffix := strings.ToLower(rand.Text())
+	role := "quark_test_role_" + suffix
+	foreign, own := "quark_restore_a"+suffix, "quark_restore_b"+suffix
+	for _, stmt := range []string{
+		`CREATE ROLE ` + role,
+		`CREATE SCHEMA ` + foreign,
+		`CREATE SCHEMA ` + own + ` AUTHORIZATION ` + role,
+	} {
+		if _, err := admin.Db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		for _, stmt := range []string{
+			`DROP SCHEMA IF EXISTS ` + foreign + ` CASCADE`, `DROP SCHEMA IF EXISTS ` + own + ` CASCADE`, `DROP ROLE ` + role,
+		} {
+			if _, err := admin.Db.Exec(stmt); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+
+	u, err := url.Parse(dbtest.PostgresURL(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	q.Set("role", role)
+	u.RawQuery = q.Encode()
+	asRole, err := sql.Open("pgx", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { asRole.Close() })
+
+	unlock, err := lockStagedRestore(context.Background(), asRole)
+	if err != nil {
+		t.Fatalf("lockStagedRestore = %v, want the other role's schema skipped", err)
+	}
+	unlock()
+	if got := countTableRows(t, admin.Db, "pg_namespace WHERE nspname = '"+own+"'"); got != 0 {
+		t.Errorf("the role's own leftover %s was not dropped", own)
+	}
+}
+
+// A refusal names a few accounts and counts the rest (#5182).
+func TestNameList(t *testing.T) {
+	for want, names := range map[string][]string{
+		"a":                        {"a"},
+		"a and b":                  {"a", "b"},
+		"a, b, c, d and e":         {"a", "b", "c", "d", "e"},
+		"a, b, c, d, e and 2 more": {"a", "b", "c", "d", "e", "f", "g"},
+	} {
+		if got := nameList(names); got != want {
+			t.Errorf("nameList(%v) = %q, want %q", names, got, want)
+		}
 	}
 }
