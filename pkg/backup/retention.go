@@ -25,6 +25,12 @@ const clockTolerance = 5 * time.Minute
 // wrong: every age comparison would be meaningless.
 var errRetentionSkipped = errors.New("old backups are kept: the clock looks wrong")
 
+// stampedAhead reports a run stamped more than [clockTolerance] after now.
+// Nothing on its drive expires until it is deleted or its date has passed.
+func stampedAhead(run Run, now time.Time) bool {
+	return run.CompletedAt.After(now.Add(clockTolerance))
+}
+
 // expiredRuns returns the runs of one backup drive the retention policy no
 // longer keeps. newID is the snapshot the backup just made (a full or short
 // id), now the current time.
@@ -56,7 +62,7 @@ func expiredRuns(runs []Run, newID string, now time.Time) ([]Run, error) {
 			return nil, fmt.Errorf("%w: the new backup is stamped %s, before backup %s at %s",
 				errRetentionSkipped, made.UTC().Format(time.RFC3339), r.Folder, r.CompletedAt.UTC().Format(time.RFC3339))
 		}
-		if r.CompletedAt.After(now.Add(clockTolerance)) {
+		if stampedAhead(r, now) {
 			return nil, fmt.Errorf("%w: backup %s is stamped %s, after now (%s)",
 				errRetentionSkipped, r.Folder, r.CompletedAt.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339))
 		}

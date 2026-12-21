@@ -498,14 +498,10 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 	// one from a prune would refuse every backup after it. unlock removes the
 	// locks restic calls stale: from a process on this host name that is
 	// gone, or not refreshed for 30 minutes, which after a large clock jump
-	// can be a live one. This runs under the drive's lock, which this Quark's
-	// backups and their prune, scheduled checks, and vault, chat and library
-	// restores all hold, so none of theirs can be live. A file restore job
-	// does not hold it, and while one is pending or running the prune after
-	// this backup does not run; if its lock is removed, an admin delete of
-	// another run is what could still prune under it. An admin verify or
-	// delete running at that moment, and another Quark using the same
-	// repository, are not covered. A failure here shows in the backup's.
+	// can be a live one. This runs under the drive's lock, which everything
+	// else in this process that locks the repository holds too ([driveLock]),
+	// so none of theirs can be live. Another Quark using the same repository
+	// is not covered. A failure here shows in the backup's.
 	_, _ = r.execRestic(ctx, repoPath, []string{"unlock"}, nil)
 	if out, err := r.execRestic(ctx, repoPath, args, onLine); err != nil {
 		err = formatResticError("backup", out, err)
@@ -545,7 +541,9 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 }
 
 // Snapshots lists all Quark snapshots in the restic repository, newest first.
-// A drive with no repository yet returns an empty list.
+// A drive with no repository yet returns an empty list. It takes no restic
+// lock (--no-lock), so listing neither fails during a prune nor leaves a lock
+// a backup's unlock or prune could meet, and callers need not hold the drive's.
 func (r *ExecResticRunner) Snapshots(ctx context.Context, target vfs.VFS) ([]Run, error) {
 	repoPath, err := r.repoHostPath(ctx, target)
 	if err != nil {
@@ -554,7 +552,7 @@ func (r *ExecResticRunner) Snapshots(ctx context.Context, target vfs.VFS) ([]Run
 	if _, err := os.Stat(filepath.Join(repoPath, "config")); errors.Is(err, fs.ErrNotExist) {
 		return []Run{}, nil
 	}
-	out, err := r.execRestic(ctx, repoPath, []string{"snapshots", "--json", "--tag", resticTagQuark}, nil)
+	out, err := r.execRestic(ctx, repoPath, []string{"snapshots", "--no-lock", "--json", "--tag", resticTagQuark}, nil)
 	if err != nil {
 		return nil, formatResticError("snapshots", out, err)
 	}

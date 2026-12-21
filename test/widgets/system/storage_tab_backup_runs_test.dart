@@ -151,6 +151,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a backup dated in the future says why old ones are kept', (
+    tester,
+  ) async {
+    const kept = ValueKey('backup_runs_kept_USB2');
+    await pumpTab(tester);
+    expect(find.byKey(kept), findsNothing);
+
+    runs.first['futureDated'] = true;
+    events.add(const FileEvent(kind: 'backup_completed', path: ''));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<Text>(find.byKey(kept)).data,
+      allOf(contains('backup of Nov 2, 09.00'), contains('delete that backup')),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('delete asks first, then reloads the backups and protection', (
     tester,
   ) async {

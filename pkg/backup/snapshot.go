@@ -47,8 +47,13 @@ func SnapshotBackup(
 		})
 	}
 
-	// A scheduled check holds the repository's lock while it runs; wait it out.
-	defer lockDrive(params.TargetDeviceSerial)()
+	// A check, verify, delete or restore holds the drive's lock while it runs;
+	// wait it out.
+	unlock, err := lockDrive(ctx, params.TargetDeviceSerial)
+	if err != nil {
+		return failJob(params, err)
+	}
+	defer unlock()
 
 	folder, err := newRunFolder(ctx, runner, target, now)
 	if err != nil {
@@ -159,19 +164,21 @@ func SnapshotBackup(
 
 // expireOldRuns removes the runs the retention policy no longer keeps, still
 // under the drive's lock, and publishes backup_deleted for each; the run cache
-// is refreshed after. A restore reading the drive holds restic's shared lock,
-// which a prune cannot take, so nothing is expired while one is pending or
-// running. newID is the snapshot the backup made, which is always kept. A
-// failure, or a clock too wrong to judge ages by, is logged: the backup itself
-// succeeded.
+// is refreshed after. Nothing is expired while a file restore is pending or
+// waiting for the lock: the run it was asked for must still be there. newID is the
+// snapshot the backup made, which is always kept. A failure, or a clock too
+// wrong to judge ages by, is logged: the backup itself succeeded.
 func expireOldRuns(ctx context.Context, params SnapshotBackupParams, runner ResticRunner, target vfs.VFS, newID string) {
 	if params.Queries == nil {
 		return
 	}
 	if run, jobID := restoringRun(ctx, params.Queries, params.TargetDeviceSerial); run != "" {
-		log.Printf("snapshot backup: restore job %d is reading the drive; old backups are kept until the next backup", jobID)
+		log.Printf("snapshot backup: restore job %d is waiting to read the drive; old backups are kept until the next backup", jobID)
 		return
 	}
+	params.Job.Status = BackupStatusPruning
+	params.Job.UpdatedAt = time.Now()
+	params.save()
 	removed, err := runner.ForgetExpired(ctx, target, newID)
 	if err != nil {
 		log.Printf("snapshot backup: remove old backups: %v", err)

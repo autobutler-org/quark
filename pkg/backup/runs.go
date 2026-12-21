@@ -100,8 +100,19 @@ type VerifyBackupParams struct {
 	Run string
 }
 
-// VerifyBackup checks repository and snapshot integrity via restic check.
+// VerifyBackup checks repository and snapshot integrity via restic check,
+// holding the drive's lock. A drive in use is [ErrDriveBusy].
 func VerifyBackup(params VerifyBackupParams) (*VerifyResult, error) {
+	unlock, ok := tryLockDrive(params.DeviceSerial)
+	if !ok {
+		return nil, ErrDriveBusy
+	}
+	defer unlock()
+	return verifyBackup(params)
+}
+
+// verifyBackup is [VerifyBackup] for a caller holding the drive's lock.
+func verifyBackup(params VerifyBackupParams) (*VerifyResult, error) {
 	fsys, err := files.FilesVFS(params.Registry, params.DeviceSerial)
 	if err != nil {
 		return nil, err

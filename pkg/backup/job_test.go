@@ -288,6 +288,15 @@ func TestSnapshotBackupStatus_ReadsCountsFromTheRow(t *testing.T) {
 		t.Errorf("status names job %q on %q", job.ID, job.TargetDeviceSerial)
 	}
 
+	if err := f.database.Queries.UpdateJobDetail(context.Background(), db.UpdateJobDetailParams{
+		ID: id, Detail: `{"status":"PRUNING"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.status(t, jobID).Status; got != BackupStatusPruning {
+		t.Errorf("status while old backups are removed = %s, want %s", got, BackupStatusPruning)
+	}
+
 	close(gate)
 	job = f.waitStatus(t, jobID, BackupStatusCompleted)
 	if job.FilesCopied != 2 || job.TotalFiles != 2 || job.BytesCopied != 5 || job.Progress != 1 {

@@ -133,7 +133,7 @@ func TestCheckDueBackups_SkipsABusyDrive(t *testing.T) {
 	f := newJobFixture(t, dbtest.NewDB(t))
 	putRun(t, localFS(t, f.target), "2026-12-01 08.00", time.Now().Add(-time.Hour),
 		[]ManifestDrive{{Folder: builtInFolder, Serial: "", Name: "Pi"}}, map[string]string{builtInFolder + "/a.txt": "a"})
-	unlock := lockDrive(targetSerial)
+	unlock := holdDrive(t, targetSerial)
 	got := checkDue(t, f, f.registry, nil, time.Now())
 	unlock()
 	if len(got) != 0 {

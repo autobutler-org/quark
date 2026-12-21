@@ -107,6 +107,8 @@ func (r *adminRouter) verifySnapshotBackup(c *gin.Context) *serverutil.Response 
 	switch {
 	case errors.As(err, &notFound), errors.Is(err, backup.ErrRunNotFound):
 		return serverutil.NotFound(err)
+	case errors.Is(err, backup.ErrDriveBusy):
+		return serverutil.Conflict(err)
 	case errors.Is(err, backup.ErrNoManifest):
 		return serverutil.BadRequest(err)
 	case err != nil:

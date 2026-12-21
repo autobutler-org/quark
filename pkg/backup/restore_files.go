@@ -159,13 +159,19 @@ type RestoreFilesResult struct {
 }
 
 // RestoreFiles extracts each folder's files from the restic snapshot back onto
-// its target device without overwriting existing files.
+// its target device without overwriting existing files. It waits for the
+// drive's lock and holds it until the last file is copied.
 func RestoreFiles(params RestoreFilesParams) (RestoreFilesResult, error) {
 	ctx := params.Ctx
 	drive, err := files.FilesVFS(params.Registry, params.BackupSerial)
 	if err != nil {
 		return RestoreFilesResult{}, err
 	}
+	unlock, err := lockDrive(ctx, params.BackupSerial)
+	if err != nil {
+		return RestoreFilesResult{}, err
+	}
+	defer unlock()
 	run, err := resolveRun(ctx, drive, params.Run)
 	if err != nil {
 		return RestoreFilesResult{}, err

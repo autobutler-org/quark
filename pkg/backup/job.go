@@ -198,6 +198,9 @@ func GetSnapshotBackupStatus(params GetSnapshotBackupStatusParams) (GetSnapshotB
 		job.Status = BackupStatusPending
 	case jobutil.StatusRunning:
 		job.Status = BackupStatusCopying
+		if phase == BackupStatusPruning {
+			job.Status = BackupStatusPruning
+		}
 		if phase == "" || phase == BackupStatusPending || phase == BackupStatusScanning {
 			job.Status = BackupStatusScanning
 		}

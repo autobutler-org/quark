@@ -143,7 +143,8 @@ one other drive holds files.
   Everyone's albums, favorites and personal settings are backed up the same way, and come back with JN-SD-020.
 - The progress shows on the backup drive's card and names the drives: "Preparing to back up onto Backup A",
   "Scanning Built-in storage, Photos", then "Copying Built-in storage onto Backup A · 42%" with file and byte
-  counts. The drive it names changes as each data drive is copied.
+  counts. The drive it names changes as each data drive is copied. After the copy it reads "Removing old backups from
+  Backup A" while old backups go (JN-SD-018).
 - On completion a snack bar says the backup completed, and the progress goes. The card then reads what the drive
   holds, such as "Holds copies of Built-in storage, Photos. Newest Nov 8.", its backups list gains the new one
   (JN-SD-016), and each data drive's chip shows the new copy (JN-SD-012).
@@ -399,7 +400,9 @@ including one that is not mounted.
 - When a drive the files came from is not attached, tick **Put the files of a drive that is not attached on built-in storage**, then tap **Restore**. Those files land in a folder named after the snapshot folder on built-in storage, and the snack bar names that folder as going to built-in storage.
 - With that box left clear, those files stay on the backup drive. The snack bar names the folder and says its drive is not attached. When every drive in the snapshot is gone, the Quark refuses and says to restore them to built-in storage instead.
 - On a backup drive that holds no backup yet, the restore says there are no backups on this drive yet and to back up onto it first.
-- While the restore runs, the backup it reads cannot be deleted (JN-SD-017) and is never pruned (JN-SD-018).
+- While the restore runs, no backup on the drive can be deleted (JN-SD-017), verified or pruned (JN-SD-018), and a
+  backup onto the drive waits for the restore to finish. A restore started during a scheduled backup waits for the
+  backup the same way.
 - Backups taken before the dated folders, which sit at the drive's root, are not offered.
 
 ---
@@ -463,8 +466,9 @@ onto it is running.
 **Notes:**
 
 - The backup's folder is deleted from the drive for good. It does not go to the trash.
-- While a backup onto that drive is running, or a restore is reading that backup, the Quark refuses and the snack bar
-  says a backup or restore is using this drive and to try again once it finishes. Nothing is deleted.
+- While a backup onto that drive is running, or a restore, check, verify or another delete is using the drive, the
+  Quark refuses and the snack bar says a backup or restore is using this drive and to try again once it finishes.
+  Nothing is deleted.
 - Other open pages see the delete: their lists and protection status reload.
 - Any backup can be deleted, the newest included. Only the automatic removal after a backup keeps the newest of each set of drives (JN-SD-018).
 
@@ -498,16 +502,20 @@ days, or two backups from one day.
 - The policy is fixed: there is no setting for it.
 - A set of drives is the drives themselves, by serial: renaming the Quark or mounting a drive somewhere else does not
   start a new set.
-- When the Quark's clock looks wrong, nothing is removed and the reason is logged: the new backup is stamped earlier
+- When the Quark's clock looks wrong, nothing is removed: the new backup is stamped earlier
   than a backup already on the drive (a board without a clock that booted with the wrong time, or a clock set back),
   or any backup is stamped more than 5 minutes in the future. Old backups go after a later backup taken with the
-  right time.
-- Nothing is removed while a restore is reading the drive. Those backups go after the next backup.
+  right time. The reason is in the server log too.
+- While the drive holds a backup dated in the future, its card says so under the backups line: "Old backups are not
+  being removed, because the backup of Nov 2, 09.00 is dated in the future. Check the Quark's date and time. If they
+  are right, delete that backup." Deleting it (JN-SD-017) turns removal back on from the next backup. When the clock
+  is what is wrong, fix the clock and keep the backup. The line is keyed `backup_runs_kept_<drive>`.
+- Nothing is removed while a restore is waiting to read the drive. Those backups go after the next backup.
 - A failed removal is logged and does not fail the backup it followed. The next backup tries again.
 - A backup that fails removes nothing, so a full drive stays full until an admin deletes old backups (JN-SD-017) or
   gives it more room.
-- Removal is not shown while it happens: the card still reads "Copying … · 100%". Each removed backup is announced
-  like a delete, so open pages reload their lists and protection status.
+- While it happens the card reads "Removing old backups from Backup A". Each removed backup is announced like a
+  delete, so open pages reload their lists and protection status.
 - Backups taken before this change belong to the set of drives they copied, like any other.
 
 ---

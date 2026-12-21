@@ -311,4 +311,29 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets('progress says when old backups are being removed', (
+    tester,
+  ) async {
+    const status = BackupJobStatus(
+      id: '7',
+      status: 'PRUNING',
+      progress: 1,
+      totalFiles: 10,
+      filesCopied: 10,
+      filesSkipped: 0,
+      totalBytes: 100,
+      bytesCopied: 100,
+      targetName: 'Backup A',
+      sourceNames: ['Built-in storage'],
+    );
+    await pumpBody(
+      tester,
+      devices: const [builtIn, backupDrive],
+      backupStatuses: const {'USB2': status},
+    );
+
+    expect(status.isRunning, isTrue);
+    expect(find.text('Removing old backups from Backup A'), findsOneWidget);
+  });
 }

@@ -108,15 +108,17 @@ stateDiagram-v2
 - **Listing.** `GET /api/v0/storage/devices/snapshot-backup/runs?deviceSerial=` (`backup.ListDriveRuns`) lists a
   backup drive's runs, newest first, from `restic snapshots --tag quark-backup`: each run's `folder` (its name),
   `completedAt`, `drives`, and `sizeBytes`, restic's `total_bytes_processed` for the snapshot. A file shared between
-  runs counts in each, so deleting a run can free less than its size. A drive with no repository yet has no runs. A
+  runs counts in each, so deleting a run can free less than its size. `futureDated` marks a run stamped more than
+  `clockTolerance` after now, which stops [retention](#retention). A drive with no repository yet has no runs. A
   drive without the `snapshot-backup` role is a 400, and one that is not attached is a 404.
 - **Deleting.** `DELETE /api/v0/storage/devices/snapshot-backup/runs`, body `{"deviceSerial": ..., "run": ...}`
   (`backup.DeleteRun`), runs `restic forget <id> --prune` on one listed run, for good; it does not go to the trash.
   Every run is complete on its own, so no other run loses a file. Any other name is a 404. It is a 409
-  (`ErrDriveBusy`) while a backup onto the drive is pending or running, and while a restore job reads that run
-  (`GetActiveRestoreJob`; the job's params name its run). Afterwards the drive's `backupRuns:<serial>` row is
-  rewritten, so the protection status reads without the run, and `backup_deleted` is published with the drive's
-  serial and the run. Like the other backup events it reaches admins only.
+  (`ErrDriveBusy`) while a backup onto the drive is pending or running, while a restore job for that run is pending or
+  running (`GetActiveRestoreJob`; the job's params name its run), and while anything else holds the
+  [drive's lock](#the-drives-lock), which the delete holds until its prune ends. Afterwards the drive's
+  `backupRuns:<serial>` row is rewritten, so the protection status reads without the run, and `backup_deleted`
+  is published with the drive's serial and the run. Like the other backup events it reaches admins only.
 - **Retention.** See [Retention](#retention): each successful backup expires old runs on its own.
 
 ## Retention
@@ -136,30 +138,28 @@ runs the fixed policy no longer keeps (#5152). There is no setting for it.
 - **Clock guard.** A board with no hardware clock can boot with the wrong time, and a clock can be set back. When the
   run just made is stamped earlier than any run already on the drive, or any run is stamped more than 5 minutes
   (`clockTolerance`) after now, or the run just made is not listed, nothing is removed and the reason is logged
-  (`errRetentionSkipped`).
+  (`errRetentionSkipped`). A run stamped in the future blocks every prune until its date passes, so the list route
+  marks it (`futureDated`, `stampedAhead`) and the drive's card names it and says to check the clock, then delete it
+  (#5183).
 - **How.** `ExecResticRunner.ForgetExpired` lists the `quark-backup` snapshots, calls `expiredRuns`, and, when it
   returns any, removes them in one `restic forget <ids> --prune --max-unused 10%`. A pack nothing uses any more is
   deleted whatever the limit; `--max-unused 10%` (`resticMaxUnused`), twice restic's default, leaves more partly used
   packs alone rather than reading and rewriting their live data over USB, which also needs free space a nearly full
   drive lacks. Prune's memory and time on the ARM device have not been measured. `FakeResticRunner` removes nothing.
-- **Progress.** While the prune runs the job still reads `COPYING` at 100%. A separate phase would need a new status
-  the app draws, which this change does not add.
+- **Progress.** The job reads `PRUNING` from the end of the copy until the old runs are gone, and the card "Removing
+  old backups from Backup A".
 - **When it does not run.** Not after a failed or canceled backup, and not while a restore of that drive is pending
-  or running (`GetActiveRestoreJob`): the restore holds restic's shared lock, which a prune cannot take. Those runs go
-  after the next backup. A failed prune is logged and the backup still succeeds; runs a failed `forget --prune`
+  or running (`GetActiveRestoreJob`): it is waiting for the drive's lock, and the run it wants must still be
+  there. Those runs go after the next backup. A failed prune is logged and the backup still succeeds; runs a failed `forget --prune`
   removed before its prune failed are found by listing the snapshots again.
 - **Events.** Each removed run publishes `backup_deleted`, as a delete does, and the drive's `backupRuns:<serial>` row
   is rewritten with the run list once the backup completes.
 - **Stale locks.** restic refuses an exclusive lock while any other exists, stale or not, so a prune or backup killed
   mid-run (a power cut, a canceled job) would make every later backup fail with "repository is already locked". Each
   backup first runs `restic unlock`, which removes the locks restic calls stale: from a process on this host name that
-  is gone, or not refreshed for 30 minutes, which after a large clock jump can be a live one. It runs under the drive's
-  in-process lock, which this Quark's backups and their prune, scheduled checks, and vault, chat and library restores
-  all hold, so none of their locks can be live. A file restore job does not hold the drive's lock; while one is
-  pending or running the prune is skipped, but if a clock jump let `unlock` remove its lock, an admin delete of another
-  run could prune under it. An admin verify or delete running at that moment is not covered either. The drive's lock
-  is per process: a second Quark on another data directory backing up onto the same repository, or two instances
-  sharing one host name, can have a live lock removed this way.
+  is gone, or not refreshed for 30 minutes, which after a large clock jump can be a live one. It runs under the
+  [drive's lock](#the-drives-lock), so no lock of this process can be live. A second Quark on another data directory
+  backing up onto the same repository, or two instances sharing one host name, can still have a live lock removed.
 - **Out of space.** restic 0.20.0 writing to a full volume exits 1 with `no space left on device` and the path of the
   pack it was writing. A backup whose output carries both that text and the repository's path fails with "not enough
   space on <drive> for this backup: delete old backups or use a bigger drive" (`ErrNotEnoughSpace`), which the app
@@ -215,8 +215,8 @@ the repository's metadata from the drive.
   `{"checkedAt", "run", "passed"}`. `passed` is false when restic reports anything missing, damaged, or any error.
   No table and no migration. **Verify** from the drive's card still answers only its caller and records nothing.
 - **Locking.** `restic check` takes the repository's exclusive lock, so a check and a backup of the same drive share
-  an in-process lock: a backup that starts during a check waits for it, and a check skips a drive whose lock a
-  backup holds. The jobs table already keeps a check off a drive with a backup or restore pending or running on any
+  the [drive's lock](#the-drives-lock): a backup that starts during a check waits for it, and a check skips a drive
+  whose lock is held. The jobs table already keeps a check off a drive with a backup or restore pending or running on any
   instance.
 - **Event.** Each check publishes `backup_checked` with `{deviceSerial, passed}`. Unlike the other backup events it
   reaches every account, since every account reads the line it changes.
@@ -269,14 +269,26 @@ account. A restore onto the Quark that wrote it finds each account's own answer 
 count but belong to nobody. See [`docs/chat-security.md`](../chat-security.md#voter-tags). The hidden originals an
 edit keeps for **Revert** are files, not rows, and come back with Restore files.
 
+## The drive's lock
+
+Every operation that runs a restic command taking a lock on a drive's repository first holds that drive's in-process
+lock (`driveLock`, #5183), so two of them never meet in the repository and a restic lock a backup finds when it starts
+was left by a dead process.
+
+- **Jobs wait.** A backup with its prune (`SnapshotBackup`) and a file restore (`RestoreFiles`) wait for the lock,
+  and stop waiting when the job is canceled.
+- **Requests are refused.** A verify (`VerifyBackup`), a delete (`DeleteRun`), and a vault, chat or library restore
+  answer 409 (`ErrDriveBusy`) when it is taken. A scheduled check skips the drive until its next pass.
+- **Listing takes neither lock.** `restic snapshots` runs with `--no-lock`, so the run list and the protection status
+  answer during a long backup or prune.
+
 ## Restoring from the database dump
 
 Each restore checks the drive and the run the same way, in `extractBoundDBFromDrive`: the drive must have the
 `snapshot-backup` role (`ErrChatRestoreRoleRequired`, `ErrVaultRestoreRoleRequired` or
 `ErrLibraryRestoreRoleRequired`, a 400), the run is resolved as above, `restic restore --include <dbHostDir>` pulls
 the dump and its MAC into a temp directory (`RestoreDB`), and the dump must carry this Quark's
-[binding](#binding-a-backup-to-this-quark). `RestoreDB` runs under the drive's lock, the one a backup, its prune and a
-scheduled check hold; when it is taken the restore is a 409 (`ErrDriveBusy`) rather than restic's own "repository is
+[binding](#binding-a-backup-to-this-quark). `RestoreDB` runs under the [drive's lock](#the-drives-lock); when it is taken the restore is a 409 (`ErrDriveBusy`) rather than restic's own "repository is
 already locked" or "no matching ID". A run with no dump is a 404, which names the file but not where the drive
 is mounted. Each route takes `{"deviceSerial": ..., "password": ..., "run": ...}`, re-confirms the admin's auth key
 the way `DELETE /vault` does (#3615), shares the sign-in rate limit, and writes every attempt past the password check
