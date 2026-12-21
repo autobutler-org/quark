@@ -298,35 +298,48 @@ func importAcrossSchemas(ctx context.Context, pgRestoreBin string, pgConfig pgx.
 		return err
 	}
 
-	dumpCmd := exec.CommandContext(ctx, pgRestoreBin, "--data-only", "--no-owner", "--no-acl", "--file=-", dumpPath)
-	sqlBytes, err := dumpCmd.Output()
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) && len(exitErr.Stderr) > 0 {
-			return fmt.Errorf("pg_restore data export failed: %s (%w)", strings.TrimSpace(string(exitErr.Stderr)), err)
-		}
-		return fmt.Errorf("pg_restore data export failed: %w", err)
-	}
-
-	var script bytes.Buffer
-	fmt.Fprintf(&script, "SET search_path = %s;\n", pgx.Identifier{info.Schema}.Sanitize())
+	// The script streams from pg_restore to psql. BEGIN and COMMIT are written
+	// here rather than through --single-transaction, which commits at end of
+	// input: a stream that fails partway ends with no COMMIT, and psql's
+	// disconnect rolls back the TRUNCATE and every row before it.
+	preamble := fmt.Sprintf("BEGIN;\nSET search_path = %s;\n", pgx.Identifier{info.Schema}.Sanitize())
 	if len(tableNames) > 0 {
 		quoted := make([]string, len(tableNames))
 		for i, t := range tableNames {
 			quoted[i] = pgx.Identifier{info.Schema, t}.Sanitize()
 		}
-		fmt.Fprintf(&script, "TRUNCATE %s RESTART IDENTITY CASCADE;\n", strings.Join(quoted, ", "))
+		preamble += fmt.Sprintf("TRUNCATE %s RESTART IDENTITY CASCADE;\n", strings.Join(quoted, ", "))
 	}
-	script.WriteString("SET session_replication_role = replica;\n")
-	rewriteDataOnlySQL(&script, bytes.NewReader(sqlBytes), dumpSchema, info.Schema)
-	script.WriteString("SET session_replication_role = DEFAULT;\n")
+	preamble += "SET session_replication_role = replica;\n"
 
-	args := []string{"--single-transaction", "--set", "ON_ERROR_STOP=1"}
-	args = appendBundlePGConnArgs(args, info)
+	pr, pw := io.Pipe()
+	streamErr := make(chan error, 1)
+	go func() {
+		bw := bufio.NewWriter(pw)
+		_, err := bw.WriteString(preamble)
+		if err == nil {
+			err = streamDumpData(ctx, bw, pgRestoreBin, dumpPath, dumpSchema, info.Schema)
+		}
+		if err == nil {
+			_, err = bw.WriteString("SET session_replication_role = DEFAULT;\nCOMMIT;\n")
+		}
+		if err == nil {
+			err = bw.Flush()
+		}
+		streamErr <- err
+		pw.CloseWithError(err)
+	}()
+
+	args := appendBundlePGConnArgs([]string{"--set", "ON_ERROR_STOP=1"}, info)
 	psqlCmd := exec.CommandContext(ctx, psqlBin, args...)
 	psqlCmd.Env = append(os.Environ(), bundlePGEnv(info)...)
-	psqlCmd.Stdin = &script
-	if output, err := psqlCmd.CombinedOutput(); err != nil {
+	psqlCmd.Stdin = pr
+	output, err := psqlCmd.CombinedOutput()
+	pr.CloseWithError(io.ErrClosedPipe) // unblock the writer if psql stopped reading
+	if sErr := <-streamErr; sErr != nil && (err == nil || !errors.Is(sErr, io.ErrClosedPipe)) {
+		return sErr
+	}
+	if err != nil {
 		msg := strings.TrimSpace(string(output))
 		if msg != "" {
 			return fmt.Errorf("psql restore failed: %s (%w)", msg, err)
@@ -336,52 +349,96 @@ func importAcrossSchemas(ctx context.Context, pgRestoreBin string, pgConfig pgx.
 	return nil
 }
 
+// streamDumpData writes the dump's rows to dst as a data-only SQL script with
+// dumpSchema rewritten to targetSchema. It returns nil only once pg_restore has
+// exited cleanly, so a caller can commit on nil.
+func streamDumpData(ctx context.Context, dst *bufio.Writer, pgRestoreBin, dumpPath, dumpSchema, targetSchema string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, pgRestoreBin, "--data-only", "--no-owner", "--no-acl", "--file=-", dumpPath)
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("pg_restore data export failed: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("pg_restore data export failed: %w", err)
+	}
+	rewriteErr := rewriteDataOnlySQL(dst, stdout, dumpSchema, targetSchema)
+	endedEarly := errors.Is(rewriteErr, io.ErrUnexpectedEOF)
+	if rewriteErr != nil && !endedEarly {
+		cancel() // pg_restore may be blocked writing to a pipe nobody reads
+	}
+	// A script that ends early is pg_restore failing, and its own error says why.
+	if err := cmd.Wait(); err != nil && (rewriteErr == nil || endedEarly) {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return fmt.Errorf("pg_restore data export failed: %s (%w)", msg, err)
+		}
+		return fmt.Errorf("pg_restore data export failed: %w", err)
+	}
+	if rewriteErr != nil {
+		return fmt.Errorf("rewrite bundle data: %w", rewriteErr)
+	}
+	return nil
+}
+
 // rewriteDataOnlySQL copies a pg_restore --data-only SQL stream from src to
 // dst, replacing dumpSchema with targetSchema only on SQL statement lines
 // (never inside COPY ... \. data blocks) and skipping migration bookkeeping
-// tables.
-func rewriteDataOnlySQL(dst *bytes.Buffer, src io.Reader, dumpSchema, targetSchema string) {
-	scanner := bufio.NewScanner(src)
-	scanner.Buffer(make([]byte, 64*1024), 64*1024*1024)
+// tables. A row passes through in pieces, so its length costs no memory.
+func rewriteDataOnlySQL(dst *bufio.Writer, src io.Reader, dumpSchema, targetSchema string) error {
+	reader := bufio.NewReaderSize(src, 64*1024)
 	inCopy := false
 	skipCopy := false
+	lineStart := true
 	srcPrefix := dumpSchema + "."
-	dstPrefix := targetSchema + "."
 	quotedSrcPrefix := pgx.Identifier{dumpSchema}.Sanitize() + "."
-	quotedDstPrefix := pgx.Identifier{targetSchema}.Sanitize() + "."
+	schemas := strings.NewReplacer(
+		quotedSrcPrefix, pgx.Identifier{targetSchema}.Sanitize()+".",
+		srcPrefix, targetSchema+".",
+	)
 
-	for scanner.Scan() {
-		line := scanner.Text()
+	for {
 		if inCopy {
-			if line == `\.` {
-				inCopy = false
-				if skipCopy {
-					skipCopy = false
-					continue
+			piece, err := reader.ReadSlice('\n')
+			if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
+				if errors.Is(err, io.EOF) {
+					err = io.ErrUnexpectedEOF // the block never reached its \.
 				}
+				return err
 			}
 			if !skipCopy {
-				dst.WriteString(line)
-				dst.WriteByte('\n')
+				if _, err := dst.Write(piece); err != nil {
+					return err
+				}
 			}
+			if lineStart && string(piece) == "\\.\n" {
+				inCopy, skipCopy = false, false
+			}
+			lineStart = err == nil
 			continue
 		}
 
-		if strings.HasPrefix(line, "COPY ") && strings.HasSuffix(line, " FROM stdin;") {
+		line, err := reader.ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return err
+		}
+		if strings.HasPrefix(line, "COPY ") && strings.HasSuffix(line, " FROM stdin;\n") {
 			inCopy = true
-			if strings.Contains(line, srcPrefix+"quark_migrations ") ||
+			skipCopy = strings.Contains(line, srcPrefix+"quark_migrations ") ||
 				strings.Contains(line, srcPrefix+"schema_migrations ") ||
 				strings.Contains(line, quotedSrcPrefix+"quark_migrations ") ||
-				strings.Contains(line, quotedSrcPrefix+"schema_migrations ") {
-				skipCopy = true
-				continue
+				strings.Contains(line, quotedSrcPrefix+"schema_migrations ")
+		}
+		if !skipCopy {
+			if _, err := schemas.WriteString(dst, line); err != nil {
+				return err
 			}
 		}
-
-		rewritten := strings.ReplaceAll(line, quotedSrcPrefix, quotedDstPrefix)
-		rewritten = strings.ReplaceAll(rewritten, srcPrefix, dstPrefix)
-		dst.WriteString(rewritten)
-		dst.WriteByte('\n')
+		if err != nil {
+			return nil
+		}
 	}
 }
 

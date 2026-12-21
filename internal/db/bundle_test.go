@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,6 +100,76 @@ func TestBundle_PostgresToPostgres(t *testing.T) {
 	// The target install is in use now: a second import is refused and changes nothing.
 	if _, err := db.ImportDatabase(ctx, params); err == nil || !strings.Contains(err.Error(), "already has 1 account") {
 		t.Fatalf("second ImportDatabase = %v, want a refusal", err)
+	}
+}
+
+// A cross-schema import that fails after rows have reached the target rolls
+// everything back, whichever end of the stream failed (#5144).
+func TestBundle_FailedImportLeavesTheTargetUnchanged(t *testing.T) {
+	sourceURL := dbtest.PostgresURL(t)
+	source := connectToPostgres(t, sourceURL)
+	for _, stmt := range append([]string{
+		`INSERT INTO photo_hashes (device_serial, rel_path, taken_checked)
+			SELECT '', md5(n::text) || md5((-n)::text), true FROM generate_series(1, 50000) n`,
+	}, bundleSeed...) {
+		if _, err := source.Db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	dump := exportBundle(t, db.ExportDatabaseParams{Source: db.Config{PostgresURL: sourceURL}})
+
+	for _, tc := range []struct {
+		name    string
+		prepare func(t *testing.T, target *sql.DB, dump string)
+		wantErr string
+	}{
+		{"pg_restore fails on a truncated dump", func(t *testing.T, _ *sql.DB, dump string) {
+			stat, err := os.Stat(dump)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(dump, stat.Size()/2); err != nil {
+				t.Fatal(err)
+			}
+		}, "pg_restore data export failed"},
+		{"psql fails on a rejected row", func(t *testing.T, target *sql.DB, _ string) {
+			if _, err := target.Exec(`ALTER TABLE photo_hashes ADD CONSTRAINT no_a CHECK (rel_path <> 'a.jpg')`); err != nil {
+				t.Fatal(err)
+			}
+		}, "psql restore failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			targetURL := dbtest.PostgresURL(t)
+			target := connectToPostgres(t, targetURL)
+			if _, err := target.Db.Exec(`INSERT INTO photo_hashes (device_serial, rel_path, taken_checked) VALUES ('', 'before.jpg', true)`); err != nil {
+				t.Fatal(err)
+			}
+			contents, err := os.ReadFile(dump)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle := filepath.Join(t.TempDir(), "bundle.dump")
+			if err := os.WriteFile(bundle, contents, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			tc.prepare(t, target.Db, bundle)
+
+			_, err = db.ImportDatabase(context.Background(), db.ImportDatabaseParams{
+				BundleDB: bundle,
+				Target:   db.Config{PostgresURL: targetURL},
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("ImportDatabase = %v, want %q", err, tc.wantErr)
+			}
+			var hashes, users int64
+			var path string
+			if err := target.Db.QueryRow(`SELECT COUNT(*), MIN(rel_path), (SELECT COUNT(*) FROM users) FROM photo_hashes`).Scan(&hashes, &path, &users); err != nil {
+				t.Fatal(err)
+			}
+			if hashes != 1 || path != "before.jpg" || users != 0 {
+				t.Errorf("target has %d hashes (first %q) and %d users, want only before.jpg", hashes, path, users)
+			}
+		})
 	}
 }
 
