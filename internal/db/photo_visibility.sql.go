@@ -71,6 +71,48 @@ func (q *Queries) ListPhotoVisibility(ctx context.Context, userID int64) ([]List
 	return items, nil
 }
 
+const listPrivatePhotosUnder = `-- name: ListPrivatePhotosUnder :many
+SELECT DISTINCT
+    rel_path
+FROM
+    photo_visibility
+WHERE
+    device_serial = $1
+    AND state = 'private'
+    AND substr(rel_path, 1, length($2) + 1) = $2 || '/'
+`
+
+type ListPrivatePhotosUnderParams struct {
+	DeviceSerial string
+	RelPath      interface{}
+}
+
+// ListPrivatePhotosUnder names every photo beneath a folder that any account
+// keeps in its private collection. A published folder (#1754) serves none of
+// them, because its visitors are nobody in particular.
+func (q *Queries) ListPrivatePhotosUnder(ctx context.Context, arg ListPrivatePhotosUnderParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPrivatePhotosUnder, arg.DeviceSerial, arg.RelPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var rel_path string
+		if err := rows.Scan(&rel_path); err != nil {
+			return nil, err
+		}
+		items = append(items, rel_path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markPhotoVisibility = `-- name: MarkPhotoVisibility :exec
 
 INSERT INTO

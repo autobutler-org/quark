@@ -107,7 +107,7 @@ Legend: **Yes** shipped · **Partial** exists but incomplete · **No** absent.
 | Tags / labels | Yes | Finder tags; Explorer partial | **No** |
 | Sortable columns | Yes | Yes | **No** |
 | Real-time updates across clients | Varies | — | **Yes** — SSE event stream (JN-FB-024) |
-| Share links with expiry / password | Yes | — | **No** |
+| Share links with expiry / password | Yes | — | **Partial** — a folder can be published at a public address (JN-FB-064); no expiry or password |
 | Public / anonymous upload folder | Yes | — | **No** |
 
 ### Photos

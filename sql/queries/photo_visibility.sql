@@ -63,3 +63,16 @@ WHERE
             AND held.device_serial = sqlc.arg(new_device_serial)
             AND held.rel_path = sqlc.arg(new_rel_path) || substr(photo_visibility.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
     ) = 0;
+
+-- ListPrivatePhotosUnder names every photo beneath a folder that any account
+-- keeps in its private collection. A published folder (#1754) serves none of
+-- them, because its visitors are nobody in particular.
+-- name: ListPrivatePhotosUnder :many
+SELECT DISTINCT
+    rel_path
+FROM
+    photo_visibility
+WHERE
+    device_serial = sqlc.arg(device_serial)
+    AND state = 'private'
+    AND substr(rel_path, 1, length(sqlc.arg(rel_path)) + 1) = sqlc.arg(rel_path) || '/';

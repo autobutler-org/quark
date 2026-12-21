@@ -437,6 +437,8 @@ type Querier interface {
 	// account's id deletes nothing.
 	DeletePlaybackBookmark(ctx context.Context, arg DeletePlaybackBookmarkParams) (int64, error)
 	DeletePlaybackState(ctx context.Context, arg DeletePlaybackStateParams) error
+	// DeletePublishedFoldersUnder unpublishes a path and everything beneath it.
+	DeletePublishedFoldersUnder(ctx context.Context, arg DeletePublishedFoldersUnderParams) error
 	// DeleteReadingState forgets an account's place in a book: marking it unread.
 	DeleteReadingState(ctx context.Context, arg DeleteReadingStateParams) error
 	// DeleteReadingStateUnder drops every account's place in a deleted book, and
@@ -668,6 +670,8 @@ type Querier interface {
 	// before message id, a reply or a deleted message included, for slow mode
 	// (#4434). No row means they never have.
 	GetPreviousChatMessageTime(ctx context.Context, arg GetPreviousChatMessageTimeParams) (time.Time, error)
+	GetPublishedFolderBySlug(ctx context.Context, slug string) (GetPublishedFolderBySlugRow, error)
+	GetPublishedFolderSlug(ctx context.Context, arg GetPublishedFolderSlugParams) (string, error)
 	// GetReadingDayTotal returns the account's total seconds across all books
 	// (active and deleted) on one local day.
 	GetReadingDayTotal(ctx context.Context, arg GetReadingDayTotalParams) (int64, error)
@@ -1175,6 +1179,10 @@ type Querier interface {
 	// theater library (#4709) can mark each tile watched or in progress with one
 	// query rather than one per tile.
 	ListPlaybackStates(ctx context.Context, userID int64) ([]PlaybackState, error)
+	// ListPrivatePhotosUnder names every photo beneath a folder that any account
+	// keeps in its private collection. A published folder (#1754) serves none of
+	// them, because its visitors are nobody in particular.
+	ListPrivatePhotosUnder(ctx context.Context, arg ListPrivatePhotosUnderParams) ([]string, error)
 	// ListProjectedPhotos returns every photo known to be a panorama or a 360
 	// photo, with its kind, for the listing to badge.
 	ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhotosRow, error)
@@ -1372,6 +1380,9 @@ type Querier interface {
 	// mark the account already holds at the destination; DeletePhotoVisibilityUnder
 	// on the old path clears those leftovers.
 	MovePhotoVisibility(ctx context.Context, arg MovePhotoVisibilityParams) error
+	// MovePublishedFolders points the folders at or beneath a path at where it
+	// moved, as MovePathAccessTree does for access rows.
+	MovePublishedFolders(ctx context.Context, arg MovePublishedFoldersParams) error
 	// MoveReadingDays points every account's active reading days at a moved book
 	// or folder, updating title from book_library or the new file name when the
 	// stored title came from the old file name. Callers archive any active rows at
@@ -1411,6 +1422,10 @@ type Querier interface {
 	// PruneFinishedUploadSessionsForUser keeps at most limit finished sessions
 	// newer than cutoff for one account.
 	PruneFinishedUploadSessionsForUser(ctx context.Context, arg PruneFinishedUploadSessionsForUserParams) error
+	// Folders published as websites at /sites/<slug>/ (#1754).
+	// PublishFolder adds a folder under a slug, and does nothing when the slug is
+	// taken or the folder is already published.
+	PublishFolder(ctx context.Context, arg PublishFolderParams) error
 	// PublishedFeedHasURL reports whether a published feed other than id already
 	// has url, so an address is published once.
 	PublishedFeedHasURL(ctx context.Context, arg PublishedFeedHasURLParams) (bool, error)
@@ -1655,6 +1670,7 @@ type Querier interface {
 	TouchCalendarLinkKey(ctx context.Context, arg TouchCalendarLinkKeyParams) error
 	TrimAccountRequestHistory(ctx context.Context, limit int64) error
 	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
+	UnpublishFolder(ctx context.Context, arg UnpublishFolderParams) error
 	UnsaveChatMessage(ctx context.Context, arg UnsaveChatMessageParams) (int64, error)
 	UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEventParams) (CalendarEvent, error)
 	// A second import of an event writes the file's copy over what the file

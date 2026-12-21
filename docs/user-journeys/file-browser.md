@@ -1606,3 +1606,32 @@ as the locator. Nothing is written into the PDF.
 **Notes:** A highlight's locator holds the page, the character range in pdfrx's page text, and its lines as fractions
 of the page, so it draws over pdfrx's pages at any zoom, layout or margin trim (#4906). Highlights the PDF itself
 carries are shown as the PDF draws them and are not imported. The highlight colors follow the page color (#4904).
+
+---
+
+### JN-FB-064: Publish a folder as a website
+
+**Preconditions:** User owns the folder `My Blog`, which holds `index.html`, `cat.jpg` and a folder `notes` with no
+`index.html`.
+
+**Steps:**
+
+1. Open **Share…** on `My Blog` and turn on **Publish as a website**.
+2. Copy the address under the switch and open it in a private browser window, with no Quark session.
+3. Add `notes/` to the address.
+4. Rename `My Blog` to `Journal` and reload the private window.
+5. Open **Share…** on `Journal`, turn **Publish as a website** off, and reload the private window.
+
+**Expected result:**
+
+- The address ends in `/sites/my-blog/` and shows `index.html` without asking for a sign-in.
+- `notes/` lists the files in the folder.
+- After the rename the same address still works. After step 5 it answers "404 page not found".
+
+**Notes:**
+
+- The switch is offered on folders only, to an owner or an admin. A home, a group's folder and the `users` and `groups`
+  folders are refused.
+- Names starting with a dot, photos in anyone's private collection and links out of the folder are neither listed nor
+  served. Moving the folder to the trash takes the site down; restoring it brings the site back.
+- Pages run in a sandbox with an origin of their own, so they can't use `localStorage` or cookies.

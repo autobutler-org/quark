@@ -84,10 +84,12 @@ func resolveRel(filesDir, rel string) (string, bool) {
 	return Canonical(inside), true
 }
 
-// shareablePath canonicalizes a path whose sharing the caller wants to see or
-// change, and refuses it unless the caller owns it or is an admin. The trash
-// is refused first: what sits there is on its way out, whoever owned it.
-func shareablePath(access Access, serial, p string) (string, error) {
+// ShareablePath canonicalizes a path whose sharing the caller wants to see or
+// change, and refuses it unless the caller owns it or is an admin:
+// ErrShareNotFound when they can't read it, ErrShareForbidden when they can.
+// The trash is refused first (ErrTrashShare): what sits there is on its way
+// out, whoever owned it.
+func ShareablePath(access Access, serial, p string) (string, error) {
 	rel := Canonical(p)
 	if storageutil.IsTrashPath(rel) {
 		return "", ErrTrashShare
@@ -322,6 +324,21 @@ func loadAccount(ctx context.Context, params CacheGetParams) (CacheGetResult, er
 		return CacheGetResult{}, err
 	}
 	return CacheGetResult{Active: true, Access: loaded.Access}, nil
+}
+
+// moveSites keeps published folders (#1754) published where they moved, on q,
+// the transaction MoveRows moves the access rows in. A folder replaced at the
+// destination stops being published.
+func moveSites(ctx context.Context, q db.Querier, oldSerial, oldPath, newSerial, newPath string) error {
+	if err := q.DeletePublishedFoldersUnder(ctx, db.DeletePublishedFoldersUnderParams{
+		DeviceSerial: newSerial, RelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	return q.MovePublishedFolders(ctx, db.MovePublishedFoldersParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	})
 }
 
 // moveMarks carries every account's archive and private marks (#3499) from

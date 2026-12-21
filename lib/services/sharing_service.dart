@@ -114,6 +114,53 @@ class SharingService with AuthenticatedService {
     ];
   }
 
+  /// Where the folder at [relPath] is published as a website, or null when it
+  /// is not. Only its owner or an admin may ask.
+  ///
+  /// api: GET /api/v0/sites
+  static Future<Uri?> site({
+    required String deviceSerial,
+    required String relPath,
+  }) async {
+    final response = await instance.authenticatedGet(
+      _sitesUri.replace(
+        queryParameters: {'serial': deviceSerial, 'relPath': relPath},
+      ),
+    );
+    return _siteUrl(response, 'load the published site');
+  }
+
+  /// Publishes the folder at [relPath] to anyone who can reach the Quark, or
+  /// takes its site down. Answers with the site's address, null once down.
+  ///
+  /// api: PUT /api/v0/sites
+  /// api: DELETE /api/v0/sites
+  static Future<Uri?> setPublished({
+    required String deviceSerial,
+    required String relPath,
+    required bool published,
+  }) async {
+    final send = published
+        ? instance.authenticatedPut
+        : instance.authenticatedDelete;
+    final response = await send(
+      _sitesUri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'deviceSerial': deviceSerial, 'relPath': relPath}),
+    );
+    return _siteUrl(response, 'change the published site');
+  }
+
+  /// api: none
+  static Uri get _sitesUri => apiBaseUri.resolve('/api/v0/sites');
+
+  static Uri? _siteUrl(http.Response response, String context) {
+    throwUnlessOk(response, context);
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    final path = body['path'] as String? ?? '';
+    return path.isEmpty ? null : apiBaseUri.resolve(path);
+  }
+
   /// api: none
   static Uri get _accessUri => apiBaseUri.resolve('/api/v0/access');
 

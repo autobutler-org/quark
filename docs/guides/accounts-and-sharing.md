@@ -135,6 +135,24 @@ each person's other photos stay private.
 It is an ordinary folder, `groups/<Group>/Shared library`, so the rules above apply to it. Turning it off leaves the
 photos in that folder, still shared with the same people.
 
+## Publishing a folder as a website
+
+The share sheet of a folder you own ends with **Publish as a website**. Turn it on and the folder is served at an
+address like `https://<your quark>/sites/my-blog/`, shown under the switch with a copy button. Turn it off to take
+the site down; the files stay (JN-FB-064).
+
+- **No sign-in.** Anyone who can reach your Quark can open everything in the folder. Publishing does not make the
+  Quark itself reachable from the internet: on a home network, the site is for that network.
+- **Pages.** `index.html` is the front page of the folder it is in. A folder without one shows a list of its files.
+- **The address** comes from the folder's name and stays the same if you rename or move the folder.
+- **Left out:** files and folders whose names start with a dot, photos anyone keeps in their private collection, and
+  links that lead out of the folder. Photos lose their location, as they do in a shared copy, except for the types
+  Quark can't remove it from yet, such as HEIC and video.
+- **What pages can do.** Scripts run, but in a sandbox that keeps a site apart from Quark and everyone's sign-in. In
+  it a page has no cookies or `localStorage`, and links must be relative (`css/site.css`, not `/css/site.css`)
+  because the site is not at the top of the address.
+- **What can't be published:** a whole drive, someone's home, or a group's folder. Publish a folder inside it.
+
 ## Sessions
 
 Signing in creates a session on that device.

@@ -94,6 +94,7 @@ erDiagram
     groups { int id  string name  bool builtin }
     group_members { int group_id  int user_id }
     path_access { string device_serial  string rel_path  int user_id  int group_id  string level }
+    published_folders { string slug  string device_serial  string rel_path }
     photo_albums { int id  int parent_id  string name  string smart_type }
     photo_album_items { int album_id  string device_serial  string rel_path }
     photo_favorites { string device_serial  string rel_path }
@@ -163,6 +164,13 @@ group's current name. `internal/sharedlibrary` sets it and moves photos in and o
 | `101_calendar_event_kind` | `kind` column on `calendar_events`: ordinary (`''`), `birthday` or `anniversary` (#4820) |
 | `102_calendar_soft_delete` | `deleted_at` and `deleted_by` on `calendar_events`: 30-day soft delete and restore (#4828) |
 | `103_calendar_private` | `private` on `calendar_events`: events visible only to their owner (#4840) |
+| `106_published_folders` | `published_folders`: folders served as websites at `/sites/<slug>/` (#1754) |
+
+`published_folders` (#1754) holds one row per folder `internal/sites` serves without a sign-in. The rows follow a moved
+folder and go with a deleted one in the same transaction as `path_access` (`accessutil.MoveRows` and `DeleteRows`).
+A marker file in the folder would not do: anyone with write access to it could publish it. Sites share the app's
+origin, so every response but a PDF carries `Content-Security-Policy: sandbox` without `allow-same-origin`; without
+it a published page could read a signed-in visitor's session.
 
 `music_tracks` (#2982) is a cache built from audio files, not a record: every column is derived, and a rescan
 rebuilds it. Its search index is the GIN `tsvector` of `066_music_search`; content search's is the
