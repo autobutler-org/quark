@@ -99,7 +99,8 @@ jobs:
           name: release
           path: ${{ env.WORKING_DIR }}/dist/*
 
-  # The Raspberry Pi kernel is compiled once here; the three NixOS jobs below restore it (#5194).
+  # The Raspberry Pi kernel is compiled here, at most once and only when it changed since the last
+  # published release; the three NixOS jobs below restore it (#5194, #5202).
   nixos-kernel:
     needs: release
     if: success() && startsWith(github.ref, 'refs/tags/v')

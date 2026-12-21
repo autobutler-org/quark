@@ -1,8 +1,9 @@
 name: NixOS Kernel
 
 # Builds the kernels that cache.nixos.org does not carry, once, and leaves them in the Actions
-# cache for the image and OTA jobs (#5194). Run it by hand before a hand-run NixOS Build or
-# NixOS OTA Publish; the release runs it first.
+# cache for the image and OTA jobs (#5194). A kernel the last release published to the signed OTA
+# cache is fetched from there and not rebuilt (#5202). The release runs this first. Run it by hand
+# when a hand-run NixOS Build or NixOS OTA Publish says no cache has the kernel.
 
 permissions:
   contents: read
@@ -35,3 +36,4 @@ jobs:
         uses: ./.github/actions/nixos-kernel
         with:
           board: ${{ matrix.board }}
+          build: true

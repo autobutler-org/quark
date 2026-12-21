@@ -1,15 +1,21 @@
 name: NixOS kernel
 description: >-
-  Put a board's kernel in the Nix store, from the Actions cache when it is there and by building
-  it when it is not. The Raspberry Pi kernel is not in cache.nixos.org and takes hours to compile,
-  so nixos-kernel.yml builds it once and the image and OTA jobs restore it here (#5194).
+  Put a board's kernel in the Nix store. The Raspberry Pi kernel is not in cache.nixos.org and
+  takes hours to compile, so it comes from the signed OTA cache the last release published, or from
+  the Actions cache nixos-kernel.yml filled (#5194, #5202). Only nixos-kernel.yml compiles it.
 inputs:
   board:
     description: "nixosConfigurations name whose kernel to provide, for example rpi4b"
     required: true
+  build:
+    description: "Compile the kernel when no cache has it. Otherwise the step fails right away"
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
+    # The module tree is in the list because it already holds the ZFS module. Without it the image
+    # would build that module, which needs the kernel's dev output, and the OTA cache has no dev.
     - name: Resolve the kernel derivation
       id: kernel
       shell: bash
@@ -17,34 +23,63 @@ runs:
         BOARD: ${{ inputs.board }}
       run: |
         set -euo pipefail
-        DRV="$(nix eval --raw ".#nixosConfigurations.${BOARD}.config.boot.kernelPackages.kernel.drvPath")"
-        echo "drv=${DRV}" >> "$GITHUB_OUTPUT"
-        echo "key=nixos-kernel-$(basename "${DRV}" .drv)" >> "$GITHUB_OUTPUT"
-        echo "Kernel derivation: ${DRV}"
+        INFO="$(nix eval --json ".#nixosConfigurations.${BOARD}.config" --apply 'c: {
+          drv = c.boot.kernelPackages.kernel.drvPath;
+          paths = toString [ c.boot.kernelPackages.kernel.outPath c.system.modulesTree.outPath ];
+          url = c.services.quark-appliance.ota.cacheUrl;
+          keys = toString c.services.quark-appliance.ota.trustedPublicKeys;
+        }')"
+        jq -r 'to_entries[] | "\(.key)=\(.value)"' <<< "${INFO}" | tee -a "$GITHUB_OUTPUT"
+        echo "key=nixos-kernel-$(basename "$(jq -r .drv <<< "${INFO}")" .drv)" >> "$GITHUB_OUTPUT"
 
-    # Keyed by the derivation, so a kernel or config change is a miss and never a stale hit.
+    # Store paths name their inputs, so a kernel or config change is a miss and never a stale hit.
+    - name: Fetch the kernel from the signed OTA cache
+      id: ota
+      shell: bash
+      env:
+        PATHS: ${{ steps.kernel.outputs.paths }}
+        CACHE_URL: ${{ steps.kernel.outputs.url }}
+        CACHE_KEYS: ${{ steps.kernel.outputs.keys }}
+      run: |
+        set -euo pipefail
+        # Only root may trust another signing key. PATHS is a list, so it is not quoted.
+        if sudo env "PATH=${PATH}" nix copy --option extra-trusted-public-keys "${CACHE_KEYS}" --from "${CACHE_URL}" ${PATHS}; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "Fetched the kernel from ${CACHE_URL}."
+        else
+          echo "found=false" >> "$GITHUB_OUTPUT"
+          echo "The kernel did not come from ${CACHE_URL}; trying the Actions cache."
+        fi
+
+    # Hands a new kernel to the other jobs until a release publishes it to the OTA cache.
     - name: Restore the built kernel
       id: cache
+      if: steps.ota.outputs.found != 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/nixos-kernel
         key: ${{ steps.kernel.outputs.key }}
 
     - name: Import or build the kernel
+      if: steps.ota.outputs.found != 'true'
       shell: bash
       env:
         DRV: ${{ steps.kernel.outputs.drv }}
         CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
         CACHE_DIR: ${{ runner.temp }}/nixos-kernel
+        BUILD: ${{ inputs.build }}
       run: |
         set -euo pipefail
         if [ "${CACHE_HIT}" = "true" ]; then
           # The cache is unsigned, and only root may import unsigned paths.
           xargs sudo env "PATH=${PATH}" nix copy --no-check-sigs --from "file://${CACHE_DIR}" < "${CACHE_DIR}/outputs"
           echo "Imported the kernel from the Actions cache."
-        else
+        elif [ "${BUILD}" = "true" ]; then
           mkdir -p "${CACHE_DIR}"
           nix build --no-link --print-build-logs --print-out-paths "${DRV}^*" > "${CACHE_DIR}/outputs"
           xargs nix copy --to "file://${CACHE_DIR}?compression=zstd" < "${CACHE_DIR}/outputs"
           echo "Built the kernel; the cache step saves it when the job succeeds."
+        else
+          echo "::error title=Kernel not built::No cache has ${DRV}, and it takes longer to compile than this job may run. Run the NixOS Kernel workflow on this branch or main, then re-run this job."
+          exit 1
         fi
