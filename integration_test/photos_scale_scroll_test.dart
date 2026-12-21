@@ -23,9 +23,9 @@ const _rounds = int.fromEnvironment(
 
 /// Optional p95 frame-timing budget overrides in milliseconds.
 ///
-/// Defaults come from [FrameTimingBudget.headlessCi] (50 ms build p95, 50 ms
-/// raster p95, 90 ms combined p95), sized for software-rendered headless
-/// Chrome and virtualized iOS Simulators on shared CI runners. For local
+/// Defaults come from [FrameTimingBudget.headlessCi] for a profile build and
+/// [FrameTimingBudget.debugSimulator] for a debug one, which is all an iOS
+/// Simulator runs; both are sized for shared CI runners. For local
 /// hardware-accelerated device testing, tighten to 60 fps targets
 /// ([FrameTimingBudget.device]: 16 / 16 / 32 ms) via `--dart-define`.
 const _buildP95BudgetRaw = String.fromEnvironment(
@@ -47,18 +47,22 @@ double _parseBudgetMs(String raw, double fallback) {
   return parsed;
 }
 
+const _defaultBudget = kDebugMode
+    ? FrameTimingBudget.debugSimulator
+    : FrameTimingBudget.headlessCi;
+
 FrameTimingBudget _resolveBudget() => FrameTimingBudget(
   maxBuildP95Ms: _parseBudgetMs(
     _buildP95BudgetRaw,
-    FrameTimingBudget.headlessCi.maxBuildP95Ms,
+    _defaultBudget.maxBuildP95Ms,
   ),
   maxRasterP95Ms: _parseBudgetMs(
     _rasterP95BudgetRaw,
-    FrameTimingBudget.headlessCi.maxRasterP95Ms,
+    _defaultBudget.maxRasterP95Ms,
   ),
   maxTotalP95Ms: _parseBudgetMs(
     _totalP95BudgetRaw,
-    FrameTimingBudget.headlessCi.maxTotalP95Ms!,
+    _defaultBudget.maxTotalP95Ms!,
   ),
 );
 

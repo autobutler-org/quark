@@ -1686,8 +1686,8 @@ test/integration/backend: check/db internal/server/public/stub.txt ## Run backen
 
 # Real-engine 10,000-photo scroll integration tests (#4670). Shared harness in
 # test/support/photos_scale_scroll_harness.dart; budgets default to
-# FrameTimingBudget.headlessCi (50 ms build / 50 ms raster / 90 ms total p95)
-# and can be tightened with PHOTOS_SCALE_*_P95_BUDGET_MS.
+# FrameTimingBudget.headlessCi on Chrome (50 ms build / 50 ms raster / 90 ms
+# total p95) and debugSimulator on iOS (250 / 50 / 260 ms), and can be tightened with PHOTOS_SCALE_*_P95_BUDGET_MS.
 PHOTOS_SCALE_COUNT ?= 10000
 PHOTOS_SCALE_ROUNDS ?= 3
 PHOTOS_SCALE_BUILD_P95_BUDGET_MS ?=
