@@ -44,6 +44,8 @@ flowchart TD
    ssh-keygen -Y sign -f <manifest_key> -n quark-ota latest.json
    ```
 
+`nixos/cache/` is also where CI keeps the Raspberry Pi kernel between releases, because cache.nixos.org does not carry it and it takes about 100 minutes to compile. [`.github/actions/nixos-kernel`](../../.github/actions/nixos-kernel/action.yml) fetches the kernel and its module tree from there, checked against `ota.trustedPublicKeys`. A changed kernel is compiled once by [`nixos-kernel.yml`](../../.github/workflows/nixos-kernel.yml) and handed to the image and OTA jobs through the Actions cache; those jobs never compile it, and fail within minutes when neither cache has it.
+
 Keeping the manifest signing key separate from the binary cache signing key ensures compromise of either artifact alone cannot cause an appliance to fetch or stage an unauthorized closure.
 
 ## Two-Layer Device Verification
