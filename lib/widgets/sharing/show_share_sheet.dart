@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/share_controller.dart';
 import 'package:quark/controllers/share_target.dart';
+import 'package:quark/controllers/site_controller.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
@@ -16,16 +18,23 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// ([canSendCopy]), the sheet also sends a copy of the file to another app,
 /// for someone outside the Quark. A photo whose location could not be
 /// removed asks first.
+///
+/// With [offerWebsite], for a folder, the sheet also publishes it as a website
+/// (#1754).
 Future<void> showShareSheet(
   BuildContext context, {
   required String deviceSerial,
   required String relPath,
   required String name,
   bool offerSendCopy = false,
+  bool offerWebsite = false,
 }) => showShareSheetFor(
   context,
   target: PathShareTarget(deviceSerial: deviceSerial, relPath: relPath),
   name: name,
+  site: offerWebsite
+      ? SiteController(deviceSerial: deviceSerial, relPath: relPath)
+      : null,
   sendCopy: offerSendCopy && canSendCopy
       ? (sheetContext, origin) => sendFileCopy(
           path: relPath,
@@ -60,11 +69,15 @@ Future<void> showShareSheet(
 /// With [sendCopy], the sheet also offers to send a copy outside the Quark:
 /// it is called with the sheet's context and the button's bounds, and
 /// answers why it failed, or null, which the sheet shows like a refusal.
+///
+/// With [site], the sheet also publishes a folder as a website, once the Quark
+/// has said whether it is. The sheet disposes it.
 Future<void> showShareSheetFor(
   BuildContext context, {
   required ShareTarget target,
   required String name,
   Future<Object?> Function(BuildContext sheetContext, Rect origin)? sendCopy,
+  SiteController? site,
 }) async {
   final settings = AppSettings.instance;
   final controller = ShareController(
@@ -75,12 +88,13 @@ Future<void> showShareSheetFor(
   final message = ValueNotifier<String?>(null);
   final sendingCopy = ValueNotifier<bool>(false);
   unawaited(controller.load());
+  unawaited(site?.load());
 
   await showQuarkSheet<void>(
     context,
     title: 'Share $name',
     builder: (sheetContext) => ListenableBuilder(
-      listenable: Listenable.merge([controller, message, sendingCopy]),
+      listenable: Listenable.merge([controller, message, sendingCopy, site]),
       builder: (sheetContext, _) {
         Future<void> report(Future<Object?> change, String action) async {
           final error = await change;
@@ -163,6 +177,16 @@ Future<void> showShareSheetFor(
                       : Errors.message(error, 'send a copy');
                 },
           isSendingCopy: sendingCopy.value,
+          siteUrl: site?.url?.toString(),
+          onSetPublished: site == null || !site.hasLoaded
+              ? null
+              : (published) => report(
+                  site.setPublished(published),
+                  published ? 'publish the folder' : 'take the website down',
+                ),
+          isPublishing: site?.isBusy ?? false,
+          onCopySite: (url) => copyToClipboard(sheetContext, url),
+          copyUnavailableReason: clipboardUnavailableReason,
           onRevoke: (principal) async {
             // A channel warns about its key, a path about its owners.
             final confirmed = controller.heldPermissions != null
@@ -191,6 +215,7 @@ Future<void> showShareSheetFor(
   message.dispose();
   sendingCopy.dispose();
   controller.dispose();
+  site?.dispose();
 }
 
 /// Warns before [principal] loses `read_messages` on channel [itemName], by

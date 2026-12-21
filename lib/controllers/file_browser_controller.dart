@@ -636,6 +636,7 @@ class FileBrowserController {
           deviceSerial: node.deviceSerial,
           relPath: node.apiPath,
           name: trimTrailingSlashes(node.name),
+          offerWebsite: node.isDir,
         );
         return null;
       case FileMenuAction.convertVideo:

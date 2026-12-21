@@ -688,6 +688,12 @@ type PlaybackState struct {
 	UpdatedAt    time.Time
 }
 
+type PublishedFolder struct {
+	Slug         string
+	DeviceSerial string
+	RelPath      string
+}
+
 type ReadingDay struct {
 	ID           int64
 	UserID       int64

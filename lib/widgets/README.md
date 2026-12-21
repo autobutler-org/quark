@@ -608,7 +608,8 @@ lib/widgets/
     show_share_sheet.dart       opens ShareSheet around a ShareController for
                                 a ShareTarget, a file or folder or a chat
                                 channel's members; confirms owner changes
-                                and, for a channel, key-rotating ones
+                                and, for a channel, key-rotating ones; for a
+                                folder, publishes it through SiteController
   slides/
     chart/                      charts (#1160): the kind picker with live
                                 previews, the Edit data dialog (reads the

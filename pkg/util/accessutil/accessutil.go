@@ -170,6 +170,19 @@ func Load(params LoadParams) (LoadResult, error) {
 	return LoadResult{Access: access}, nil
 }
 
+// FolderReader is the access of a caller who may read one folder and nothing
+// else, as a visitor to a published folder may (#1754).
+func FolderReader(storage *storageutil.StorageService, serial, p string) (Access, error) {
+	devices, err := storage.GetManagedRoots()
+	if err != nil {
+		return Access{}, err
+	}
+	return Access{
+		levels:    map[string]map[string]Level{serial: {Canonical(p): Read}},
+		filesDirs: filesDirsBySerial(devices),
+	}, nil
+}
+
 // LoadRequest loads the access of whoever a request acts as, once per request.
 // requireAuth puts the principal on the context; a request that arrives without
 // one gets the zero principal, which is denied everything.
@@ -409,7 +422,8 @@ type MoveRowsResult struct {
 // Every account's archive and private marks (photo_visibility, #3499) move in
 // the same transaction, because they too describe the file at a path. Moving
 // into and out of the trash comes through here, so a private photo stays
-// private while it sits in the trash and after it is restored.
+// private while it sits in the trash and after it is restored. Published
+// folders (#1754) move with them.
 func MoveRows(params MoveRowsParams) (MoveRowsResult, error) {
 	oldPath, newPath := Canonical(params.OldPath), Canonical(params.NewPath)
 	sameDevice := params.OldSerial == params.NewSerial
@@ -438,6 +452,9 @@ func MoveRows(params MoveRowsParams) (MoveRowsResult, error) {
 			return err
 		}
 		moved = n
+		if err := moveSites(params.Ctx, q, params.OldSerial, oldPath, params.NewSerial, newPath); err != nil {
+			return err
+		}
 		return moveMarks(params.Ctx, q, params.OldSerial, oldPath, params.NewSerial, newPath)
 	})
 	if err != nil {
@@ -474,7 +491,7 @@ type DeleteRowsResult struct {
 // transaction, so something created at that path later starts with none
 // (#1905). A device root is never deleted, so its rows are never dropped.
 // Every account's archive and private marks on those paths go with them
-// (#3499).
+// (#3499), and so does what was published there (#1754).
 func DeleteRows(params DeleteRowsParams) (DeleteRowsResult, error) {
 	if params.Database == nil || len(params.Paths) == 0 {
 		return DeleteRowsResult{}, nil
@@ -496,6 +513,12 @@ func DeleteRows(params DeleteRowsParams) (DeleteRowsResult, error) {
 				return err
 			}
 			if err := q.DeletePhotoVisibilityUnder(params.Ctx, db.DeletePhotoVisibilityUnderParams{
+				DeviceSerial: params.DeviceSerial,
+				RelPath:      rel,
+			}); err != nil {
+				return err
+			}
+			if err := q.DeletePublishedFoldersUnder(params.Ctx, db.DeletePublishedFoldersUnderParams{
 				DeviceSerial: params.DeviceSerial,
 				RelPath:      rel,
 			}); err != nil {
@@ -1039,7 +1062,7 @@ func ListGrants(params ListGrantsParams) (GrantsResult, error) {
 	if params.Database == nil {
 		return GrantsResult{}, ErrNoDatabase
 	}
-	rel, err := shareablePath(params.Access, params.DeviceSerial, params.Path)
+	rel, err := ShareablePath(params.Access, params.DeviceSerial, params.Path)
 	if err != nil {
 		return GrantsResult{}, err
 	}
@@ -1095,7 +1118,7 @@ func SetGrant(params SetGrantParams) (GrantsResult, error) {
 	if params.Database == nil {
 		return GrantsResult{}, ErrNoDatabase
 	}
-	rel, err := shareablePath(params.Access, params.DeviceSerial, params.Path)
+	rel, err := ShareablePath(params.Access, params.DeviceSerial, params.Path)
 	if err != nil {
 		return GrantsResult{}, err
 	}
@@ -1159,7 +1182,7 @@ func RevokeGrant(params RevokeGrantParams) (GrantsResult, error) {
 	if params.Database == nil {
 		return GrantsResult{}, ErrNoDatabase
 	}
-	rel, err := shareablePath(params.Access, params.DeviceSerial, params.Path)
+	rel, err := ShareablePath(params.Access, params.DeviceSerial, params.Path)
 	if err != nil {
 		return GrantsResult{}, err
 	}

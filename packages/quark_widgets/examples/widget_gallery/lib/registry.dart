@@ -10230,6 +10230,10 @@ final List<GalleryEntry> registry = [
               onRevoke: (principal) =>
                   log('ShareSheet.onRevoke(${principal.keySuffix})'),
               onSendCopy: (origin) => log('ShareSheet.onSendCopy'),
+              siteUrl: 'https://quark.local/sites/recipes/',
+              onSetPublished: (published) =>
+                  log('ShareSheet.onSetPublished($published)'),
+              onCopySite: (url) async => log('ShareSheet.onCopySite($url)'),
             ),
           ),
         ),

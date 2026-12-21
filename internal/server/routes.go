@@ -33,6 +33,7 @@ import (
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/sharedlibrary"
+	"github.com/autobutler-org/quark/internal/sites"
 	"github.com/autobutler-org/quark/internal/storage"
 	"github.com/autobutler-org/quark/internal/thumbnails"
 	"github.com/autobutler-org/quark/internal/trash"
@@ -216,6 +217,15 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			VFSRegistry:  deps.VFSRegistry,
 		}),
 	)
+
+	siteDeps := sites.Deps{
+		Database:    deps.Database,
+		Storage:     deps.StorageService,
+		VFSRegistry: deps.VFSRegistry,
+	}
+	// Published folders are served outside /api, to visitors with no session.
+	sites.Register(engine, siteDeps)
+	mountAppRouters([]string{authutil.AppFiles}, sites.NewRouter(siteDeps))
 
 	mountAppRouters(
 		[]string{authutil.AppFiles},

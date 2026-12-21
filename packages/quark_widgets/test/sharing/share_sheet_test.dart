@@ -516,6 +516,73 @@ void main() {
     });
   });
 
+  group('publish as a website', () {
+    Widget websiteSheet({
+      String? siteUrl,
+      bool canManage = true,
+      bool isPublishing = false,
+      List<String>? events,
+    }) => ShareSheet(
+      grants: grants,
+      principals: principals,
+      canManage: canManage,
+      siteUrl: siteUrl,
+      isPublishing: isPublishing,
+      onSetPublished: (published) => events?.add('publish $published'),
+      onCopySite: (url) async => events?.add('copy $url'),
+    );
+
+    testWidgets('is left out for a file and for someone who cannot share', (
+      tester,
+    ) async {
+      await pumpInSheet(tester, sheet());
+      expect(key('share_publish'), findsNothing);
+
+      await pumpInSheet(tester, websiteSheet(canManage: false));
+      expect(key('share_publish'), findsNothing);
+    });
+
+    testWidgets('offers to publish, with no address yet', (tester) async {
+      final events = <String>[];
+      await pumpInSheet(tester, websiteSheet(events: events));
+
+      expect(find.textContaining('without signing in'), findsOneWidget);
+      expect(key('share_site_url'), findsNothing);
+      await tapKey(tester, 'share_publish');
+      expect(events, ['publish true']);
+    });
+
+    testBothViewports('shows and copies the address of a published folder', (
+      tester,
+      size,
+    ) async {
+      final events = <String>[];
+      const url =
+          'https://a-quark-with-a-long-name.example.com/sites/family-recipes/';
+      await pumpInSheet(
+        tester,
+        websiteSheet(siteUrl: url, events: events),
+        size: size,
+      );
+
+      expect(find.text(url), findsOneWidget);
+      await tapKey(tester, 'copy_button');
+      await tapKey(tester, 'share_publish');
+      expect(events, ['copy $url', 'publish false']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ignores taps while a change is in flight', (tester) async {
+      final events = <String>[];
+      await pumpInSheet(
+        tester,
+        websiteSheet(isPublishing: true, events: events),
+      );
+      await tapKey(tester, 'share_publish');
+      expect(events, isEmpty);
+    });
+  });
+
   group('send a copy', () {
     testWidgets('is left out without onSendCopy', (tester) async {
       await pumpInSheet(tester, sheet());

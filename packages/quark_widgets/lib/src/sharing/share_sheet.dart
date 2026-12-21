@@ -11,6 +11,7 @@ import 'share_sheet/add_grant_form.dart';
 import 'share_sheet/add_permission_grant_form.dart';
 import 'share_sheet/grant_row.dart';
 import 'share_sheet/permission_grant_row.dart';
+import 'share_sheet/publish_section.dart';
 import 'share_sheet/send_copy_section.dart';
 
 /// Who has access to one file or folder, or who is in a chat channel,
@@ -51,6 +52,10 @@ import 'share_sheet/send_copy_section.dart';
 /// loaded, and shows progress while [isSendingCopy]. The callback gets the
 /// button's global bounds, where an iPad anchors the system share menu.
 ///
+/// With [onSetPublished] and [onCopySite], a manager's sheet ends with
+/// **Website**: a switch that publishes the folder to anyone who can reach the
+/// Quark, and the site's address, [siteUrl], while it is on.
+///
 /// The caller confirms whatever deserves it, such as removing an owner,
 /// before acting on a callback. Show it with [showQuarkSheet], which gives
 /// it a title, a close button and a height cap, scrolls it, and moves it
@@ -67,7 +72,9 @@ import 'share_sheet/send_copy_section.dart';
 /// `share_add_level_help` on the line explaining the chosen one,
 /// `share_add_everyone_help` on the line explaining a picked built-in group,
 /// `share_add_submit` on the share button, `share_send_copy` on the Send a
-/// copy button, `share_send_copy_help` on the line above it, and the principal picker's
+/// copy button, `share_send_copy_help` on the line above it, `share_publish`
+/// on the publish switch, `share_site_url` on the site's address, and the
+/// principal picker's
 /// `principal_search` and
 /// `principal_option_<kind>_<id>`. Sharing permission sets, each row's picker
 /// keys start `share_perms_<kind>_<id>` and the form's `share_add_perms`.
@@ -109,6 +116,11 @@ class ShareSheet extends StatelessWidget {
     this.onSetPermissions,
     this.onSendCopy,
     this.isSendingCopy = false,
+    this.siteUrl,
+    this.onSetPublished,
+    this.isPublishing = false,
+    this.onCopySite,
+    this.copyUnavailableReason,
     super.key,
   });
 
@@ -174,6 +186,25 @@ class ShareSheet extends StatelessWidget {
   /// Whether a copy is on its way, which shows progress on its button.
   final bool isSendingCopy;
 
+  /// The address a published folder is served at. Null when it is not
+  /// published.
+  final String? siteUrl;
+
+  /// Called with whether to publish the folder as a website. Null leaves the
+  /// Website section out, as for a file.
+  final ValueChanged<bool>? onSetPublished;
+
+  /// Whether a change to that is in flight, which disables the
+  /// switch.
+  final bool isPublishing;
+
+  /// Copies [siteUrl]. Null leaves the Website section out.
+  final Future<void> Function(String url)? onCopySite;
+
+  /// Why copying is impossible right now, written by the app; null when it
+  /// works.
+  final String? copyUnavailableReason;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -186,6 +217,8 @@ class ShareSheet extends StatelessWidget {
     final onAddPermissions = this.onAddPermissions;
     final onSetPermissions = this.onSetPermissions;
     final onSendCopy = this.onSendCopy;
+    final onSetPublished = this.onSetPublished;
+    final onCopySite = this.onCopySite;
     final sharesSets = heldPermissions != null;
     final direct = [
       for (final grant in grants)
@@ -290,6 +323,16 @@ class ShareSheet extends StatelessWidget {
             ),
             SizedBox(height: tokens.spacingXs),
             for (final grant in inherited) GrantRow(grant: grant),
+          ],
+          if (canManage && onSetPublished != null && onCopySite != null) ...[
+            SizedBox(height: tokens.spacingMd),
+            PublishSection(
+              siteUrl: siteUrl,
+              onSetPublished: onSetPublished,
+              onCopySite: onCopySite,
+              isPublishing: isPublishing,
+              copyUnavailableReason: copyUnavailableReason,
+            ),
           ],
         ],
       ],

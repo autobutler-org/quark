@@ -25,6 +25,7 @@ void main() {
 
   final requests = <http.Request>[];
   late int loadStatus;
+  late int siteStatus;
 
   const bobOwner = {
     'userId': 2,
@@ -52,9 +53,17 @@ void main() {
   setUp(() {
     requests.clear();
     loadStatus = 200;
+    siteStatus = 200;
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
+      if (request.url.path == '/api/v0/sites') {
+        final path = request.method == 'PUT' ? '/sites/family/' : '';
+        return http.Response(
+          jsonEncode(siteStatus == 200 ? {'path': path} : {'error': 'no'}),
+          siteStatus,
+        );
+      }
       if (request.url.path == '/api/v0/access/principals') {
         return http.Response(
           jsonEncode({
@@ -97,6 +106,7 @@ void main() {
     WidgetTester tester, {
     bool setView = true,
     bool offerSendCopy = false,
+    bool offerWebsite = false,
   }) async {
     if (setView) {
       setViewport(tester, const Size(1280, 800));
@@ -114,6 +124,7 @@ void main() {
                 relPath: 'Family',
                 name: 'Family',
                 offerSendCopy: offerSendCopy,
+                offerWebsite: offerWebsite,
               ),
               child: const Text('open'),
             ),
@@ -134,6 +145,48 @@ void main() {
 
   Iterable<http.Request> changes() =>
       requests.where((r) => r.method == 'PUT' || r.method == 'DELETE');
+
+  testWidgets('publishes a folder and takes it down again', (tester) async {
+    await openSheet(tester, offerWebsite: true);
+    expect(find.byKey(const ValueKey('share_site_url')), findsNothing);
+
+    await tapKey(tester, 'share_publish');
+    expect(jsonDecode(changes().last.body), {
+      'deviceSerial': 'ssd1',
+      'relPath': 'Family',
+    });
+    expect(find.textContaining('/sites/family/'), findsOneWidget);
+
+    await tapKey(tester, 'share_publish');
+    expect(changes().map((r) => r.method), ['PUT', 'DELETE']);
+    expect(find.byKey(const ValueKey('share_site_url')), findsNothing);
+  });
+
+  testWidgets('offers no website for a file', (tester) async {
+    await openSheet(tester);
+    expect(find.byKey(const ValueKey('share_publish')), findsNothing);
+    expect(requests.where((r) => r.url.path == '/api/v0/sites'), isEmpty);
+  });
+
+  testWidgets('a Quark that cannot say leaves the website out', (tester) async {
+    siteStatus = 404;
+    await openSheet(tester, offerWebsite: true);
+    expect(find.byKey(const ValueKey('share_publish')), findsNothing);
+    expect(find.text('Who has access'), findsOneWidget);
+  });
+
+  testWidgets('a refused publish says why and stays off', (tester) async {
+    await openSheet(tester, offerWebsite: true);
+    siteStatus = 400;
+    await tapKey(tester, 'share_publish');
+    expect(find.byKey(const ValueKey('share_site_url')), findsNothing);
+    expect(
+      tester
+          .widget<SettingsRow>(find.byKey(const ValueKey('share_publish')))
+          .value,
+      isFalse,
+    );
+  });
 
   testWidgets('loads who has access to the item', (tester) async {
     await openSheet(tester);
