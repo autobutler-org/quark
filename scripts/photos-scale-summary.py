@@ -22,7 +22,10 @@ def main() -> int:
 
     print(f"### {title}\n")
     if not report_path.is_file():
-        print(f"- **Status**: FAIL (report not found at `{report_path}`)")
+        print(
+            f"- **Status**: FAIL (no report at `{report_path}`: the run ended before "
+            "the test reported; see the step log and the uploaded artifact)"
+        )
         return 0
 
     try:
@@ -50,7 +53,12 @@ def main() -> int:
             f"{run.get('tilesVerified', 'n/a')} tile checks, "
             f"{run.get('uniqueListingPages', 'n/a')} listing pages"
         )
+        print(f"- **Slowest stop to show every tile**: {fmt_ms(run.get('slowestResolveMs'))}")
     print(f"- **Frames recorded**: {summary.get('frameCount', 0)}\n")
+
+    error = payload.get("error")
+    if error:
+        print(f"**Failure:**\n\n```text\n{error.strip()}\n```\n")
 
     print("| Metric | p50 | p95 | p99 | Max | p95 Budget |")
     print("| --- | ---: | ---: | ---: | ---: | ---: |")

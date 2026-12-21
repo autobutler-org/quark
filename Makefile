@@ -1697,6 +1697,7 @@ PHOTOS_SCALE_REPORT_DIR ?= test-results/photos-scale
 PHOTOS_SCALE_DRIVER_PORT ?= 4444
 PHOTOS_SCALE_HEADLESS ?= 1
 PHOTOS_SCALE_IOS_DEVICE ?=
+PHOTOS_SCALE_IOS_APP = build/ios/iphonesimulator/Runner.app
 PHOTOS_SCALE_DEFINES = \
 	--dart-define=PHOTOS_SCALE_COUNT=$(PHOTOS_SCALE_COUNT) \
 	--dart-define=PHOTOS_SCALE_ROUNDS=$(PHOTOS_SCALE_ROUNDS) \
@@ -1737,10 +1738,26 @@ test/integration/photos-scale/chrome: generate/frontend/sbom ## Run the 10k-phot
 			$(if $(filter 0 false,$(PHOTOS_SCALE_HEADLESS)),--no-headless,--headless) \
 			$(PHOTOS_SCALE_DEFINES)
 
-.PHONY: test/integration/photos-scale/ios
-test/integration/photos-scale/ios: generate/frontend/sbom ## Run the 10k-photo scroll integration test on a booted iOS Simulator with frame timings
+# iOS Simulators run debug mode only (Flutter restricts --profile/--release to
+# physical iOS devices).
+.PHONY: test/integration/photos-scale/ios/build
+test/integration/photos-scale/ios/build: generate/frontend/sbom ## Build the 10k-photo scroll integration test for the iOS Simulator
 	if [ "$(UNAME_S)" != "Darwin" ]; then
 		echo "Error: iOS Simulator integration tests require macOS (found $(UNAME_S))." >&2
+		exit 1
+	fi
+	flutter build ios --simulator --debug \
+		--target=integration_test/photos_scale_scroll_test.dart \
+		$(PHOTOS_SCALE_DEFINES)
+
+# Separate from the build so CI can put a short timeout on it: an app that never
+# comes up in the Simulator says nothing until something stops the wait (#5211).
+.PHONY: test/integration/photos-scale/ios/run
+test/integration/photos-scale/ios/run: ## Run the built 10k-photo scroll integration test on a booted iOS Simulator
+	set -o pipefail
+	if [ ! -d "$(PHOTOS_SCALE_IOS_APP)" ]; then
+		echo "Error: $(PHOTOS_SCALE_IOS_APP) is not built." >&2
+		echo "  Fix: run 'make test/integration/photos-scale/ios/build' first." >&2
 		exit 1
 	fi
 	device="$(PHOTOS_SCALE_IOS_DEVICE)"
@@ -1753,14 +1770,17 @@ test/integration/photos-scale/ios: generate/frontend/sbom ## Run the 10k-photo s
 		exit 1
 	fi
 	mkdir -p "$(PHOTOS_SCALE_REPORT_DIR)"
-	# iOS Simulators run debug mode only (Flutter restricts --profile/--release
-	# to physical iOS devices).
 	PHOTOS_SCALE_REPORT_PATH="$(PHOTOS_SCALE_REPORT_DIR)/ios.json" \
-		flutter drive \
+		flutter drive --verbose \
 			--driver=test_driver/integration_test.dart \
 			--target=integration_test/photos_scale_scroll_test.dart \
-			-d "$$device" \
-			$(PHOTOS_SCALE_DEFINES)
+			--use-application-binary="$(PHOTOS_SCALE_IOS_APP)" \
+			-d "$$device" 2>&1 | tee "$(PHOTOS_SCALE_REPORT_DIR)/ios-drive.log"
+
+.PHONY: test/integration/photos-scale/ios
+test/integration/photos-scale/ios: ## Build and run the 10k-photo scroll integration test on a booted iOS Simulator with frame timings
+	$(MAKE) test/integration/photos-scale/ios/build
+	$(MAKE) test/integration/photos-scale/ios/run
 
 # Packages test/mutation/backend mutates: pure business logic with fast tests (#2855).
 # Run one with MUTATION_PACKAGES=./pkg/util/authutil (a trailing /... is accepted).

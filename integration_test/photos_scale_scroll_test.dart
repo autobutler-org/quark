@@ -104,6 +104,7 @@ void main() {
       }
 
       PhotosScaleScrollResult? result;
+      String? failure;
       try {
         result = await harness.run(
           tester,
@@ -120,12 +121,20 @@ void main() {
             WidgetsBinding.instance.removeTimingsCallback(onTimings);
           },
         );
+      } catch (error, stack) {
+        // Profile builds strip `FlutterErrorDetails.toString()` to nothing, so
+        // the driver's "Failure Details" are empty there. Carry the text in the
+        // report instead.
+        failure = '$error\n$stack';
+        debugPrint('PHOTOS_SCALE_FAILURE=$failure');
+        rethrow;
       } finally {
         final summary = FrameTimingSummary.fromSamples(samples);
         final evaluation = budget.evaluate(summary);
         final report = <String, dynamic>{
           'platform': platform,
           if (result != null) 'run': result.toJson(),
+          'error': ?failure,
           'frameTimings': evaluation.toJson(),
         };
         binding.reportData = <String, dynamic>{'photos_scale_scroll': report};

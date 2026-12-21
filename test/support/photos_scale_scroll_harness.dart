@@ -42,6 +42,7 @@ class PhotosScaleScrollResult {
     required this.uniqueListingPages,
     required this.thumbnailFetches,
     required this.fetchesPerRound,
+    required this.slowestResolveMs,
   });
 
   /// Scenario label (for example `phone`, `desktop`, `chrome`, or `ios`).
@@ -72,6 +73,10 @@ class PhotosScaleScrollResult {
   /// Thumbnail fetches recorded in each round (zeros on web).
   final List<int> fetchesPerRound;
 
+  /// The longest any stop took to show every tile its own picture, in
+  /// milliseconds.
+  final int slowestResolveMs;
+
   /// Serializes the run metrics for JSON reporting.
   Map<String, dynamic> toJson() => {
     'label': label,
@@ -83,6 +88,7 @@ class PhotosScaleScrollResult {
     'uniqueListingPages': uniqueListingPages,
     'thumbnailFetches': thumbnailFetches,
     'fetchesPerRound': fetchesPerRound,
+    'slowestResolveMs': slowestResolveMs,
   };
 }
 
@@ -103,9 +109,12 @@ class PhotosScaleScrollHarness {
     this.rounds = defaultRounds,
     this.cacheImages = defaultCacheImages,
     this.cacheBytes = defaultCacheBytes,
-    this.resolveWithin = defaultResolveWithin,
     this.liveEngine = false,
+    Duration? resolveWithin,
   }) : assert(count > 0),
+       resolveWithin =
+           resolveWithin ??
+           (liveEngine ? liveResolveWithin : defaultResolveWithin),
        library = buildSyntheticLibrary(count) {
     timeline = buildTimeline(library);
   }
@@ -121,6 +130,13 @@ class PhotosScaleScrollHarness {
   /// How long a tile on screen may show its placeholder before it has to show
   /// its own picture.
   static const Duration defaultResolveWithin = Duration(seconds: 2);
+
+  /// [defaultResolveWithin] for a [liveEngine] run. That one measures the real
+  /// clock, reading back every tile's pixels included, and a shared CI
+  /// runner's Simulator took 2.4 s over the first screen (#5211). A tile that
+  /// is stuck still fails; how long tiles really took is
+  /// [PhotosScaleScrollResult.slowestResolveMs].
+  static const Duration liveResolveWithin = Duration(seconds: 10);
 
   /// The photo_manager channel denied in tests so the page settles without
   /// prompting for device photo permissions.
@@ -156,6 +172,9 @@ class PhotosScaleScrollHarness {
 
   /// Every listing request made during the current [run], by offset.
   final List<int> listed = <int>[];
+
+  /// The longest any stop of the current [run] took to show every tile.
+  Duration _slowestResolve = Duration.zero;
 
   final Map<String, Uint8List> _pngCache = <String, Uint8List>{};
   final Map<String, Uri> _dataUriCache = <String, Uri>{};
@@ -269,18 +288,55 @@ class PhotosScaleScrollHarness {
     return out.takeBytes();
   }
 
+  /// The colors at the middle and near the four corners of [image].
+  ///
+  /// The corners are read an eighth of the way in, not on the outermost pixel:
+  /// the iOS Simulator on a CI runner resizes a wide picture with a filter
+  /// that blends its first row and column into transparency (#5211).
+  static Future<List<Color>?> samplesOf(ui.Image image) async {
+    final bytes = await image.toByteData();
+    if (bytes == null) return null;
+    final w = image.width, h = image.height;
+    Color at(int x, int y) {
+      final offset = (y * w + x) * 4;
+      return Color.fromARGB(
+        bytes.getUint8(offset + 3),
+        bytes.getUint8(offset),
+        bytes.getUint8(offset + 1),
+        bytes.getUint8(offset + 2),
+      );
+    }
+
+    final dx = w ~/ 8, dy = h ~/ 8;
+    return [
+      at(w ~/ 2, h ~/ 2),
+      at(dx, dy),
+      at(w - 1 - dx, dy),
+      at(dx, h - 1 - dy),
+      at(w - 1 - dx, h - 1 - dy),
+    ];
+  }
+
   /// Lazily encodes and caches the PNG bytes for photo [name].
   Uint8List pngFor(String name) => _pngCache.putIfAbsent(name, () {
     final photo = library[indexOfName(name)];
     return encodeSolidPng(photo.color, photo.side);
   });
 
-  /// Lazily encodes and caches a `data:image/png;base64,...` URI for [name],
-  /// used on Chrome web where `CacheManagerImage` loads through `NetworkImage`.
-  Uri dataUriFor(String name) => _dataUriCache.putIfAbsent(
-    name,
-    () => Uri.dataFromBytes(pngFor(name), mimeType: 'image/png'),
-  );
+  /// Lazily encodes and caches a `data:image/png,...` URI for [name], used on
+  /// Chrome web where `CacheManagerImage` loads through `NetworkImage`.
+  ///
+  /// Percent-encoded rather than base64, because [PhotosController] adds a
+  /// `?v=` version to every thumbnail URL. In a data URI that is more data: it
+  /// makes base64 invalid, while here it is bytes after the end of the PNG,
+  /// which decoders ignore. Every byte is escaped so none reads as a `?`.
+  Uri dataUriFor(String name) => _dataUriCache.putIfAbsent(name, () {
+    final data = StringBuffer('data:image/png,');
+    for (final byte in pngFor(name)) {
+      data.write('%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+    }
+    return Uri.parse(data.toString());
+  });
 
   /// The photo file name a thumbnail [url] asks for.
   static String nameOfUrl(String url) => Uri.parse(url).pathSegments.last;
@@ -382,6 +438,7 @@ class PhotosScaleScrollHarness {
     Future<void> Function()? onFlingEnd,
   }) async {
     listed.clear();
+    _slowestResolve = Duration.zero;
 
     // The page's periodic refresh reloads what it holds by design; disable it
     // so every listing request during the flings is driven by scrolling.
@@ -573,6 +630,7 @@ class PhotosScaleScrollHarness {
       uniqueListingPages: listed.toSet().length,
       thumbnailFetches: store.fetched.length,
       fetchesPerRound: perRound,
+      slowestResolveMs: _slowestResolve.inMilliseconds,
     );
   }
 
@@ -613,10 +671,10 @@ class PhotosScaleScrollHarness {
     final raw = find.descendant(of: _of(tile), matching: find.byType(RawImage));
     if (raw.evaluate().isEmpty) return null;
     final image = tester.widget<RawImage>(raw).image;
-    if (image == null || image.debugDisposed) return null;
+    if (image == null) return null;
     return liveEngine
-        ? _samples(image)
-        : tester.runAsync<List<Color>?>(() => _samples(image));
+        ? samplesOf(image)
+        : tester.runAsync<List<Color>?>(() => samplesOf(image));
   }
 
   /// Fails on any tile on screen that paints black or another photo's
@@ -652,8 +710,9 @@ class PhotosScaleScrollHarness {
           reason: "$where: $name shows another photo's picture",
         );
       }
-      if (unresolved.isEmpty) return tiles.length;
       final elapsed = wallClock?.elapsed ?? simulatedElapsed;
+      if (elapsed > _slowestResolve) _slowestResolve = elapsed;
+      if (unresolved.isEmpty) return tiles.length;
       expect(
         elapsed,
         lessThan(resolveWithin),
@@ -768,30 +827,6 @@ class PhotosScaleScrollHarness {
     }
     expect(there(), isTrue, reason: 'the grid never got to the end');
   }
-}
-
-/// The colors at the middle and four corners of [image].
-Future<List<Color>?> _samples(ui.Image image) async {
-  final bytes = await image.toByteData();
-  if (bytes == null) return null;
-  final w = image.width, h = image.height;
-  Color at(int x, int y) {
-    final offset = (y * w + x) * 4;
-    return Color.fromARGB(
-      bytes.getUint8(offset + 3),
-      bytes.getUint8(offset),
-      bytes.getUint8(offset + 1),
-      bytes.getUint8(offset + 2),
-    );
-  }
-
-  return [
-    at(w ~/ 2, h ~/ 2),
-    at(0, 0),
-    at(w - 1, 0),
-    at(0, h - 1),
-    at(w - 1, h - 1),
-  ];
 }
 
 Finder _of(Element element) => find.byElementPredicate((e) => e == element);

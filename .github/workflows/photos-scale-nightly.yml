@@ -75,6 +75,7 @@ jobs:
           make tidy/flutter
 
       - name: Run 10k-photo scroll integration test on Chrome
+        timeout-minutes: 25
         run: |
           make test/integration/photos-scale/chrome
 
@@ -159,10 +160,28 @@ jobs:
         run: |
           make tidy/flutter
 
-      - name: Run 10k-photo scroll integration test on iOS Simulator
+      - name: Build 10k-photo scroll integration test for iOS Simulator
+        timeout-minutes: 20
         run: |
-          make test/integration/photos-scale/ios \
+          make test/integration/photos-scale/ios/build
+
+      # A launch that hangs prints nothing, so stop it well before the job's own
+      # timeout, which would leave the steps below no time to collect logs.
+      - name: Run 10k-photo scroll integration test on iOS Simulator
+        timeout-minutes: 12
+        run: |
+          make test/integration/photos-scale/ios/run \
             PHOTOS_SCALE_IOS_DEVICE="${{ steps.simulator.outputs.udid }}"
+
+      - name: Collect iOS Simulator log
+        if: failure() && steps.simulator.outputs.udid != ''
+        timeout-minutes: 3
+        run: |
+          mkdir -p test-results/photos-scale
+          xcrun simctl spawn "${{ steps.simulator.outputs.udid }}" \
+            log show --last 15m --style compact --predicate 'process == "Runner"' \
+            > test-results/photos-scale/ios-simulator.log || true
+          tail -n 100 test-results/photos-scale/ios-simulator.log
 
       - name: Publish iOS frame-timing summary
         if: always()
