@@ -19,7 +19,19 @@ in
 
   # Explicit DTB avoids U-Boot's n2_plus vs kernel's n2-plus naming mismatch.
   hardware.deviceTree.name = "amlogic/meson-g12b-odroid-n2-plus.dtb";
-  boot.kernelParams = [ "console=ttyAML0,115200n8" ];
+  # The last console is /dev/console, so the screen gets the systemd status
+  # lines and both get kernel messages. A board that stops booting then shows
+  # where on a monitor, without a serial adapter.
+  boot.kernelParams = [
+    "console=ttyAML0,115200n8"
+    "console=tty0"
+  ];
+  # Bring HDMI up in the initrd, so the screen works before root is mounted.
+  boot.initrd.kernelModules = [
+    "meson-drm"
+    "meson_dw_hdmi"
+    "display-connector"
+  ];
 
   # Write the 512-byte-padded Amlogic FIP (u-boot.bin.sd.bin) while preserving
   # the MBR partition table at bytes 442..511 so sector 1 (offset 512) holds

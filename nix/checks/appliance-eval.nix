@@ -154,6 +154,12 @@ assert cfg.systemd.services.quark.serviceConfig.AmbientCapabilities == [ "CAP_NE
 assert cfg.systemd.services.quark.serviceConfig.User == "quark";
 assert n2Cfg.hardware.deviceTree.name == "amlogic/meson-g12b-odroid-n2-plus.dtb";
 assert builtins.elem "simpledrm" n2Cfg.boot.blacklistedKernelModules;
+# The screen console comes last so it is /dev/console (#5214).
+assert
+  builtins.filter (pkgs.lib.hasPrefix "console=") n2Cfg.boot.kernelParams == [
+    "console=ttyAML0,115200n8"
+    "console=tty0"
+  ];
 assert n2Cfg.sdImage.firmwarePartitionOffset == 16;
 assert n2Cfg.sdImage.populateFirmwareCommands == "";
 assert !(cfg.services.quark-appliance.ota.enable);
