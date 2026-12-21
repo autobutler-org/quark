@@ -11,6 +11,13 @@ self:
 
 let
   cfg = config.services.quark-appliance;
+  quarkVersion = lib.getVersion cfg.package;
+  initrdRelease = pkgs.writeText "initrd-release" ''
+    ID=nixos
+    NAME=Quark
+    PRETTY_NAME="Quark (Initrd)"
+    VERSION_ID="${config.system.nixos.release}"
+  '';
 in
 {
   imports = [ ./ota.nix ];
@@ -66,6 +73,22 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # Only the display fields name Quark. ID and VERSION_ID stay NixOS's, because
+    # software branches on them, switch-to-configuration included (#5142).
+    system.nixos.extraOSReleaseArgs = {
+      NAME = "Quark";
+      PRETTY_NAME = "Quark ${quarkVersion}";
+      VERSION = quarkVersion;
+      HOME_URL = "https://github.com/autobutler-org/quark";
+      LOGO = "quark";
+    };
+    # The initrd carries its own copy. Leaving the Quark version out of it keeps a
+    # Quark release from rebuilding the initrd and adding it to every OTA download.
+    boot.initrd.systemd.contents = {
+      "/etc/os-release".source = lib.mkForce initrdRelease;
+      "/etc/initrd-release".source = lib.mkForce initrdRelease;
+    };
+
     users.groups.quark = { };
     users.users.quark = {
       isSystemUser = true;
@@ -172,7 +195,7 @@ in
       modules = [
         {
           type = "custom";
-          format = "Quark ${lib.getVersion cfg.package}";
+          format = "Quark ${quarkVersion}";
           outputColor = "cyan";
         }
         "separator"

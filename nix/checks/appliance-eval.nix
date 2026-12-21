@@ -66,6 +66,24 @@ let
   otaStaticTimerCfg = otaStaticTimerSystem.config;
   fastfetchConfig = cfg.environment.etc."xdg/fastfetch/config.jsonc".text;
 
+  quarkVersion = nixpkgs.lib.getVersion cfg.services.quark-appliance.package;
+  osRelease = nixpkgs.lib.splitString "\n" cfg.environment.etc."os-release".text;
+  initrdRelease =
+    system: system.config.boot.initrd.systemd.contents."/etc/initrd-release".source.drvPath;
+  # The same appliance after a Quark-only release.
+  bumpedSystem = minimalSystem.extendModules {
+    modules = [
+      (
+        { lib, pkgs, ... }:
+        {
+          services.quark-appliance.package = lib.mkForce (
+            pkgs.writeShellScriptBin "quark" "" // { version = "9.9.9"; }
+          );
+        }
+      )
+    ];
+  };
+
   boards = [
     "rpi4b"
     "odroidn2"
@@ -110,6 +128,18 @@ assert builtins.elem "fastfetch-unwrapped" (map nixpkgs.lib.getName cfg.environm
 assert nixpkgs.lib.hasInfix "quark-logo.txt" fastfetchConfig;
 assert nixpkgs.lib.hasInfix "/bin/fastfetch" cfg.programs.bash.loginShellInit;
 assert nixpkgs.lib.hasInfix "$- == *i*" cfg.programs.bash.loginShellInit;
+# os-release names Quark (#5142), and ID stays nixos for software that branches on it.
+assert builtins.elem "NAME=Quark" osRelease;
+assert builtins.elem "PRETTY_NAME=\"Quark ${quarkVersion}\"" osRelease;
+assert builtins.elem "VERSION=\"${quarkVersion}\"" osRelease;
+assert builtins.elem "HOME_URL=\"https://github.com/autobutler-org/quark\"" osRelease;
+assert builtins.elem "LOGO=quark" osRelease;
+assert builtins.elem "ID=nixos" osRelease;
+assert builtins.elem "VERSION_ID=\"${cfg.system.nixos.release}\"" osRelease;
+assert nixpkgs.lib.hasInfix "PRETTY_NAME=\"Quark 9.9.9\""
+  bumpedSystem.config.environment.etc."os-release".text;
+# A Quark release must not rebuild the initrd, or every OTA update downloads a new one.
+assert initrdRelease minimalSystem == initrdRelease bumpedSystem;
 assert cfg.services.quark-appliance.enforcePatentFreeClosure;
 assert
   cfg.system.forbiddenDependenciesRegexes == [

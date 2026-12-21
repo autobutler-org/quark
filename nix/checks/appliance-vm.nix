@@ -56,6 +56,10 @@ pkgs.testers.runNixOSTest {
         timeout=wait_timeout,
     )
 
+    # os-release names Quark to whatever reads it, and still identifies as nixos (#5142).
+    machine.succeed("hostnamectl | grep -q 'Operating System: Quark '")
+    machine.succeed("sh -c '. /etc/os-release && test \"$NAME\" = Quark && test \"$ID\" = nixos'")
+
     # Avahi advertises the _quark._tcp service expected by mobile/desktop discovery.
     machine.succeed("grep -q '<type>_quark._tcp</type>' /etc/avahi/services/quark.service")
 
