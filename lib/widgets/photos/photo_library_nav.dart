@@ -6,7 +6,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Photos page's library navigation: the package's
 /// [PhotoLibrarySidebar] fed from a [PhotosController], with All photos, the
-/// categories, the links to the archive and the private collection
+/// Shared library while the household has one (#4181), the categories, the links to the archive and the private collection
 /// ([onOpenCollection], #4487), to Locations ([onOpenLocations], #3557) and
 /// to Trips ([onOpenTrips], #4187), the media type views ([onShowMediaType],
 /// #4178) that hold something, the album tree, and Recently added and
@@ -171,6 +171,7 @@ class PhotoLibraryNav extends StatelessWidget {
         showsOtherView: c.mediaType != null,
         onAllPhotosSelected: () => _show(null),
         smartAlbums: [
+          if (c.sharedLibrary.enabled) SmartAlbum.sharedLibrary,
           SmartAlbum.recentlyAdded,
           if (showsRecentlyDeleted) SmartAlbum.recentlyDeleted,
         ],

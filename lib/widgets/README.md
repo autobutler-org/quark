@@ -552,6 +552,9 @@ lib/widgets/
                                 (#4172): the mode, the folders and Add
                                 folder; drives PhotoFoldersController and
                                 opens ExportFolderDialog
+    shared_library_setting.dart the General tab's Shared library section
+                                (#4181), admins only: the switch and Choose
+                                who; drives SharedLibraryController
     photo_cache_setting.dart    the General tab's photo cache section
                                 (#4221): its size, the preview budget and
                                 "Clear cached photos"; reads PhotoDiskCache

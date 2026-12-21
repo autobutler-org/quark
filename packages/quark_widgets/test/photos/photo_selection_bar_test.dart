@@ -212,6 +212,37 @@ void main() {
       }
     });
 
+    testBothViewports(
+      'the shared library actions each run on their own (#4181)',
+      (tester, size) async {
+        final events = <String>[];
+        await pumpAt(
+          tester,
+          PhotoSelectionBar(
+            selectedCount: 2,
+            onAddToSharedLibrary: () => events.add('add'),
+            onRemoveFromSharedLibrary: () => events.add('remove'),
+          ),
+          size: size,
+        );
+        for (final action in ['add', 'remove']) {
+          if (size == narrowViewport) {
+            await tester.tap(
+              find.byKey(const ValueKey('photo_selection_more')),
+            );
+            await tester.pumpAndSettle();
+          }
+          await tester.tap(
+            find.byKey(ValueKey('photo_selection_shared_library_$action')),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        expect(events, ['add', 'remove']);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testBothViewports('Download is labeled and downloads the selection once '
         '(#4195)', (tester, size) async {
       final events = <String>[];

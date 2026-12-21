@@ -2,17 +2,21 @@ import 'package:quark/models/phone_backup.dart';
 
 /// Tuning for phone backup (#4162).
 abstract final class PhoneBackupConfig {
-  /// The folder in the account's home that every phone's backup sits under.
+  /// The folder in the account's home, or in the shared library (#4181),
+  /// that every phone's backup sits under.
   static const String folderName = 'Phone backup';
 
-  /// Whether [path] is a home's phone backup folder or a folder inside it,
-  /// `users/<name>/Phone backup/...` on any drive: where Files offers
-  /// Restore to this phone (#4167).
+  /// Whether [path] is a phone backup folder or a folder inside one: a
+  /// home's, `users/<name>/Phone backup/...` on any drive, or the shared
+  /// library's, `groups/<group>/Shared library/Phone backup/...` (#4181).
+  /// Files offers Restore to this phone there (#4167).
   static bool isBackupFolder(String path) {
     final segments = path.split('/').where((s) => s.isNotEmpty).toList();
-    return segments.length >= 3 &&
-        segments[0] == 'users' &&
-        segments[2] == folderName;
+    return switch (segments) {
+      ['users', _, folderName, ...] => true,
+      ['groups', _, 'Shared library', folderName, ...] => true,
+      _ => false,
+    };
   }
 
   /// The folder a phone with no name and no known model backs up to.
@@ -134,6 +138,16 @@ abstract final class PhoneBackupText {
   /// Under the phone name field.
   static const String phoneNameDetail =
       'The folder this phone is backed up to, inside "Phone backup".';
+
+  /// The switch that sends new photos to the shared library (#4181).
+  static const String toSharedLibrary =
+      'Add new photos from this phone to the shared library';
+
+  /// Under the [toSharedLibrary] switch.
+  static const String toSharedLibraryDetail =
+      'Everyone in the shared library will see them. They go to your '
+      "Quark's built-in storage, whatever storage device is chosen above. "
+      'Photos already backed up stay where they are.';
 
   /// Shown when the phone lets the app read only some photos.
   static const String limitedAccess =

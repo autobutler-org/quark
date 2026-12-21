@@ -757,6 +757,24 @@ abstract final class Errors {
     _ => selection(error, action, failed: failed, total: total),
   };
 
+  /// Moving photos into or out of the shared library when there isn't one
+  /// for this account anymore (#4181).
+  static const String sharedLibraryOff =
+      "The shared library is turned off, or you're no longer in it.";
+
+  /// Why the Quark left photos out of a move into or out of the shared
+  /// library (#4181), as the error a selection's message words. [reason] is
+  /// the Quark's code; one that says only that the move failed adds nothing.
+  static Exception sharedLibrarySkip(String reason) => switch (reason) {
+    'read_only' => const MessageException(
+      'You can only move photos you have permission to change.',
+    ),
+    'not_found' => const MessageException(
+      'Your Quark no longer has them where they were. Refresh and try again.',
+    ),
+    _ => Exception('shared library move skipped a photo: $reason'),
+  };
+
   /// Opening the private collection with a password that failed:
   /// [privateWrongPassword] for a 403, else as [message].
   static String privateUnlock(Object? error) => switch (error) {

@@ -6,17 +6,19 @@ import '../models/panorama_kind.dart';
 import '../models/photo_item.dart';
 import 'live_badge.dart';
 import 'panorama_badge.dart';
+import 'shared_library_badge.dart';
 import 'stack_badge.dart';
 import 'video_badge.dart';
 
 /// One square of a photo grid: the thumbnail, a live badge, a video's
 /// [VideoBadge], a stack's [StackBadge], a panorama's or a 360 photo's compact
-/// [PanoramaBadge], a favorite star, and the selection chrome while photos are
+/// [PanoramaBadge], a [SharedLibraryBadge], a favorite star, and the selection chrome while photos are
 /// being selected.
 ///
 /// The live badge and the selection checkbox share the top left corner and
 /// the menu button takes the top right, so the panorama chip sits bottom
-/// right, above the favorite star (#4505).
+/// right, above the shared library mark (#4181) and the favorite star
+/// (#4505).
 ///
 /// An item that stands for a stack ([PhotoItem.isStack], #4184) shows its
 /// badge in the bottom left corner; [onStackTap] makes the badge a button
@@ -147,6 +149,7 @@ class PhotoGridTile extends StatelessWidget {
         if (projection != null)
           projection == PanoramaKind.sphere ? '360 photo' : 'Panorama',
         item.name,
+        if (item.inSharedLibrary) SharedLibraryBadge.label,
       ].join(', '),
       selected: selectionMode ? isSelected : null,
       // The pointer gestures below stay out of the semantics tree: their
@@ -203,7 +206,7 @@ class PhotoGridTile extends StatelessWidget {
                     onTap: onStackTap,
                   ),
                 ),
-              if (projection != null || star)
+              if (projection != null || item.inSharedLibrary || star)
                 Positioned(
                   bottom: 4,
                   right: 4,
@@ -219,15 +222,23 @@ class PhotoGridTile extends StatelessWidget {
                         ExcludeSemantics(
                           child: PanoramaBadge(kind: projection),
                         ),
-                      if (star)
-                        const Icon(
-                          QuarkIcons.star,
-                          size: 16,
-                          color: Colors.white,
-                          shadows: [
-                            Shadow(blurRadius: 4, color: Colors.black54),
-                          ],
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 4,
+                        children: [
+                          if (item.inSharedLibrary)
+                            const ExcludeSemantics(child: SharedLibraryBadge()),
+                          if (star)
+                            const Icon(
+                              QuarkIcons.star,
+                              size: 16,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(blurRadius: 4, color: Colors.black54),
+                              ],
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),

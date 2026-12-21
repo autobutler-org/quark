@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 /// an album: nothing is added to it, it cannot be renamed or deleted, and its
 /// photos are picked by a rule rather than by the user (#4180).
 enum SmartAlbum {
+  /// Every photo in the household's shared library, whoever added it (#4181).
+  sharedLibrary('shared_library', 'Shared library', QuarkIcons.group_outlined),
+
   /// Photos added to the library in the last 30 days, newest first.
   recentlyAdded(
     'recently_added',

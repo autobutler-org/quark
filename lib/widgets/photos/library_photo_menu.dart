@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/utils/shared_library_copy.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -20,6 +21,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// **Copy** puts the image on the system clipboard; **Duplicate** makes a
 /// second file on the Quark (#3436).
 ///
+/// While the household has a shared library (#4181), **Add to shared
+/// library** or **Remove from shared library** moves the photo there or back.
+///
 /// A tile standing for a stack, a burst or a RAW+JPEG pair (#4184), passes
 /// [stackCount] and the stack's actions. The menu then opens with a line
 /// saying the actions below it reach the photo shown only, and closes with
@@ -40,6 +44,8 @@ class LibraryPhotoMenu {
     this.onCopy,
     required this.copyUnavailableReason,
     this.onDuplicate,
+    this.inSharedLibrary = false,
+    this.onToggleSharedLibrary,
     required this.onDelete,
     this.otherFormatDownload,
     this.locationDownload,
@@ -82,6 +88,14 @@ class LibraryPhotoMenu {
   /// leave the entry out, as for a video (#3428).
   final VoidCallback? onDuplicate;
   final VoidCallback onDelete;
+
+  /// Whether the photo is in the shared library, which words
+  /// [onToggleSharedLibrary]'s entry Remove from shared library.
+  final bool inSharedLibrary;
+
+  /// Moves the photo into the shared library, or out when [inSharedLibrary].
+  /// Null leaves the entry out, as while there is no shared library.
+  final VoidCallback? onToggleSharedLibrary;
 
   /// How many photos the stack the tile stands for holds, or 0 for a photo
   /// in none, which leaves every stack entry out.
@@ -179,6 +193,15 @@ class LibraryPhotoMenu {
             label: 'Duplicate',
             icon: QuarkIcons.duplicate,
             onSelected: onDuplicate,
+          ),
+        if (onToggleSharedLibrary != null)
+          QuarkMenuEntry(
+            key: const ValueKey('library_photo_action_shared_library'),
+            label: SharedLibraryCopy.label(add: !inSharedLibrary),
+            icon: inSharedLibrary
+                ? QuarkIcons.group_off_outlined
+                : QuarkIcons.group_outlined,
+            onSelected: onToggleSharedLibrary,
           ),
         if (stackCount > 1) ...[
           const QuarkMenuEntry.divider(),

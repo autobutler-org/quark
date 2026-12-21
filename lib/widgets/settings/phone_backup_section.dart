@@ -16,7 +16,8 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Phone backup section of Settings (#4162): the switch, the storage
-/// device, the phone's name and Wi-Fi only, where backup runs in the
+/// device, the phone's name, whether new photos go to the shared library
+/// (#4181, only while the account has one), and Wi-Fi only, where backup runs in the
 /// background (iOS #4164, Android #4165) Only while charging with a note on
 /// when the phone runs it, a row that opens the Phone backup status screen
 /// (#4166), and the row that frees up space on the phone (#4168).
@@ -29,6 +30,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// `settings_phone_backup_change_access` on the button that opens the
 /// phone's photo picker, `settings_phone_backup_device` on the storage
 /// device row, `settings_phone_backup_name` on the name field,
+/// `settings_phone_backup_shared_library` on the shared library switch,
 /// `settings_phone_backup_wifi_only` on the Wi-Fi switch,
 /// `settings_phone_backup_charging_only` on the charging switch,
 /// `settings_phone_backup_status` on the row that opens the status screen,
@@ -212,6 +214,16 @@ class PhoneBackupSectionState extends State<PhoneBackupSection> {
                   ),
                   onSubmitted: (_) => _saveName(),
                 ),
+                if (_controller.offersSharedLibrary) ...[
+                  SettingsRow.toggle(
+                    key: const ValueKey('settings_phone_backup_shared_library'),
+                    title: const Text(PhoneBackupText.toSharedLibrary),
+                    subtitle: const Text(PhoneBackupText.toSharedLibraryDetail),
+                    value: settings.toSharedLibrary,
+                    onChanged: _controller.setToSharedLibrary,
+                  ),
+                  const Divider(height: 1),
+                ],
                 SettingsRow.toggle(
                   key: const ValueKey('settings_phone_backup_wifi_only'),
                   title: const Text(PhoneBackupText.wifiOnly),

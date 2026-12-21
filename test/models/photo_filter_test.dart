@@ -37,6 +37,21 @@ void main() {
     expect(filter.withoutTag(1).withoutTag(3), PhotoFilter.none);
   });
 
+  test('asks for the shared library alone (#4181)', () {
+    const shared = PhotoFilter(shared: true);
+
+    expect(shared.isEmpty, isFalse);
+    expect(shared.queryParameters, {'under': 'shared'});
+    expect(shared == PhotoFilter.none, isFalse);
+    // Narrowing further, and dropping that, both stay in the library.
+    expect(shared.copyWith(q: 'x').queryParameters['under'], 'shared');
+    expect(
+      shared.withKind(PhotoMediaType.videos).queryParameters['under'],
+      'shared',
+    );
+    expect(shared.withTag(3).withoutNarrowing, shared);
+  });
+
   test('two filters with the same fields are equal', () {
     expect(
       const PhotoFilter(favorites: true, tagIds: [1]),

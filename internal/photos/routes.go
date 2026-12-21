@@ -111,6 +111,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "kind", In: "query", Description: "Keep one kind of media (#4178). videos and slow-motion list videos whatever includeVideos says", Enum: []string{"videos", "live", "screenshots", "raw", "panoramas", "selfies", "slow-motion"}},
 			{Name: "takenFrom", In: "query", Description: "RFC 3339 time: keep the photos taken at or after it, by their recorded capture date (#4830)"},
 			{Name: "takenTo", In: "query", Description: "RFC 3339 time: keep the photos taken before it, by their recorded capture date (#4830)"},
+			{Name: "under", In: "query", Description: "shared lists only the household's shared library (#4181), whatever the caller's photo folders setting leaves out. It is empty when the library is off or the caller is not in it; any other value is a 400", Enum: []string{"shared"}},
 		},
 		Response: PaginatedPhotosResponse{},
 		Errors:   []int{400, 403, 404, 500},
@@ -682,6 +683,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "collection", In: "query", Description: "Which photos to count: blank for the library, archived for the caller's archive, private for their private collection"},
+			{Name: "under", In: "query", Description: "shared counts only the household's shared library, as GET /photos lists it (#4181)", Enum: []string{"shared"}},
 		},
 		Response: MediaKindCountsResponse{},
 		Errors:   []int{400, 403, 500},
@@ -703,6 +705,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "kind", In: "query", Description: "Keep one kind of media (#4178). videos and slow-motion list videos whatever includeVideos says", Enum: []string{"videos", "live", "screenshots", "raw", "panoramas", "selfies", "slow-motion"}},
 			{Name: "takenFrom", In: "query", Description: "RFC 3339 time: keep the photos taken at or after it, by their recorded capture date (#4830)"},
 			{Name: "takenTo", In: "query", Description: "RFC 3339 time: keep the photos taken before it, by their recorded capture date (#4830)"},
+			{Name: "under", In: "query", Description: "shared counts only the household's shared library, as GET /photos lists it (#4181)", Enum: []string{"shared"}},
 			{Name: "utcOffset", In: "query", Type: "integer", Description: "The caller's offset east of UTC in minutes, within 14 hours (default 0)"},
 		},
 		Response: PhotoTimelineResponse{},
@@ -1536,9 +1539,9 @@ func photoExportError(err error) *serverutil.Response {
 
 // libraryParams reads what GET /photos and GET /photos/timeline share: the
 // caller's access, collection, folders and view of the library, and the
-// serial, sort, order, q, includeVideos, stacks and kind query parameters. It
+// serial, sort, order, q, includeVideos, stacks, kind and under query parameters. It
 // leaves Offset and Limit to the listing. The response it returns instead
-// refuses an unknown collection or media kind.
+// refuses an unknown collection, media kind or under.
 func (r *router) libraryParams(c *gin.Context) (ListPhotosParams, *serverutil.Response) {
 	access, resp := apiutil.LoadAccess(c, r.deps.Database, r.deps.Storage)
 	if resp != nil {
@@ -1562,6 +1565,21 @@ func (r *router) libraryParams(c *gin.Context) (ListPhotosParams, *serverutil.Re
 	folders, err := callerPhotoFolders(c, queries)
 	if err != nil {
 		return ListPhotosParams{}, serverutil.InternalServerError(err)
+	}
+	under := c.Query("under")
+	if under != "" && under != UnderShared {
+		return ListPhotosParams{}, serverutil.BadRequest(fmt.Errorf("unknown under %q", under))
+	}
+	var shared SharedLibrary
+	if queries != nil {
+		if shared, err = LoadSharedLibrary(c.Request.Context(), queries, access); err != nil {
+			return ListPhotosParams{}, serverutil.InternalServerError(err)
+		}
+	}
+	// A member sees every photo in the shared library, whatever folders they
+	// chose for their own Photos.
+	if under == UnderShared {
+		folders = nil
 	}
 	keep, resp := r.libraryFilter(c, access)
 	if resp != nil {
@@ -1593,6 +1611,8 @@ func (r *router) libraryParams(c *gin.Context) (ListPhotosParams, *serverutil.Re
 		Visibility:    view,
 		Collection:    collection,
 		Folders:       folders,
+		SharedLibrary: shared,
+		SharedOnly:    under == UnderShared,
 		Keep:          keep,
 		Kind:          kind,
 	}, nil

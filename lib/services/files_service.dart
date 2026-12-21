@@ -172,7 +172,8 @@ class FilesService with AuthenticatedService {
   ///
   /// Returns a [PaginatedPhotosResponse] with photos, total count, offset, and
   /// limit. [filter] narrows it (#3567): to the caller's favorites, to photos
-  /// carrying every one of its tags, and to file names containing its `q`. An
+  /// carrying every one of its tags, to file names containing its `q`, and to
+  /// the household's shared library (#4181). An
   /// empty one lists the library. The total is the match count either way
   /// (#3523). [addedWithinDays] keeps the
   /// photos added in that many days, for Recently added (#4180), and the

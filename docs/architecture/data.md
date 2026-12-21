@@ -126,6 +126,10 @@ always addressed as `(device_serial, rel_path)`, never by a database id, so movi
 join. `path_access.level` is `read`, `write` or `owner`, and each row names exactly one of a user or a group
 (the built-in `everyone` group is seeded by the migration).
 
+The household's shared photo library (#4181) has no table. The `photos.sharedLibrary` row of `settings` holds the id
+of the group that shares it, and the library is the folder `groups/<group name>/Shared library`, worked out from the
+group's current name. `internal/sharedlibrary` sets it and moves photos in and out.
+
 | Migration              | Tables                                                                  |
 | ---------------------- | ----------------------------------------------------------------------- |
 | `032_baseline`         | every table that existed when the migration set starts: `users`, `sessions`, `device_names`, `device_roles`, `connected_devices`, the photo tables, `file_content`, `vfs_metadata`, `vfs_db_entries`, `jobs`, `groups`, `group_members`, `path_access`, `calendars`, `calendar_events`, and more |

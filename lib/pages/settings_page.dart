@@ -58,6 +58,7 @@ import 'package:quark/widgets/settings/settings_general_tab.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
 import 'package:quark/widgets/settings/this_phone_diagnostics_card.dart';
 import 'package:quark/widgets/settings/settings_profile_card.dart';
+import 'package:quark/widgets/settings/shared_library_setting.dart';
 import 'package:quark/widgets/settings/totp/totp_disable_dialog.dart';
 import 'package:quark/widgets/settings/totp/totp_password_prompt_dialog.dart';
 import 'package:quark/widgets/settings/totp/totp_section.dart';
@@ -533,6 +534,13 @@ class _SettingsPageState extends State<SettingsPage> {
               // The look-back belongs to the account (#3497).
               lookBack: hasHost && settings.sessionToken != null
                   ? const LookBackSettingSection()
+                  : null,
+              // The shared library is the Quark's, so an admin's (#4181).
+              sharedLibrary: hasHost && settings.sessionToken != null && isAdmin
+                  ? SharedLibrarySetting(
+                      onChanged:
+                          PhoneBackupController.instance.refreshSharedLibrary,
+                    )
                   : null,
               // Settings are kept per Quark and account, so there is
               // nothing to show signed out (#4162).

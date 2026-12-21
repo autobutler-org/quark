@@ -26,6 +26,8 @@ void main() {
     bool isPrivate = false,
     VoidCallback? onToggleArchived,
     VoidCallback? onTogglePrivate,
+    bool inSharedLibrary = false,
+    VoidCallback? onToggleSharedLibrary,
   }) => ImageViewerMoreMenu(
     includeBarActions: false,
     relPath: relPath,
@@ -55,6 +57,8 @@ void main() {
     isPrivate: isPrivate,
     onToggleArchived: onToggleArchived,
     onTogglePrivate: onTogglePrivate,
+    inSharedLibrary: inSharedLibrary,
+    onToggleSharedLibrary: onToggleSharedLibrary,
   );
 
   QuarkMenuEntry entryOf(ImageViewerMoreMenu m, String id) =>
@@ -72,6 +76,34 @@ void main() {
     copy.onSelected!();
     duplicate.onSelected!();
     expect(events, ['copy', 'duplicate']);
+  });
+
+  test('moves the photo into the shared library, or back out (#4181)', () {
+    final events = <String>[];
+    void toggle() => events.add('toggle');
+
+    final add = entryOf(
+      menu(events: events, onToggleSharedLibrary: toggle),
+      'shared_library',
+    );
+    expect(add.label, 'Add to shared library');
+    add.onSelected!();
+    expect(events, ['toggle']);
+    expect(
+      entryOf(
+        menu(
+          events: events,
+          inSharedLibrary: true,
+          onToggleSharedLibrary: toggle,
+        ),
+        'shared_library',
+      ).label,
+      'Remove from shared library',
+    );
+    expect(
+      menu(events: events).entries.map((entry) => entry.key),
+      isNot(contains(const ValueKey('image_viewer_more_shared_library'))),
+    );
   });
 
   test('offers Export… for a photo on the Quark (#4209)', () {

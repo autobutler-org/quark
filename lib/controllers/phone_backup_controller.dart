@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:quark/models/phone_backup.dart';
+import 'package:quark/models/shared_library.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/app_settings.dart';
@@ -17,6 +18,7 @@ import 'package:quark/services/phone_backup_library.dart';
 import 'package:quark/services/phone_backup_prefs.dart';
 import 'package:quark/services/photo_hashes_service.dart';
 import 'package:quark/services/resumable_upload_service.dart';
+import 'package:quark/services/shared_library_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/utils/connection_error.dart';
@@ -77,6 +79,12 @@ typedef PhoneBackupDevicePicker =
 /// failed. [checkLibrary] and full runs reconcile the ledger against the
 /// Quark's `known-hashes`, falling back to the local ledger when offline.
 /// [backUpPending] runs for all of them.
+///
+/// Photos go to the account's home on the chosen storage device, or, with
+/// [PhoneBackupSettings.toSharedLibrary] on, to the household's shared
+/// library (#4181). A run asks the Quark for that library each time and ends
+/// when it gets no answer, so a photo is never sent to the wrong one of the
+/// two. What is backed up already stays where it is.
 class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Creates a controller. The defaults are the real phone and the real
   /// Quark.
@@ -121,6 +129,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     Future<void> Function(String accountKey, PhoneBackupSettings settings)
         saveSettings =
         PhoneBackupPrefs.saveSettings,
+    Future<SharedLibrary> Function() getSharedLibrary =
+        SharedLibraryService.get,
     PhoneBackupAccount? Function() account = signedInAccount,
     bool Function()? isAdmin,
     bool Function() isSupported = runsOnPhone,
@@ -146,6 +156,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _openSessions = openSessions,
        _loadSettings = loadSettings,
        _saveSettings = saveSettings,
+       _getSharedLibrary = getSharedLibrary,
        _account = account,
        _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
        _isSupported = isSupported,
@@ -207,6 +218,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final Future<PhoneBackupSettings> Function(String accountKey) _loadSettings;
   final Future<void> Function(String accountKey, PhoneBackupSettings settings)
   _saveSettings;
+  final Future<SharedLibrary> Function() _getSharedLibrary;
   final PhoneBackupAccount? Function() _account;
 
   /// Whether the signed-in account is an admin, which decides which storage
@@ -222,6 +234,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   PhoneBackupAccess? _photoAccess;
   PhoneBackupStatus _status = const PhoneBackupStatus();
   String? _deviceName;
+
+  /// The household's shared library as last heard from the Quark, null
+  /// before it has answered.
+  SharedLibrary? _sharedLibrary;
   bool _running = false;
   String? _runningAccountKey;
   bool _loaded = false;
@@ -284,6 +300,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// The chosen storage device's name, null when none is chosen or the
   /// devices have not been listed.
   String? get deviceName => _deviceName;
+
+  /// Whether this account has a shared library new photos could go to
+  /// (#4181), as last heard from the Quark. Until it has answered, only a
+  /// phone already sending there offers it, so the choice can be undone.
+  bool get offersSharedLibrary =>
+      _sharedLibrary?.enabled ?? _settings.toSharedLibrary;
 
   /// Whether a run is going.
   bool get isRunning => _running;
@@ -634,6 +656,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       _inICloud.clear();
       _status = const PhoneBackupStatus();
       _deviceName = null;
+      _sharedLibrary = null;
       _loaded = true;
       _notify();
       await _schedule(_settings);
@@ -646,6 +669,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     if (!_isCurrentAccount(account.key)) return;
     _notify();
     await _schedule(_settings);
+    unawaited(refreshSharedLibrary());
     if (!_settings.enabled || !_isCurrentAccount(account.key)) return;
     final access = await _access();
     if (!_isCurrentAccount(account.key)) return;
@@ -662,6 +686,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     final opening = _opening;
     if (opening != null && _openedKey == accountKey) return opening;
     _openedKey = accountKey;
+    _sharedLibrary = null;
     if (_checkAccountKey != accountKey) {
       _checkFuture = null;
       _checkAccountKey = null;
@@ -700,6 +725,21 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         rethrow;
       }
     }();
+  }
+
+  /// Asks the Quark whether this account has a shared library, for
+  /// [offersSharedLibrary]. No answer keeps the last one.
+  Future<void> refreshSharedLibrary() async {
+    final account = _account();
+    if (account == null || !_isSupported()) return;
+    try {
+      final library = await _getSharedLibrary();
+      if (_account()?.key != account.key) return;
+      _sharedLibrary = library;
+      _notify();
+    } catch (e) {
+      debugPrint('[phone_backup_controller.dart] No shared library answer: $e');
+    }
   }
 
   Future<void> _refreshDeviceName() async {
@@ -780,6 +820,17 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Sets whether a background run waits for the phone to be charging.
   Future<void> setChargingOnly(bool chargingOnly) =>
       _save(_settings.copyWith(chargingOnly: chargingOnly));
+
+  /// Sets whether new photos go to the shared library (#4181) instead of the
+  /// account's home. A run going now sends to the other one, so it stops
+  /// before its next chunk and another starts.
+  Future<void> setToSharedLibrary(bool toSharedLibrary) async {
+    final going = _current;
+    if (going != null) _stopRequested = true;
+    await _save(_settings.copyWith(toSharedLibrary: toSharedLibrary));
+    await going;
+    unawaited(run());
+  }
 
   /// Names the folder this phone backs up to. Characters a folder name
   /// cannot hold are dropped, and an empty name is left as it was.
@@ -948,19 +999,29 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       _listed = null;
       return _end(PhoneBackupPhase.needsAccess);
     }
-    final serial = settings.serial;
-    if (serial == null) return _end(PhoneBackupPhase.needsDevice);
-    final devices = await _listDevices();
+    // Asked every run, since an admin may have turned the library off or
+    // moved it. No answer throws, which ends the run: guessing home would be
+    // as wrong as guessing the library.
+    final shared = settings.toSharedLibrary
+        ? await _getSharedLibrary()
+        : const SharedLibrary.off();
     if (_account()?.key != account.key) return;
-    final device = devices
-        .where((device) => device.serial == serial && device.isEnabled)
-        .firstOrNull;
-    // Built-in storage has an empty serial and is always there, listed or
-    // not; a drive has to be plugged in and enabled.
-    if (device == null && serial.isNotEmpty) {
-      return _end(PhoneBackupPhase.needsDevice);
+    if (settings.toSharedLibrary) _sharedLibrary = shared;
+    final serial = shared.enabled ? '' : settings.serial;
+    if (serial == null) return _end(PhoneBackupPhase.needsDevice);
+    if (!shared.enabled) {
+      final devices = await _listDevices();
+      if (_account()?.key != account.key) return;
+      final device = devices
+          .where((device) => device.serial == serial && device.isEnabled)
+          .firstOrNull;
+      // Built-in storage has an empty serial and is always there, listed or
+      // not; a drive has to be plugged in and enabled.
+      if (device == null && serial.isNotEmpty) {
+        return _end(PhoneBackupPhase.needsDevice);
+      }
+      _deviceName = device?.name ?? _deviceName;
     }
-    _deviceName = device?.name ?? _deviceName;
 
     await _openFor(account.key);
     if (!_isCurrentAccount(account.key)) return;
@@ -972,6 +1033,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       account: account,
       settings: settings,
       serial: serial,
+      sharedRoot: shared.path,
       ledger: ledger,
       sessions: sessions..pruneStale(now: _now()),
       partial: partial,
@@ -1154,8 +1216,24 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           run.sessions.remove(result.id);
       }
     }
+    if (!run.settings.toSharedLibrary) {
+      // The phone is still sending these to the shared library, and this
+      // account has said since that its photos don't go there. With its
+      // session gone the upload can't land, and a later run sends it home.
+      for (final id in handOffs.inFlight.where(
+        (id) => id.contains(_toShared),
+      )) {
+        final session = run.sessions.read(id);
+        if (session != null) await _client.deleteSession(session.sessionId);
+      }
+    }
     return {for (final id in handOffs.inFlight) id.split('|').first};
   }
+
+  /// Marks the key of a session that lands in the shared library (#4181), so
+  /// an upload cut off on its way to one place is never finished in the
+  /// other.
+  static const _toShared = '|shared:';
 
   static ChunkAccepted? _acceptedFrom(String body) {
     try {
@@ -1432,7 +1510,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
               rootDir: _rootDir(run, asset),
               fileKey:
                   '${asset.id}|${file.part}|'
-                  '${asset.modified.millisecondsSinceEpoch}|${expected.sha256}',
+                  '${asset.modified.millisecondsSinceEpoch}|${expected.sha256}'
+                  '${run.sharedRoot == null ? '' : '$_toShared${run.sharedRoot}'}',
               expected: expected,
             );
             run.settled[expected.sha256] = path;
@@ -1503,7 +1582,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     PhoneBackupLedgerEntry entry,
   ) async {
     if (entry.dated || entry.path.isEmpty) return;
-    final existing = run.dateAttempts[entry.path];
+    final serial = entry.serial ?? run.settings.serial ?? '';
+    final key = '$serial:${entry.path}';
+    final existing = run.dateAttempts[key];
     if (existing != null) {
       if (await existing) {
         await run.ledger.record(entry.asDated());
@@ -1512,12 +1593,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (run.datingStopped) return;
     final attempt = Completer<bool>();
-    run.dateAttempts[entry.path] = attempt.future;
+    run.dateAttempts[key] = attempt.future;
     var ok = false;
     try {
       await _setModifiedTime(
         entry.path,
-        serial: serialOrNull(run.serial),
+        serial: serialOrNull(serial),
         modifiedAt: asset.created,
       );
       ok = true;
@@ -1543,7 +1624,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// whose dating failed, one the background uploader sent, or one backed up
   /// before files were dated at all. An asset gone from [assets] has no
   /// capture date to give, one edited since has a newer entry coming, and
-  /// one recorded on another storage device waits for a run targeting it.
+  /// one recorded on a drive the backup no longer goes to waits until it
+  /// does again. Built-in storage comes first: it is always there, while a
+  /// drive that isn't stops the dating.
   Future<void> _backfillDates(_Run run, List<PhoneBackupAsset> assets) async {
     final byId = {for (final asset in assets) asset.id: asset};
     final undated = [
@@ -1551,9 +1634,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         if (!entry.dated &&
             !entry.removedOnQuark &&
             entry.path.isNotEmpty &&
-            (entry.serial == null || entry.serial == run.serial))
+            ((entry.serial ?? '').isEmpty ||
+                entry.serial == run.settings.serial))
           entry,
-    ];
+    ]..sort((a, b) => (a.serial == '' ? 0 : 1) - (b.serial == '' ? 0 : 1));
     for (final entry in undated) {
       if (_shouldStop(run) || run.datingStopped) return;
       final asset = byId[entry.assetId];
@@ -1573,13 +1657,15 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       file.source.size >= _handOffMinBytes;
 
   /// `<home>/Phone backup/<phone name>/<YYYY>/<MM>`, from when the photo
-  /// was taken.
+  /// was taken. The shared library takes the home's place in a run that
+  /// sends to it (#4181).
   static String _rootDir(_Run run, PhoneBackupAsset asset) {
     final year = asset.created.year.toString().padLeft(4, '0');
     final month = asset.created.month.toString().padLeft(2, '0');
     final phone = cleanPhoneName(run.settings.phoneName);
     return toRootDir(
-      '${run.account.home}/${PhoneBackupConfig.folderName}/$phone/$year/$month',
+      '${run.sharedRoot ?? run.account.home}/'
+      '${PhoneBackupConfig.folderName}/$phone/$year/$month',
     );
   }
 
@@ -1928,6 +2014,7 @@ class _Run {
     required this.account,
     required this.settings,
     required this.serial,
+    required this.sharedRoot,
     required this.ledger,
     required this.sessions,
     required this.partial,
@@ -1935,7 +2022,14 @@ class _Run {
 
   final PhoneBackupAccount account;
   final PhoneBackupSettings settings;
+
+  /// The storage device this run sends to: built-in storage, `''`, for the
+  /// shared library.
   final String serial;
+
+  /// The shared library's folder when this run sends there, null when it
+  /// sends to the account's home.
+  final String? sharedRoot;
   final PhoneBackupLedger ledger;
   final UploadSessionStore sessions;
   final bool partial;
@@ -1969,10 +2063,10 @@ class _Run {
   /// to date nothing more.
   bool datingStopped = false;
 
-  /// Each path this run has asked the Quark to date, mapped to whether it
-  /// succeeded. A refused path is asked about once a run; a second asset
-  /// sharing a dated path awaits the first attempt and marks itself dated
-  /// only when it succeeded.
+  /// Each file this run has asked the Quark to date, by device and path,
+  /// mapped to whether it succeeded. A refused path is asked about once a
+  /// run; a second asset sharing a dated path awaits the first attempt and
+  /// marks itself dated only when it succeeded.
   final Map<String, Future<bool>> dateAttempts = {};
 }
 

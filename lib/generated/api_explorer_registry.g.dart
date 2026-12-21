@@ -11888,12 +11888,18 @@ const List<ApiEndpoint> apiEndpoints = [
         type: 'string',
         description: 'RFC 3339 time: keep the photos taken before it, by their recorded capture date (#4830)',
       ),
+      ApiParameter(
+        name: 'under',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'shared lists only the household\'s shared library (#4181), whatever the caller\'s photo folders setting leaves out. It is empty when the library is off or the caller is not in it; any other value is a 400',
+      ),
     ],
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PaginatedPhotosResponse.json"],"format":"uri","readOnly":true,"type":"string"},"folderFilter":{"type":"boolean"},"limit":{"format":"int64","type":"integer"},"offset":{"format":"int64","type":"integer"},"pendingDates":{"format":"int64","type":"integer"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"type":"boolean"},"keyFrameVersion":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"rotationQuarters":{"format":"int64","type":"integer"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["photos","total","offset","limit"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PaginatedPhotosResponse.json"],"format":"uri","readOnly":true,"type":"string"},"folderFilter":{"type":"boolean"},"limit":{"format":"int64","type":"integer"},"offset":{"format":"int64","type":"integer"},"pendingDates":{"format":"int64","type":"integer"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"inSharedLibrary":{"type":"boolean"},"isVideo":{"type":"boolean"},"keyFrameVersion":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"rotationQuarters":{"format":"int64","type":"integer"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["photos","total","offset","limit"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -13677,6 +13683,12 @@ const List<ApiEndpoint> apiEndpoints = [
         type: 'string',
         description: 'Which photos to count: blank for the library, archived for the caller\'s archive, private for their private collection',
       ),
+      ApiParameter(
+        name: 'under',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'shared counts only the household\'s shared library, as GET /photos lists it (#4181)',
+      ),
     ],
     responses: [
       ApiResponse(
@@ -13855,7 +13867,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_LookBackResponse.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"sameDay":{"type":"boolean"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"},"yearsAgo":{"format":"int64","type":"integer"}},"required":["yearsAgo","sameDay","relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["enabled","photos","total"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_LookBackResponse.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"inSharedLibrary":{"type":"boolean"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"sameDay":{"type":"boolean"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"},"yearsAgo":{"format":"int64","type":"integer"}},"required":["yearsAgo","sameDay","relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["enabled","photos","total"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -14604,6 +14616,57 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.rotatePhoto'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/shared-library',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Move photos into or out of the shared library',
+    description: 'Moves 1 to 500 photos and videos into the household\'s shared library (#4181), or out of it into the caller\'s own home, under Photos. Either way a photo goes in a folder for the year and month it was taken, or last modified when it does not say, on the internal drive. Nothing is replaced: a name that is taken gets (1), (2) and so on. A Live Photo\'s video and the other half of a RAW+JPEG pair move along under the same name; asking for both halves reports both. Favorites, albums, captions and edits follow. A photo that stays is in skipped: read_only when the caller cannot change it, already_there when it is where it was asked to go, not_found when it is missing or the caller cannot see it, their own private photos included while the private collection is locked, and failed otherwise. 404 when the library is off or the caller is not in it.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The photos and which way they go',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/sharedlibrary_MoveRequest.json"],"format":"uri","readOnly":true,"type":"string"},"action":{"enum":["add","remove"],"type":"string"},"photos":{"items":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"maxItems":500,"minItems":1,"type":["array","null"]}},"required":["action","photos"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/sharedlibrary_MoveResponse.json"],"format":"uri","readOnly":true,"type":"string"},"moved":{"items":{"additionalProperties":false,"properties":{"newPath":{"type":"string"},"newSerial":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","newSerial","newPath"],"type":"object"},"type":["array","null"]},"skipped":{"items":{"additionalProperties":false,"properties":{"reason":{"enum":["read_only","already_there","not_found","failed"],"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","reason"],"type":"object"},"type":["array","null"]}},"required":["moved","skipped"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SharedLibraryService.move'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/photos/storage',
     inSwagger: true,
@@ -15037,6 +15100,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'RFC 3339 time: keep the photos taken before it, by their recorded capture date (#4830)',
       ),
       ApiParameter(
+        name: 'under',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'shared counts only the household\'s shared library, as GET /photos lists it (#4181)',
+      ),
+      ApiParameter(
         name: 'utcOffset',
         location: ApiParameterLocation.query,
         type: 'integer',
@@ -15083,7 +15152,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_TripsResult.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"},"home":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"homePlace":{"type":"string"},"suggestedHome":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"trips":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_Trip.json"],"format":"uri","readOnly":true,"type":"string"},"count":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"end":{"format":"int64","type":"integer"},"farthestKm":{"format":"int64","type":"integer"},"hidden":{"type":"boolean"},"id":{"type":"string"},"name":{"type":"string"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"place":{"type":"string"},"start":{"format":"int64","type":"integer"}},"required":["id","start","end","count","cover","farthestKm"],"type":"object"},"type":["array","null"]}},"required":["enabled","home","suggestedHome","trips"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_TripsResult.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"},"home":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"homePlace":{"type":"string"},"suggestedHome":{"additionalProperties":false,"properties":{"lat":{"format":"double","type":"number"},"lon":{"format":"double","type":"number"},"radiusKm":{"format":"double","type":"number"}},"required":["lat","lon","radiusKm"],"type":"object"},"trips":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_Trip.json"],"format":"uri","readOnly":true,"type":"string"},"count":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"end":{"format":"int64","type":"integer"},"farthestKm":{"format":"int64","type":"integer"},"hidden":{"type":"boolean"},"id":{"type":"string"},"name":{"type":"string"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"inSharedLibrary":{"type":"boolean"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"place":{"type":"string"},"start":{"format":"int64","type":"integer"}},"required":["id","start","end","count","cover","farthestKm"],"type":"object"},"type":["array","null"]}},"required":["enabled","home","suggestedHome","trips"],"type":"object"}',
       ),
       ApiResponse(
         status: '500',
@@ -15113,7 +15182,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_Trip.json"],"format":"uri","readOnly":true,"type":"string"},"count":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"end":{"format":"int64","type":"integer"},"farthestKm":{"format":"int64","type":"integer"},"hidden":{"type":"boolean"},"id":{"type":"string"},"name":{"type":"string"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"place":{"type":"string"},"start":{"format":"int64","type":"integer"}},"required":["id","start","end","count","cover","farthestKm"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_Trip.json"],"format":"uri","readOnly":true,"type":"string"},"count":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"end":{"format":"int64","type":"integer"},"farthestKm":{"format":"int64","type":"integer"},"hidden":{"type":"boolean"},"id":{"type":"string"},"name":{"type":"string"},"photos":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"fileName":{"type":"string"},"hasLiveVideo":{"type":"boolean"},"inSharedLibrary":{"type":"boolean"},"isVideo":{"type":"boolean"},"mtime":{"format":"int64","type":"integer"},"projection":{"enum":["panorama","sphere"],"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"size":{"format":"int64","type":"integer"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"format":"int64","type":"integer"}},"required":["relPath","fileName","size","mtime","serial"],"type":"object"},"type":["array","null"]},"place":{"type":"string"},"start":{"format":"int64","type":"integer"}},"required":["id","start","end","count","cover","farthestKm"],"type":"object"}',
       ),
       ApiResponse(
         status: '404',
@@ -17000,6 +17069,83 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/settings/shared-library',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Get the shared photo library',
+    description: 'Returns the household\'s shared photo library (#4181): the folder on the internal drive its photos are in, and the group whose members share it. Only enabled, false, comes back when the library is off, when its group is gone, and when the caller is not in the group, so nothing tells those apart. A phone backs up to it by uploading into path. Any signed-in account may ask.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/sharedlibrary_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"groupName":{"type":"string"},"path":{"type":"string"}},"required":["enabled"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SharedLibraryService.get'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/settings/shared-library',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Turn the shared photo library on or off',
+    description: 'Turns the household\'s shared photo library on for one group (#4181), making the folder Shared library in the group\'s own folder. groupId left out or 0 is the built-in everyone group; an unknown group is a 404. Renaming the group moves the library with it, and deleting it turns the library off. Turned off, the folder and its photos stay and are still shared as a folder. Returns what GET does. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Whether the library is on, and for which group',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/sharedlibrary_UpdateSettingsRequest.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":["boolean","null"]},"groupId":{"format":"int64","type":"integer"}},"required":["enabled"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/sharedlibrary_Settings.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"groupName":{"type":"string"},"path":{"type":"string"}},"required":["enabled"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SharedLibraryService.set'],
   ),
   ApiEndpoint(
     method: 'PUT',

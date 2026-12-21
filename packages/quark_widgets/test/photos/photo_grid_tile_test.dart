@@ -152,6 +152,37 @@ void main() {
     expect(find.byKey(const ValueKey('photo_tile_check_p1')), findsNothing);
   });
 
+  testBothViewports('a shared library photo is marked and named so (#4181)', (
+    tester,
+    size,
+  ) async {
+    await pumpTile(tester, size: size);
+    expect(find.byType(SharedLibraryBadge), findsNothing);
+
+    await pumpTile(
+      tester,
+      size: size,
+      withMenu: true,
+      item: const PhotoItem(
+        id: 'p1',
+        name: 'beach.jpg',
+        isFavorite: true,
+        inSharedLibrary: true,
+      ),
+    );
+    final handle = tester.ensureSemantics();
+
+    final badge = tester.getRect(find.byType(SharedLibraryBadge));
+    final star = tester.getRect(find.byIcon(QuarkIcons.star));
+    expect(badge.overlaps(star), isFalse);
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('photo_tile_p1'))).label,
+      contains('In the shared library'),
+    );
+    handle.dispose();
+  });
+
   testWidgets('a video carries its length and says it is a video (#3428)', (
     tester,
   ) async {

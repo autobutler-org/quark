@@ -863,6 +863,8 @@ mode is off.
 - **Make copies** copies each photo beside itself, four at a time.
 - **Delete** asks once ("Move 37 photos to the trash?"), then moves them all to the trash, where they can be
   restored (JN-TR-003); they leave the grid.
+- While there is a shared library, **Add to shared library** and **Remove from shared library** are there too
+  (JN-PH-091).
 - **Remove from album** asks once, then takes the photos out of that album only; the files stay where they are.
 - The grid reloads once when the action finishes, not once per photo. When the action worked for every photo,
   selection ends.
@@ -1068,7 +1070,8 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
   "3 couldn't be backed up" when some failed.
 - Every photo and video the phone lets Quark read is copied, screenshots included, to
   `Phone backup/<phone name>/<year>/<month>/<original file name>` in the account's home on the chosen storage
-  device, which is always built-in storage for an account that is not an admin (JN-ST-040). The files are the originals: HEIC stays HEIC, nothing is re-encoded, and the dates and GPS in the EXIF
+  device, which is always built-in storage for an account that is not an admin (JN-ST-040). With **Add new photos from
+  this phone to the shared library** on they go to the shared library instead (JN-PH-092). The files are the originals: HEIC stays HEIC, nothing is re-encoded, and the dates and GPS in the EXIF
   are intact.
 - A Live Photo arrives as its still and its video under the same base name. When either name is taken, both take
   the same number: `IMG_0001_(1).HEIC` and `IMG_0001_(1).MOV`.
@@ -1280,7 +1283,8 @@ turned on in Settings (JN-ST-040). At least one run has gone through the library
 ### JN-PH-039: Put photos from the Quark back on this phone
 
 **Preconditions:** Running on iOS or Android, logged in (JN-AUTH-002), Demo mode off, with photos on the Quark: in
-the library (JN-PH-001), in an album (JN-PH-012), or in a `Phone backup` folder another phone filled (JN-PH-032).
+the library (JN-PH-001), in an album (JN-PH-012), or in a `Phone backup` folder another phone filled (JN-PH-032), in
+a home or in the shared library (JN-PH-092).
 
 **Steps:**
 
@@ -1351,7 +1355,8 @@ or later.
 - Allowing it removes them, and the dialog reports what the phone actually removed: "Removed 1,238 photos and
   videos (8.1 GB) from this phone." It names the count and size only afterwards, never as a promise.
 - The removed items are in the phone's Recently Deleted (iOS) or trash (Android) for 30 days and can be restored
-  there. They stay in `Phone backup/<phone name>/` on the Quark.
+  there. They stay in `Phone backup/<phone name>/` on the Quark, in the home or the shared library they were backed up
+  to.
 
 **Notes:**
 
@@ -3298,3 +3303,102 @@ matching lens EXIF.
 
 - Profiles are looked up offline on the Quark from the external lensfun XML database shipped beside the binary
   (CC-BY-SA 3.0, credited under Settings › About). No request leaves the household.
+
+---
+
+### JN-PH-090: Turn on the household's shared library and see everyone's photos in it
+
+**Preconditions:** Logged in as an admin (JN-AUTH-002), with a second account that is not an admin.
+
+**Steps:**
+
+1. Open Settings > General, find **Shared library**, and turn on **Turn on**.
+2. Open Photos and choose **Shared library** in the library sidebar (on a phone, from the library picker in the bar).
+3. As the second account, add a photo to it (JN-PH-091), then look at the first account's **Shared library** and
+   **All photos** again.
+4. Back in Settings, open **Choose who** and pick a smaller set of people.
+5. Turn the switch off.
+
+**Expected result:**
+
+- The section shows for an admin only. It says "Everyone on this Quark can add photos to one family library and see
+  everything in it. Each person's other photos stay private." **Choose who** appears once the library is on and reads
+  **Everyone on this Quark** at first.
+- **Shared library** sits right under **All photos**. It is not there at all while the library is off, or for an
+  account that is not in it.
+- The view lists every photo in the library, whoever added it, and nothing else. It is the same grid as All photos:
+  sort, filters, search, selection, the scrubber and the photo menu all work inside it. Empty, it says how to add
+  photos.
+- **All photos** still shows everything the account can see. There, and in albums and **Recently added**, a photo in
+  the shared library carries a small two-people mark, which a screen reader reads as "In the shared library". The
+  mark is left out inside the **Shared library** view, where every photo would have it.
+- After step 4, an account that was not picked loses the view and the photos in it. An admin can read every folder, so
+  an admin keeps the view either way.
+- After step 5 the view, the marks and the actions are gone. The photos stay where they are, and are still in **All
+  photos** for the people they were shared with.
+
+**Notes:**
+
+- The library is on the Quark's built-in storage, in Files at `groups/<name>/Shared library`.
+- Favorites and albums stay each account's own, for shared photos too.
+- Anyone in the library can delete a photo from it. It goes to the trash, where everyone in the library sees it and
+  can restore it.
+- Uploading while the view shows puts the photos where an upload from All photos goes, not in the shared library.
+- The view is not in the URL, like **Recently added**.
+
+### JN-PH-091: Add photos to the shared library, and take them out
+
+**Preconditions:** JN-PH-090, with photos of the account's own.
+
+**Steps:**
+
+1. In All photos, select a few photos and choose **Add to shared library**.
+2. Open another photo, open **More options**, and choose **Add to shared library**. The menu on a photo in the grid
+   has the same entry.
+3. Open **Shared library**, select a photo, and choose **Remove from shared library**.
+4. Select photos that include one you may only view, and choose **Add to shared library**.
+
+**Expected result:**
+
+- Steps 1 and 2 move the photos into the library, filed by the year and month they were taken, and a message says how
+  many: "Added 3 photos to the shared library". The viewer closes, since the photo is now somewhere else. Favorites,
+  albums, captions and edits come along, and so does a Live Photo's video or the RAW beside a JPEG.
+- Step 3 moves the photo to the account's own `Photos/<year>/<month>`, and everyone else stops seeing it there.
+- Step 4 moves what it can. The message says how many stayed and why: "Couldn't add 1 of 4 photos to the shared
+  library. You can only move photos you have permission to change." The ones that stayed are still selected.
+- A selection with photos on both sides offers both actions, each for the photos it applies to.
+
+**Notes:**
+
+- There is one copy of each photo: adding it moves the file. A name already taken gets a number.
+- Removing does not remember where a photo came from, or who added it: it goes to whoever removes it.
+
+### JN-PH-092: Back up this phone to the shared library
+
+**Preconditions:** Running on iOS or Android, with phone backup on (JN-ST-040) and the account in the shared library
+(JN-PH-090).
+
+**Steps:**
+
+1. Open Settings > General > **Phone backup**.
+2. Turn on **Add new photos from this phone to the shared library**.
+3. Take a photo and open Quark.
+4. Turn the switch off, take another photo, and open Quark again.
+
+**Expected result:**
+
+- The switch is off until someone turns it on, on each phone, and shows only while the account has a shared library.
+- The photo of step 3 lands in the library, in `Phone backup/<phone name>/<year>/<month>`, and everyone in it sees
+  it. It goes to built-in storage, whatever **Storage device** says, and does so with that drive unplugged.
+- The photo of step 4 lands in the account's home, as in JN-PH-032. No photo goes to the shared library while the
+  switch is off.
+- Photos backed up before either change stay where they are.
+- When the Quark cannot be reached to ask about the library, nothing is uploaded and the next run tries again. When it
+  says the library is off, new photos go to the account's home.
+
+**Notes:**
+
+- An upload cut off before the switch was flipped starts again in the other place; it is never finished in the first.
+- A photo the Quark already holds anywhere the account can read is not uploaded again, so turning the switch on does
+  not copy older photos into the library. Add those by hand (JN-PH-091).
+- **Free up space on this phone** (JN-PH-040) and the pending list (JN-PH-070) treat both places alike.

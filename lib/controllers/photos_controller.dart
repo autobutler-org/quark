@@ -22,6 +22,7 @@ import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/models/save_to_phone.dart';
+import 'package:quark/models/shared_library.dart';
 import 'package:quark/controllers/slideshow_controller.dart';
 import 'package:quark/models/slideshow_photo.dart';
 import 'package:quark/services/album_service.dart';
@@ -35,8 +36,10 @@ import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/photo_backup_reporter.dart';
 import 'package:quark/services/photo_preset_service.dart';
 import 'package:quark/services/photo_visibility_service.dart';
+import 'package:quark/services/shared_library_service.dart';
 import 'package:quark/services/private_photo_purge.dart';
 import 'package:quark/services/upload_batch.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/album_link.dart' as link;
 import 'package:quark/utils/album_order.dart';
 import 'package:quark/utils/connection_error.dart';
@@ -330,6 +333,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         })
         markPhotos =
         PhotoVisibilityService.mark,
+    Future<SharedLibrary> Function() getSharedLibrary =
+        SharedLibraryService.get,
+    Future<SharedLibraryMove> Function({
+          required bool add,
+          required List<({String serial, String relPath})> photos,
+        })
+        moveShared =
+        SharedLibraryService.move,
     Future<void> Function(Iterable<PurgedPhoto> photos) purgePhotos =
         purgeCachedPhotos,
     Duration searchDelay = searchDebounce,
@@ -388,6 +399,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
        _deleteFile = deleteFile,
        _deleteFiles = deleteFiles,
        _markPhotos = markPhotos,
+       _getSharedLibrary = getSharedLibrary,
+       _moveShared = moveShared,
        _purgeCachedPhotos = purgePhotos,
        _searchDelay = searchDelay,
        _pendingDatesDelay = pendingDatesDelay,
@@ -465,6 +478,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     getPhotoTimeline: DemoPhotosService.getPhotoTimeline,
     // The samples have no kinds on a Quark, so the section stays out.
     getMediaTypeCounts: () async => PhotoMediaTypeCounts.empty,
+    // Nor does anyone share them.
+    getSharedLibrary: () async => const SharedLibrary.off(),
     activeHost: DemoPhotosService.activeHost,
     listFavoriteKeys: DemoPhotosService.listFavoriteKeys,
     toggleFavorite: DemoPhotosService.toggleFavorite,
@@ -550,6 +565,12 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   })
   _getRecentPhotos;
   final Future<PhotoMediaTypeCounts> Function() _getMediaTypeCounts;
+  final Future<SharedLibrary> Function() _getSharedLibrary;
+  final Future<SharedLibraryMove> Function({
+    required bool add,
+    required List<({String serial, String relPath})> photos,
+  })
+  _moveShared;
   final Future<PhotoTimelineResponse> Function({
     PhotoSortField sort,
     PhotoSortOrder order,
@@ -824,6 +845,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// album (#4180).
   SmartAlbum? _smartAlbum;
   PhotoMediaTypeCounts _mediaTypeCounts = PhotoMediaTypeCounts.empty;
+  SharedLibrary _sharedLibrary = const SharedLibrary.off();
 
   /// The Recently added pages loaded so far, in [_recentSort], and how many
   /// the Quark counts in all. Loaded on every refresh, for the sidebar's
@@ -917,6 +939,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           stackKind: photo.stackKind,
           stackExpanded: expanded,
           projection: photo.projection,
+          inSharedLibrary: !_showsShared && _isShared(photo),
         ),
   ];
 
@@ -1046,7 +1069,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         !_showsAlbum &&
         !_showsRecent &&
         quarkMonths != null &&
-        (_isWeb || _category != PhotoCategory.mobile);
+        (_isWeb || _shownCategory != PhotoCategory.mobile);
     final rest = library ? visible.skip(_quark.length) : visible;
     final months = <({int year, int month, int count})>[
       ...?(library ? quarkMonths : null),
@@ -1143,7 +1166,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     if (_showsRecent) return matched?.total ?? _recentTotal;
     final quarkTotal = matched?.total ?? _quarkTotal;
     // The web shows Quark photos whatever the category.
-    return _category == PhotoCategory.all && !_isWeb
+    return _shownCategory == PhotoCategory.all && !_isWeb
         ? quarkTotal + _deviceMatches.length
         : quarkTotal;
   }
@@ -1278,14 +1301,14 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   bool get _showsQuarkMatches =>
       !_showsAlbum &&
       !_showsDeleted &&
-      (_showsRecent || _isWeb || _category != PhotoCategory.mobile);
+      (_showsRecent || _isWeb || _shownCategory != PhotoCategory.mobile);
 
   /// Whether another page of Quark photos exists and the grid shows them.
   /// A search has one while the pages loaded so far are fewer than its
   /// match count (#3523).
   bool get hasMore {
     if (_showsAlbum || _showsDeleted) return false;
-    if (!_showsRecent && !_isWeb && _category == PhotoCategory.mobile) {
+    if (!_showsRecent && !_isWeb && _shownCategory == PhotoCategory.mobile) {
       return false;
     }
     if (_query.isNotEmpty) {
@@ -1456,6 +1479,36 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// The media type view showing, or null for none (#4178).
   PhotoMediaType? get mediaType => _filter.kind;
 
+  /// The household's shared library as this account sees it (#4181). Off
+  /// until the Quark has said, and with no Quark.
+  SharedLibrary get sharedLibrary => _sharedLibrary;
+
+  /// Whether the photo [id] is in the shared library.
+  bool isInSharedLibrary(String id) {
+    final photo = _byId(id);
+    return photo != null && _isShared(photo);
+  }
+
+  /// The listing says so itself; an album's item is known by its path.
+  bool _isShared(_Photo photo) =>
+      photo.inSharedLibrary ||
+      switch (photo.relPath) {
+        final relPath? => _sharedLibrary.contains(photo.serial ?? '', relPath),
+        null => false,
+      };
+
+  /// Whether the selection holds a photo that could go into the shared
+  /// library, and one that could come out of it (#4181). A mixed selection
+  /// can do either, each to its own photos.
+  bool get canAddSelectedToShared => _canMoveSelected(add: true);
+  bool get canRemoveSelectedFromShared => _canMoveSelected(add: false);
+
+  bool _canMoveSelected({required bool add}) =>
+      _sharedLibrary.enabled &&
+      _selectedPhotos().any(
+        (photo) => photo.relPath != null && _isShared(photo) != add,
+      );
+
   /// How many photos Recently added holds, for its sidebar row, or null
   /// before the Quark has said.
   int? get recentlyAddedCount => _recentLoaded ? _recentTotal : null;
@@ -1470,6 +1523,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
 
   bool get _showsRecent => _smartAlbum == SmartAlbum.recentlyAdded;
   bool get _showsDeleted => _smartAlbum == SmartAlbum.recentlyDeleted;
+  bool get _showsShared => _smartAlbum == SmartAlbum.sharedLibrary;
 
   /// The album the grid shows, or null for All photos, or while the tree has
   /// yet to load.
@@ -1597,6 +1651,17 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           notifyListeners();
         }, onError: (Object _) {}),
       );
+      // And the shared library (#4181), which only adds a view and actions.
+      unawaited(
+        _getSharedLibrary().then((library) {
+          if (generation != _generation || isDisposed) return;
+          if (library == _sharedLibrary) return;
+          _sharedLibrary = library;
+          // Turned off, or this account taken out of it, while it showed.
+          if (_showsShared && !library.enabled) return showSmartAlbum(null);
+          notifyListeners();
+        }, onError: (Object _) {}),
+      );
     }
     if (!noHost && _countDevices) {
       unawaited(
@@ -1635,6 +1700,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _libraryTotal = 0;
       _libraryTotalFilter = null;
       _mediaTypeCounts = PhotoMediaTypeCounts.empty;
+      _sharedLibrary = const SharedLibrary.off();
     } else if (error == null || _quark.isEmpty || _quarkSort != (sort, order)) {
       _putQuark(quarkPage, sort, order, cache: sameScope);
     }
@@ -2273,7 +2339,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     if (_isWeb) return quark;
     // The Quark lists Favorites itself (#3567); device photos cannot be
     // starred.
-    return switch (_category) {
+    return switch (_shownCategory) {
       PhotoCategory.quark || PhotoCategory.favorites => quark,
       PhotoCategory.mobile => _deviceMatches,
       PhotoCategory.all => [...quark, ..._deviceMatches],
@@ -2290,13 +2356,24 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _filter.favorites || _filter.tagIds.isNotEmpty || _filter.kind != null;
 
   /// Whether the Favorites tab narrows the library's listing.
-  bool get _favoritesTab => !_isWeb && _category == PhotoCategory.favorites;
+  bool get _favoritesTab =>
+      !_isWeb && _shownCategory == PhotoCategory.favorites;
+
+  /// The category the grid shows: the one picked, except that the Shared
+  /// library view is always the Quark's photos (#4181).
+  PhotoCategory get _shownCategory =>
+      _showsShared ? PhotoCategory.quark : _category;
 
   /// What the library is listed through: [_filter], and the account's
-  /// favorites under the Favorites tab, which pages through the whole
-  /// library that way rather than through the pages already loaded.
-  PhotoFilter get _listingFilter =>
-      _favoritesTab ? _filter.copyWith(favorites: true) : _filter;
+  /// favorites under the Favorites tab or the shared library in its own
+  /// view (#4181), each of which pages through the whole library that way
+  /// rather than through the pages already loaded.
+  PhotoFilter get _listingFilter => _favoritesTab || _showsShared
+      ? _filter.copyWith(
+          favorites: _favoritesTab || _filter.favorites,
+          shared: _showsShared,
+        )
+      : _filter;
 
   /// What the grid draws, in order: [_visible] with each run of a stack's
   /// photos folded into one tile showing its pick (#4184). An open stack is
@@ -2736,6 +2813,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         addingTo != null && addingTo.id == _albumId && _filter.isEmpty
         ? _albumItems
         : null;
+    final listing = _listingFilter;
     // Photos are picked for an album from All photos.
     if (addingTo != null) {
       _albumId = null;
@@ -2748,6 +2826,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     _selectedIds.clear();
     _selectionAnchor = null;
     notifyListeners();
+    if (_listingFilter != listing) unawaited(_relistLibrary());
     if (addingTo != null && showing == null) {
       unawaited(_loadAlbumMembers(addingTo));
     }
@@ -3022,6 +3101,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// is a library feature, so showing an album ends it.
   Future<void> showAlbum(int? id) async {
     final wasRecent = _showsRecent;
+    final listing = _listingFilter;
     _pendingLink = null;
     if (id != null) _smartAlbum = null;
     if (id == _albumId) return;
@@ -3039,6 +3119,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _albumMemberIds = const {};
       _selectedIds.clear();
     }
+    if (_listingFilter != listing) return _relistLibrary();
     if (wasRecent != _showsRecent ||
         (id == null && _query.isNotEmpty && _matchedSearch == null)) {
       _restartSearch();
@@ -3065,21 +3146,26 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       }
     }
     if (wanted == _pendingLink && _albumId == null) return;
+    final listing = _listingFilter;
     if (wanted != null) _smartAlbum = null;
     _pendingLink = wanted;
     _albumId = null;
     _albumItems = null;
     _albumError = null;
+    if (_listingFilter != listing) return _relistLibrary();
     notifyListeners();
   }
 
   /// Shows the smart album [smart] in place of the library or an album, or
   /// leaves it for whatever the URL names for null (#4180). Like opening an
   /// album, opening one ends a selection. It is not in the URL: the page
-  /// moves the URL to the library, and that leaves it showing.
+  /// moves the URL to the library, and that leaves it showing. The shared
+  /// library is a filter on the library listing, so going into or out of it
+  /// lists the library again (#4181).
   void showSmartAlbum(SmartAlbum? smart) {
     if (smart == _smartAlbum) return;
     final wasRecent = _showsRecent;
+    final listing = _listingFilter;
     _smartAlbum = smart;
     if (smart != null) {
       _albumId = null;
@@ -3090,6 +3176,10 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
       _addingToAlbum = null;
       _albumMemberIds = const {};
       _selectedIds.clear();
+    }
+    if (_listingFilter != listing) {
+      unawaited(_relistLibrary());
+      return;
     }
     if (wasRecent != _showsRecent) _restartSearch();
     notifyListeners();
@@ -3338,7 +3428,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     } catch (e) {
       return (failed: {for (final photo in photos) photo.id}, error: e);
     }
-  }, skipVideos: true);
+  }, only: (photo) => !photo.isVideo);
 
   /// Moves every selected photo to the trash in one request per storage
   /// device, then reloads the library once (#4154).
@@ -3474,6 +3564,69 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     );
   }
 
+  /// Moves the selected photos into the shared library when [add], or back
+  /// into this account's own photos, then reloads the library (#4181).
+  /// Photos already on that side are left alone. One the Quark skipped stays
+  /// selected, and the outcome says why.
+  Future<SelectionOutcome> moveSelectedToShared({required bool add}) =>
+      _actOnSelection(
+        (photos) => _moveToShared([
+          for (final photo in photos)
+            (serial: photo.serial ?? '', relPath: photo.relPath!),
+        ], add: add),
+        reload: _reloadMoved,
+        only: (photo) => _isShared(photo) != add,
+      );
+
+  /// Moves one [photo] on the Quark into the shared library when [add], or
+  /// back into this account's own photos, then reloads the library (#4181).
+  /// Throws what the Quark threw, or why it left the photo where it was.
+  Future<void> moveToShared(
+    ({String serial, String relPath}) photo, {
+    required bool add,
+  }) async {
+    final (:failed, :error) = await _moveToShared([photo], add: add);
+    if (failed.isNotEmpty) throw error!;
+    await _reloadMoved();
+  }
+
+  /// Moves [photos], [SharedLibraryService.maxPhotos] at a time, and drops
+  /// the ones that moved from the list kept for the next visit: a moved photo
+  /// has another path, so its old entry leads nowhere. Answers the ids of the
+  /// ones that stayed, and why the last of them did.
+  Future<({Set<String> failed, Object? error})> _moveToShared(
+    List<({String serial, String relPath})> photos, {
+    required bool add,
+  }) async {
+    final failed = <String>{};
+    Object? error;
+    const size = SharedLibraryService.maxPhotos;
+    for (var i = 0; i < photos.length; i += size) {
+      final batch = photos.sublist(i, math.min(i + size, photos.length));
+      try {
+        final result = await _moveShared(add: add, photos: batch);
+        _listCache.dropPhotos(result.moved);
+        for (final (:serial, :relPath, :reason) in result.skipped) {
+          if (reason == 'already_there') continue;
+          failed.add('$serial:$relPath');
+          error = Errors.sharedLibrarySkip(reason);
+        }
+      } catch (e) {
+        failed.addAll(batch.map((p) => '${p.serial}:${p.relPath}'));
+        error = e;
+      }
+    }
+    return (failed: failed, error: error);
+  }
+
+  /// Reloads after photos moved into or out of the shared library. Any album
+  /// may hold one under its old path.
+  Future<void> _reloadMoved() async {
+    _albumsCache.dropItems();
+    _libraryTotalFilter = null;
+    await refresh();
+  }
+
   /// Takes every selected photo out of the album showing,
   /// [selectionConcurrency] at a time, then reloads the tree once so the
   /// album's count follows (#4154). The files stay where they are.
@@ -3529,15 +3682,16 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
     ];
   }
 
-  /// Runs [act] on the selected photos, then [reload] once, and leaves only
-  /// the photos that failed selected; selection ends when none did. A
+  /// Runs [act] on the selected photos, or those that pass [only], then
+  /// [reload] once, and leaves only the photos that failed selected; selection
+  /// ends when none did. A
   /// selection holding a device photo, or one already being acted on, runs
   /// nothing.
   Future<SelectionOutcome> _actOnSelection(
     Future<({Set<String> failed, Object? error})> Function(List<_Photo> photos)
     act, {
     Future<void> Function()? reload,
-    bool skipVideos = false,
+    bool Function(_Photo photo)? only,
   }) async {
     final selected = _selectedPhotos();
     if (_actingOnSelection ||
@@ -3545,12 +3699,7 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
         selected.any((photo) => photo.relPath == null)) {
       return const SelectionOutcome();
     }
-    final photos = skipVideos
-        ? [
-            for (final photo in selected)
-              if (!photo.isVideo) photo,
-          ]
-        : selected;
+    final photos = only == null ? selected : selected.where(only).toList();
     if (photos.isEmpty) return const SelectionOutcome();
     _actingOnSelection = true;
     notifyListeners();
@@ -4191,6 +4340,7 @@ class _Photo {
     this.stackKind,
     this.slot,
     this.projection,
+    this.inSharedLibrary = false,
   });
 
   /// The library's slot [slot], whose page has not loaded yet (#4494).
@@ -4243,6 +4393,7 @@ class _Photo {
       stackId: photo.stackId,
       stackKind: _stackKind(photo.stackKind),
       projection: photo.projection,
+      inSharedLibrary: photo.inSharedLibrary,
     );
   }
 
@@ -4321,6 +4472,11 @@ class _Photo {
   /// Whether this is a panorama or a 360 photo, null for a flat one and for
   /// one the Quark has not read (#4505).
   final PanoramaKind? projection;
+
+  /// Whether the listing put this in the household's shared library (#4181).
+  /// False for an album item, which does not say; ask [PhotosController]'s
+  /// `_isShared`.
+  final bool inSharedLibrary;
 
   bool get isRemote => relPath != null;
 

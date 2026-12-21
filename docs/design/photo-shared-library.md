@@ -1,7 +1,8 @@
 # Household shared library
 
-**Status: Proposed.** Nothing here is built. Covers #4181 (several accounts pool photos into one library). The
-open questions at the end need the owner's answer before the ticket is ready to work.
+**Status: Built** (#4181), Option A with the proposed answers listed at the end. Where the build
+differs from the design below: the setting stores only the group id, and the path follows the group's current name.
+The setting and the moves are in `internal/sharedlibrary`, and the listing is in `internal/photos`.
 
 ## The problem
 
@@ -153,20 +154,18 @@ Each is one reviewable PR.
 4. **mobile: back up to the shared library.** The per-phone switch and destination. Stacked on #285's destination
    slice. **Difficulty: standard.**
 
-## Open questions for the owner
+## Answers as built
 
-1. **Proposed: Option A**, the shared library is a group folder, with no new table. Confirm.
-2. **Proposed: one shared library per Quark**, on the **everyone** group unless the admin picks another. Is a
-   second pool (a second group) needed at first?
-3. **Proposed: adding a photo moves the file** (one copy). Removing it moves it to the person's
-   `Photos/<YYYY>/<MM>/`. Confirm both, or should **Remove** put it back where it came from, which needs the
-   origin remembered?
-4. **Proposed: any member can delete a shared photo**, with the trash as the safety net, since every member can
-   restore it. The alternative, only the person who added it, needs a record of who added what, which files do not
-   carry.
-5. **Proposed: favorites stay per account**, even on shared photos. Confirm.
-6. **Proposed: no Personal-only view.** **All photos** shows both, **Shared library** shows the pool. Is a "Mine
-   only" view wanted?
-7. **Proposed: drop #1952 as a blocker** of #4181.
-8. **What happens when someone leaves the group?** They lose read on the folder, so the shared photos drop out of
-   their timeline and albums. Photos they added stay in the library. Confirm that is the intent.
+#4181 shipped the proposed answer to each question this design had left open. The owner has not confirmed them one
+by one, so each can still be changed.
+
+1. **Option A.** The shared library is a group folder, with no new table.
+2. **One shared library per Quark**, on the **everyone** group unless the admin picks another. There is no second pool.
+3. **Adding a photo moves the file**, so there is one copy. Removing it moves it to `Photos/<YYYY>/<MM>/` in the home of
+   whoever removes it. Where it came from is not remembered.
+4. **Any member can delete a shared photo**, with the trash as the safety net, since every member can restore it.
+5. **Favorites stay per account**, even on shared photos.
+6. **There is no Personal-only view.** **All photos** shows both, **Shared library** shows the pool.
+7. **#1952 did not block this.** Nothing here uses album sharing.
+8. **Someone who leaves the group** loses read on the folder, so the shared photos drop out of their timeline and
+   albums. Photos they added stay in the library.

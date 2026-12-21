@@ -17,6 +17,7 @@ class PhoneBackupSettings {
     this.wifiOnly = true,
     this.chargingOnly = false,
     this.enabledAt,
+    this.toSharedLibrary = false,
   });
 
   /// Reads what [toJson] wrote. Anything missing or mistyped takes its
@@ -28,6 +29,7 @@ class PhoneBackupSettings {
     final wifiOnly = json['wifiOnly'];
     final chargingOnly = json['chargingOnly'];
     final enabledAt = json['enabledAt'];
+    final toSharedLibrary = json['toSharedLibrary'];
     return PhoneBackupSettings(
       enabled: enabled is bool && enabled,
       serial: serial is String ? serial : null,
@@ -37,6 +39,7 @@ class PhoneBackupSettings {
       enabledAt: enabledAt is int
           ? DateTime.fromMillisecondsSinceEpoch(enabledAt)
           : null,
+      toSharedLibrary: toSharedLibrary is bool && toSharedLibrary,
     );
   }
 
@@ -63,6 +66,11 @@ class PhoneBackupSettings {
   /// finishes.
   final DateTime? enabledAt;
 
+  /// Whether new photos go to the household's shared library (#4181), where
+  /// everyone in it sees them, rather than to the account's home. Off by
+  /// default. The library is on built-in storage, whatever [serial] says.
+  final bool toSharedLibrary;
+
   /// A copy with the given fields replaced.
   PhoneBackupSettings copyWith({
     bool? enabled,
@@ -71,6 +79,7 @@ class PhoneBackupSettings {
     bool? wifiOnly,
     bool? chargingOnly,
     DateTime? enabledAt,
+    bool? toSharedLibrary,
   }) => PhoneBackupSettings(
     enabled: enabled ?? this.enabled,
     serial: serial ?? this.serial,
@@ -78,6 +87,7 @@ class PhoneBackupSettings {
     wifiOnly: wifiOnly ?? this.wifiOnly,
     chargingOnly: chargingOnly ?? this.chargingOnly,
     enabledAt: enabledAt ?? this.enabledAt,
+    toSharedLibrary: toSharedLibrary ?? this.toSharedLibrary,
   );
 
   /// The stored form.
@@ -88,6 +98,7 @@ class PhoneBackupSettings {
     'wifiOnly': wifiOnly,
     'chargingOnly': chargingOnly,
     'enabledAt': ?enabledAt?.millisecondsSinceEpoch,
+    'toSharedLibrary': toSharedLibrary,
   };
 }
 

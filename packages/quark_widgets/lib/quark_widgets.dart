@@ -498,6 +498,7 @@ export 'src/photos/photo_timeline_scrubber.dart';
 export 'src/photos/photo_viewer_action_bar.dart';
 export 'src/photos/photo_years_view.dart';
 export 'src/photos/photo_zoom_view.dart';
+export 'src/photos/shared_library_badge.dart';
 export 'src/photos/sphere_view.dart';
 export 'src/photos/stack_badge.dart';
 export 'src/photos/tags/photo_filter_bar.dart';

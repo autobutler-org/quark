@@ -40,7 +40,8 @@ import 'album_tree_tile.dart';
 ///
 /// Give it [smartAlbums] and [onSmartAlbumSelected] and a row for each sits
 /// under the system albums (Favorites and To-Do), above the user's own:
-/// "Recently added", "Recently deleted" (#4180). They are views, not albums,
+/// "Recently added", "Recently deleted" (#4180). "Shared library" (#4181)
+/// sits right under "All photos" instead. They are views, not albums,
 /// so they have no menu, and they stay visible while the albums load, fail
 /// or turn out to be empty, under "All photos". [smartAlbumCounts] puts a
 /// count beside each.
@@ -211,9 +212,9 @@ class AlbumSidebar extends StatelessWidget {
     final onAllPhotosSelected = this.onAllPhotosSelected;
     final onSortChanged = this.onSortChanged;
     final onSmartAlbumSelected = this.onSmartAlbumSelected;
-    final smartRows = [
+    List<Widget> rowsFor(bool Function(SmartAlbum smart) test) => [
       if (onSmartAlbumSelected != null)
-        for (final smart in smartAlbums)
+        for (final smart in smartAlbums.where(test))
           AlbumSidebarViewTile(
             rowKey: ValueKey('album_sidebar_${smart.id}'),
             icon: smart.icon,
@@ -223,6 +224,10 @@ class AlbumSidebar extends StatelessWidget {
             onTap: () => onSmartAlbumSelected(smart),
           ),
     ];
+    // The shared library is the one view as wide as All photos, so it comes
+    // right after it rather than among the albums.
+    final sharedRows = rowsFor((smart) => smart == SmartAlbum.sharedLibrary);
+    final smartRows = rowsFor((smart) => smart != SmartAlbum.sharedLibrary);
     // The smart rows sit right under the system albums and To-Do, which lead
     // the list.
     final systemCount = albums.takeWhile((a) => a.isSystem || a.isInbox).length;
@@ -239,7 +244,10 @@ class AlbumSidebar extends StatelessWidget {
     // a loader, an error or the empty hint follows them. Empty while the
     // albums are listed.
     final status = [
-      if (isLoading || error != null || albums.isEmpty) ...smartRows,
+      if (isLoading || error != null || albums.isEmpty) ...[
+        ...sharedRows,
+        ...smartRows,
+      ],
       if (isLoading)
         Padding(
           padding: EdgeInsets.symmetric(
@@ -265,8 +273,10 @@ class AlbumSidebar extends StatelessWidget {
       // Already inside an outer scroll view when shrink-wrapped; a nested
       // scrollable on the same axis would fight it for drag gestures.
       physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
-      itemCount: albums.length + smartRows.length,
-      itemBuilder: (context, index) {
+      itemCount: sharedRows.length + albums.length + smartRows.length,
+      itemBuilder: (context, row) {
+        if (row < sharedRows.length) return sharedRows[row];
+        final index = row - sharedRows.length;
         if (index >= systemCount && index < systemCount + smartRows.length) {
           return smartRows[index - systemCount];
         }
