@@ -40,7 +40,8 @@ jobs:
           --health-retries 30
     env:
       QUARK_DATABASE_URL: postgres://quark:quark@127.0.0.1:5432/quark?sslmode=disable
-      VIDEO_PERF_BASELINE_ENFORCE: ${{ inputs.enforce_baseline == false && '0' || '1' }}
+      # A scheduled run has no inputs, and null == false is true in an expression.
+      VIDEO_PERF_BASELINE_ENFORCE: ${{ github.event_name == 'workflow_dispatch' && !inputs.enforce_baseline && '0' || '1' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

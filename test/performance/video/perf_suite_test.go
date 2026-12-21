@@ -10,6 +10,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,7 +76,14 @@ func newPerfHarness(t *testing.T) *perfHarness {
 		t.Fatalf("register counting VFS: %v", err)
 	}
 
-	database := dbtest.NewDB(t)
+	// Production's own pool, not dbtest.NewDB's: that one keeps a single idle
+	// connection, so concurrent requests would each time a PostgreSQL
+	// reconnect instead of the handler (#5212).
+	database, err := db.ConnectToPostgres(dbtest.PostgresURL(t))
+	if err != nil {
+		t.Fatalf("connect to PostgreSQL: %v", err)
+	}
+	t.Cleanup(func() { database.Db.Close() })
 	_, setup := testkit.CreateAdmin(t, database, "perf-admin", "perf-password", countingFS)
 
 	eventBus := eventbus.New()
@@ -303,6 +312,40 @@ func (h *perfHarness) getJob(id int64) (jobutil.Job, error) {
 		return jobutil.Job{}, err
 	}
 	return job, nil
+}
+
+func (h *perfHarness) hostPath(relPath string) string {
+	return filepath.Join(h.filesDir, filepath.FromSlash(relPath))
+}
+
+// runTrim queues a trim, polls it to completion, passing every progress it
+// reads to onPoll, and returns the clip's path.
+func (h *perfHarness) runTrim(relPath string, startMs, endMs int64, onPoll func(progress float64)) (string, error) {
+	jobID, err := h.enqueueTrim(relPath, startMs, endMs)
+	if err != nil {
+		return "", err
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		job, err := h.getJob(jobID)
+		if err != nil {
+			return "", err
+		}
+		onPoll(job.Progress)
+		switch job.Status {
+		case jobutil.StatusCompleted:
+			var detail videos.TrimJobDetail
+			if err := json.Unmarshal(job.Detail, &detail); err != nil || detail.RelPath == "" {
+				return "", fmt.Errorf("trim job %d detail %q missing output relPath: %v", jobID, string(job.Detail), err)
+			}
+			return detail.RelPath, nil
+		case jobutil.StatusPending, jobutil.StatusRunning:
+			time.Sleep(5 * time.Millisecond)
+		default:
+			return "", fmt.Errorf("trim job %d failed with status %s: %s", jobID, job.Status, job.Error)
+		}
+	}
+	return "", fmt.Errorf("trim job %d timed out", jobID)
 }
 
 func TestVideoPerformanceSuite(t *testing.T) {
@@ -559,13 +602,10 @@ func runScenarioBThumbnailBurst(t *testing.T, h *perfHarness, relPaths []string)
 	results := make([]ThumbnailLevelResult, 0, len(levels))
 
 	for _, conc := range levels {
-		rounds := 3
-		switch conc {
-		case 1:
-			rounds = 6
-		case 2:
-			rounds = 4
-		}
+		// Enough requests at each level that p95 is not simply the slowest one.
+		// Cold requests decode, so there are fewer of them.
+		coldRounds := max(3, 24/conc)
+		warmRounds := 200 / conc
 
 		rssMon := StartRSSMonitor(5 * time.Millisecond)
 
@@ -599,7 +639,7 @@ func runScenarioBThumbnailBurst(t *testing.T, h *perfHarness, relPaths []string)
 			otherErrors   int
 		)
 
-		for range rounds {
+		for range coldRounds {
 			h.clearThumbnailCache()
 			batchLat, s200, s503, errs := runThumbnailBatch(h, relPaths[:conc])
 			coldLatencies = append(coldLatencies, batchLat...)
@@ -611,15 +651,26 @@ func runScenarioBThumbnailBurst(t *testing.T, h *perfHarness, relPaths []string)
 		close(stopSample)
 		<-sampleDone
 
-		// Cache is now hot for relPaths[:conc]; run warm cache-hit burst at the same concurrency.
-		var warmLatencies []time.Duration
-		for range rounds {
-			batchLat, s200, s503, errs := runThumbnailBatch(h, relPaths[:conc])
-			warmLatencies = append(warmLatencies, batchLat...)
-			if s503 > 0 || errs > 0 || s200 != conc {
-				status503 += s503
-				otherErrors += errs
+		// The cache is now hot for relPaths[:conc]. Hold every video slot while
+		// reading it: a cache hit never takes one, so all of these are served.
+		for range semCap {
+			if !videoSem.Acquire(context.Background(), time.Second) {
+				t.Fatal("video semaphore still held after the cold burst")
 			}
+		}
+		var (
+			warmLatencies []time.Duration
+			warmBlocked   int
+		)
+		for range warmRounds {
+			batchLat, s200, _, _ := runThumbnailBatch(h, relPaths[:conc])
+			warmLatencies = append(warmLatencies, batchLat...)
+			if warmBlocked = conc - s200; warmBlocked > 0 {
+				break // each blocked request waits out the semaphore's 30 s timeout
+			}
+		}
+		for range semCap {
+			videoSem.Release()
 		}
 
 		coldP95Dur := Percentile(coldLatencies, 95)
@@ -633,7 +684,7 @@ func runScenarioBThumbnailBurst(t *testing.T, h *perfHarness, relPaths []string)
 
 		results = append(results, ThumbnailLevelResult{
 			Concurrency:           conc,
-			Requests:              conc * rounds,
+			Requests:              conc * coldRounds,
 			Status200:             status200,
 			Status503:             status503,
 			OtherErrors:           otherErrors,
@@ -642,6 +693,7 @@ func runScenarioBThumbnailBurst(t *testing.T, h *perfHarness, relPaths []string)
 			ColdLatency:           SummarizeLatencies(coldLatencies),
 			WarmLatency:           SummarizeLatencies(warmLatencies),
 			CacheSpeedupRatio:     speedup,
+			WarmBlocked:           warmBlocked,
 			PeakRSSBytes:          rssMon.Stop(),
 		})
 	}
@@ -694,58 +746,89 @@ func runThumbnailBatch(h *perfHarness, relPaths []string) (latencies []time.Dura
 	return latencies, s200, s503, otherErr
 }
 
+// trimAPISamples is how many health and metadata requests each phase of
+// Scenario C times at least, so that p95 is backed by ten slower requests.
+const trimAPISamples = 200
+
+// apiLoad requests /health and /videos/metadata, each in a loop of its own,
+// until stop is called. Both phases of Scenario C are timed under it, so they
+// differ only in whether a trim is running.
+type apiLoad struct {
+	mu     sync.Mutex
+	health []time.Duration
+	meta   []time.Duration
+	errs   atomic.Int64
+	done   chan struct{}
+	wg     sync.WaitGroup
+}
+
+func startAPILoad(h *perfHarness, relPath string) *apiLoad {
+	l := &apiLoad{done: make(chan struct{})}
+	loop := func(samples *[]time.Duration, request func() (time.Duration, error)) {
+		defer l.wg.Done()
+		for {
+			select {
+			case <-l.done:
+				return
+			default:
+			}
+			d, err := request()
+			if err != nil {
+				l.errs.Add(1)
+				continue
+			}
+			l.mu.Lock()
+			*samples = append(*samples, d)
+			l.mu.Unlock()
+		}
+	}
+	l.wg.Add(2)
+	go loop(&l.health, h.getHealth)
+	go loop(&l.meta, func() (time.Duration, error) {
+		_, d, err := h.getMetadata(relPath)
+		return d, err
+	})
+	return l
+}
+
+// sampled reports whether both endpoints have trimAPISamples latencies.
+func (l *apiLoad) sampled() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return min(len(l.health), len(l.meta)) >= trimAPISamples
+}
+
+func (l *apiLoad) stop() {
+	close(l.done)
+	l.wg.Wait()
+}
+
 func runScenarioCTrim(t *testing.T, h *perfHarness, sourceRel string, sourceSize int64) TrimConcurrentResult {
 	t.Helper()
 	rssMon := StartRSSMonitor(5 * time.Millisecond)
+	defer rssMon.Stop()
 
 	// Warm /health once so Collector's 5s host sample is cached before idle measurement.
 	if _, err := h.getHealth(); err != nil {
-		rssMon.Stop()
 		t.Fatalf("warmup health: %v", err)
 	}
 	if _, _, err := h.getMetadata(sourceRel); err != nil {
-		rssMon.Stop()
 		t.Fatalf("warmup metadata: %v", err)
 	}
 
-	const idleCount = 15
-	idleHealth := make([]time.Duration, 0, idleCount)
-	idleMeta := make([]time.Duration, 0, idleCount)
-	for range idleCount {
-		d, err := h.getHealth()
-		if err != nil {
-			rssMon.Stop()
-			t.Fatalf("idle health: %v", err)
-		}
-		idleHealth = append(idleHealth, d)
-
-		_, md, err := h.getMetadata(sourceRel)
-		if err != nil {
-			rssMon.Stop()
-			t.Fatalf("idle metadata: %v", err)
-		}
-		idleMeta = append(idleMeta, md)
+	deadline := time.Now().Add(2 * time.Minute)
+	idle := startAPILoad(h, sourceRel)
+	for !idle.sampled() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
 	}
+	idle.stop()
 
-	// Subscribe to EventBus to capture all progress events for the trim job.
+	// Subscribe to EventBus to capture all progress events for the trim jobs.
 	// Track event-stream progress and polled-API progress separately so
 	// asynchronous EventBus delivery never interleaves out of order with polls.
 	events, unsub := h.eventBus.Subscribe("video-perf-trim")
 	defer unsub()
-
-	var (
-		progMu        sync.Mutex
-		eventProgress []float64
-		pollProgress  []float64
-	)
-
-	trimStart := time.Now()
-	jobID, err := h.enqueueTrim(sourceRel, 60_000, 70_000)
-	if err != nil {
-		rssMon.Stop()
-		t.Fatalf("enqueue 10s trim: %v", err)
-	}
-
+	eventProgress := map[int64][]float64{}
 	evStop := make(chan struct{})
 	evDone := make(chan struct{})
 	go func() {
@@ -756,10 +839,8 @@ func runScenarioCTrim(t *testing.T, h *perfHarness, sourceRel string, sourceSize
 				if !ok {
 					return
 				}
-				if job, ok := e.Data.(jobutil.Job); ok && job.ID == jobID {
-					progMu.Lock()
-					eventProgress = append(eventProgress, job.Progress)
-					progMu.Unlock()
+				if job, ok := e.Data.(jobutil.Job); ok {
+					eventProgress[job.ID] = append(eventProgress[job.ID], job.Progress)
 				}
 			case <-evStop:
 				return
@@ -767,127 +848,42 @@ func runScenarioCTrim(t *testing.T, h *perfHarness, sourceRel string, sourceSize
 		}
 	}()
 
-	// Drive concurrent /health and /videos/metadata requests while the trim runs.
+	// One 10s trim takes about 100 ms, too short to sample a p95 in, so run
+	// them back to back until both endpoints have their samples.
 	var (
-		duringMu     sync.Mutex
-		duringHealth []time.Duration
-		duringMeta   []time.Duration
-		apiErrs      atomic.Int64
+		trimTimes    []time.Duration
+		pollProgress [][]float64
+		outputBytes  int64
 	)
-	loadDone := make(chan struct{})
-	var loadWG sync.WaitGroup
-	loadWG.Add(2)
-	go func() {
-		defer loadWG.Done()
-		for {
-			select {
-			case <-loadDone:
-				return
-			default:
-			}
-			d, err := h.getHealth()
-			if err != nil {
-				apiErrs.Add(1)
-				continue
-			}
-			duringMu.Lock()
-			duringHealth = append(duringHealth, d)
-			duringMu.Unlock()
-		}
-	}()
-	go func() {
-		defer loadWG.Done()
-		for {
-			select {
-			case <-loadDone:
-				return
-			default:
-			}
-			_, d, err := h.getMetadata(sourceRel)
-			if err != nil {
-				apiErrs.Add(1)
-				continue
-			}
-			duringMu.Lock()
-			duringMeta = append(duringMeta, d)
-			duringMu.Unlock()
-		}
-	}()
-
-	// Poll the trim job until completion.
-	var finishedJob jobutil.Job
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		job, err := h.getJob(jobID)
+	during := startAPILoad(h, sourceRel)
+	for !during.sampled() && time.Now().Before(deadline) {
+		trimStart := time.Now()
+		var polls []float64
+		clipRel, err := h.runTrim(sourceRel, 60_000, 70_000, func(p float64) { polls = append(polls, p) })
 		if err != nil {
-			close(loadDone)
-			loadWG.Wait()
-			close(evStop)
-			<-evDone
-			rssMon.Stop()
-			t.Fatalf("poll trim job %d: %v", jobID, err)
+			during.stop()
+			t.Fatalf("10s trim: %v", err)
 		}
-		pollProgress = append(pollProgress, job.Progress)
-		if job.Status == jobutil.StatusCompleted {
-			finishedJob = job
-			break
+		trimTimes = append(trimTimes, time.Since(trimStart))
+		pollProgress = append(pollProgress, polls)
+		if len(trimTimes) == 1 {
+			outputBytes = checkTrimmedClip(t, h, clipRel)
 		}
-		if job.Status != jobutil.StatusPending && job.Status != jobutil.StatusRunning {
-			close(loadDone)
-			loadWG.Wait()
-			close(evStop)
-			<-evDone
-			rssMon.Stop()
-			t.Fatalf("trim job %d ended in unexpected status %s (err=%q)", jobID, job.Status, job.Error)
-		}
-		if time.Now().After(deadline) {
-			close(loadDone)
-			loadWG.Wait()
-			close(evStop)
-			<-evDone
-			rssMon.Stop()
-			t.Fatalf("trim job %d timed out", jobID)
-		}
-		time.Sleep(5 * time.Millisecond)
+		// Clean up trimmed output immediately to keep disk footprint tiny.
+		_ = os.Remove(h.hostPath(clipRel))
 	}
-	trimElapsed := time.Since(trimStart)
-
-	close(loadDone)
-	loadWG.Wait()
+	during.stop()
 	close(evStop)
 	<-evDone
 
-	if errs := apiErrs.Load(); errs > 0 {
-		t.Errorf("observed %d API errors during concurrent trim", errs)
+	if !idle.sampled() || !during.sampled() {
+		t.Fatalf("fewer than %d samples of each endpoint before the deadline", trimAPISamples)
 	}
-
-	var detail videos.TrimJobDetail
-	if err := json.Unmarshal(finishedJob.Detail, &detail); err != nil || detail.RelPath == "" {
-		rssMon.Stop()
-		t.Fatalf("trim job detail %q missing output relPath: %v", string(finishedJob.Detail), err)
+	if errs := idle.errs.Load() + during.errs.Load(); errs > 0 {
+		t.Errorf("observed %d API errors around the concurrent trims", errs)
 	}
-
-	outHostPath := filepath.Join(h.filesDir, filepath.FromSlash(detail.RelPath))
-	outStat, err := os.Stat(outHostPath)
-	if err != nil {
-		rssMon.Stop()
-		t.Fatalf("stat trimmed output %s: %v", outHostPath, err)
-	}
-	clipMeta, _, err := h.getMetadata(detail.RelPath)
-	if err != nil {
-		rssMon.Stop()
-		t.Fatalf("probe trimmed output %s: %v", detail.RelPath, err)
-	}
-	if math.Abs(clipMeta.Duration-10.0) > 1.0 {
-		t.Errorf("trimmed output duration = %.3fs, want ~10s", clipMeta.Duration)
-	}
-	// Clean up trimmed output immediately to keep disk footprint tiny.
-	_ = os.Remove(outHostPath)
 
 	// Verify both EventBus and polled progress streams are monotonic in [0, 1].
-	progMu.Lock()
-	evSamples := append([]float64(nil), eventProgress...)
-	progMu.Unlock()
 	isMonotonic := func(seq []float64) bool {
 		for i, p := range seq {
 			if p < 0 || p > 1 {
@@ -899,16 +895,20 @@ func runScenarioCTrim(t *testing.T, h *perfHarness, sourceRel string, sourceSize
 		}
 		return true
 	}
-	totalSamples := len(evSamples) + len(pollProgress)
-	monotonic := totalSamples > 0 && isMonotonic(evSamples) && isMonotonic(pollProgress)
+	totalSamples, monotonic := 0, true
+	for _, seq := range slices.Concat(pollProgress, slices.Collect(maps.Values(eventProgress))) {
+		totalSamples += len(seq)
+		monotonic = monotonic && isMonotonic(seq)
+	}
+	monotonic = monotonic && totalSamples > 0
 
 	// Verify in-flight cancellation stops work cleanly and leaves no output file.
 	cancelStopped, cancelDur, cancelNoOutput := verifyTrimCancellation(t, h, sourceRel)
 
-	idleHealthSum := SummarizeLatencies(idleHealth)
-	idleMetaSum := SummarizeLatencies(idleMeta)
-	duringHealthSum := SummarizeLatencies(duringHealth)
-	duringMetaSum := SummarizeLatencies(duringMeta)
+	idleHealthSum := SummarizeLatencies(idle.health)
+	idleMetaSum := SummarizeLatencies(idle.meta)
+	duringHealthSum := SummarizeLatencies(during.health)
+	duringMetaSum := SummarizeLatencies(during.meta)
 
 	ratio := func(idle, during float64) float64 {
 		if idle <= 0 {
@@ -919,8 +919,9 @@ func runScenarioCTrim(t *testing.T, h *perfHarness, sourceRel string, sourceSize
 
 	return TrimConcurrentResult{
 		SourceSizeBytes:      sourceSize,
-		TrimDurationMs:       round3(durationMs(trimElapsed)),
-		TrimOutputBytes:      outStat.Size(),
+		TrimRuns:             len(trimTimes),
+		TrimDurationMs:       round3(durationMs(Percentile(trimTimes, 95))),
+		TrimOutputBytes:      outputBytes,
 		ProgressSamples:      totalSamples,
 		ProgressMonotonic:    monotonic,
 		IdleHealthLatency:    idleHealthSum,
@@ -932,8 +933,26 @@ func runScenarioCTrim(t *testing.T, h *perfHarness, sourceRel string, sourceSize
 		CancelStoppedCleanly: cancelStopped,
 		CancelDurationMs:     round3(durationMs(cancelDur)),
 		CancelLeftNoOutput:   cancelNoOutput,
-		PeakRSSBytes:         rssMon.Stop(),
+		PeakRSSBytes:         rssMon.Peak(),
 	}
+}
+
+// checkTrimmedClip checks that the clip a 10s trim made plays for about that
+// long, and returns its size.
+func checkTrimmedClip(t *testing.T, h *perfHarness, clipRel string) int64 {
+	t.Helper()
+	stat, err := os.Stat(h.hostPath(clipRel))
+	if err != nil {
+		t.Fatalf("stat trimmed output: %v", err)
+	}
+	meta, _, err := h.getMetadata(clipRel)
+	if err != nil {
+		t.Fatalf("probe trimmed output %s: %v", clipRel, err)
+	}
+	if math.Abs(meta.Duration-10.0) > 1.0 {
+		t.Errorf("trimmed output duration = %.3fs, want ~10s", meta.Duration)
+	}
+	return stat.Size()
 }
 
 func verifyTrimCancellation(t *testing.T, h *perfHarness, sourceRel string) (stopped bool, elapsed time.Duration, noOutput bool) {
@@ -998,19 +1017,32 @@ func verifyTrimCancellation(t *testing.T, h *perfHarness, sourceRel string) (sto
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	// Brief settle so deferred cleanup removes any partial file.
-	time.Sleep(50 * time.Millisecond)
-	afterEntries, err := os.ReadDir(perfDir)
-	if err != nil {
-		t.Fatalf("read perf dir after cancel: %v", err)
-	}
-	noOutput = true
-	for _, e := range afterEntries {
-		if !beforeNames[e.Name()] {
-			noOutput = false
-			_ = os.Remove(filepath.Join(perfDir, e.Name()))
+	// The job reads as canceled before its handler has returned, and until then
+	// the write's temporary file sits beside the source. Wait for it to go: a
+	// file the trim really left behind outlasts the deadline.
+	leftovers := func() []string {
+		entries, err := os.ReadDir(perfDir)
+		if err != nil {
+			t.Fatalf("read perf dir after cancel: %v", err)
 		}
+		var names []string
+		for _, e := range entries {
+			if !beforeNames[e.Name()] {
+				names = append(names, e.Name())
+			}
+		}
+		return names
 	}
+	time.Sleep(50 * time.Millisecond)
+	left := leftovers()
+	for cleanupDeadline := time.Now().Add(5 * time.Second); len(left) > 0 && time.Now().Before(cleanupDeadline); left = leftovers() {
+		time.Sleep(20 * time.Millisecond)
+	}
+	for _, name := range left {
+		t.Logf("canceled trim left %s behind", name)
+		_ = os.Remove(filepath.Join(perfDir, name))
+	}
+	noOutput = len(left) == 0
 	return stopped, elapsed, noOutput
 }
 
@@ -1114,30 +1146,11 @@ func runScenarioDSoak(t *testing.T, h *perfHarness, probeRels, thumbRels []strin
 }
 
 func runSingleTrimAndCleanup(h *perfHarness, relPath string, startMs, endMs int64) error {
-	jobID, err := h.enqueueTrim(relPath, startMs, endMs)
+	clipRel, err := h.runTrim(relPath, startMs, endMs, func(float64) {})
 	if err != nil {
 		return err
 	}
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		job, err := h.getJob(jobID)
-		if err != nil {
-			return err
-		}
-		switch job.Status {
-		case jobutil.StatusCompleted:
-			var detail videos.TrimJobDetail
-			if err := json.Unmarshal(job.Detail, &detail); err == nil && detail.RelPath != "" {
-				_ = os.Remove(filepath.Join(h.filesDir, filepath.FromSlash(detail.RelPath)))
-			}
-			return nil
-		case jobutil.StatusPending, jobutil.StatusRunning:
-			time.Sleep(5 * time.Millisecond)
-		default:
-			return fmt.Errorf("trim job %d failed with status %s: %s", jobID, job.Status, job.Error)
-		}
-	}
-	return fmt.Errorf("trim job %d timed out", jobID)
+	return os.Remove(h.hostPath(clipRel))
 }
 
 func envInt(key string, fallback int) int {

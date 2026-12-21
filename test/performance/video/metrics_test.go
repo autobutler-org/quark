@@ -118,6 +118,7 @@ func healthyReport() Report {
 		},
 		TrimConcurrent: TrimConcurrentResult{
 			SourceSizeBytes:      DefaultLargeFileSize,
+			TrimRuns:             20,
 			TrimDurationMs:       200,
 			TrimOutputBytes:      6 << 20,
 			ProgressSamples:      12,
@@ -199,6 +200,16 @@ func TestEvaluateGatePassAndFailureModes(t *testing.T) {
 		}
 	})
 
+	// Clips of a few KB decode in milliseconds, so under a burst the ratio
+	// measures request overhead rather than the cache (#5212).
+	t.Run("ignores the speedup ratio of a concurrent burst", func(t *testing.T) {
+		r := healthyReport()
+		r.ThumbnailBurst[0].CacheSpeedupRatio = 2.1
+		if got := EvaluateGate(r, populatedBaseline(), cfg); !got.Passed {
+			t.Fatalf("expected pass, got %+v", got.Violations)
+		}
+	})
+
 	cases := []struct {
 		name       string
 		mutate     func(*Report)
@@ -242,12 +253,27 @@ func TestEvaluateGatePassAndFailureModes(t *testing.T) {
 			wantMetric: "status_503",
 		},
 		{
-			name: "thumbnail cache speedup under 5x fails",
+			name: "single-request thumbnail cache speedup under 3x fails",
 			mutate: func(r *Report) {
-				r.ThumbnailBurst[0].WarmLatency.P95Ms = 15
-				r.ThumbnailBurst[0].CacheSpeedupRatio = 3.33
+				r.ThumbnailBurst[0].Concurrency = 1
+				r.ThumbnailBurst[0].WarmLatency.P95Ms = 20
+				r.ThumbnailBurst[0].CacheSpeedupRatio = 2.5
 			},
 			wantMetric: "cache_speedup",
+		},
+		{
+			name: "warm thumbnail p95 over the ceiling fails",
+			mutate: func(r *Report) {
+				r.ThumbnailBurst[0].WarmLatency.P95Ms = MaxWarmThumbnailP95Ms + 1
+			},
+			wantMetric: "warm_p95",
+		},
+		{
+			name: "warm thumbnail waiting on the video semaphore fails",
+			mutate: func(r *Report) {
+				r.ThumbnailBurst[0].WarmBlocked = 1
+			},
+			wantMetric: "warm_semaphore",
 		},
 		{
 			name: "concurrent trim API p95 over 2x idle fails",

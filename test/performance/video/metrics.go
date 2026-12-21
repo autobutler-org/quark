@@ -19,11 +19,22 @@ const (
 	MaxP95RegressionRatio = 0.20
 	// MaxRSSRegressionRatio fails when peak RSS regresses > 25% vs baseline.
 	MaxRSSRegressionRatio = 0.25
-	// MinThumbnailCacheSpeedup requires warm cache-hit p95 to be at least 5x
-	// faster than cold cache p95.
-	MinThumbnailCacheSpeedup = 5.0
-	// MaxTrimAPILatencyMultiplier requires health and metadata p95 during an
-	// active trim job to stay within 2x idle p95.
+	// MinThumbnailCacheSpeedup requires warm cache-hit p95 to be at least 3x
+	// faster than cold cache p95 when requests come one at a time. The corpus
+	// clips decode in about 8 ms and a request costs 1 to 2 ms however it is
+	// answered, so the ARM64 runner measures only 5.2x to 6.8x. In a concurrent
+	// burst the ratio measures request overhead; MaxWarmThumbnailP95Ms and the
+	// semaphore check cover those (#5212).
+	MinThumbnailCacheSpeedup = 3.0
+	// MaxWarmThumbnailP95Ms bounds warm cache-hit p95 at every concurrency. The
+	// ARM64 runner measures up to 4 ms, at 8 concurrent requests.
+	MaxWarmThumbnailP95Ms = 10.0
+	// MinIdleLatencyFloorMs is the least idle p95 the trim multiplier applies
+	// to, so sub-millisecond jitter is not a failure. The ARM64 runner measures
+	// 1 to 2 ms idle and up to 3.1 ms during trims, against the 6 ms this allows.
+	MinIdleLatencyFloorMs = 3.0
+	// MaxTrimAPILatencyMultiplier requires health and metadata p95 while trims
+	// run to stay within 2x their p95 under the same API load without a trim.
 	MaxTrimAPILatencyMultiplier = 2.0
 	// MaxSoakRSSGrowthPercent requires post-GC RSS after soak to stay within
 	// +10% of the settled pre-soak baseline.
@@ -214,13 +225,19 @@ type ThumbnailLevelResult struct {
 	ColdLatency           LatencySummary `json:"coldLatency"`
 	WarmLatency           LatencySummary `json:"warmLatency"`
 	CacheSpeedupRatio     float64        `json:"cacheSpeedupRatio"`
-	PeakRSSBytes          uint64         `json:"peakRssBytes"`
+	// WarmBlocked counts warm requests not served while every video semaphore
+	// slot was held, which a cache hit never needs.
+	WarmBlocked  int    `json:"warmBlocked"`
+	PeakRSSBytes uint64 `json:"peakRssBytes"`
 }
 
 // TrimConcurrentResult captures Scenario C metrics (10s trim + concurrent API +
 // cancellation verification).
 type TrimConcurrentResult struct {
-	SourceSizeBytes      int64          `json:"sourceSizeBytes"`
+	SourceSizeBytes int64 `json:"sourceSizeBytes"`
+	// TrimRuns is how many trims ran back to back while the API was sampled,
+	// and TrimDurationMs their p95 wall time.
+	TrimRuns             int            `json:"trimRuns"`
 	TrimDurationMs       float64        `json:"trimDurationMs"`
 	TrimOutputBytes      int64          `json:"trimOutputBytes"`
 	ProgressSamples      int            `json:"progressSamples"`
@@ -349,6 +366,7 @@ type GateConfig struct {
 	MaxP95RegressionRatio       float64
 	MaxRSSRegressionRatio       float64
 	MinThumbnailCacheSpeedup    float64
+	MaxWarmThumbnailP95Ms       float64
 	MaxTrimAPILatencyMultiplier float64
 	MaxSoakRSSGrowthPercent     float64
 	MinSoakRSSNoiseFloor        uint64
@@ -366,12 +384,13 @@ func DefaultGateConfig(enforceBaseline bool) GateConfig {
 		MaxP95RegressionRatio:       MaxP95RegressionRatio,
 		MaxRSSRegressionRatio:       MaxRSSRegressionRatio,
 		MinThumbnailCacheSpeedup:    MinThumbnailCacheSpeedup,
+		MaxWarmThumbnailP95Ms:       MaxWarmThumbnailP95Ms,
 		MaxTrimAPILatencyMultiplier: MaxTrimAPILatencyMultiplier,
 		MaxSoakRSSGrowthPercent:     MaxSoakRSSGrowthPercent,
 		MinSoakRSSNoiseFloor:        MinSoakRSSNoiseFloorBytes,
 		MaxSoakGoroutineGrowth:      MaxSoakGoroutineGrowth,
 		MaxSoakFDLeak:               MaxSoakFDLeak,
-		MinIdleLatencyFloorMs:       5.0,
+		MinIdleLatencyFloorMs:       MinIdleLatencyFloorMs,
 	}
 }
 
@@ -424,7 +443,14 @@ func EvaluateGate(report Report, baseline Baseline, cfg GateConfig) GateResult {
 			fail(label, "semaphore_cap", fmt.Sprintf("observed %d concurrent video decodes (> semaphore cap %d)",
 				level.MaxObservedConcurrent, level.VideoSemCap))
 		}
-		if level.WarmLatency.Count > 0 && level.ColdLatency.Count > 0 && cfg.MinThumbnailCacheSpeedup > 0 {
+		if level.WarmBlocked > 0 {
+			fail(label, "warm_semaphore", fmt.Sprintf("%d warm requests were not served while the video semaphore was full", level.WarmBlocked))
+		}
+		if cfg.MaxWarmThumbnailP95Ms > 0 && level.WarmLatency.P95Ms > cfg.MaxWarmThumbnailP95Ms {
+			fail(label, "warm_p95", fmt.Sprintf("warm cache p95 %.3fms exceeded %.1fms ceiling",
+				level.WarmLatency.P95Ms, cfg.MaxWarmThumbnailP95Ms))
+		}
+		if level.Concurrency == 1 && level.WarmLatency.Count > 0 && level.ColdLatency.Count > 0 && cfg.MinThumbnailCacheSpeedup > 0 {
 			if level.CacheSpeedupRatio < cfg.MinThumbnailCacheSpeedup {
 				fail(label, "cache_speedup", fmt.Sprintf("warm cache speedup %.2fx < %.1fx minimum (cold p95=%.3fms, warm p95=%.3fms)",
 					level.CacheSpeedupRatio, cfg.MinThumbnailCacheSpeedup, level.ColdLatency.P95Ms, level.WarmLatency.P95Ms))
@@ -574,12 +600,14 @@ func RenderMarkdown(r Report) string {
 	b.WriteString("### Scenario C: 10s Trim + Concurrent API + Cancellation\n\n")
 	b.WriteString("| Metric | Value |\n")
 	b.WriteString("| --- | --- |\n")
-	fmt.Fprintf(&b, "| Trim wall time | %.2f ms (output %s) |\n", tr.TrimDurationMs, formatBytes(uint64(max(tr.TrimOutputBytes, 0))))
+	fmt.Fprintf(&b, "| Trim wall time P95 | %.2f ms (%d trims, output %s each) |\n", tr.TrimDurationMs, tr.TrimRuns, formatBytes(uint64(max(tr.TrimOutputBytes, 0))))
 	fmt.Fprintf(&b, "| Progress monotonic | `%t` (%d samples) |\n", tr.ProgressMonotonic, tr.ProgressSamples)
-	fmt.Fprintf(&b, "| Health P95 (idle -> during trim) | %.2f ms -> %.2f ms (%.2fx) |\n",
-		tr.IdleHealthLatency.P95Ms, tr.DuringHealthLatency.P95Ms, tr.HealthP95Ratio)
-	fmt.Fprintf(&b, "| Metadata P95 (idle -> during trim) | %.2f ms -> %.2f ms (%.2fx) |\n",
-		tr.IdleMetaLatency.P95Ms, tr.DuringMetaLatency.P95Ms, tr.MetaP95Ratio)
+	fmt.Fprintf(&b, "| Health P95 (idle -> during trim) | %.2f ms -> %.2f ms (%.2fx, %d samples) |\n",
+		tr.IdleHealthLatency.P95Ms, tr.DuringHealthLatency.P95Ms, tr.HealthP95Ratio, tr.DuringHealthLatency.Count)
+	fmt.Fprintf(&b, "| Metadata P95 (idle -> during trim) | %.2f ms -> %.2f ms (%.2fx, %d samples) |\n",
+		tr.IdleMetaLatency.P95Ms, tr.DuringMetaLatency.P95Ms, tr.MetaP95Ratio, tr.DuringMetaLatency.Count)
+	fmt.Fprintf(&b, "| Metadata P50 (idle -> during trim) | %.2f ms -> %.2f ms |\n",
+		tr.IdleMetaLatency.P50Ms, tr.DuringMetaLatency.P50Ms)
 	fmt.Fprintf(&b, "| Cancellation | stopped=`%t` in %.2f ms, no leftover output=`%t` |\n",
 		tr.CancelStoppedCleanly, tr.CancelDurationMs, tr.CancelLeftNoOutput)
 	fmt.Fprintf(&b, "| Peak RSS | %s |\n\n", formatBytes(tr.PeakRSSBytes))
