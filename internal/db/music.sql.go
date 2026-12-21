@@ -239,9 +239,8 @@ type ListMusicAlbumsRow struct {
 // instead.
 //
 // "Rock" and "rock" are one genre. The name shown is the spelling on the
-// group's lowest id, the first one indexed, so it does not flicker and is the
-// same on both engines: MIN() of the text is byte order on SQLite and the
-// database collation on PostgreSQL (#3306). The Go aggregation keeps the first
+// group's lowest id, the first one indexed, so it does not flicker and does
+// not depend on the database collation, as MIN() of the text would (#3306). The Go aggregation keeps the first
 // spelling it streams in id order, which is the same row. filter_artist is 0 or 1. 0 returns
 // every album; 1 keeps LOWER(album_artist) = LOWER(artist), and artist may
 // be empty.
@@ -623,12 +622,11 @@ type ListMusicTracksRow struct {
 
 // Track listing. filter_* are 0 or 1; with 0 the matching value is ignored.
 // sort is 'title', 'artist', 'album', 'year', 'added', or ” for album order;
-// descending is 0 or 1. The sort keys are computed in the select list because
-// sqlc's SQLite engine leaves a parameter in an ORDER BY CASE unexpanded. A key
+// descending is 0 or 1. The sort keys are computed in the select list. A key
 // the sort does not use is the same on every row and orders nothing. A numeric key
 // is negated for descending. Every sort ends on the album order and then id,
-// so a page boundary is stable, and nullable columns are COALESCEd so both
-// engines order them alike.
+// so a page boundary is stable, and nullable columns are COALESCEd so
+// NULL sorts as the empty value.
 func (q *Queries) ListMusicTracks(ctx context.Context, arg ListMusicTracksParams) ([]ListMusicTracksRow, error) {
 	rows, err := q.db.QueryContext(ctx, listMusicTracks,
 		arg.Descending,
@@ -921,8 +919,8 @@ type UpsertMusicTrackParams struct {
 	CoverKey       string
 }
 
-// Music library cache (#2982). pkg/util/musicutil is the caller. Search is
-// FTS5 (SQLite only, #2958) and is raw SQL there, not a query here.
+// Music library cache (#2982). pkg/util/musicutil is the caller. Search picks
+// its tsquery function at run time, so it is raw SQL (internal/db/music_search.go).
 //
 // A path and the files under it are matched with substr rather than LIKE, so
 // a '%' or '_' in a name is not a wildcard. The same shape as DeleteFavoritesUnder.

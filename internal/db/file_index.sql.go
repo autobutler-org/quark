@@ -155,10 +155,10 @@ type ListIndexedFilesPageRow struct {
 // search_name holds query, in (dir, name) order after (after_dir,
 // after_name). The leading dir >= after_dir lets the index seek to the page
 // rather than read past every earlier row. db.SearchIndexedFiles is the
-// caller and query is already lowered; the empty query matches every file.
-// instr rather than LIKE, so % and _ in a query are only characters: sqlc's
-// SQLite parser takes no ESCAPE, and PostgreSQL's instr is defined in
-// 046_file_index.
+// caller, for a query under three characters, already lowered; the empty query
+// matches every file.
+// instr (defined in 046_file_index) rather than LIKE keeps the planner off the
+// trigram index, which cannot narrow a query this short.
 func (q *Queries) ListIndexedFilesPage(ctx context.Context, arg ListIndexedFilesPageParams) ([]ListIndexedFilesPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, listIndexedFilesPage,
 		arg.Serial,
@@ -271,8 +271,7 @@ type MoveIndexedDescendantsParams struct {
 }
 
 // MoveIndexedDescendants rewrites the dir of everything under the folder at
-// path to sit under new_path instead. LENGTH and SUBSTR count characters on
-// both engines.
+// path to sit under new_path instead. LENGTH and SUBSTR count characters.
 func (q *Queries) MoveIndexedDescendants(ctx context.Context, arg MoveIndexedDescendantsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, moveIndexedDescendants,
 		arg.NewPath,
@@ -315,6 +314,70 @@ func (q *Queries) RenameIndexedEntry(ctx context.Context, arg RenameIndexedEntry
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const searchIndexedFilesPage = `-- name: SearchIndexedFilesPage :many
+SELECT dir, name, size, mod_time FROM file_index
+WHERE serial = $1
+  AND is_dir = FALSE
+  AND search_name LIKE $2
+  AND dir >= $3
+  AND (dir > $3 OR name > $4)
+ORDER BY dir, name
+LIMIT CAST($5 AS BIGINT)
+`
+
+type SearchIndexedFilesPageParams struct {
+	Serial    string
+	Pattern   string
+	AfterDir  string
+	AfterName string
+	Limit     int64
+}
+
+type SearchIndexedFilesPageRow struct {
+	Dir     string
+	Name    string
+	Size    int64
+	ModTime int64
+}
+
+// SearchIndexedFilesPage is ListIndexedFilesPage for a query of three or more
+// characters, which LIKE answers from the pg_trgm GIN index
+// (067_file_index_trgm). pattern is the lowered query with LIKE's wildcards
+// escaped, between two %.
+func (q *Queries) SearchIndexedFilesPage(ctx context.Context, arg SearchIndexedFilesPageParams) ([]SearchIndexedFilesPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchIndexedFilesPage,
+		arg.Serial,
+		arg.Pattern,
+		arg.AfterDir,
+		arg.AfterName,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchIndexedFilesPageRow
+	for rows.Next() {
+		var i SearchIndexedFilesPageRow
+		if err := rows.Scan(
+			&i.Dir,
+			&i.Name,
+			&i.Size,
+			&i.ModTime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const sumIndexedFolder = `-- name: SumIndexedFolder :one
@@ -404,7 +467,7 @@ type UpsertIndexedEntryParams struct {
 // dir is path or starts with path/, which the queries take as dir = path or
 // dir in [dir_from, dir_to), with dir_from = path + '/' and dir_to = path + '0'
 // ('0' is the byte after '/'), so the (serial, dir, name) index serves it as a
-// range on both engines.
+// range.
 func (q *Queries) UpsertIndexedEntry(ctx context.Context, arg UpsertIndexedEntryParams) error {
 	_, err := q.db.ExecContext(ctx, upsertIndexedEntry,
 		arg.Serial,

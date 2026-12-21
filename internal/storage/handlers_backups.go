@@ -269,8 +269,7 @@ func (r *adminRouter) restoreSnapshotChat(c *gin.Context) *serverutil.Response {
 	case errors.Is(err, backup.ErrChatNotEmpty), errors.Is(err, backup.ErrBackupAccountMismatch),
 		errors.Is(err, backup.ErrBackupGroupMismatch):
 		return serverutil.Conflict(err)
-	case errors.Is(err, backup.ErrChatBackupVersion), errors.Is(err, backup.ErrChatRestoreRoleRequired),
-		errors.Is(err, backup.ErrBackupNotFromThisQuark):
+	case errors.Is(err, backup.ErrChatRestoreRoleRequired), errors.Is(err, backup.ErrBackupNotFromThisQuark):
 		return serverutil.BadRequest(err)
 	case err != nil:
 		return serverutil.InternalServerError(err)
@@ -325,8 +324,8 @@ func (r *adminRouter) restoreSnapshotVault(c *gin.Context) *serverutil.Response 
 	case errors.Is(err, backup.ErrVaultNotEmpty), errors.Is(err, backup.ErrVaultAccountMissing),
 		errors.Is(err, backup.ErrVaultKeyExists):
 		return serverutil.Conflict(err)
-	case errors.Is(err, backup.ErrVaultBackupVersion), errors.Is(err, backup.ErrVaultBackupInvalid),
-		errors.Is(err, backup.ErrVaultRestoreRoleRequired), errors.Is(err, backup.ErrBackupNotFromThisQuark):
+	case errors.Is(err, backup.ErrVaultBackupInvalid), errors.Is(err, backup.ErrVaultRestoreRoleRequired),
+		errors.Is(err, backup.ErrBackupNotFromThisQuark):
 		return serverutil.BadRequest(err)
 	case err != nil:
 		return serverutil.InternalServerError(err)
@@ -382,8 +381,7 @@ func (r *adminRouter) restoreSnapshotLibrary(c *gin.Context) *serverutil.Respons
 		return serverutil.NotFound(err)
 	case errors.Is(err, backup.ErrLibraryNotEmpty), errors.Is(err, backup.ErrBackupAccountMismatch):
 		return serverutil.Conflict(err)
-	case errors.Is(err, backup.ErrLibraryBackupVersion), errors.Is(err, backup.ErrLibraryRestoreRoleRequired),
-		errors.Is(err, backup.ErrBackupNotFromThisQuark):
+	case errors.Is(err, backup.ErrLibraryRestoreRoleRequired), errors.Is(err, backup.ErrBackupNotFromThisQuark):
 		return serverutil.BadRequest(err)
 	case err != nil:
 		return serverutil.InternalServerError(err)

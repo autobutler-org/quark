@@ -50,7 +50,7 @@ func newVerifyEngine(t *testing.T, backupDrive vfs.VFS) *gin.Engine {
 	)
 }
 
-// testRun is the run folder the tests put on a backup drive.
+// testRun is the run the tests put on a backup drive.
 const testRun = "2026-11-07 21.57"
 
 // putRun seeds a complete snapshot named folder on fsys, or a stray partial

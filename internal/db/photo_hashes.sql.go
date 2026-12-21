@@ -424,10 +424,7 @@ type ListPhotosByContentHashRow struct {
 
 // ListPhotosByContentHash returns every place one content hash is stored, for
 // a client asking which photos the Quark already holds (#4161). It takes one
-// hash, not a list: an IN-list over a parameter has no form both engines
-// accept, and on SQLite sqlc types a list over this nullable column
-// differently from PostgreSQL's array, so a per-engine pair cannot share a
-// signature (rule 15 in sql/queries/AGENTS.md).
+// hash, not a list.
 func (q *Queries) ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPhotosByContentHash, contentHash)
 	if err != nil {

@@ -52,8 +52,8 @@ Code outside this package takes the generated `db.Querier` interface handed out 
 - **An error inside `db.InTx` aborts the PostgreSQL transaction.** Return the error immediately (including
   unique-constraint violations detected via `sqlutil.IsUniqueConstraintErr`); never issue further statements
   after a failure inside the same transaction.
-- **Raw PostgreSQL queries** (such as full-text search in `content_search.go`, `music_search.go`, and trigram
-  filename search in `file_index_search.go`) live in this package.
+- **Raw PostgreSQL queries** (the full-text searches in `content_search.go` and `music_search.go`) live in this
+  package.
 - **String-slice parameters** (`ListJobs`, `ListUserJobs`) pass JSON-encoded text via `db.MarshalStringList`
   and expand with `jsonb_array_elements_text` so generated code stays on `database/sql` without `lib/pq`.
 

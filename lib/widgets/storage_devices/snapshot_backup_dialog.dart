@@ -12,9 +12,7 @@ import 'package:quark/widgets/storage_devices/backup_source_list.dart';
 ///
 /// It asks for no password (#3460): the chat and every account's vault stay
 /// the ciphertext they already are, and open afterwards with what opened them
-/// before. A SQLite-backed Quark writes them to the drive; on PostgreSQL they
-/// are in the operator's database backup, not the snapshot (#2963). The app
-/// cannot tell which, so the copy names both.
+/// before.
 class SnapshotBackupDialog extends StatefulWidget {
   /// Creates the dialog over [sources], serial to name, in display order.
   const SnapshotBackupDialog({
@@ -58,9 +56,7 @@ class _SnapshotBackupDialogState extends State<SnapshotBackupDialog> {
           ),
           const SizedBox(height: 16),
           const Text(
-            "Chat and every account's vault are backed up still encrypted: "
-            'on this drive when Quark keeps its own database, or in your '
-            'PostgreSQL backups when it runs on PostgreSQL.',
+            "Chat and every account's vault are backed up still encrypted.",
           ),
         ],
       ),

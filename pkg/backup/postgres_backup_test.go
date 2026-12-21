@@ -59,32 +59,6 @@ func TestPGDumpArgs(t *testing.T) {
 	}
 }
 
-func TestPGRestoreArgs(t *testing.T) {
-	base := db.PostgresConnInfo{
-		Host:     "127.0.0.1",
-		Port:     5432,
-		Database: "quark",
-		User:     "quark",
-		Password: "secret-password",
-		Schema:   "public",
-	}
-
-	fullPublic := pgRestoreArgs(base, "/tmp/in.dump")
-	wantPublic := []string{
-		"--no-owner", "--no-acl", "--single-transaction", "--exit-on-error",
-		"--host=127.0.0.1", "--port=5432", "--username=quark", "--dbname=quark",
-		"--schema=public", "--clean", "--if-exists",
-		"/tmp/in.dump",
-	}
-	if !reflect.DeepEqual(fullPublic, wantPublic) {
-		t.Errorf("pgRestoreArgs(public) =\n  %v\nwant\n  %v", fullPublic, wantPublic)
-	}
-
-	if slices.Contains(fullPublic, "--disable-triggers") {
-		t.Errorf("pgRestoreArgs(full) unexpectedly includes --disable-triggers: %v", fullPublic)
-	}
-}
-
 func TestPGCommandEnv(t *testing.T) {
 	env := pgCommandEnv(db.PostgresConnInfo{Password: "hunter2", SSLMode: "disable"})
 	want := []string{"PGPASSWORD=hunter2", "PGSSLMODE=disable"}
@@ -207,86 +181,6 @@ func TestExportPostgresDump_FailureRemovesTemp(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("failed export left files behind: %v", entries)
-	}
-}
-
-func TestImportPostgresDump_MissingFileAndMissingBinary(t *testing.T) {
-	dir := t.TempDir()
-	withMockPGRunner(t, pgCommandRunner{
-		lookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
-		connInfo: func(context.Context, *sql.DB) (db.PostgresConnInfo, error) {
-			return db.PostgresConnInfo{Host: "127.0.0.1", Port: 5432, Database: "quark", User: "quark"}, nil
-		},
-		run: func(context.Context, string, []string, []string) ([]byte, error) {
-			t.Fatal("run should not be called for missing file")
-			return nil, nil
-		},
-	})
-
-	err := importPostgresDump(context.Background(), nil, filepath.Join(dir, backupPostgresFilename))
-	if !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("missing dump err = %v, want fs.ErrNotExist", err)
-	}
-	if strings.Contains(err.Error(), dir) {
-		t.Errorf("error leaked host directory %q: %v", dir, err)
-	}
-
-	// Create the dump file, then simulate missing pg_restore.
-	dumpPath := filepath.Join(dir, backupPostgresFilename)
-	if err := os.WriteFile(dumpPath, []byte("PGDMP"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	withMockPGRunner(t, pgCommandRunner{
-		lookPath: func(string) (string, error) { return "", exec.ErrNotFound },
-		connInfo: func(context.Context, *sql.DB) (db.PostgresConnInfo, error) {
-			return db.PostgresConnInfo{Host: "127.0.0.1", Port: 5432, Database: "quark", User: "quark"}, nil
-		},
-		run: func(context.Context, string, []string, []string) ([]byte, error) {
-			t.Fatal("run should not be called when pg_restore is missing")
-			return nil, nil
-		},
-	})
-	if err := importPostgresDump(context.Background(), nil, dumpPath); !errors.Is(err, ErrPostgresToolsNotFound) {
-		t.Fatalf("missing pg_restore err = %v, want ErrPostgresToolsNotFound", err)
-	}
-}
-
-func TestImportPostgresDump_Success(t *testing.T) {
-	dir := t.TempDir()
-	dumpPath := filepath.Join(dir, backupPostgresFilename)
-	if err := os.WriteFile(dumpPath, []byte("PGDMP"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var gotName string
-	var gotArgs, gotEnv []string
-	withMockPGRunner(t, pgCommandRunner{
-		lookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
-		connInfo: func(context.Context, *sql.DB) (db.PostgresConnInfo, error) {
-			return db.PostgresConnInfo{
-				Host: "127.0.0.1", Port: 5432, Database: "quark", User: "quark",
-				Password: "pw", Schema: "quark_test_1", SSLMode: "disable",
-			}, nil
-		},
-		run: func(_ context.Context, name string, args []string, env []string) ([]byte, error) {
-			gotName = name
-			gotArgs = slices.Clone(args)
-			gotEnv = slices.Clone(env)
-			return nil, nil
-		},
-	})
-
-	if err := importPostgresDump(context.Background(), nil, dumpPath); err != nil {
-		t.Fatalf("importPostgresDump: %v", err)
-	}
-	if gotName != "/usr/bin/pg_restore" {
-		t.Errorf("command = %q, want /usr/bin/pg_restore", gotName)
-	}
-	if !slices.Contains(gotArgs, "--clean") || !slices.Contains(gotArgs, "--schema=quark_test_1") || !slices.Contains(gotArgs, dumpPath) {
-		t.Errorf("unexpected pg_restore args: %v", gotArgs)
-	}
-	if !slices.Contains(gotEnv, "PGPASSWORD=pw") {
-		t.Errorf("env missing PGPASSWORD: %v", gotEnv)
 	}
 }
 

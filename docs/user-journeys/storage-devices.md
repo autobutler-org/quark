@@ -138,8 +138,7 @@ one other drive holds files.
   listed, and never copied. Every drive starts checked, and **Start Backup** is off while none is.
 - With every drive checked the backup copies every data drive, as **Back up now** does (JN-SD-012). With one
   unchecked it copies only the checked drives, and the progress names only those.
-- No password is asked. The dialog says chat and every account's vault are backed up still encrypted: on the drive
-  when Quark keeps its own database, or in the operator's PostgreSQL backups on a PostgreSQL-backed install.
+- No password is asked. The dialog says chat and every account's vault are backed up still encrypted.
   Everyone's albums, favorites and personal settings are backed up the same way, and come back with JN-SD-020.
 - The progress shows on the backup drive's card and names the drives: "Preparing to back up onto Backup A",
   "Scanning Built-in storage, Photos", then "Copying Built-in storage onto Backup A · 42%" with file and byte
@@ -254,8 +253,6 @@ including one that is not mounted.
   sheet opens reading "The default storage device is not enabled." and starts on the fallback above. When it is
   unplugged it is not listed at all, and the sheet reads as it does with no device holding the role.
 - A view filtered to one device still uploads to that device without asking (JN-FB-006).
-- A USB drive holding **Default Storage** is also what live sync copies built-in storage onto. Files uploaded
-  straight to that drive are not copied back, and get no version history.
 - The app resolves the default storage device itself and names it in the request: a request that names no device
   still writes to built-in storage.
 
@@ -311,7 +308,6 @@ including one that is not mounted.
   is inside 30 days, its backup drive is not Replace soon, and the backup drive is on a different physical disk from
   the data drive. Two partitions of one backup disk count once for a drive.
 - A backup drive that is unplugged keeps its copies on record, so the data drives it backed up keep their chips.
-- The live copy that sync keeps on a USB main storage drive is a mirror, not a backup copy, and does not count.
 - Copies are read from the snapshots on each backup drive. Deleting a backup (JN-SD-017) or a backup pruning
   old ones (JN-SD-018) can move a chip back to **Not backed up** or **Backed up**. Backups in the old folder layouts do
   not count, so a Quark last backed up before the restic repository reads **Not backed up** until its next backup.

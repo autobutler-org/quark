@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"runtime"
 	"strconv"
 	"testing"
 )
@@ -245,7 +246,13 @@ func markupSample() Markup {
 // A markup with no pressures saves byte for byte as it did before pen
 // pressure (#4643). The hashes are of the pixels RenderMarkup wrote for
 // markupSample on a w × 150 photo, three bands tall, before pressure existed.
+//
+// The hashes were taken on amd64. Go fuses a multiply and an add into one
+// rounding on arm64, so a blended pixel there can differ by one (#5153).
 func TestMarkupWithoutPressuresRendersAsBefore(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("the pinned hashes hold only for amd64 floating point")
+	}
 	want := map[int]string{
 		90:  "26ca61b4869a1076c3d9507e57214616ea95f8f41892838a12c2c262e8a4c5ef",
 		600: "7141921382347e791397562d2058e8263f4b397301ed9c60d7ba5af460ab16da",

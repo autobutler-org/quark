@@ -170,15 +170,6 @@ type RestoreVaultParams struct {
 // RestoreChatParams asks for the chat data from a snapshot on a drive.
 type RestoreChatParams = RestoreVaultParams
 
-// RestorePostgresParams asks for the PostgreSQL dump from a snapshot on a drive.
-type RestorePostgresParams = RestoreVaultParams
-
-// PostgresImportResult reports what [RestorePostgres] restored.
-type PostgresImportResult struct {
-	// Run is the run [RestorePostgres] read the dump from.
-	Run string `json:"run,omitempty"`
-}
-
 // ChatImportResult reports what [ImportChat] / [RestoreChat] restored.
 type ChatImportResult struct {
 	Channels int `json:"channels"`

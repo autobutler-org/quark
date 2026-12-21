@@ -18,8 +18,7 @@ type DefaultStorageSerialParams struct {
 // DefaultStorageSerialResult names the default-storage drive.
 type DefaultStorageSerialResult struct {
 	// Serial is the drive's serial, empty when no drive holds the role or the
-	// internal drive does. Live sync mirrors the internal drive onto this
-	// drive and nothing else.
+	// internal drive does.
 	Serial string
 }
 

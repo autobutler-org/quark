@@ -16,7 +16,7 @@ WHERE
 `
 
 // DeleteUserChatKeys removes an account's chat identity. The foreign key
-// cascades too, but deletion says so rather than relying on the pragma.
+// cascades too, but deletion says so rather than relying on it.
 func (q *Queries) DeleteUserChatKeys(ctx context.Context, userID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteUserChatKeys, userID)
 	return err

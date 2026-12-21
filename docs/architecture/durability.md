@@ -80,7 +80,6 @@ The small state files Quark keeps beside the database go through the same helper
 | A trashed item's `.meta.json` sidecar  | `StorageServiceVFS.Trash`; if it fails, the item goes back         |
 | `certs/server.key`, `certs/server.crt` | `tlsutil`, key first: the cert decides whether to regenerate       |
 | `secrets/chat-poll-voter.key`          | `chatutil`, once, and only if the name is free (#3942)             |
-| `backup_manifest.json`                 | `backup.WriteManifest`                                             |
 
 A power cut during one of those writes leaves the previous version whole, never an empty or partial file.
 
@@ -90,7 +89,7 @@ row of `settings` each), each account's own settings (`usersettingsutil.Save`, `
 request history (`requestlogutil.Append`, `account_request_history`). On start the server imports `settings.json`,
 `user-settings/` and `account-request-history.jsonl` from the data directory of an older Quark and renames each
 with an `.imported` suffix; a value already in the database wins. When the last snapshot backup completed is no
-longer recorded apart from the backups: it is read from the run folders on the backup drives (#4044).
+longer recorded apart from the backups: it is read from the restic snapshots on the backup drives (#4044).
 
 Resumable uploads stage under `<data dir>/tmp/upload-sessions`. A session interrupted by a crash is never
 committed, so no partial file reaches the user's folders; `storageutil.ClearTmpDir` removes the staged bytes on
@@ -113,7 +112,7 @@ In plain English, for support copy:
 
 - Unit tests pin each ordering rule: `storageutil/durable_test.go`. The state files above each have a test that hard-links the old file before
   rewriting it, so a write that truncates in place shows up as the link changing:
-  `storageutil/trash_durable_test.go`, `tlsutil/tlsutil_test.go`, `backup/manifest_test.go`.
+  `storageutil/trash_durable_test.go`, `tlsutil/tlsutil_test.go`.
 - `make test/chaos/powercut` runs the real write paths on [LazyFS](https://github.com/dsrhaslab/lazyfs), a FUSE
   file system that loses everything not yet flushed when it is killed, cuts the power at chosen points mid-write,
   and checks what reached the disk. See [`test/chaos/powercut/README.md`](../../test/chaos/powercut/README.md).

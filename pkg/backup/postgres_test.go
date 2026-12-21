@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/db"
@@ -21,46 +20,6 @@ func postgresDatabase(t *testing.T) *db.DatabaseSqlc {
 	}
 	t.Cleanup(func() { database.Db.Close() })
 	return database
-}
-
-// TestExportAndImportPostgresRoundTrip dumps a PostgreSQL database with
-// pg_dump, mutates the live rows, restores with pg_restore, and verifies the
-// original state is back.
-func TestExportAndImportPostgresRoundTrip(t *testing.T) {
-	database := postgresDatabase(t)
-	ctx := context.Background()
-	dir := t.TempDir()
-
-	if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{
-		Username: "ada", PasswordHash: "h", RecoveryPhraseHash: "r",
-	}); err != nil {
-		t.Fatalf("CreateUser: %v", err)
-	}
-
-	dumpPath, err := ExportPostgres(ctx, database.Db, dir)
-	if err != nil {
-		t.Fatalf("ExportPostgres: %v", err)
-	}
-	if info, err := os.Stat(dumpPath); err != nil || info.Size() == 0 {
-		t.Fatalf("expected non-empty dump at %s: %v", dumpPath, err)
-	}
-
-	if _, err := database.Queries.CreateUser(ctx, db.CreateUserParams{
-		Username: "ephemeral", PasswordHash: "h", RecoveryPhraseHash: "r",
-	}); err != nil {
-		t.Fatalf("CreateUser ephemeral: %v", err)
-	}
-
-	if err := ImportPostgres(ctx, database.Db, dir); err != nil {
-		t.Fatalf("ImportPostgres: %v", err)
-	}
-
-	if _, err := database.Queries.GetUserByUsername(ctx, "ada"); err != nil {
-		t.Errorf("expected ada after restore: %v", err)
-	}
-	if _, err := database.Queries.GetUserByUsername(ctx, "ephemeral"); !errors.Is(err, sql.ErrNoRows) {
-		t.Errorf("expected ephemeral gone after restore, got err=%v", err)
-	}
 }
 
 // TestTableBackupsOnPostgresRoundTrip verifies ExportVault/ImportVault,
@@ -100,8 +59,8 @@ func TestTableBackupsOnPostgresRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateChatChannel: %v", err)
 	}
-	if _, err := ExportPostgres(ctx, database.Db, dumpDir); err != nil {
-		t.Fatalf("ExportPostgres: %v", err)
+	if _, err := exportPostgresDump(ctx, database.Db, dumpDir, backupPostgresFilename, nil, nil); err != nil {
+		t.Fatalf("exportPostgresDump: %v", err)
 	}
 
 	// Vault round-trip.

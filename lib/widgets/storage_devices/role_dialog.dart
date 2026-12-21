@@ -5,8 +5,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// Asks which role a device should take on. Pops with the chosen role string.
 ///
-/// Default storage is where the upload and new folder pickers start (#3194),
-/// and on a USB drive it is also what live sync copies built-in storage onto.
+/// Default storage is where the upload and new folder pickers start (#3194).
 /// [health] is the drive's verdict, shown above the choices.
 class RoleDialog extends StatelessWidget {
   const RoleDialog({

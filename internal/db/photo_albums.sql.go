@@ -994,9 +994,6 @@ type MoveAlbumItemsParams struct {
 // MoveAlbumItems points album rows at a moved file, or at everything under a
 // moved folder. The count guard skips a row whose destination the album already
 // holds; DeletePhotoFromAllAlbums on the old path clears those leftovers.
-// It replaces UPDATE OR IGNORE, which PostgreSQL has no form of. COUNT(*) = 0
-// and not NOT EXISTS: sqlc v1.30.0's SQLite engine leaves a parameter under a
-// NOT unexpanded (sqlc-dev/sqlc#4110; v1.31.1 expands it).
 func (q *Queries) MoveAlbumItems(ctx context.Context, arg MoveAlbumItemsParams) error {
 	_, err := q.db.ExecContext(ctx, moveAlbumItems,
 		arg.NewDeviceSerial,
