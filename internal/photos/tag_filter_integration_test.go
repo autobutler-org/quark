@@ -2,12 +2,14 @@ package photos_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
@@ -147,6 +149,44 @@ func TestListPhotos_TagFilterPages(t *testing.T) {
 	var timeline photos.PhotoTimelineResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &timeline); err != nil || timeline.Total != 3 {
 		t.Errorf("timeline with a tag = %d %s, want a total of 3", w.Code, w.Body.String())
+	}
+}
+
+// TestListPhotos_TagFavoriteAndTakenRange: a tag, favorites and a capture-date
+// range (#4830) AND together, on the listing and its timeline (#3707). Every
+// photo but b.jpg fails exactly one test: a.jpg is no favorite, d.jpg was taken
+// outside the range, e.jpg has no tag, and private/c.jpg is not bob's to read.
+func TestListPhotos_TagFavoriteAndTakenRange(t *testing.T) {
+	f := newTagFilterFixture(t)
+	ctx := context.Background()
+	from := time.Date(2025, time.March, 1, 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 1, 0)
+	for rel, at := range map[string]time.Time{
+		"shared/a.jpg":     from.Add(time.Hour),
+		"shared/sub/b.jpg": from.Add(time.Hour),
+		"private/c.jpg":    from.Add(time.Hour),
+		"shared/d.jpg":     to.Add(time.Hour),
+		"shared/e.jpg":     from.Add(time.Hour),
+	} {
+		if err := f.database.Queries.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{
+			RelPath: rel, TakenAt: sql.NullTime{Time: at, Valid: true}, TakenChecked: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rel := range []string{"shared/d.jpg", "shared/e.jpg"} {
+		if err := f.database.Queries.AddFavorite(ctx, db.AddFavoriteParams{UserID: f.userID, RelPath: rel}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := tagQuery(f.summer) + "&favorite=true&takenFrom=" + from.Format(time.RFC3339) + "&takenTo=" + to.Format(time.RFC3339)
+	if got, total := f.list(t, query); !slices.Equal(got, []string{"b.jpg"}) || total != 1 {
+		t.Errorf("got %v of %d, want [b.jpg] of 1", got, total)
+	}
+	w := f.do(http.MethodGet, "/api/v0/photos/timeline?"+query, "")
+	var timeline photos.PhotoTimelineResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &timeline); err != nil || timeline.Total != 1 {
+		t.Errorf("timeline = %d %s, want a total of 1", w.Code, w.Body.String())
 	}
 }
 

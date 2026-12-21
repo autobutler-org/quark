@@ -2606,8 +2606,8 @@ one of them (a shared folder).
 
 - Only your own tags filter. Device photos have no tags or favorites on the Quark, so a filter shows Quark photos
   only.
-- The search (JN-PH-023), by file name, caption and tag, is the one other filter today. Date, camera and place filters (#3496) will join
-  the same sheet.
+- The search (JN-PH-023), a kind of media (JN-PH-073) and the **Shared library** view narrow the grid together with
+  these filters. The sheet has no date, camera or place filter.
 - Demo mode filters its sample library by its sample tags on the device.
 
 ---

@@ -2,13 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:quark_widgets/quark_widgets.dart' show PhotoMediaType;
 
 /// What narrows a photo listing (#3567): the account's favorites, its tags,
-/// a file name search, one kind of media (#4178), the media type view the
+/// a search of file names, captions and its own tags, one kind of media (#4178), the media type view the
 /// sidebar opened, and the household's shared library (#4181), the Shared
 /// library view. Everything ANDs: a photo is listed when it
 /// passes every filter set here.
-///
-/// #3496's metadata filters (date range, camera, place) join as more fields
-/// and more entries in [queryParameters].
 @immutable
 class PhotoFilter {
   const PhotoFilter({
@@ -29,8 +26,8 @@ class PhotoFilter {
   /// were chosen.
   final List<int> tagIds;
 
-  /// Keeps only photos whose file name contains this, ignoring case. Empty
-  /// matches every name.
+  /// Keeps only photos whose file name, caption or one of the account's own
+  /// tags contains this, ignoring case. Empty matches every photo.
   final String q;
 
   /// Keeps only this kind of media, or every kind for null.
