@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/utils/thumbnail_version.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/photos_scale_scroll_harness.dart';
@@ -58,6 +59,62 @@ void main() {
       expect(decoded.height, side);
       expect(decoded.pixel, color);
     }
+  });
+
+  // The Chrome run failed every night because the version PhotosController puts
+  // on a thumbnail URL landed inside the picture's own data (#5211).
+  testWidgets('a data URI still decodes once a version is added to it', (
+    tester,
+  ) async {
+    for (final i in const [0, 1, 2, 3]) {
+      final url = withThumbnailVersion(
+        harness.dataUriFor('p$i.png'),
+        '1700000000.0',
+      );
+      final samples = await tester.runAsync(() async {
+        final codec = await ui.instantiateImageCodec(
+          url.data!.contentAsBytes(),
+        );
+        final image = (await codec.getNextFrame()).image;
+        final colors = await PhotosScaleScrollHarness.samplesOf(image);
+        image.dispose();
+        codec.dispose();
+        return colors;
+      });
+      expect(samples, everyElement(harness.library[i].color));
+    }
+  });
+
+  // The iOS Simulator resizes with a filter that blends the outermost pixels
+  // into transparency; a corner that is really black still has to fail (#5211).
+  testWidgets('samples skip the edge pixels but not a black corner', (
+    tester,
+  ) async {
+    const own = Color(0xFF404040);
+    Future<List<Color>> samples({required bool blackCorner}) async =>
+        (await tester.runAsync(() async {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder)
+            ..drawRect(
+              const Rect.fromLTWH(1, 1, 398, 398),
+              Paint()..color = own,
+            );
+          if (blackCorner) {
+            canvas.drawRect(
+              const Rect.fromLTWH(0, 0, 100, 100),
+              Paint()..color = const Color(0xFF000000),
+            );
+          }
+          final picture = recorder.endRecording();
+          final image = await picture.toImage(400, 400);
+          final colors = await PhotosScaleScrollHarness.samplesOf(image);
+          image.dispose();
+          picture.dispose();
+          return colors!;
+        }))!;
+
+    expect(await samples(blackCorner: false), everyElement(own));
+    expect(await samples(blackCorner: true), contains(const Color(0xFF000000)));
   });
 
   for (final (label, size) in [

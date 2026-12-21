@@ -1686,8 +1686,8 @@ test/integration/backend: check/db internal/server/public/stub.txt ## Run backen
 
 # Real-engine 10,000-photo scroll integration tests (#4670). Shared harness in
 # test/support/photos_scale_scroll_harness.dart; budgets default to
-# FrameTimingBudget.headlessCi (50 ms build / 50 ms raster / 90 ms total p95)
-# and can be tightened with PHOTOS_SCALE_*_P95_BUDGET_MS.
+# FrameTimingBudget.headlessCi on Chrome (50 ms build / 50 ms raster / 90 ms
+# total p95) and debugSimulator on iOS (250 / 50 / 260 ms), and can be tightened with PHOTOS_SCALE_*_P95_BUDGET_MS.
 PHOTOS_SCALE_COUNT ?= 10000
 PHOTOS_SCALE_ROUNDS ?= 3
 PHOTOS_SCALE_BUILD_P95_BUDGET_MS ?=
@@ -1697,6 +1697,7 @@ PHOTOS_SCALE_REPORT_DIR ?= test-results/photos-scale
 PHOTOS_SCALE_DRIVER_PORT ?= 4444
 PHOTOS_SCALE_HEADLESS ?= 1
 PHOTOS_SCALE_IOS_DEVICE ?=
+PHOTOS_SCALE_IOS_APP = build/ios/iphonesimulator/Runner.app
 PHOTOS_SCALE_DEFINES = \
 	--dart-define=PHOTOS_SCALE_COUNT=$(PHOTOS_SCALE_COUNT) \
 	--dart-define=PHOTOS_SCALE_ROUNDS=$(PHOTOS_SCALE_ROUNDS) \
@@ -1737,10 +1738,25 @@ test/integration/photos-scale/chrome: generate/frontend/sbom ## Run the 10k-phot
 			$(if $(filter 0 false,$(PHOTOS_SCALE_HEADLESS)),--no-headless,--headless) \
 			$(PHOTOS_SCALE_DEFINES)
 
-.PHONY: test/integration/photos-scale/ios
-test/integration/photos-scale/ios: generate/frontend/sbom ## Run the 10k-photo scroll integration test on a booted iOS Simulator with frame timings
+# iOS Simulators run debug mode only (Flutter restricts --profile/--release to
+# physical iOS devices).
+.PHONY: test/integration/photos-scale/ios/build
+test/integration/photos-scale/ios/build: generate/frontend/sbom ## Build the 10k-photo scroll integration test for the iOS Simulator
 	if [ "$(UNAME_S)" != "Darwin" ]; then
 		echo "Error: iOS Simulator integration tests require macOS (found $(UNAME_S))." >&2
+		exit 1
+	fi
+	flutter build ios --simulator --debug \
+		--target=integration_test/photos_scale_scroll_test.dart \
+		$(PHOTOS_SCALE_DEFINES)
+
+# flutter drive waits forever, saying nothing, for an app that never comes up in
+# the Simulator, so this gives it 5 minutes to connect (#5211).
+.PHONY: test/integration/photos-scale/ios/run
+test/integration/photos-scale/ios/run: ## Run the built 10k-photo scroll integration test on a booted iOS Simulator
+	if [ ! -d "$(PHOTOS_SCALE_IOS_APP)" ]; then
+		echo "Error: $(PHOTOS_SCALE_IOS_APP) is not built." >&2
+		echo "  Fix: run 'make test/integration/photos-scale/ios/build' first." >&2
 		exit 1
 	fi
 	device="$(PHOTOS_SCALE_IOS_DEVICE)"
@@ -1753,14 +1769,32 @@ test/integration/photos-scale/ios: generate/frontend/sbom ## Run the 10k-photo s
 		exit 1
 	fi
 	mkdir -p "$(PHOTOS_SCALE_REPORT_DIR)"
-	# iOS Simulators run debug mode only (Flutter restricts --profile/--release
-	# to physical iOS devices).
+	log="$(PHOTOS_SCALE_REPORT_DIR)/ios-drive.log"
+	: > "$$log"
 	PHOTOS_SCALE_REPORT_PATH="$(PHOTOS_SCALE_REPORT_DIR)/ios.json" \
-		flutter drive \
+		flutter drive --verbose \
 			--driver=test_driver/integration_test.dart \
 			--target=integration_test/photos_scale_scroll_test.dart \
-			-d "$$device" \
-			$(PHOTOS_SCALE_DEFINES)
+			--use-application-binary="$(PHOTOS_SCALE_IOS_APP)" \
+			-d "$$device" > >(tee "$$log") 2>&1 &
+	DRIVE_PID=$$!
+	connected() { grep -q "Connected to Flutter application" "$$log"; }
+	for _ in $$(seq 1 60); do
+		if connected || ! kill -0 $$DRIVE_PID 2>/dev/null; then break; fi
+		sleep 5
+	done
+	if ! connected && kill -0 $$DRIVE_PID 2>/dev/null; then
+		echo "Error: the app did not come up in the Simulator within 5 minutes." >&2
+		echo "  Fix: see $$log for the last step it reached, then reboot the Simulator and retry." >&2
+		kill $$DRIVE_PID
+		exit 1
+	fi
+	wait $$DRIVE_PID
+
+.PHONY: test/integration/photos-scale/ios
+test/integration/photos-scale/ios: ## Build and run the 10k-photo scroll integration test on a booted iOS Simulator with frame timings
+	$(MAKE) test/integration/photos-scale/ios/build
+	$(MAKE) test/integration/photos-scale/ios/run
 
 # Packages test/mutation/backend mutates: pure business logic with fast tests (#2855).
 # Run one with MUTATION_PACKAGES=./pkg/util/authutil (a trailing /... is accepted).

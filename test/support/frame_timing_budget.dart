@@ -151,13 +151,24 @@ class FrameTimingBudget {
     maxTotalP95Ms: 32.0,
   );
 
-  /// Default budget for headless CI runners (software-rendered Chrome WebGL
-  /// and virtualized iOS Simulator). Loose enough to absorb shared-runner
-  /// jitter while still catching severe layout or texture-upload stalls.
+  /// Default budget for a profile build in software-rendered headless Chrome
+  /// on a CI runner. Loose enough to absorb shared-runner jitter while still
+  /// catching severe layout or texture-upload stalls.
   static const headlessCi = FrameTimingBudget(
     maxBuildP95Ms: 50.0,
     maxRasterP95Ms: 50.0,
     maxTotalP95Ms: 90.0,
+  );
+
+  /// Default budget for the iOS Simulator on a CI runner, which only runs debug
+  /// builds: unoptimized code with every assert on. The first complete 10,000
+  /// photo run measured a build p95 of 128 ms (#5211), where Chrome's profile
+  /// build took 34 ms over the same scroll, so this only catches a build that
+  /// gets about twice as slow. It says nothing about frame rates on a device.
+  static const debugSimulator = FrameTimingBudget(
+    maxBuildP95Ms: 250.0,
+    maxRasterP95Ms: 50.0,
+    maxTotalP95Ms: 260.0,
   );
 
   /// Maximum allowed p95 UI-thread build duration in milliseconds.
