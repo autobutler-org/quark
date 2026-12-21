@@ -287,7 +287,14 @@ in
 
     networking.firewall = {
       enable = true;
-      allowedTCPPorts = [ cfg.httpsPort ];
+      # Casting to a TV (#4191, cast.Port): the TV fetches photos over TCP, only
+      # while something is cast, and answers a search over UDP. The backend runs
+      # unprivileged, so it cannot open these itself.
+      allowedTCPPorts = [
+        cfg.httpsPort
+        41910
+      ];
+      allowedUDPPorts = [ 41910 ];
       trustedInterfaces = [ "tailscale0" ];
     };
 

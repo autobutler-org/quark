@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/cast"
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/feeds"
@@ -57,6 +58,8 @@ type Deps struct {
 	AccessCache     *accessutil.Cache
 	AuthRateLimiter *ratelimitutil.Limiter
 	Background      sync.WaitGroup
+	// Cast runs the slideshows shown on TVs (#4191).
+	Cast *cast.Manager
 	// Certificate returns the certificate the server serves, set by
 	// StartServer; nil for plain HTTP. A connect code carries its fingerprint
 	// (#2345).
@@ -113,6 +116,7 @@ type Deps struct {
 // system handles initialized and ready to use without a database or disk.
 func NewDeps() *Deps {
 	d := &Deps{
+		Cast:                  cast.NewManager(),
 		UploadSessions:        files.NewSessionStore(files.NewSessionStoreParams{}),
 		DownloadTokens:        downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{}),
 		PhotoUnlocks:          visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{}),

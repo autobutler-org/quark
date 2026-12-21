@@ -19,13 +19,14 @@ import 'slideshow_view/slideshow_stage.dart';
 /// Motion), the photos change at once, with no cross-fade, and the controls
 /// appear and disappear without fading.
 ///
-/// [onMusic] null leaves the music button out, for a Quark with no music.
+/// [onMusic] null leaves the music button out, for a Quark with no music, and
+/// [onCast] null leaves the cast button out, for a network with no TV.
 ///
 /// Key prefixes: `slideshow_view` on the whole view, `slideshow_slide_<id>`
 /// on the photo shown, `slideshow_error` on an error, and on the controls
 /// `slideshow_position`, `slideshow_exit`, `slideshow_previous`,
 /// `slideshow_play_pause`, `slideshow_next`, `slideshow_interval`,
-/// `slideshow_shuffle` and `slideshow_music`.
+/// `slideshow_shuffle`, `slideshow_music` and `slideshow_cast`.
 ///
 /// ```dart
 /// SlideshowView(
@@ -69,6 +70,7 @@ class SlideshowView extends StatefulWidget {
     this.error,
     this.musicTitle,
     this.onMusic,
+    this.onCast,
     super.key,
   });
 
@@ -137,6 +139,9 @@ class SlideshowView extends StatefulWidget {
   /// Opens the music choice; null leaves the button out.
   final VoidCallback? onMusic;
 
+  /// Offers the TVs to show the photos on; null leaves the button out.
+  final VoidCallback? onCast;
+
   /// Ends the slideshow.
   final VoidCallback onExit;
 
@@ -203,6 +208,7 @@ class _SlideshowViewState extends State<SlideshowView>
                 onIntervalChanged: widget.onIntervalChanged,
                 onShuffleChanged: widget.onShuffleChanged,
                 onMusic: widget.onMusic,
+                onCast: widget.onCast,
                 onExit: widget.onExit,
               ),
             ],
