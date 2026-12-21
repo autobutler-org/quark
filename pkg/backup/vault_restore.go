@@ -111,6 +111,9 @@ func applyStagedVaultRestore(ctx context.Context, liveDB *sql.DB, quotedLive, qu
 	stageKeys := stageTable("vault_keys")
 	stageItems := stageTable("vault_items")
 
+	if err := lockRestoreTables(ctx, tx, quotedLive, append([]string{"users"}, vaultTables...)); err != nil {
+		return VaultImportResult{}, err
+	}
 	var occupied bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM `+liveItems+`)`).Scan(&occupied); err != nil {
 		return VaultImportResult{}, fmt.Errorf("check live vault items: %w", err)

@@ -284,3 +284,25 @@ func TestRestoreSnapshotChat_RefusesMismatchedAccounts(t *testing.T) {
 		t.Errorf("a refused restore changed the chat\n got %q\nwant %q", after, before)
 	}
 }
+
+// A backup with a channel shared with a group whose id names another group
+// here is a 409 that changes nothing (#5182).
+func TestRestoreSnapshotChat_RefusesMismatchedGroups(t *testing.T) {
+	driveDir := t.TempDir()
+	live := chatQuark(t)
+	exec(t, live, `INSERT INTO groups (name) VALUES ('family')`)
+	exec(t, live, `INSERT INTO chat_channel_members (channel_id, group_id, permissions)
+		SELECT c.id, g.id, 1 FROM chat_channels AS c, groups AS g WHERE c.name = 'plans' AND g.name = 'family'`)
+	snapshot(t, live, driveDir)
+	wipeChat(t, live)
+	exec(t, live, `UPDATE groups SET name = 'work' WHERE name = 'family'`)
+	before := dumpChatState(t, live)
+
+	w := restoreChat(newRestoreEngine(t, live, driveDir), backupSerial)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "family is a different group") {
+		t.Errorf("restore = %d %s, want 409 naming family", w.Code, w.Body.String())
+	}
+	if after := dumpChatState(t, live); !slices.Equal(after, before) {
+		t.Errorf("a refused restore changed the chat\n got %q\nwant %q", after, before)
+	}
+}
