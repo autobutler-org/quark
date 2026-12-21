@@ -31,6 +31,11 @@ void useLargeText(WidgetTester tester, Size size) {
 
 /// Runs [body] at [largeTextScale] at both [largeTextViewports], with the view
 /// already set up by [useLargeText].
+///
+/// Semantics start off, so each [expectTapTargetGuidelines] builds the tree
+/// from scratch. In a tree kept alive across a scroll, Flutter leaves the
+/// children of a node whose clipped size did not change with their old clip,
+/// and a full-height row reads as a short tap target (#5171).
 void testLargeText(
   String description,
   Future<void> Function(WidgetTester tester, Size size) body,
@@ -39,6 +44,6 @@ void testLargeText(
     testWidgets('$description at 200% text ($name)', (tester) async {
       useLargeText(tester, size);
       await body(tester, size);
-    });
+    }, semanticsEnabled: false);
   }
 }

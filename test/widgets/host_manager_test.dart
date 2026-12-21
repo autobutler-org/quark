@@ -132,6 +132,8 @@ void main() {
 
     expect(tester.takeException(), isNull);
     await expectTapTargetGuidelines(tester);
+    final semantics = tester.ensureSemantics();
+    await tester.pump();
     expect(
       tester.getSemantics(
         find.descendant(
@@ -147,5 +149,6 @@ void main() {
         hasTapAction: true,
       ),
     );
+    semantics.dispose();
   });
 }
