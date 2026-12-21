@@ -27,6 +27,10 @@
 /// | `[ ] ` | checkbox      |
 /// | ```` ``` ```` | code block |
 ///
+/// flutter_quill dispatches both kinds from hardware key events only, so a soft
+/// keyboard never reaches them. [documentTypedShortcuts] runs the same lists on
+/// the text such a keyboard commits (#1866).
+///
 /// And inline: `**bold**`, `__bold__`, `*italic*`, `~strike~` and
 /// `` `code` ``. Two notes on that list, both flutter_quill's:
 ///
@@ -63,9 +67,9 @@ const _codeFence = '``';
 /// Drops [phrase] — the markdown syntax the user typed — and formats the line
 /// it was on as [attribute].
 ///
-/// `replaceText` with a null selection leaves the caret where it was, so the
-/// cursor is moved to the line start explicitly before the format; a block
-/// attribute applies to whichever line the (collapsed) selection sits on.
+/// The caret moves to the line start in the same step as the delete: a listener
+/// told of the shorter text while the caret still sits past its end sends the
+/// keyboard an invalid selection, which asserts.
 void _formatLineAs(
   QuillController controller,
   String phrase,
@@ -73,10 +77,11 @@ void _formatLineAs(
 ) {
   final lineStart = controller.selection.baseOffset - phrase.length;
   controller
-    ..replaceText(lineStart, phrase.length, '', null)
-    ..updateSelection(
+    ..replaceText(
+      lineStart,
+      phrase.length,
+      '',
       TextSelection.collapsed(offset: lineStart),
-      ChangeSource.local,
     )
     ..formatSelection(attribute);
 }
@@ -87,6 +92,8 @@ SpaceShortcutEvent _blockOnSpace(
 ) => SpaceShortcutEvent(
   character: character,
   handler: (node, controller) {
+    final syntaxEnd = node.documentOffset + character.length;
+    if (controller.selection.baseOffset != syntaxEnd) return false;
     _formatLineAs(controller, character, attribute);
     return true;
   },
@@ -145,3 +152,43 @@ final documentCharacterShortcuts = List<CharacterShortcutEvent>.unmodifiable([
   _formatFenceToCodeBlock,
   ...standardCharactersShortcutEvents,
 ]);
+
+/// Runs the shortcuts on text a soft keyboard commits, for [controller]'s
+/// `QuillController.onReplaceText`.
+///
+/// iOS and Android deliver soft-keyboard text through the platform input
+/// connection with no key event, so flutter_quill's own dispatch never sees it
+/// (#1866). The callback runs before the character is inserted, which is the
+/// state the handlers expect, and returns false to drop the character when one
+/// of them used it. A hardware key that fires a shortcut is swallowed before it
+/// gets here, so nothing runs twice.
+///
+/// Code blocks are left alone: `# ` there is a comment, not a heading.
+ReplaceTextCallback documentTypedShortcuts(QuillController controller) =>
+    (index, length, data) {
+      final selection = controller.selection;
+      if (length != 0 ||
+          data is! String ||
+          !selection.isCollapsed ||
+          selection.baseOffset != index) {
+        return true;
+      }
+      final line = controller.document.queryChild(index).node;
+      if (line is! Line ||
+          line.isEmpty ||
+          line.style.containsKey(Attribute.codeBlock.key)) {
+        return true;
+      }
+      if (data != ' ') {
+        return !documentCharacterShortcuts.any(
+          (event) => event.character == data && event.execute(controller),
+        );
+      }
+      final first = line.first;
+      return first is! QuillText ||
+          !documentSpaceShortcuts.any(
+            (event) =>
+                event.character == first.value &&
+                event.execute(first, controller),
+          );
+    };

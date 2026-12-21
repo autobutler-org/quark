@@ -1,6 +1,7 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/document_markdown_shortcuts.dart';
 
 // The shortcut events are dispatched by flutter_quill's key handling, which
@@ -117,6 +118,17 @@ void main() {
       });
     }
 
+    test('a space before the syntax, not after it, is just a space', () {
+      typed('1.');
+      controller.updateSelection(
+        const TextSelection.collapsed(offset: 0),
+        ChangeSource.local,
+      );
+
+      expect(pressSpace(), isFalse);
+      expect(plainText().trim(), '1.');
+    });
+
     test('leaves a line that only looks like a shortcut alone', () {
       typed('todo');
 
@@ -162,6 +174,122 @@ void main() {
 
       expect(press('*'), isTrue);
       expect(plainText().trim(), 'say word');
+    });
+  });
+
+  // A phone's soft keyboard commits text through the platform input
+  // connection and sends no key event (#1866).
+  group('typed on a soft keyboard', () {
+    Future<void> pumpEditor(WidgetTester tester) async {
+      controller.onReplaceText = documentTypedShortcuts(controller);
+      final focus = FocusNode();
+      final scroll = ScrollController();
+      addTearDown(focus.dispose);
+      addTearDown(scroll.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: const [FlutterQuillLocalizations.delegate],
+          home: Scaffold(
+            body: QuillEditor.basic(
+              controller: controller,
+              focusNode: focus,
+              scrollController: scroll,
+            ),
+          ),
+        ),
+      );
+      focus.requestFocus();
+      await tester.pumpAndSettle();
+    }
+
+    /// Commits [text] a character at a time, each on top of the text the
+    /// editor and the keyboard last agreed on.
+    Future<void> commit(WidgetTester tester, String text) async {
+      final client =
+          tester.state(find.byType(QuillRawEditor)) as TextInputClient;
+      for (final character in text.characters) {
+        final value = client.currentTextEditingValue!;
+        tester.testTextInput.updateEditingValue(
+          value.replaced(value.selection, character),
+        );
+        await tester.pump();
+      }
+    }
+
+    for (final (typed, attribute, value) in [
+      ('1. ', 'list', 'ordered'),
+      ('- ', 'list', 'bullet'),
+      ('* ', 'list', 'bullet'),
+      ('+ ', 'list', 'bullet'),
+      ('# ', 'header', 1),
+      ('## ', 'header', 2),
+      ('### ', 'header', 3),
+      ('> ', 'blockquote', true),
+      ('[] ', 'list', 'unchecked'),
+      ('[ ] ', 'list', 'unchecked'),
+      ('```', 'code-block', true),
+    ]) {
+      testWidgets('"$typed" formats the line and disappears', (tester) async {
+        await pumpEditor(tester);
+        await commit(tester, '${typed}x');
+
+        expect(plainText(), 'x\n');
+        expect(lineAttributes(), {attribute: value});
+      });
+    }
+
+    for (final (typed, attribute) in [
+      ('**b**', 'bold'),
+      ('__b__', 'bold'),
+      ('*b*', 'italic'),
+      ('`b`', 'code'),
+      ('~b~', 'strike'),
+    ]) {
+      testWidgets('"$typed" formats the word', (tester) async {
+        await pumpEditor(tester);
+        await commit(tester, 'a $typed');
+
+        expect(controller.document.toDelta().toJson(), [
+          {'insert': 'a '},
+          {
+            'insert': 'b',
+            'attributes': {attribute: true},
+          },
+          {'insert': '\n'},
+        ]);
+      });
+    }
+
+    testWidgets('ordinary typing lands as typed', (tester) async {
+      await pumpEditor(tester);
+      const text = 'a - b # c 2 * 3 [ ] 😀 ';
+      await commit(tester, text);
+
+      expect(controller.document.toDelta().toJson(), [
+        {'insert': '$text\n'},
+      ]);
+    });
+
+    testWidgets('an autocorrected or swiped word lands whole', (tester) async {
+      await pumpEditor(tester);
+      await commit(tester, 'teh');
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'the \n',
+          selection: TextSelection.collapsed(offset: 4),
+        ),
+      );
+      await tester.pump();
+
+      expect(plainText(), 'the \n');
+    });
+
+    testWidgets('code keeps the syntax it is typed with', (tester) async {
+      await pumpEditor(tester);
+      await commit(tester, '```# *a* ');
+
+      expect(plainText(), '# *a* \n');
+      expect(lineAttributes(), {'code-block': true});
     });
   });
 }

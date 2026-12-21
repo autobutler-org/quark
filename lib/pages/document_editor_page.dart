@@ -14,6 +14,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_save_scheduler.dart';
+import 'package:quark/utils/document_markdown_shortcuts.dart';
 import 'package:quark/utils/editor_focus_restore.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
@@ -126,7 +127,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller = QuillController.basic()..readOnly = _isReadOnly;
+    _controller = QuillController.basic();
+    _prepareController(_controller);
     AppSettings.instance.documentDarkPage.addListener(_onPrefsChanged);
     AppSettings.instance.documentAutoSave.addListener(_onPrefsChanged);
     _loadDocument();
@@ -241,6 +243,10 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     }
   }
 
+  void _prepareController(QuillController controller) => controller
+    ..readOnly = _isReadOnly
+    ..onReplaceText = documentTypedShortcuts(controller);
+
   Future<void> _loadDocument() async {
     setState(() {
       _loading = true;
@@ -280,7 +286,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         document: doc,
         selection: const TextSelection.collapsed(offset: 0),
       );
-      controller.readOnly = _isReadOnly;
+      _prepareController(controller);
       setState(() {
         _controller = controller;
         _loading = false;

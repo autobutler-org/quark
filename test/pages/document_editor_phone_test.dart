@@ -221,4 +221,31 @@ void main() {
     expect(find.text('Export as PDF'), findsOneWidget);
     expect(find.byKey(const ValueKey('document_more_autosave')), findsNothing);
   });
+
+  testWidgets('a soft keyboard gets the markdown shortcuts', (tester) async {
+    await pumpEditor(tester, phone, startInEditMode: true);
+
+    for (final typed in ['*', '*a', '*a*']) {
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: '${typed}Dear neighbors\n',
+          selection: TextSelection.collapsed(offset: typed.length),
+        ),
+      );
+      await tester.pump();
+    }
+
+    final document = tester
+        .widget<QuillEditor>(find.byType(QuillEditor))
+        .controller
+        .document;
+    expect(document.toDelta().toJson(), [
+      {
+        'insert': 'a',
+        'attributes': {'italic': true},
+      },
+      {'insert': 'Dear neighbors\n'},
+    ]);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
+  });
 }
