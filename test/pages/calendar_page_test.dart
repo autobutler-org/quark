@@ -31,7 +31,12 @@ import '../support/text_scale.dart' show expectHoldsTogether, useLargeText;
 void main() {
   final settings = AppSettings.instance;
   final requests = <http.Request>[];
-  final today = CalendarDates.dateOnly(DateTime.now());
+
+  /// The one time the fixtures and the page read (#5186), so a run that
+  /// crosses midnight still agrees on what today is.
+  final noon = DateTime(2026, 12, 16, 12);
+  var now = noon;
+  final today = CalendarDates.dateOnly(noon);
   final todayKey = CalendarDates.key(today);
 
   /// What the Quark answers a save over an existing event with.
@@ -130,6 +135,7 @@ void main() {
           (_) async => 'America/Los_Angeles',
         );
     requests.clear();
+    now = noon;
     updateStatus = 200;
     plumberRepeat = 'none';
     plumberSaved = null;
@@ -212,7 +218,7 @@ void main() {
           deletedEvents = [
             {
               ...plumber(),
-              'deletedAt': DateTime.now().toUtc().toIso8601String(),
+              'deletedAt': now.toUtc().toIso8601String(),
               'deletedBy': 'me',
             },
             ...deletedEvents,
@@ -322,8 +328,11 @@ void main() {
           settings.defaultCalendarView.value,
           phone: QuarkAppBar.isCompact(context),
         ),
-        builder: (view, onViewSelected) =>
-            CalendarPage(view: view, onViewSelected: onViewSelected),
+        builder: (view, onViewSelected) => CalendarPage(
+          view: view,
+          onViewSelected: onViewSelected,
+          clock: () => now,
+        ),
       ),
     );
     addTearDown(r.dispose);
@@ -904,6 +913,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(at(r), '/calendar/month?date=2026-09-29');
     expect(find.text('September 2026'), findsOneWidget);
+  });
+
+  testWidgets('just before midnight, today is still the day it was (#5186)', (
+    tester,
+  ) async {
+    now = DateTime(today.year, today.month, today.day, 23, 59, 59);
+    final r = await pumpCalendar(
+      tester,
+      AppRoutes.calendar,
+      const Size(1280, 800),
+    );
+    expect(
+      find.byKey(ValueKey('calendar_day_header_$todayKey')),
+      findsOneWidget,
+    );
+    expect(find.text('Plumber visit'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('calendar_next')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('calendar_today')));
+    await tester.pumpAndSettle();
+    expect(at(r), '/calendar/week?date=$todayKey');
   });
 
   testWidgets('narrow: the view menu switches views and goes to today', (
@@ -1823,7 +1854,7 @@ void main() {
         deletedEvents = [
           {
             ...plumber(),
-            'deletedAt': DateTime.now()
+            'deletedAt': now
                 .toUtc()
                 .subtract(const Duration(hours: 1))
                 .toIso8601String(),

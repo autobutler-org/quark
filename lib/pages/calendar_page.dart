@@ -39,6 +39,7 @@ class CalendarPage extends StatefulWidget {
   const CalendarPage({
     required this.view,
     required this.onViewSelected,
+    this.clock = DateTime.now,
     super.key,
   });
 
@@ -48,14 +49,22 @@ class CalendarPage extends StatefulWidget {
   /// Switches the view, keeping the date; from `tabbedRoutes`.
   final ValueChanged<CalendarView> onViewSelected;
 
+  /// Reads the current time, which says what day today is; a test passes a
+  /// fixed one.
+  final DateTime Function() clock;
+
   @override
   State<CalendarPage> createState() => _CalendarPageState();
 }
 
 class _CalendarPageState extends State<CalendarPage>
     with WidgetsBindingObserver, AutoRefreshMixin {
-  final CalendarController _calendar = CalendarController()..startClock();
-  final CalendarSearchController _search = CalendarSearchController();
+  late final CalendarController _calendar = CalendarController(
+    clock: widget.clock,
+  )..startClock();
+  late final CalendarSearchController _search = CalendarSearchController(
+    clock: widget.clock,
+  );
   final TextEditingController _searchText = TextEditingController();
   bool _searchOpen = false;
   bool _lastHasHousehold = false;
