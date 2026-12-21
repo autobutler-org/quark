@@ -83,8 +83,12 @@ void main() {
     }
   }
 
-  /// Checks the screen, then scrolls the page's list a screen at a time and
-  /// checks again, so rows a lazy list has not built yet are checked too.
+  /// Checks the screen, then scrolls the page's list half a screen at a time
+  /// and checks again, so rows a lazy list has not built yet are checked too.
+  ///
+  /// Only holds in a test that starts with semantics off, as [testLargeText]
+  /// does: rows of a card taller than the list keep the clip of the previous
+  /// stop in a semantics tree that outlives the scroll (#5171).
   Future<void> expectWholePageAccessible(WidgetTester tester) async {
     // On Settings, the open section's list and not the list of sections
     // beside it.
@@ -99,15 +103,12 @@ void main() {
           matching: find.byType(Scrollable),
         )
         .first;
-    for (var i = 0; i < 20; i++) {
+    while (true) {
       expect(tester.takeException(), isNull);
       await expectTapTargetGuidelines(tester);
       final position = tester.state<ScrollableState>(list).position;
       if (position.pixels >= position.maxScrollExtent) break;
-      // A row cut off by the top of the list reads as a short tap target,
-      // and which rows a step cuts depends on the list's height. The same
-      // row fails on main at a step of 0.5 (#5171).
-      position.jumpTo(position.pixels + position.viewportDimension * 0.7);
+      position.jumpTo(position.pixels + position.viewportDimension * 0.5);
       await tester.pump();
     }
   }
@@ -133,6 +134,8 @@ void main() {
               matching: find.byType(Scrollable),
             )
             .first,
+        // The general section on a phone is over 50 drags, the default, long.
+        maxScrolls: 200,
       );
       expect(find.text(tabMarkers[tab]!), findsOneWidget);
       for (final other in tabMarkers.keys.where((t) => t != tab)) {
