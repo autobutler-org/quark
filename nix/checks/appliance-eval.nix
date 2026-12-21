@@ -121,6 +121,9 @@ assert cfg.services.tailscale.disableUpstreamLogging;
 assert cfg.services.tailscale.port == 41641;
 assert cfg.services.tailscale.openFirewall;
 assert cfg.services.udisks2.enable;
+# A TV answers the search for it, and fetches the photos cast to it (#4191), on cast.Port.
+assert builtins.elem 41910 cfg.networking.firewall.allowedTCPPorts;
+assert builtins.elem 41910 cfg.networking.firewall.allowedUDPPorts;
 assert cfg.services.avahi.enable;
 assert nixpkgs.lib.hasInfix "<type>_quark._tcp</type>" cfg.services.avahi.extraServiceFiles.quark;
 assert cfg.systemd.paths.quark-avahi-hostname-sync.pathConfig.PathChanged == "/etc/hostname";
@@ -154,6 +157,12 @@ assert cfg.systemd.services.quark.serviceConfig.AmbientCapabilities == [ "CAP_NE
 assert cfg.systemd.services.quark.serviceConfig.User == "quark";
 assert n2Cfg.hardware.deviceTree.name == "amlogic/meson-g12b-odroid-n2-plus.dtb";
 assert builtins.elem "simpledrm" n2Cfg.boot.blacklistedKernelModules;
+# The screen console comes last so it is /dev/console (#5214).
+assert
+  builtins.filter (pkgs.lib.hasPrefix "console=") n2Cfg.boot.kernelParams == [
+    "console=ttyAML0,115200n8"
+    "console=tty0"
+  ];
 assert n2Cfg.sdImage.firmwarePartitionOffset == 16;
 assert n2Cfg.sdImage.populateFirmwareCommands == "";
 assert !(cfg.services.quark-appliance.ota.enable);

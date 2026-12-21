@@ -1155,6 +1155,8 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	shutdownAll := func(budget time.Duration) {
 		stopSignals()
 		signalShutdown()
+		// Before the workers go: a TV would be left on its last photo.
+		deps.Cast.Close()
 		rt.stop(budget)
 		deps.Remote.Stop()
 		clearDataTmp("shutdown")

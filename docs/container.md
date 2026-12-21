@@ -384,6 +384,14 @@ In multi-instance mode:
 - **Host-level controls disabled:** SSH access management, hostname renaming (and Avahi D-Bus queries),
   and single-instance restart report `available: false` (`reason: "multi_instance"`) and return
   `409 Conflict` on mutations. Containers do not advertise `_quark._tcp` via Avahi.
+- **Casting to a TV disabled:** `GET /api/v0/cast/targets` lists none and `POST /api/v0/cast` returns `409 Conflict`,
+  since a cast runs in one process on the home network.
+
+## Casting to a TV
+
+Quark finds TVs by multicast, which does not cross a Docker bridge network, so a container on one shows no **Cast**
+button. Run it with `--network host` to cast. The TV then reaches it on TCP port 41910 and answers its search on UDP port
+41910; open both to the home network on a host with a firewall.
 
 ## TLS
 

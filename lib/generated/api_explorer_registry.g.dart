@@ -4928,6 +4928,185 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/cast',
+    inSwagger: true,
+    tags: ['cast'],
+    summary: 'Get what the caller is casting',
+    description: 'Returns the caller\'s own running cast, or cast null when there is none: never started, stopped, taken over by another cast to the same TV, or ended because the TV stopped answering or six hours went by.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/cast_CurrentResponse.json"],"format":"uri","readOnly":true,"type":"string"},"cast":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/cast_State.json"],"format":"uri","readOnly":true,"type":"string"},"count":{"format":"int64","type":"integer"},"intervalSeconds":{"format":"int64","type":"integer"},"photo":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"playing":{"type":"boolean"},"position":{"format":"int64","type":"integer"},"targetId":{"type":"string"},"targetName":{"type":"string"}},"required":["targetId","targetName","position","count","playing","intervalSeconds","photo"],"type":"object"}},"required":["cast"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['CastService.current'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/cast',
+    inSwagger: true,
+    tags: ['cast'],
+    summary: 'Cast photos to a TV',
+    description: 'Shows the photos on the TV full screen, in the order given, from startIndex, a new one every intervalSeconds, starting over after the last (#4191). The Quark drives the TV itself, so the cast goes on when the client goes away. It replaces the caller\'s last cast and any other on that TV. Videos, photos the caller cannot read, and the caller\'s private photos while their collection is locked are left out; 422 when nothing is left, or nothing left can be rendered. The TV fetches each photo as a JPEG of at most 2048 pixels, turned as the library shows it, from a plain HTTP port open only during a cast, at a URL with a random token that opens these photos and nothing else. Access is checked again as each photo is rendered. 404 for a TV that is not in GET /cast/targets, 409 in multi-instance mode, 502 when the TV does not take the photo.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The TV and the photos',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/cast_StartRequest.json"],"format":"uri","readOnly":true,"type":"string"},"intervalSeconds":{"format":"int64","type":"integer"},"photos":{"items":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"type":["array","null"]},"startIndex":{"format":"int64","type":"integer"},"targetId":{"type":"string"}},"required":["targetId","photos","startIndex","intervalSeconds"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/cast_State.json"],"format":"uri","readOnly":true,"type":"string"},"count":{"format":"int64","type":"integer"},"intervalSeconds":{"format":"int64","type":"integer"},"photo":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"playing":{"type":"boolean"},"position":{"format":"int64","type":"integer"},"targetId":{"type":"string"},"targetName":{"type":"string"}},"required":["targetId","targetName","position","count","playing","intervalSeconds","photo"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '502',
+        description: 'Bad Gateway',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['CastService.start'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/cast',
+    inSwagger: true,
+    tags: ['cast'],
+    summary: 'Stop the caller\'s cast',
+    description: 'Takes the photo off the TV and revokes the token, so the TV can fetch no more of the photos. Not an error when nothing is being cast.',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['CastService.stop'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/cast/command',
+    inSwagger: true,
+    tags: ['cast'],
+    summary: 'Move, pause or resume the caller\'s cast',
+    description: 'action next or previous puts that photo on the TV and starts its time over; pause keeps the photo showing until resume. Returns the cast afterwards. 404 when the caller is casting nothing, 502 when the TV does not answer.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'What to do',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/cast_CommandRequest.json"],"format":"uri","readOnly":true,"type":"string"},"action":{"type":"string"}},"required":["action"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/cast_State.json"],"format":"uri","readOnly":true,"type":"string"},"count":{"format":"int64","type":"integer"},"intervalSeconds":{"format":"int64","type":"integer"},"photo":{"additionalProperties":false,"properties":{"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"},"playing":{"type":"boolean"},"position":{"format":"int64","type":"integer"},"targetId":{"type":"string"},"targetName":{"type":"string"}},"required":["targetId","targetName","position","count","playing","intervalSeconds","photo"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '502',
+        description: 'Bad Gateway',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['CastService.command'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/cast/targets',
+    inSwagger: true,
+    tags: ['cast'],
+    summary: 'List the TVs to cast photos to',
+    description: 'Searches the Quark\'s home network for TVs that show photos over DLNA (#4191), sorted by name. The search takes about three seconds and its answer is reused for a minute. targets is empty when there is none, when the Quark cannot reach the network\'s multicast, as in a container on a bridge network, and in multi-instance mode.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/cast_ListTargetsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"targets":{"items":{"additionalProperties":false,"properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"type":"object"},"type":["array","null"]}},"required":["targets"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['CastService.targets'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/chat/channels',
     inSwagger: true,
     tags: ['chat'],

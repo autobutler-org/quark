@@ -5,14 +5,15 @@ import '../../layout/quark_bar_chip.dart';
 import '../../layout/quark_bar_icon_button.dart';
 
 /// A slideshow's controls: where it is, and exit, along the top; previous,
-/// pause, next, interval, shuffle and music along the bottom.
+/// pause, next, interval, shuffle, music and cast along the bottom.
 ///
 /// A part of `SlideshowView`. Fades over [fade] as [visible] changes, and
 /// takes no taps while hidden.
 ///
 /// Key prefixes: `slideshow_position`, `slideshow_exit`,
 /// `slideshow_previous`, `slideshow_play_pause`, `slideshow_next`,
-/// `slideshow_interval`, `slideshow_shuffle` and `slideshow_music`.
+/// `slideshow_interval`, `slideshow_shuffle`, `slideshow_music` and
+/// `slideshow_cast`.
 class SlideshowControls extends StatelessWidget {
   /// Creates the controls.
   const SlideshowControls({
@@ -31,6 +32,7 @@ class SlideshowControls extends StatelessWidget {
     required this.onIntervalChanged,
     required this.onShuffleChanged,
     required this.onMusic,
+    required this.onCast,
     required this.onExit,
     super.key,
   });
@@ -79,6 +81,9 @@ class SlideshowControls extends StatelessWidget {
 
   /// Opens the music choice, or null to leave the button out.
   final VoidCallback? onMusic;
+
+  /// Offers the TVs to show the photos on, or null to leave the button out.
+  final VoidCallback? onCast;
 
   /// Ends the slideshow.
   final VoidCallback onExit;
@@ -176,6 +181,13 @@ class SlideshowControls extends StatelessWidget {
                             : 'Music: $musicTitle',
                         selected: musicTitle != null,
                         onPressed: onMusic,
+                      ),
+                    if (onCast != null)
+                      QuarkBarIconButton(
+                        key: const ValueKey('slideshow_cast'),
+                        icon: QuarkIcons.cast,
+                        tooltip: 'Cast to a TV',
+                        onPressed: onCast,
                       ),
                   ],
                 ),

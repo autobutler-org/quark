@@ -587,6 +587,12 @@ class QuarkIcons {
 
   /// A presentation that is not a Quark deck, and the Slides section. Outlined.
   static const IconData slideshow_outlined = Icons.slideshow_outlined;
+
+  /// Showing photos on a TV.
+  static const IconData cast = Icons.cast;
+
+  /// A TV that is showing photos now.
+  static const IconData cast_connected = Icons.cast_connected;
   static const IconData video_file_outlined = Icons.video_file_outlined;
   static const IconData audio_file_outlined = Icons.audio_file_outlined;
 

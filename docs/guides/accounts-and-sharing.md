@@ -123,12 +123,12 @@ out of `Family` and the inherited access goes away (JN-FB-030).
 ## The household's shared photo library
 
 An admin can turn on one **Shared library** for photos in Settings > **General**, for everyone on this Quark or for
-the people of one group (JN-PH-088). Everyone in it sees every photo in it, in Photos under **Shared library**, and
+the people of one group (JN-PH-090). Everyone in it sees every photo in it, in Photos under **Shared library**, and
 each person's other photos stay private.
 
 - **Add to shared library** moves a photo in, and **Remove from shared library** moves it to your own photos
-  (JN-PH-089). There is only ever one copy.
-- Each phone has its own switch, off by default, that sends its new photos there instead of to your home (JN-PH-090).
+  (JN-PH-091). There is only ever one copy.
+- Each phone has its own switch, off by default, that sends its new photos there instead of to your home (JN-PH-092).
 - Anyone in it can add, remove or delete photos. A deleted one is in the trash for all of them to restore.
 - Someone taken out of it stops seeing its photos. The ones they added stay.
 

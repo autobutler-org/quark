@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/cast_controller.dart';
 import 'package:quark/utils/kept_albums_text.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/controllers/look_back_controller.dart';
@@ -47,6 +48,7 @@ import 'package:quark/utils/photo_date_copy.dart';
 import 'package:quark/utils/photo_mark_copy.dart';
 import 'package:quark/utils/trash_config.dart';
 import 'package:quark/utils/quark_widget_items.dart';
+import 'package:quark/widgets/cast/cast_sheet.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/photos/add_to_album_sheet.dart';
@@ -182,6 +184,8 @@ class PhotosPageState extends State<PhotosPage>
     // Cross-app Trash button follows the files grant (#4119).
     AppSettings.instance.apps,
     _lookBack,
+    // Cast shows once the Quark has found a TV (#4191).
+    CastController.instance,
   ]);
 
   /// Guards [_openPhoto], so a second tap while the bytes are still
@@ -488,6 +492,8 @@ class PhotosPageState extends State<PhotosPage>
   @override
   Future<void> refresh() async {
     final reloadTags = _tags.hasLoaded;
+    // Not waited for: the search takes seconds, and the grid need not.
+    if (!_demo) unawaited(CastController.instance.findTargets());
     await Future.wait([
       _controller.refresh(),
       if (!_demo) _deleted.refresh(),
@@ -1829,6 +1835,10 @@ class PhotosPageState extends State<PhotosPage>
     loadSlide: _controller.loadSlideshowSlide,
   );
 
+  /// Shows the selection, or else the photos the grid shows, on a TV (#4191).
+  Future<void> _cast() =>
+      CastSheet.open(context, photos: _controller.slideshowPhotos);
+
   @override
   Widget build(BuildContext context) {
     // The split view owns the breakpoint. The page asks which layout it is
@@ -1956,6 +1966,18 @@ class PhotosPageState extends State<PhotosPage>
                     onPressed: _playSlideshow,
                   )
                 : null;
+            final canCast =
+                !_demo &&
+                CastController.instance.canCast &&
+                c.slideshowPhotos.any(CastController.canShow);
+            final cast = canCast && !phone
+                ? QuarkBarIconButton(
+                    key: const ValueKey('photos_cast'),
+                    icon: QuarkIcons.cast,
+                    tooltip: 'Cast to a TV',
+                    onPressed: _cast,
+                  )
+                : null;
             final sort = PhotoSortButton(
               sortField: c.sortField,
               sortOrder: c.sortOrder,
@@ -2005,6 +2027,7 @@ class PhotosPageState extends State<PhotosPage>
                     if (!secondRow) ...[upload, search],
                     ?zoom,
                     ?slideshow,
+                    ?cast,
                     ?albumSelect,
                     ?selectOrAdd,
                     filterButton,
@@ -2150,6 +2173,9 @@ class PhotosPageState extends State<PhotosPage>
                         onSlideshow: !showingDeleted && phone && canSlideshow
                             ? _playSlideshow
                             : null,
+                        onCast: !showingDeleted && phone && canCast
+                            ? _cast
+                            : null,
                         onFilter: !showingDeleted && phone ? _openFilter : null,
                         filterActive: narrowed,
                         onLocations: _openLocations,
@@ -2238,6 +2264,7 @@ class PhotosPageState extends State<PhotosPage>
                           ? () => _moveSelectionToShared(add: false)
                           : null,
                       onSlideshow: _playSlideshow,
+                      onCast: canCast ? _cast : null,
                       onRemoveFromAlbum: showingFavorites
                           ? () => _favoriteSelection(favorite: false)
                           : album != null && !album.isSystemAlbum

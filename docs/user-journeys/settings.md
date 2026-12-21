@@ -899,8 +899,8 @@ installed service (`sudo quark install`), or in a container with a restart polic
 - For an account that is not an admin, the storage device is always built-in storage, which holds its home, the
   only place it may write (#5140). No sheet opens at step 2 or step 3, and step 3 moves a backup that was set to a
   drive back to built-in storage.
-- While the account is in the household's shared library (JN-PH-088), **Add new photos from this phone to the shared
-  library** sits under **Phone name**, off by default (JN-PH-090).
+- While the account is in the household's shared library (JN-PH-090), **Add new photos from this phone to the shared
+  library** sits under **Phone name**, off by default (JN-PH-092).
 - **Phone name** starts as the phone's model and names the folder under `Phone backup`. A name loses `/` and `\`,
   and an empty one is put back as it was.
 - **Wi-Fi only** is on by default. Turning it off starts a run if one was waiting for Wi-Fi.

@@ -839,7 +839,7 @@ mode is off.
 - **Delete** asks once ("Move 37 photos to the trash?"), then moves them all to the trash, where they can be
   restored (JN-TR-003); they leave the grid.
 - While there is a shared library, **Add to shared library** and **Remove from shared library** are there too
-  (JN-PH-089).
+  (JN-PH-091).
 - **Remove from album** asks once, then takes the photos out of that album only; the files stay where they are.
 - The grid reloads once when the action finishes, not once per photo. When the action worked for every photo,
   selection ends.
@@ -950,6 +950,43 @@ results (JN-PH-023).
 
 ---
 
+### JN-PH-089: Cast photos to a TV
+
+**Preconditions:** JN-PH-001, with an album that has photos (JN-PH-012). A TV that supports DLNA is on, on the same
+home network as the Quark.
+
+**Steps:**
+
+1. Open the album. After a few seconds **Cast** shows in the bar, or under **Tools** on a phone. Tap it.
+2. Pick the TV.
+3. On the remote that opens, tap next, previous, then pause.
+4. Go back, tap **Cast** again, and tap **Casting to …**.
+5. Tap **Stop casting**.
+
+**Expected result:**
+
+- After step 2 the TV shows the album's first photo full screen, and moves on every five seconds in the grid's order,
+  starting over after the last. The remote shows the same photo, the TV's name and the photo's place ("3 / 24").
+- In step 3 each tap moves the TV, and pause keeps the photo on it until play.
+- After step 4 the remote is back; the TV carried on meanwhile. It carries on with the app closed too.
+- After step 5 the photo leaves the TV, the remote closes, and the TV can no longer fetch any of the photos.
+
+**Notes:**
+
+- **Cast** is hidden while the Quark finds no TV that shows photos. Speakers are left out.
+- With photos selected, **Cast** in the selection bar casts only the selection. **Cast** in the in-app slideshow
+  (JN-PH-030) carries on on the TV from the photo showing, with its interval and shuffled order.
+- Videos, and photos that are only on the phone, are skipped. HEIC and RAW are sent as JPEG, and a photo rotated in
+  Quark is sent rotated.
+- The Quark drives the TV over DLNA on the home network; nothing goes through a cloud service. The TV fetches each photo
+  from the Quark over plain HTTP on port 41910, open only while something is cast, with a random token that opens those
+  photos and nothing else, and ends with the cast or after six hours.
+- An account casts to one TV at a time, and a new cast to a TV replaces the one on it.
+- A Quark behind a firewall needs TCP and UDP port 41910 open to the home network. The appliance image opens it. A Quark
+  in a container finds TVs only with host networking (`docs/container.md`).
+
+---
+
 ### JN-PH-031: Export albums or the library
 
 **Preconditions:** Quark photos are visible (JN-PH-001), at least one user album exists (JN-PH-010), Demo mode is
@@ -1009,7 +1046,7 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 - Every photo and video the phone lets Quark read is copied, screenshots included, to
   `Phone backup/<phone name>/<year>/<month>/<original file name>` in the account's home on the chosen storage
   device, which is always built-in storage for an account that is not an admin (JN-ST-040). With **Add new photos from
-  this phone to the shared library** on they go to the shared library instead (JN-PH-090). The files are the originals: HEIC stays HEIC, nothing is re-encoded, and the dates and GPS in the EXIF
+  this phone to the shared library** on they go to the shared library instead (JN-PH-092). The files are the originals: HEIC stays HEIC, nothing is re-encoded, and the dates and GPS in the EXIF
   are intact.
 - A Live Photo arrives as its still and its video under the same base name. When either name is taken, both take
   the same number: `IMG_0001_(1).HEIC` and `IMG_0001_(1).MOV`.
@@ -1222,7 +1259,7 @@ turned on in Settings (JN-ST-040). At least one run has gone through the library
 
 **Preconditions:** Running on iOS or Android, logged in (JN-AUTH-002), Demo mode off, with photos on the Quark: in
 the library (JN-PH-001), in an album (JN-PH-012), or in a `Phone backup` folder another phone filled (JN-PH-032), in
-a home or in the shared library (JN-PH-090).
+a home or in the shared library (JN-PH-092).
 
 **Steps:**
 
@@ -3244,7 +3281,7 @@ matching lens EXIF.
 
 ---
 
-### JN-PH-088: Turn on the household's shared library and see everyone's photos in it
+### JN-PH-090: Turn on the household's shared library and see everyone's photos in it
 
 **Preconditions:** Logged in as an admin (JN-AUTH-002), with a second account that is not an admin.
 
@@ -3252,7 +3289,7 @@ matching lens EXIF.
 
 1. Open Settings > General, find **Shared library**, and turn on **Turn on**.
 2. Open Photos and choose **Shared library** in the library sidebar (on a phone, from the library picker in the bar).
-3. As the second account, add a photo to it (JN-PH-089), then look at the first account's **Shared library** and
+3. As the second account, add a photo to it (JN-PH-091), then look at the first account's **Shared library** and
    **All photos** again.
 4. Back in Settings, open **Choose who** and pick a smaller set of people.
 5. Turn the switch off.
@@ -3284,9 +3321,9 @@ matching lens EXIF.
 - Uploading while the view shows puts the photos where an upload from All photos goes, not in the shared library.
 - The view is not in the URL, like **Recently added**.
 
-### JN-PH-089: Add photos to the shared library, and take them out
+### JN-PH-091: Add photos to the shared library, and take them out
 
-**Preconditions:** JN-PH-088, with photos of the account's own.
+**Preconditions:** JN-PH-090, with photos of the account's own.
 
 **Steps:**
 
@@ -3311,10 +3348,10 @@ matching lens EXIF.
 - There is one copy of each photo: adding it moves the file. A name already taken gets a number.
 - Removing does not remember where a photo came from, or who added it: it goes to whoever removes it.
 
-### JN-PH-090: Back up this phone to the shared library
+### JN-PH-092: Back up this phone to the shared library
 
 **Preconditions:** Running on iOS or Android, with phone backup on (JN-ST-040) and the account in the shared library
-(JN-PH-088).
+(JN-PH-090).
 
 **Steps:**
 
@@ -3338,5 +3375,5 @@ matching lens EXIF.
 
 - An upload cut off before the switch was flipped starts again in the other place; it is never finished in the first.
 - A photo the Quark already holds anywhere the account can read is not uploaded again, so turning the switch on does
-  not copy older photos into the library. Add those by hand (JN-PH-089).
+  not copy older photos into the library. Add those by hand (JN-PH-091).
 - **Free up space on this phone** (JN-PH-040) and the pending list (JN-PH-070) treat both places alike.

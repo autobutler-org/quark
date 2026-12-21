@@ -4213,6 +4213,7 @@ final List<GalleryEntry> registry = [
           onLocation: () => log('PhotoSelectionBar.onLocation'),
           onAdjustDate: () => log('PhotoSelectionBar.onAdjustDate'),
           onSlideshow: () => log('PhotoSelectionBar.onSlideshow'),
+          onCast: () => log('PhotoSelectionBar.onCast'),
           onCopy: () => log('PhotoSelectionBar.onCopy'),
           onCollage: () => log('PhotoSelectionBar.onCollage'),
           onAnimation: () => log('PhotoSelectionBar.onAnimation'),
@@ -11817,6 +11818,7 @@ final List<GalleryEntry> registry = [
             onIntervalChanged: (s) => log('SlideshowView.onIntervalChanged $s'),
             onShuffleChanged: (on) => log('SlideshowView.onShuffleChanged $on'),
             onMusic: () => log('SlideshowView.onMusic'),
+            onCast: () => log('SlideshowView.onCast'),
             onExit: () => log('SlideshowView.onExit'),
           ),
         ),
@@ -11849,6 +11851,41 @@ final List<GalleryEntry> registry = [
           ),
         ),
       ],
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'CastTargetPicker',
+    group: 'Slideshow',
+    build: (context, log) => CastTargetPicker(
+      targets: const [
+        CastTarget(id: 'living', name: 'Living room TV'),
+        CastTarget(id: 'bedroom', name: 'Bedroom TV'),
+      ],
+      castingTo: 'Bedroom TV',
+      startingId: 'living',
+      error: 'The TV did not answer.',
+      onSelected: (id) => log('CastTargetPicker.onSelected $id'),
+      onOpenRemote: () => log('CastTargetPicker.onOpenRemote'),
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'CastRemote',
+    group: 'Slideshow',
+    build: (context, log) => SizedBox(
+      height: 360,
+      child: CastRemote(
+        targetName: 'Living room TV',
+        image: MemoryImage(_gallerySlide),
+        isPlaying: true,
+        position: 2,
+        count: 24,
+        onPlayPause: () => log('CastRemote.onPlayPause'),
+        onPrevious: () => log('CastRemote.onPrevious'),
+        onNext: () => log('CastRemote.onNext'),
+        onStop: () => log('CastRemote.onStop'),
+      ),
     ),
   ),
 

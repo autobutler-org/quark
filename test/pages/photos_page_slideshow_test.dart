@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/albums_cache.dart';
+import 'package:quark/controllers/cast_controller.dart';
 import 'package:quark/controllers/photos_controller.dart';
 import 'package:quark/controllers/photos_list_cache.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
@@ -15,6 +16,8 @@ import 'package:quark/pages/photos_page.dart';
 import 'package:quark/pages/slideshow_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart' show CastTarget;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_thumbnail_store.dart';
@@ -338,5 +341,85 @@ void main() {
     ]);
 
     await closeSlideshow(tester);
+  });
+
+  group('Cast (#4191)', () {
+    late List<String> cast;
+
+    /// Finds one TV, and records what is cast to it without starting.
+    void withTV() {
+      cast = [];
+      final before = CastController.instance;
+      CastController.instance = CastController(
+        activeHost: () => 'quark',
+        loadCurrent: () async => null,
+        listTargets: () async => const [CastTarget(id: 'tv', name: 'TV')],
+        startCast:
+            ({
+              required targetId,
+              required photos,
+              required startIndex,
+              required intervalSeconds,
+            }) async {
+              cast = [for (final photo in photos) photo.relPath];
+              throw const MessageException('the TV did not answer');
+            },
+      );
+      addTearDown(() => CastController.instance = before);
+    }
+
+    Future<void> pickTV(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('cast_target_tv')));
+      await settle(tester);
+    }
+
+    testWidgets('shows only once a TV is found', (tester) async {
+      await pumpPage(tester);
+      expect(find.byKey(const ValueKey('photos_slideshow')), findsOneWidget);
+      expect(find.byKey(const ValueKey('photos_cast')), findsNothing);
+    });
+
+    testWidgets('casts an album in the grid order, and says why when it '
+        'cannot', (tester) async {
+      withTV();
+      final controller = await pumpPage(tester, location: '/photos?album=1');
+
+      await tester.tap(find.byKey(const ValueKey('photos_cast')));
+      await settle(tester);
+      await pickTV(tester);
+
+      expect(cast, [
+        for (final photo in controller.photos)
+          if (!photo.id.endsWith('.mp4')) photo.id.replaceFirst('sd1:', ''),
+      ]);
+      expect(find.text('The TV did not answer.'), findsOneWidget);
+    });
+
+    testWidgets('casts from the Tools menu on a phone', (tester) async {
+      withTV();
+      await pumpPage(tester, size: const Size(360, 640));
+
+      await tester.tap(find.byKey(const ValueKey('app_bar_bottom_menu')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('photos_menu_cast')));
+      await settle(tester);
+      await pickTV(tester);
+
+      expect(cast, hasLength(3));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('casts only the selection', (tester) async {
+      withTV();
+      await pumpPage(tester);
+      await tester.longPress(tile('camera/2.jpg'));
+      await settle(tester);
+
+      await tester.tap(find.byKey(const ValueKey('photo_selection_cast')));
+      await settle(tester);
+      await pickTV(tester);
+
+      expect(cast, ['camera/2.jpg']);
+    });
   });
 }
