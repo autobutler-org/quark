@@ -55,7 +55,7 @@ func tinyJPEG(t *testing.T) []byte {
 // TestUnifiedIngestion_SingleWalkDrivesAllExtractors proves that startup walks
 // each device once and populates file_index, content FTS, music tracks, and
 // photo hashes (and warms thumbnails) and the book library, while preserving the #2378 licensing
-// boundary for HEIC/video/3D files.
+// boundary for video/3D files.
 func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	database := dbtest.NewDB(t)
@@ -79,10 +79,7 @@ func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 	if err := mem.Write(ctx, "photos/pic.jpg", bytes.NewReader(tinyJPEG(t)), vfs.WriteOptions{ContentType: "image/jpeg"}); err != nil {
 		t.Fatal(err)
 	}
-	// HEIC and video must never be matched by the server thumbnail warmer (#2378).
-	if err := mem.Write(ctx, "photos/iphone.heic", bytes.NewReader([]byte("heic")), vfs.WriteOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	// Video must never be matched by the server thumbnail warmer (#2378).
 	if err := mem.Write(ctx, "videos/clip.mp4", bytes.NewReader([]byte("mp4")), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -106,13 +103,16 @@ func TestUnifiedIngestion_SingleWalkDrivesAllExtractors(t *testing.T) {
 	t.Cleanup(ing.stop)
 
 	// Verify licensing boundary (#2378) on thumbnailExtractor.Matches.
-	for _, rejected := range []string{"photos/iphone.heic", "videos/clip.mp4", "models/mesh.glb", ".trash/a/pic.jpg", "docs/hello.txt"} {
+	for _, rejected := range []string{"videos/clip.mp4", "models/mesh.glb", ".trash/a/pic.jpg", "docs/hello.txt"} {
 		if ing.thumbs.Matches(rejected) {
 			t.Errorf("thumbnailExtractor.Matches(%q) = true, want false", rejected)
 		}
 	}
-	if !ing.thumbs.Matches("photos/pic.jpg") {
-		t.Errorf("thumbnailExtractor.Matches(photos/pic.jpg) = false, want true")
+	// The Quark decodes HEIC itself (#4202).
+	for _, matched := range []string{"photos/pic.jpg", "photos/iphone.heic"} {
+		if !ing.thumbs.Matches(matched) {
+			t.Errorf("thumbnailExtractor.Matches(%q) = false, want true", matched)
+		}
 	}
 
 	runCtx, cancel := context.WithCancel(context.Background())

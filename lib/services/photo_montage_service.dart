@@ -19,7 +19,7 @@ abstract final class PhotoMontageService {
   /// the photo's metadata.
   ///
   /// Throws as [PhotoPreviewService.downloadPreviewBytes] does when the
-  /// Quark has no preview, a HEIC among them.
+  /// Quark has no preview.
   ///
   /// api: none
   static Future<MontagePreview> loadPreview(MontagePhoto photo) async {

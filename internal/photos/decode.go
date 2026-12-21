@@ -84,6 +84,9 @@ var ErrImageTooLarge error = serverutil.NewHttpError(http.StatusRequestEntityToo
 // against [MaxJXLDecodePixels] and [MaxDecodeBytes] before decoding, and the
 // decoder applies the codestream's own orientation so the result is upright.
 //
+// A HEIC is held in memory to be parsed, up to [maxBufferedHEICBytes], and
+// comes out upright as an AVIF does ([decodeHEIC]).
+//
 // A seekable r is rewound after the header is read. A stream is replayed from
 // the bytes the header read consumed, which for JPEG, PNG, GIF, WebP and BMP
 // is the header; the TIFF decoder reads a stream whole either way.
@@ -109,6 +112,10 @@ func DecodeImage(r io.Reader) (image.Image, string, error) {
 				img, err := decodeAVIF(section)
 				return img, "avif", err
 			}
+			if isHEICAt(section) {
+				img, err := decodeHEIC(section)
+				return img, "heic", err
+			}
 			if isJXLAt(section) {
 				img, err := decodeJXL(section)
 				return img, "jxl", err
@@ -120,6 +127,9 @@ func DecodeImage(r io.Reader) (image.Image, string, error) {
 			}
 			img, err := decodeAVIF(section)
 			return img, "avif", err
+		} else if isHEICStart(rs, start) {
+			img, err := decodeHEIC(rs)
+			return img, "heic", err
 		} else if isJXLStart(rs, start) {
 			img, err := decodeJXLStream(rs)
 			return img, "jxl", err
@@ -135,6 +145,10 @@ func DecodeImage(r io.Reader) (image.Image, string, error) {
 			}
 			img, err := decodeAVIF(section)
 			return img, "avif", err
+		}
+		if isHEICHeader(peek) {
+			img, err := decodeHEIC(buffered)
+			return img, "heic", err
 		}
 		if isJXLHeader(peek) {
 			img, err := decodeJXLStream(buffered)
@@ -2204,12 +2218,9 @@ func jpegApp1(exif []byte) []byte {
 // r, read from the start of r, because the decode has already consumed it.
 //
 // It is the one place that decision is made, because whether orientation
-// *should* be applied depends on the decoder. HEIC/HEIF never gets this far:
-// the device has no decoder for it (#2382), and its thumbnail is one a client
-// rendered already upright. Its EXIF tag is informational — the libheif
-// decoder the device once had applied the container's transforms itself, and
-// applying the tag on top turned iPhone portrait photos sideways (#1798) — so
-// it is never applied. AVIF is the same container: [decodeAVIF] applies its
+// *should* be applied depends on the decoder. [decodeHEIC] applies a HEIC's
+// own transforms, and its EXIF tag is informational: applying the tag on top
+// turned iPhone portrait photos sideways (#1798). AVIF is the same container: [decodeAVIF] applies its
 // irot and imir, and its EXIF tag is never applied on top (#4201). JPEG XL is
 // the same again: [decodeJXL] applies the codestream's orientation, so its
 // EXIF tag is never applied on top (#4653). Every other decoder registered

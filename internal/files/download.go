@@ -54,7 +54,8 @@ const (
 	// exiftool ([DecodeRaw]).
 	DownloadRawJPEG DownloadKind = "raw-jpeg"
 	// DownloadJPEG decodes the source image and re-encodes it as JPEG. HEIC is
-	// never converted: the device has no decoder for it (#2382).
+	// never converted: the client asking for a JPEG copy makes it, with the
+	// photo's EXIF (#4188), and a viewer shows the preview thumbnail (#4202).
 	DownloadJPEG DownloadKind = "jpeg"
 	// DownloadContents serves the file as it is on disk.
 	DownloadContents DownloadKind = "contents"
@@ -255,8 +256,7 @@ func DecodeRaw(ctx context.Context, fsys vfs.VFS, filePath string) (image.Image,
 // photoutil.LargeImageLongSide on its long side. A source that seeks is
 // turned upright by its EXIF orientation, which the re-encoded copy would
 // otherwise lose. Importing this package registers the BMP, TIFF and WebP
-// decoders alongside the standard library's; there is no HEIC decoder
-// (#2382).
+// decoders alongside the standard library's.
 func DecodeImage(r io.Reader) (image.Image, error) {
 	img, err := photos.DecodeImageUpright(r)
 	if err != nil {
@@ -577,7 +577,7 @@ func OpenArchiveEntry(params OpenArchiveEntryParams) (OpenArchiveEntryResult, er
 
 	// A RAW's preview is found by reading the file at offsets, and an entry
 	// is only a stream, so RAW entries are served as they are (#1851).
-	// The device has no HEIC decoder, so HEIC entries are too (#2382).
+	// HEIC entries are too, as a HEIC file is.
 	if params.WantsJPEG &&
 		storageutil.DetermineFileTypeFromPath(params.EntryPath) == storageutil.FileTypeImage &&
 		!photos.IsRawFile(params.EntryPath) && !photos.IsHEICFile(params.EntryPath) {

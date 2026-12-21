@@ -736,7 +736,7 @@ func newThumbnailExtractor(warmer *photos.Warmer, idx *indexutil.FileIndex) *thu
 func (*thumbnailExtractor) Name() string { return "thumbnail-warmer" }
 
 // Matches enforces the #2378 licensing boundary via thumbnailutil.Warms,
-// skipping HEIC, video, 3D models, non-images, and trash.
+// skipping video, 3D models, non-images, and trash.
 func (*thumbnailExtractor) Matches(relPath string) bool {
 	return photos.Warms(relPath)
 }

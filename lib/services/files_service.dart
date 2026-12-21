@@ -1517,7 +1517,7 @@ class FilesService with AuthenticatedService {
 
   /// The photo at [filePath] from the Quark, exactly as [downloadFileBytes]
   /// gives it but never from or into the device's cache: for a kept album
-  /// (#4222), which files it among its own. A HEIC comes as its stored
+  /// (#4222), which files it among its own. A HEIC comes as its
   /// preview, any other photo as its original.
   ///
   /// api: GET /api/v0/files/download
@@ -1567,9 +1567,9 @@ class FilesService with AuthenticatedService {
     return response.bodyBytes;
   }
 
-  /// The stored preview of the HEIC at [filePath], since the Quark decodes
-  /// no HEIC (#2382): the screen-sized one a client rendered (#4470), which
-  /// this client renders and uploads first where it can, and otherwise its
+  /// The preview of the HEIC at [filePath]: the screen-sized one the Quark
+  /// makes (#4202). When the Quark cannot decode the file, this client renders
+  /// and uploads one where it can (#4470), and otherwise the answer is its
   /// largest thumbnail, rendered and uploaded first with none stored yet.
   ///
   /// api: GET /api/v0/thumbnails/{filePath}

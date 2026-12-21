@@ -58,10 +58,13 @@ LABEL org.opencontainers.image.title="Quark" \
 # falling back to dcraw or exiftool when needed.
 # postgresql-client-19 (PGDG), restic: pkg/backup and quark bundle invoke pg_dump, pg_restore, psql,
 # and restic; client-19 matches PostgreSQL 19 servers because pg_dump rejects newer server versions.
-# There is no ffmpeg, libheif, or libde265 (#2378).
+# libheif1, libheif-plugin-libde265: internal/photos opens libheif.so to decode HEIC (#4202). Only the
+# decoder plugin is installed, and the unversioned name otherwise ships only in libheif-dev.
+# There is no ffmpeg and no HEVC encoder (#2378).
 COPY --from=fetch /fetch/postgresql.asc /etc/apt/keyrings/postgresql.asc
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates dcraw libimage-exiftool-perl restic tzdata \
+ && apt-get install -y --no-install-recommends ca-certificates dcraw libheif-plugin-libde265 libheif1 libimage-exiftool-perl restic tzdata \
+ && ln -s libheif.so.1 "/usr/lib/$(uname -m)-linux-gnu/libheif.so" \
  && printf 'Types: deb\nURIs: https://apt.postgresql.org/pub/repos/apt\nSuites: trixie-pgdg\nComponents: main\nSigned-By: /etc/apt/keyrings/postgresql.asc\n' \
       > /etc/apt/sources.list.d/pgdg.sources \
  && apt-get update \

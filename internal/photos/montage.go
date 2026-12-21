@@ -35,8 +35,8 @@ var (
 	// speed or rectangle out of range, or a folder inside Quark's own
 	// bookkeeping.
 	ErrInvalidMontage error = serverutil.NewHttpError(http.StatusBadRequest, "invalid collage or animation")
-	// ErrUndecodable is a photo the Quark cannot decode, such as a HEIC
-	// (#2382) or a damaged file. A collage or an animation leaves such a photo
+	// ErrUndecodable is a photo the Quark cannot decode, such as a damaged
+	// or oversized one. A collage or an animation leaves such a photo
 	// out and names it; it fails with this error only when too few are left.
 	ErrUndecodable error = serverutil.NewHttpError(http.StatusUnprocessableEntity, "the Quark cannot decode this photo")
 	// ErrNoFreeMontageName is a collage or animation whose every candidate
@@ -186,9 +186,6 @@ func openMontagePhoto(ctx context.Context, registry vfs.Registry, queries db.Que
 	}
 	if _, err := fsys.Stat(ctx, src.RelPath); err != nil {
 		return montagePhoto{}, err
-	}
-	if IsHEICFile(src.RelPath) {
-		return montagePhoto{}, fmt.Errorf("%w: %s", ErrUndecodable, src.RelPath)
 	}
 	if IsRawFile(src.RelPath) {
 		res, err := DecodeRaw(DecodeRawParams{Ctx: ctx, FS: fsys, RelPath: src.RelPath})

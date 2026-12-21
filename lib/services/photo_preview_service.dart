@@ -16,7 +16,7 @@ abstract final class PhotoPreviewService {
   /// The preview of the photo at [filePath] on the device [serial].
   ///
   /// Throws [ApiException] when the Quark answers without one — a 404 for a
-  /// photo it cannot render, such as a HEIC, among them — so the caller can
+  /// photo it cannot render, such as a damaged one, among them — so the caller can
   /// fall back to the original.
   ///
   /// A preview is kept among the device's previews (#4221), never under the

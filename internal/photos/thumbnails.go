@@ -261,7 +261,7 @@ func cacheEncoding(ext string, height uint) (encodePNG bool, quality int) {
 const sizeClient Size = "client"
 
 // sizeClientPreview keys the screen-sized rendition a client uploaded for a
-// file the device cannot decode (#4470). It is served as the file's
+// file the device could not decode (#4470). It is served as the file's
 // [SizePreview] as it is, never resized.
 const sizeClientPreview Size = "client-preview"
 
@@ -278,18 +278,15 @@ const MaxClientPeaks = 1024
 // photo passed off as a thumbnail.
 const maxClientThumbnailEdge = 1024
 
-// NeedsClientRender reports whether a file is one only a client can render a
-// thumbnail for: video, whose H.264 and HEVC frames the device does not
-// decode, HEIC, a 3D model, which the device does not draw, and a PDF, whose
-// pages it does not render (#4888). The device answers a missing thumbnail
-// for these with clientRender set, so a client knows to render one and PUT
-// it.
+// NeedsClientRender reports whether a file is one a client may have to render
+// a thumbnail for: video, whose H.264 and HEVC frames the device does not
+// decode, a 3D model, which the device does not draw, a PDF, whose pages it
+// does not render (#4888), and a HEIC, which the device decodes itself
+// (#4202) unless it is damaged or too large. The device answers a missing
+// thumbnail for these with clientRender set, so a client knows to render one
+// and PUT it.
 func NeedsClientRender(name string) bool {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".heic", ".heif":
-		return true
-	}
-	return IsModel(name) || IsPDF(name) || storageutil.DetermineFileTypeFromPath(name) == storageutil.FileTypeVideo
+	return IsHEICFile(name) || IsModel(name) || IsPDF(name) || storageutil.DetermineFileTypeFromPath(name) == storageutil.FileTypeVideo
 }
 
 // IsModel reports whether a file is a 3D model a client renders a thumbnail
@@ -313,7 +310,7 @@ func TakesClientThumbnail(name string) bool {
 
 // TakesClientPreview reports whether a client may attach a screen-sized
 // rendition to a file (#4470): a HEIC or a video, whose preview the device
-// cannot make itself. A photo it can decode has its preview made from the
+// cannot always make itself. A photo it can decode has its preview made from the
 // file, and a 3D model or a PDF has no preview.
 func TakesClientPreview(name string) bool {
 	return NeedsClientRender(name) && !IsModel(name) && !IsPDF(name)
@@ -1600,13 +1597,13 @@ func NewWarmer(params WarmerParams) *Warmer {
 }
 
 // Warms reports whether a [Warmer] takes the file at name: a photo the device
-// decodes itself. HEIC, video and 3D models are a client's to render
-// ([NeedsClientRender]), and nothing in the trash or a backup run is warmed. A
-// camera RAW is, from the preview it carries.
+// decodes itself, a HEIC among them (#4202) and a camera RAW from the preview
+// it carries. Video, 3D models and PDFs are a client's to render
+// ([NeedsClientRender]), and nothing in the trash or a backup run is warmed.
 func Warms(name string) bool {
 	canonical := accessutil.Canonical(name)
 	switch {
-	case storageutil.IsTrashPath(canonical), storageutil.IsBackupPath(canonical), NeedsClientRender(canonical),
+	case storageutil.IsTrashPath(canonical), storageutil.IsBackupPath(canonical),
 		storageutil.DetermineFileTypeFromPath(canonical) != storageutil.FileTypeImage:
 		return false
 	}
@@ -1724,7 +1721,8 @@ func (w *Warmer) enqueuePath(ctx context.Context, serial, relPath string) {
 // warm generates item's grid tier the way GET /thumbnails/<path> would, under
 // the same cache key, and reports whether it rendered one. A file that is
 // gone, or whose tier is already fresh, or that has a fresh client thumbnail
-// the tier is resized from, renders nothing.
+// the tier is resized from, renders nothing. A HEIC is rendered whether or not
+// a client sent a thumbnail, which is only its fallback (#4202).
 func (w *Warmer) warm(ctx context.Context, item WarmItem) (bool, error) {
 	fsys, err := vfs.FilesFS(w.params.Registry, item.Serial)
 	if err != nil {
@@ -1739,12 +1737,14 @@ func (w *Warmer) warm(ctx context.Context, item WarmItem) (bool, error) {
 	}
 	// The handler's wildcard keeps the leading slash, and the key with it.
 	filePath := "/" + item.RelPath
-	client, err := FromClientThumbnail(FromClientThumbnailParams{
-		Queries: w.params.Queries, Serial: item.Serial, RelPath: item.RelPath,
-		FilePath: filePath, SourceModTime: info.ModTime, SourceSize: info.Size, Size: SizeLg,
-	})
-	if err == nil && client.Found {
-		return false, nil
+	if !IsHEICFile(item.RelPath) {
+		client, err := FromClientThumbnail(FromClientThumbnailParams{
+			Queries: w.params.Queries, Serial: item.Serial, RelPath: item.RelPath,
+			FilePath: filePath, SourceModTime: info.ModTime, SourceSize: info.Size, Size: SizeLg,
+		})
+		if err == nil && client.Found {
+			return false, nil
+		}
 	}
 	prepared, err := Prepare(PrepareParams{
 		Queries: w.params.Queries, Serial: item.Serial, RelPath: item.RelPath,

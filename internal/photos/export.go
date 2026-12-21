@@ -172,7 +172,7 @@ var (
 	// to.
 	ErrDestinationForbidden error = serverutil.NewHttpError(http.StatusForbidden, "you can't add files to that folder")
 	// ErrNotAnImage is a photo the Quark cannot decode: not an image, a
-	// format it has no decoder for (HEIC, RAW), or larger than
+	// format it has no decoder for (RAW), or larger than
 	// [photoutil.MaxDecodePixels].
 	ErrNotAnImage error = serverutil.NewHttpError(http.StatusUnsupportedMediaType, "the Quark cannot read this photo")
 	// ErrExportNoFreeName is a destination where every export name is taken.

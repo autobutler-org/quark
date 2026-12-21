@@ -35,8 +35,8 @@ change). Past that, the client's refresh-on-every-event turned each shared uploa
 | Filename index (`indexutil.FileIndex`) | the `file_index` table, one row per file and folder; a query of three or more characters is looked up in an FTS5 trigram index, a shorter one reads the rows in order, both a page of 500 at a time, stopping at 500 readable matches (#2956) | on disk, not in the heap; each file operation is one database transaction, and a folder delete or move is one statement |
 
 Streaming is in good shape: uploads, downloads and archive entries go through `io.Copy`/`http.ServeContent`, and
-no handler on a file path buffers a whole body (the one unbounded read was inside `gen2brain/heic`, which #2382
-removed). The events socket returns when its client goes away (`conn.CloseRead`), so a closed app does not leave
+no handler on a file path buffers a whole body (a HEIC is
+held in memory to decode, one at a time and at most 64 MiB, #4202). The events socket returns when its client goes away (`conn.CloseRead`), so a closed app does not leave
 its goroutines behind.
 
 ## Measured
@@ -215,8 +215,8 @@ other race; the existing tests rarely run these paths concurrently, which is why
 3. **Never drop events for internal subscribers** (#2753). A correctness bug at any N.
 4. **Replace whole-tree walks with an indexed, paged query, and give filename search one** (#2759; #2760 cut the
    index to ~30 B a file). These set the limit past ~1,000 accounts, by file count rather than by request rate.
-5. **Drop server-side HEIC conversion** (#2378). Done in #2382: a HEIC is served as stored, and viewers show its
-   client-rendered thumbnail. Folder zips are bounded since #2757: compressed formats are stored and at most half the cores' worth run at once.
+5. **Drop server-side HEIC conversion** (#2378). Done in #2382 and reversed in #4202: the
+   Quark decodes a HEIC for its thumbnail and preview, one at a time, and still serves the download as stored. Folder zips are bounded since #2757: compressed formats are stored and at most half the cores' worth run at once.
 6. **Stop running bcrypt per Basic-auth request** (#2765).
 7. **Measure on a board.** The last open item of #2507: run the harness against an A55 board before and after (1)
    (`go test -tags stress ./internal/server/stress/` with `QUARK_BASE_URL`, `QUARK_USER` and `QUARK_PASSWORD`

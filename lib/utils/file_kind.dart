@@ -149,8 +149,8 @@ const thumbnailImageExtensions = {
 /// sends back a JPEG of it (#1851).
 const clientDecodedImageExtensions = {'.png', '.jpg', '.jpeg', '.gif', '.webp'};
 
-/// HEIC and HEIF, which neither `Image.memory` nor the Quark decodes (#2382):
-/// a viewer shows the thumbnail a client rendered and the Quark stored.
+/// HEIC and HEIF, which `Image.memory` does not decode: a viewer shows the
+/// preview the Quark makes of it (#4202), or one a client rendered.
 const heicImageExtensions = {'.heic', '.heif'};
 
 /// Every camera RAW extension: storageutil's RAW list in Go, mirrored (#4200).

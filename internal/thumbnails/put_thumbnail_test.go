@@ -428,3 +428,32 @@ func TestPutThumbnail_PeaksNeedWriteAccess(t *testing.T) {
 		t.Errorf("read only: got %d, want 403", w.Code)
 	}
 }
+
+// TestThumbnail_HEICFromTheFile: the device makes a HEIC's thumbnail and
+// preview itself, with no client having sent any (#4202), and one a client did
+// send does not take their place.
+func TestThumbnail_HEICFromTheFile(t *testing.T) {
+	h := newThumbnailHarness(t)
+	data, err := os.ReadFile("../photos/testdata/formats/heic/irot-3-exif-6.heic")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"alone.heic", "sent.heic"} {
+		if err := os.WriteFile(filepath.Join(h.filesDir, rel), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := h.put(t, "/api/v0/thumbnails/sent.heic", map[string][]byte{
+		"thumbnail": jpegOf(t, 400, 300), "preview": jpegOf(t, 800, 600),
+	}); w.Code != http.StatusNoContent {
+		t.Fatalf("PUT = %d: %s", w.Code, w.Body.String())
+	}
+	for _, rel := range []string{"alone.heic", "sent.heic"} {
+		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel), 400, 400)
+		// Upright, and never larger than the photo.
+		expectJPEG(t, h.do("/api/v0/thumbnails/"+rel+"?size=preview"), 320, 212)
+	}
+	if alone, sent := h.do("/api/v0/thumbnails/alone.heic?size=sm"), h.do("/api/v0/thumbnails/sent.heic?size=sm"); !bytes.Equal(alone.Body.Bytes(), sent.Body.Bytes()) {
+		t.Error("the thumbnail a client sent was served, want the one made from the file")
+	}
+}

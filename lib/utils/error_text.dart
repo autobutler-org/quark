@@ -772,11 +772,10 @@ abstract final class Errors {
       'this phone to use it.';
 
   /// A collage or animated GIF the Quark could not make because it could not
-  /// open enough of the photos (#4190): today that is HEIC photos, which it
-  /// has no decoder for, or a damaged file.
+  /// open enough of the photos (#4190): a damaged file, or one it
+  /// has no decoder for.
   static const String montageNothingToOpen =
-      "The Quark couldn't open enough of these photos to make this. HEIC "
-      "photos can't be used yet.";
+      "The Quark couldn't open enough of these photos to make this.";
 
   /// What a saved collage or animated GIF left out: the photos the Quark could
   /// not open, by [names] (#4190).
@@ -1087,8 +1086,8 @@ abstract final class Errors {
   /// The Quark has no decoder for the photo, or it is over the size a
   /// decode admits (#4209).
   static const String cantReadPhotoToExport =
-      "The Quark can't read this photo to export it. HEIC, RAW and very "
-      "large photos can't be exported yet.";
+      "The Quark can't read this photo to export it. RAW and very large "
+      "photos can't be exported yet.";
 
   /// A conversion that could not be started. A 422 names its cause, or gets
   /// [unreadableVideo] when it names none; a 403 gets [cantSaveInFolder] and

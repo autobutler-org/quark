@@ -66,28 +66,32 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 // used to exist only once a client asked for it (#4219). A queued photo now
 // has its lg tier cached where the GET handler looks, before any request.
 func TestWarmerGeneratesTheGridTierOfAQueuedPhoto(t *testing.T) {
-	registry, fsys, queries := warmLibrary(t, map[string][]byte{"Photos/a.jpg": sourceJPEG(t)})
+	registry, fsys, queries := warmLibrary(t, map[string][]byte{
+		"Photos/a.jpg": sourceJPEG(t), "Photos/b.heic": readCorpus(t, heicCorpus),
+	})
 	w := NewWarmer(WarmerParams{Queries: queries, Registry: registry})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go w.Run(ctx)
 
-	if !w.Enqueue(ctx, WarmItem{RelPath: "/Photos/a.jpg"}) {
-		t.Fatal("Enqueue refused a JPEG")
+	for _, name := range []string{"Photos/a.jpg", "Photos/b.heic"} {
+		if !w.Enqueue(ctx, WarmItem{RelPath: "/" + name}) {
+			t.Fatalf("Enqueue refused %s", name)
+		}
+		waitUntil(t, "the lg tier of "+name, func() bool { return gridTierFresh(t, fsys, queries, name) })
 	}
-	waitUntil(t, "the lg tier", func() bool { return gridTierFresh(t, fsys, queries, "Photos/a.jpg") })
 }
 
-// TestWarmsSkipsWhatTheDeviceDoesNotRender: HEIC, video and 3D models are
+// TestWarmsSkipsWhatTheDeviceDoesNotRender: video and 3D models are
 // rendered by a client, so the device never queues them; nor anything that
-// is not a photo, nor the trash.
+// is not a photo, nor the trash. A HEIC is the device's own to render (#4202).
 func TestWarmsSkipsWhatTheDeviceDoesNotRender(t *testing.T) {
 	for name, want := range map[string]bool{
 		"a.jpg":                          true,
 		"Photos/B.PNG":                   true,
 		"a.webp":                         true,
-		"a.heic":                         false,
-		"a.heif":                         false,
+		"a.heic":                         true,
+		"a.heif":                         true,
 		"clip.mp4":                       false,
 		"clip.webm":                      false,
 		"model.stl":                      false,

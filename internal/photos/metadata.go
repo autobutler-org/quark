@@ -2503,12 +2503,22 @@ func xmpVideos(xmp []byte, size int64) []MotionVideo {
 // heicMotionBox finds the top-level box an Android camera appends to a HEIC
 // to hold its video.
 func heicMotionBox(r io.ReaderAt, size int64) (MotionVideo, bool, error) {
-	offset := int64(0)
+	offset, length, ok, err := topLevelBox(r, size, "mpvd")
+	if err != nil || !ok {
+		return MotionVideo{}, false, err
+	}
+	return mp4At(r, offset, length, size)
+}
+
+// topLevelBox is where the contents of the first top-level box of type kind
+// sit in the ISO media file r holds, and whether there is one among the first
+// [maxMotionSegments].
+func topLevelBox(r io.ReaderAt, size int64, kind string) (offset, length int64, found bool, err error) {
 	header := make([]byte, 16)
 	for range maxMotionSegments {
 		ok, err := readFullAt(r, header[:8], offset, size)
 		if err != nil || !ok {
-			return MotionVideo{}, false, err
+			return 0, 0, false, err
 		}
 		boxSize := int64(binary.BigEndian.Uint32(header[:4]))
 		headerSize := int64(8)
@@ -2519,20 +2529,20 @@ func heicMotionBox(r io.ReaderAt, size int64) (MotionVideo, bool, error) {
 		case 1:
 			ok, err := readFullAt(r, header[8:], offset+8, size)
 			if err != nil || !ok {
-				return MotionVideo{}, false, err
+				return 0, 0, false, err
 			}
 			boxSize = int64(binary.BigEndian.Uint64(header[8:]))
 			headerSize = 16
 		}
-		if boxSize < headerSize || offset+boxSize > size {
-			return MotionVideo{}, false, nil
+		if boxSize < headerSize || boxSize > size-offset {
+			return 0, 0, false, nil
 		}
-		if string(header[4:8]) == "mpvd" {
-			return mp4At(r, offset+headerSize, boxSize-headerSize, size)
+		if string(header[4:8]) == kind {
+			return offset + headerSize, boxSize - headerSize, true, nil
 		}
 		offset += boxSize
 	}
-	return MotionVideo{}, false, nil
+	return 0, 0, false, nil
 }
 
 // sefMotionVideo finds the video in the trailer a Samsung camera appends to

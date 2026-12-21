@@ -103,8 +103,7 @@ let
     assert
       boardCfg.system.forbiddenDependenciesRegexes == [
         "ffmpeg"
-        "libheif"
-        "libde265"
+        "x265"
       ];
     "${board}: ${builtins.unsafeDiscardStringContext boardCfg.system.build.sdImage.drvPath}"
   ) boards;
@@ -144,12 +143,12 @@ assert cfg.services.quark-appliance.enforcePatentFreeClosure;
 assert
   cfg.system.forbiddenDependenciesRegexes == [
     "ffmpeg"
-    "libheif"
-    "libde265"
+    "x265"
   ];
 assert
   cfg.systemd.services.quark.environment.QUARK_DATABASE_URL
   == "postgres:///quark?host=/run/postgresql";
+assert nixpkgs.lib.hasInfix "libheif" cfg.systemd.services.quark.environment.LD_LIBRARY_PATH;
 assert cfg.systemd.services.quark.serviceConfig.AmbientCapabilities == [ "CAP_NET_BIND_SERVICE" ];
 assert cfg.systemd.services.quark.serviceConfig.User == "quark";
 assert n2Cfg.hardware.deviceTree.name == "amlogic/meson-g12b-odroid-n2-plus.dtb";
@@ -183,8 +182,7 @@ assert otaCfg.services.quark-appliance.enforcePatentFreeClosure;
 assert
   otaCfg.system.forbiddenDependenciesRegexes == [
     "ffmpeg"
-    "libheif"
-    "libde265"
+    "x265"
   ];
 pkgs.writeText "quark-appliance-eval-check" (
   builtins.concatStringsSep "\n" (
