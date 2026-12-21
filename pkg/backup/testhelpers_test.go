@@ -46,6 +46,17 @@ type serialUsb struct {
 
 func (u serialUsb) GetSerial() string { return u.serial }
 
+// holdDrive takes a drive's lock, as anything using its repository does, and
+// returns its release.
+func holdDrive(t *testing.T, serial string) func() {
+	t.Helper()
+	unlock, ok := tryLockDrive(serial)
+	if !ok {
+		t.Fatalf("drive %s is already locked", serial)
+	}
+	return unlock
+}
+
 func localFS(t *testing.T, dir string) vfs.VFS {
 	t.Helper()
 	fsys, err := vfstest.NewLocalVFS(dir, vfs.FilesNamespace(""))

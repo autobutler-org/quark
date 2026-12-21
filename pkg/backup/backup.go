@@ -18,9 +18,12 @@ import (
 type BackupJobStatus string
 
 const (
-	BackupStatusPending   BackupJobStatus = "PENDING"
-	BackupStatusScanning  BackupJobStatus = "SCANNING"
-	BackupStatusCopying   BackupJobStatus = "COPYING"
+	BackupStatusPending  BackupJobStatus = "PENDING"
+	BackupStatusScanning BackupJobStatus = "SCANNING"
+	BackupStatusCopying  BackupJobStatus = "COPYING"
+	// BackupStatusPruning is a backup whose snapshot is written, removing the
+	// runs the retention policy no longer keeps.
+	BackupStatusPruning   BackupJobStatus = "PRUNING"
 	BackupStatusCompleted BackupJobStatus = "COMPLETED"
 	BackupStatusFailed    BackupJobStatus = "FAILED"
 )
@@ -97,6 +100,10 @@ type Run struct {
 	Drives []ManifestDrive `json:"drives"`
 	// SizeBytes is the total logical size of files captured in the run.
 	SizeBytes int64 `json:"sizeBytes"`
+	// FutureDated is set by [ListDriveRuns] on a run stamped after now: the
+	// clock was ahead when it was taken, or is behind now. While one is on the
+	// drive, no backup removes old runs from it.
+	FutureDated bool `json:"futureDated,omitempty"`
 	// SnapshotID is the underlying restic snapshot ID, not part of the wire API.
 	SnapshotID string `json:"-"`
 	// DBFile is the canonical database dump filename stored in the snapshot.

@@ -7,6 +7,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The backups on a backup drive's card (#4044): "3 backups · newest Nov 2",
 /// opening to one row per run with a delete action.
 ///
+/// When a run is dated in the future, a line under the list says old backups
+/// are being kept and what to do about it (#5183), keyed
+/// `backup_runs_kept_<id>`.
+///
 /// The wording is built here from [runs]; expansion stays here too, closed
 /// at first.
 class BackupDriveRunsSection extends StatefulWidget {
@@ -51,7 +55,8 @@ class _BackupDriveRunsSectionState extends State<BackupDriveRunsSection> {
             context,
           ).formatShortMonthDay(newestAt.toLocal());
     final count = runs.length == 1 ? '1 backup' : '${runs.length} backups';
-    return BackupRunsList(
+    final futureDated = runs.where((run) => run.futureDated).firstOrNull;
+    final list = BackupRunsList(
       id: widget.id,
       summary: switch ((newest, newestDay)) {
         (null, _) => 'No backups yet',
@@ -64,6 +69,21 @@ class _BackupDriveRunsSectionState extends State<BackupDriveRunsSection> {
       onDelete: widget.onDelete,
       isLoading: widget.runs == null && error == null,
       error: error == null ? null : Errors.message(error, 'list the backups'),
+    );
+    if (futureDated == null) return list;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        list,
+        Text(
+          key: ValueKey('backup_runs_kept_${widget.id}'),
+          'Old backups are not being removed, because the backup of '
+          '${backupRunLabel(futureDated.folder)} is dated in the future. '
+          "Check the Quark's date and time. If they are right, delete that "
+          'backup.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
     );
   }
 }

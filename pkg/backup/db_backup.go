@@ -288,12 +288,11 @@ func extractBoundDBFromDrive(params RestoreVaultParams, errRole error) (Run, str
 	}
 	cleanup := func() { _ = os.RemoveAll(tmpDir) }
 
-	// Under the drive's lock, as a backup and its prune are, so the two never
-	// meet in the repository.
+	// Under the drive's lock, as everything that locks the repository is.
 	unlock, ok := tryLockDrive(params.DeviceSerial)
 	if !ok {
 		cleanup()
-		return Run{}, "", nil, fmt.Errorf("%w: a backup or check is using it", ErrDriveBusy)
+		return Run{}, "", nil, fmt.Errorf("%w: a backup, check, delete or restore is using it", ErrDriveBusy)
 	}
 	dbFile, err := currentResticRunner().RestoreDB(params.Ctx, drive, run, tmpDir)
 	unlock()

@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"path"
 	"reflect"
@@ -177,5 +178,125 @@ func TestDeleteRun_RefusedWhileTheDriveIsBusy(t *testing.T) {
 	}
 	if runs, err := ListRuns(t.Context(), f.drive); err != nil || len(runs) != 1 || runs[0].Folder != "2026-11-01 09.00" {
 		t.Errorf("a refused delete removed the run: %+v (%v)", runs, err)
+	}
+}
+
+// A verify and a delete are refused while anything holds the drive's lock,
+// and work once it is free (#5183).
+func TestVerifyAndDelete_RefusedWhileTheDriveIsLocked(t *testing.T) {
+	f := newRunsFixture(t)
+	verify := func() error {
+		_, err := VerifyBackup(VerifyBackupParams{Ctx: t.Context(), Registry: f.reg, DeviceSerial: "BK"})
+		return err
+	}
+	remove := func() error { _, err := deleteRun(t, f, nil, "2026-11-01 09.00"); return err }
+	unlock := holdDrive(t, "BK")
+	for name, call := range map[string]func() error{"verify": verify, "delete": remove} {
+		if err := call(); !errors.Is(err, ErrDriveBusy) {
+			t.Errorf("%s while the drive is locked = %v, want ErrDriveBusy", name, err)
+		}
+	}
+	unlock()
+	if err := verify(); err != nil {
+		t.Errorf("verify once the drive is free: %v", err)
+	}
+	if err := remove(); err != nil {
+		t.Errorf("delete once the drive is free: %v", err)
+	}
+}
+
+// lockProbe is a runner that records whether the drive's lock was held while
+// each command that takes a restic lock ran.
+type lockProbe struct {
+	ResticRunner
+	held map[string]bool
+}
+
+func (p *lockProbe) record(name string) {
+	unlock, free := tryLockDrive("BK")
+	if free {
+		unlock()
+	}
+	p.held[name] = !free
+}
+
+func (p *lockProbe) Check(ctx context.Context, target vfs.VFS, req ResticCheckRequest) (*VerifyResult, error) {
+	p.record("check")
+	return p.ResticRunner.Check(ctx, target, req)
+}
+
+func (p *lockProbe) Forget(ctx context.Context, target vfs.VFS, id string, prune bool) error {
+	p.record("forget")
+	return p.ResticRunner.Forget(ctx, target, id, prune)
+}
+
+func (p *lockProbe) RestoreFiles(ctx context.Context, target vfs.VFS, req ResticRestoreFilesRequest) (RestoreFilesResult, error) {
+	p.record("restore")
+	return p.ResticRunner.RestoreFiles(ctx, target, req)
+}
+
+// Verify, delete and a file restore hold the drive's lock while restic runs,
+// so a backup that starts meanwhile waits rather than clearing their restic
+// lock (#5183).
+func TestDriveLockIsHeldWhileResticRuns(t *testing.T) {
+	f := newRunsFixture(t)
+	probe := &lockProbe{ResticRunner: testFakeRestic, held: map[string]bool{}}
+	defer SetResticRunner(probe)()
+	if _, err := VerifyBackup(VerifyBackupParams{Ctx: t.Context(), Registry: f.reg, DeviceSerial: "BK"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreFiles(RestoreFilesParams{Ctx: t.Context(), Registry: f.reg, BackupSerial: "BK"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deleteRun(t, f, nil, "2026-11-01 09.00"); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]bool{"check": true, "forget": true, "restore": true}; !reflect.DeepEqual(probe.held, want) {
+		t.Errorf("lock held = %v, want %v", probe.held, want)
+	}
+}
+
+// A file restore waits for the drive's lock, and stops waiting when its job
+// is canceled.
+func TestRestoreFiles_WaitsForTheDriveAndCancels(t *testing.T) {
+	f := newRunsFixture(t)
+	unlock := holdDrive(t, "BK")
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	restore := func(ctx context.Context) {
+		_, err := RestoreFiles(RestoreFilesParams{Ctx: ctx, Registry: f.reg, BackupSerial: "BK"})
+		done <- err
+	}
+	go restore(ctx)
+	select {
+	case err := <-done:
+		t.Fatalf("restore returned %v while the drive was locked", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("canceled restore = %v, want context.Canceled", err)
+	}
+	go restore(t.Context())
+	unlock()
+	if err := <-done; err != nil {
+		t.Errorf("restore once the drive is free: %v", err)
+	}
+}
+
+// A run stamped after now stops old backups being removed, so the listing
+// says which one it is (#5183).
+func TestListDriveRuns_MarksAFutureDatedRun(t *testing.T) {
+	f := newRunsFixture(t)
+	putRun(t, f.drive, "future", time.Now().Add(24*time.Hour), nil, map[string]string{"x": "x"})
+	putRun(t, f.drive, "just now", time.Now().Add(clockTolerance/2), nil, map[string]string{"x": "x"})
+	result, err := ListDriveRuns(ListDriveRunsParams{Ctx: t.Context(), Queries: f.queries, Registry: f.reg, DeviceSerial: "BK"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, run := range result.Runs {
+		if run.FutureDated != (run.Folder == "future") {
+			t.Errorf("run %q futureDated = %v", run.Folder, run.FutureDated)
+		}
 	}
 }

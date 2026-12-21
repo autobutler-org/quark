@@ -225,6 +225,7 @@ type snapshotFixture struct {
 	restic  *scriptedRestic
 	bus     *eventbus.Bus
 	job     *BackupJob
+	saved   []BackupJobStatus
 	src     SourceDevice
 	target  localTarget
 }
@@ -249,6 +250,7 @@ func newSnapshotFixture(t *testing.T) *snapshotFixture {
 func (f *snapshotFixture) backup(t *testing.T) error {
 	t.Helper()
 	return SnapshotBackup(t.Context(), SnapshotBackupParams{
+		Save:               func(job *BackupJob) { f.saved = append(f.saved, job.Status) },
 		TargetDeviceSerial: "BK",
 		Job:                f.job,
 		EventBus:           f.bus,
@@ -290,8 +292,9 @@ func TestSnapshotBackup_ExpiresOldRunsAfterSuccess(t *testing.T) {
 	if got := deletedRuns(events); !slices.Equal(got, []string{"BK/old"}) {
 		t.Errorf("backup_deleted for %v, want [BK/old]", got)
 	}
-	if f.job.Status != BackupStatusCompleted {
-		t.Errorf("job status = %s, want completed", f.job.Status)
+	want := []BackupJobStatus{BackupStatusScanning, BackupStatusCopying, BackupStatusPruning, BackupStatusCompleted}
+	if got := slices.Compact(f.saved); !slices.Equal(got, want) {
+		t.Errorf("job statuses = %v, want %v", got, want)
 	}
 }
 
@@ -577,7 +580,7 @@ func TestRestoreFromDrive_BusyWhileDriveLocked(t *testing.T) {
 	reg := memNamespaces(t, map[string]vfs.VFS{"": vfstest.NewMemVFS(vfs.FilesNamespace("")), "BK": drive})
 	params := RestoreVaultParams{Ctx: ctx, LiveDB: src.Db, Queries: src.Queries, Registry: reg, DeviceSerial: "BK"}
 
-	unlock := lockDrive("BK")
+	unlock := holdDrive(t, "BK")
 	restores := map[string]func() error{
 		"vault":   func() error { _, err := RestoreVault(params); return err },
 		"chat":    func() error { _, err := RestoreChat(params); return err },

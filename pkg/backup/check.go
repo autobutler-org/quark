@@ -174,7 +174,7 @@ func checkIfDue(params CheckDueBackupsParams, serial string, now time.Time) (boo
 		return false, nil
 	}
 	defer unlock()
-	verified, err := VerifyBackup(VerifyBackupParams{Ctx: ctx, Registry: params.Registry, DeviceSerial: serial})
+	verified, err := verifyBackup(VerifyBackupParams{Ctx: ctx, Registry: params.Registry, DeviceSerial: serial})
 	if err != nil {
 		return false, err
 	}
@@ -201,34 +201,44 @@ func checkIfDue(params CheckDueBackupsParams, serial string, now time.Time) (boo
 
 var (
 	driveLocksMu sync.Mutex
-	driveLocks   = map[string]*sync.Mutex{}
+	driveLocks   = map[string]chan struct{}{}
 )
 
-// driveLock is the in-process lock a backup and a check of the same backup
-// drive share, so the two never run restic on one repository at once.
-func driveLock(serial string) *sync.Mutex {
+// driveLock is the in-process lock of one backup drive, held while its channel
+// is full. Everything that runs a restic command taking a lock of its own on
+// the drive's repository holds it: a backup with its prune, a check, a verify,
+// a delete, and every restore. So a restic lock found when a backup starts was
+// left by a dead process (#5183). Listing the runs takes neither lock.
+func driveLock(serial string) chan struct{} {
 	driveLocksMu.Lock()
 	defer driveLocksMu.Unlock()
 	lock, ok := driveLocks[serial]
 	if !ok {
-		lock = &sync.Mutex{}
+		lock = make(chan struct{}, 1)
 		driveLocks[serial] = lock
 	}
 	return lock
 }
 
-// lockDrive waits for the drive's lock and returns its release.
-func lockDrive(serial string) func() {
+// lockDrive waits for the drive's lock and returns its release, or ctx's error
+// when ctx ends first: a job waiting behind a long backup can be canceled.
+func lockDrive(ctx context.Context, serial string) (func(), error) {
 	lock := driveLock(serial)
-	lock.Lock()
-	return lock.Unlock
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // tryLockDrive takes the drive's lock when it is free.
 func tryLockDrive(serial string) (func(), bool) {
 	lock := driveLock(serial)
-	if !lock.TryLock() {
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, true
+	default:
 		return nil, false
 	}
-	return lock.Unlock, true
 }

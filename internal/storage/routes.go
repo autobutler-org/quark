@@ -119,7 +119,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"DELETE /storage/devices/snapshot-backup/runs": {
 		Summary:         "Delete a backup from a backup drive",
-		Description:     "Permanently removes one snapshot run from the drive's restic repository with restic forget --prune, as GET /storage/devices/snapshot-backup/runs names it. Only a listed run is deleted: any other name is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive's protection status reads without the run afterwards, and backup_deleted is published with the drive's serial and the run.",
+		Description:     "Permanently removes one snapshot run from the drive's restic repository with restic forget --prune, as GET /storage/devices/snapshot-backup/runs names it. Only a listed run is deleted: any other name is 404. While a backup onto the drive is pending or running, a restore is waiting to read the run, or a check, verify, delete or restore is using the drive, it is 409. The drive's protection status reads without the run afterwards, and backup_deleted is published with the drive's serial and the run.",
 		Tags:            []string{"storage"},
 		Request:         deleteBackupRunBody{},
 		RequestRequired: true,
@@ -129,7 +129,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /storage/devices/snapshot-backup/runs": {
 		Summary:     "List the backups on a backup drive",
-		Description: "Lists the completed restic snapshot runs on a drive with the snapshot-backup role, newest first: each run's label, completion time, logical size, and captured drives. A drive with no backups lists none.",
+		Description: "Lists the completed restic snapshot runs on a drive with the snapshot-backup role, newest first: each run's label, completion time, logical size, and captured drives. futureDated is true on a run stamped more than 5 minutes after the Quark's clock: while the drive holds one, a finished backup removes no old backups from it. A drive with no backups lists none.",
 		Tags:        []string{"storage"},
 		Params: []serverutil.ParamSpec{
 			{Name: "deviceSerial", In: "query", Description: "The backup drive's serial; empty or absent is built-in storage"},
@@ -169,13 +169,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /storage/devices/snapshot-backup/verify": {
 		Summary:         "Verify integrity of a snapshot backup",
-		Description:     "Runs restic check on the backup drive's repository (with --read-data when full is true) for one run; empty is the newest complete run. The answer names the run it checked.",
+		Description:     "Runs restic check on the backup drive's repository (with --read-data when full is true) for one run; empty is the newest complete run. The answer names the run it checked. It is 409 while a backup, check, delete or restore is using the drive.",
 		Tags:            []string{"storage"},
 		Request:         verifySnapshotBackupBody{},
 		RequestRequired: true,
 		RequestDesc:     "The backup drive, the run, and whether to hash every file",
 		Response:        backup.VerifyResult{},
-		Errors:          []int{400, 404, 500},
+		Errors:          []int{400, 404, 409, 500},
 	},
 	"GET /storage/devices/status": {
 		Summary:     "List storage device statuses",

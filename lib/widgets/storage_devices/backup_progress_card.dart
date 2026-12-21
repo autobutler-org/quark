@@ -8,7 +8,8 @@ import 'package:quark_icons/quark_icons.dart';
 /// The source is [BackupJobStatus.currentSource], or every source when the
 /// Quark has not started one yet. The target is [BackupJobStatus.targetName],
 /// or [targetName] when the Quark did not send one. The page drops the
-/// status once the backup finishes, so only a running backup is drawn.
+/// status once the backup finishes, so only a running backup is drawn. Once
+/// the copy is done it reads "Removing old backups from Backup A".
 class BackupProgressCard extends StatelessWidget {
   /// Creates the progress for [status] onto the drive named [targetName].
   const BackupProgressCard({
@@ -34,6 +35,7 @@ class BackupProgressCard extends StatelessWidget {
     final statusText = switch (status.status) {
       'PENDING' => 'Preparing to back up onto $target',
       'SCANNING' => 'Scanning$what',
+      'PRUNING' => 'Removing old backups from $target',
       _ => 'Copying$what onto $target · $pct%',
     };
 

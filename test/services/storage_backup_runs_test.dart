@@ -35,6 +35,7 @@ void main() {
           'folder': '2026-11-02 09.00',
           'completedAt': '2026-11-02T09:12:00Z',
           'sizeBytes': 1288490188,
+          'futureDated': true,
           'drives': [
             {'folder': 'Built-in storage', 'serial': '', 'name': ''},
             {
@@ -64,6 +65,8 @@ void main() {
       serial: '90C82C65AB',
       name: 'Photos',
     ));
+    expect(runs.first.futureDated, isTrue);
+    expect(runs.last.futureDated, isFalse);
     expect(runs.last.completedAt, isNull);
     expect(runs.last.drives, isEmpty);
   });

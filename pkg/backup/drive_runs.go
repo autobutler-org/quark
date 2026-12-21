@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/files"
@@ -22,10 +23,10 @@ var (
 	// ErrBackupRoleRequired reports a drive without the snapshot-backup
 	// role: only the drives snapshots are written to hold runs.
 	ErrBackupRoleRequired error = serverutil.NewHttpError(http.StatusBadRequest, "backups are kept only on a drive with the snapshot-backup role")
-	// ErrDriveBusy reports a backup drive that cannot be used yet: a run
-	// cannot be deleted while a backup onto its drive is running or a restore
-	// is reading it, and a restore cannot read the drive while a backup or
-	// check holds it.
+	// ErrDriveBusy reports a backup drive that cannot be used yet: a delete,
+	// a verify, and a vault, chat or library restore are refused while
+	// anything else holds the drive's lock, and a delete also while a backup
+	// onto the drive is pending or a restore is waiting to read the run.
 	ErrDriveBusy error = serverutil.NewHttpError(http.StatusConflict, "the drive is busy; try again once the backup or restore finishes")
 )
 
@@ -56,6 +57,10 @@ func ListDriveRuns(params ListDriveRunsParams) (ListDriveRunsResult, error) {
 	if err != nil {
 		return ListDriveRunsResult{}, err
 	}
+	now := time.Now()
+	for i := range runs {
+		runs[i].FutureDated = stampedAhead(runs[i], now)
+	}
 	return ListDriveRunsResult{Runs: runs}, nil
 }
 
@@ -81,13 +86,22 @@ type DeleteRunResult struct {
 }
 
 // DeleteRun permanently removes one snapshot via restic forget --prune,
-// refreshes the drive's run cache, and publishes backup_deleted.
+// refreshes the drive's run cache, and publishes backup_deleted. It holds the
+// drive's lock throughout, so a backup started meanwhile waits for the prune.
 func DeleteRun(params DeleteRunParams) (DeleteRunResult, error) {
 	ctx := params.Ctx
 	fsys, err := backupDrive(ctx, params.Queries, params.Registry, params.DeviceSerial)
 	if err != nil {
 		return DeleteRunResult{}, err
 	}
+	if active := activeBackup(ctx, params.Queries, params.DeviceSerial); active != nil {
+		return DeleteRunResult{}, fmt.Errorf("%w: backup job %s is writing to it", ErrDriveBusy, active.JobID)
+	}
+	unlock, ok := tryLockDrive(params.DeviceSerial)
+	if !ok {
+		return DeleteRunResult{}, ErrDriveBusy
+	}
+	defer unlock()
 	runs, err := ListRuns(ctx, fsys)
 	if err != nil {
 		return DeleteRunResult{}, err
@@ -95,9 +109,6 @@ func DeleteRun(params DeleteRunParams) (DeleteRunResult, error) {
 	i := slices.IndexFunc(runs, func(r Run) bool { return r.Folder == params.Run })
 	if params.Run == "" || i < 0 {
 		return DeleteRunResult{}, ErrRunNotFound
-	}
-	if active := activeBackup(ctx, params.Queries, params.DeviceSerial); active != nil {
-		return DeleteRunResult{}, fmt.Errorf("%w: backup job %s is writing to it", ErrDriveBusy, active.JobID)
 	}
 	if run, jobID := restoringRun(ctx, params.Queries, params.DeviceSerial); run == params.Run {
 		return DeleteRunResult{}, fmt.Errorf("%w: restore job %d is reading this backup", ErrDriveBusy, jobID)

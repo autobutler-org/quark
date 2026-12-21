@@ -18083,7 +18083,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'List the backups on a backup drive',
-    description: 'Lists the completed restic snapshot runs on a drive with the snapshot-backup role, newest first: each run\'s label, completion time, logical size, and captured drives. A drive with no backups lists none.',
+    description: 'Lists the completed restic snapshot runs on a drive with the snapshot-backup role, newest first: each run\'s label, completion time, logical size, and captured drives. futureDated is true on a run stamped more than 5 minutes after the Quark\'s clock: while the drive holds one, a finished backup removes no old backups from it. A drive with no backups lists none.',
     parameters: [
       ApiParameter(
         name: 'deviceSerial',
@@ -18096,7 +18096,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_ListDriveRunsResult.json"],"format":"uri","readOnly":true,"type":"string"},"runs":{"items":{"additionalProperties":false,"properties":{"completedAt":{"format":"date-time","type":"string"},"drives":{"items":{"additionalProperties":false,"properties":{"folder":{"type":"string"},"name":{"type":"string"},"serial":{"type":"string"}},"required":["folder","serial","name"],"type":"object"},"type":["array","null"]},"folder":{"type":"string"},"sizeBytes":{"format":"int64","type":"integer"}},"required":["folder","completedAt","drives","sizeBytes"],"type":"object"},"type":["array","null"]}},"required":["runs"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_ListDriveRunsResult.json"],"format":"uri","readOnly":true,"type":"string"},"runs":{"items":{"additionalProperties":false,"properties":{"completedAt":{"format":"date-time","type":"string"},"drives":{"items":{"additionalProperties":false,"properties":{"folder":{"type":"string"},"name":{"type":"string"},"serial":{"type":"string"}},"required":["folder","serial","name"],"type":"object"},"type":["array","null"]},"folder":{"type":"string"},"futureDated":{"type":"boolean"},"sizeBytes":{"format":"int64","type":"integer"}},"required":["folder","completedAt","drives","sizeBytes"],"type":"object"},"type":["array","null"]}},"required":["runs"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -18127,7 +18127,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Delete a backup from a backup drive',
-    description: 'Permanently removes one snapshot run from the drive\'s restic repository with restic forget --prune, as GET /storage/devices/snapshot-backup/runs names it. Only a listed run is deleted: any other name is 404. While a backup onto the drive is pending or running, or a restore reads the run, it is 409. The drive\'s protection status reads without the run afterwards, and backup_deleted is published with the drive\'s serial and the run.',
+    description: 'Permanently removes one snapshot run from the drive\'s restic repository with restic forget --prune, as GET /storage/devices/snapshot-backup/runs names it. Only a listed run is deleted: any other name is 404. While a backup onto the drive is pending or running, a restore is waiting to read the run, or a check, verify, delete or restore is using the drive, it is 409. The drive\'s protection status reads without the run afterwards, and backup_deleted is published with the drive\'s serial and the run.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -18142,7 +18142,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_DeleteRunResult.json"],"format":"uri","readOnly":true,"type":"string"},"run":{"additionalProperties":false,"properties":{"completedAt":{"format":"date-time","type":"string"},"drives":{"items":{"additionalProperties":false,"properties":{"folder":{"type":"string"},"name":{"type":"string"},"serial":{"type":"string"}},"required":["folder","serial","name"],"type":"object"},"type":["array","null"]},"folder":{"type":"string"},"sizeBytes":{"format":"int64","type":"integer"}},"required":["folder","completedAt","drives","sizeBytes"],"type":"object"}},"required":["run"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_DeleteRunResult.json"],"format":"uri","readOnly":true,"type":"string"},"run":{"additionalProperties":false,"properties":{"completedAt":{"format":"date-time","type":"string"},"drives":{"items":{"additionalProperties":false,"properties":{"folder":{"type":"string"},"name":{"type":"string"},"serial":{"type":"string"}},"required":["folder","serial","name"],"type":"object"},"type":["array","null"]},"folder":{"type":"string"},"futureDated":{"type":"boolean"},"sizeBytes":{"format":"int64","type":"integer"}},"required":["folder","completedAt","drives","sizeBytes"],"type":"object"}},"required":["run"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -18288,7 +18288,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Verify integrity of a snapshot backup',
-    description: 'Runs restic check on the backup drive\'s repository (with --read-data when full is true) for one run; empty is the newest complete run. The answer names the run it checked.',
+    description: 'Runs restic check on the backup drive\'s repository (with --read-data when full is true) for one run; empty is the newest complete run. The answer names the run it checked. It is 409 while a backup, check, delete or restore is using the drive.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -18313,6 +18313,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '404',
         description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(

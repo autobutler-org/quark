@@ -704,6 +704,7 @@ class BackupRun {
     this.completedAt,
     this.sizeBytes = 0,
     this.drives = const [],
+    this.futureDated = false,
   });
 
   /// Parses one entry of `runs`. A missing list is empty, a missing size 0.
@@ -722,6 +723,7 @@ class BackupRun {
               name: d['name'] as String? ?? '',
             ),
       ],
+      futureDated: json['futureDated'] == true,
     );
   }
 
@@ -738,6 +740,10 @@ class BackupRun {
 
   /// Each data drive the run holds: its folder in the run, serial, and name.
   final List<({String folder, String serial, String name})> drives;
+
+  /// Whether the run is stamped later than the Quark's clock. While a drive
+  /// holds one, its old backups are not removed (#5183).
+  final bool futureDated;
 }
 
 /// How often a backup drive backs up on its own (#3984). Each name is the
@@ -848,7 +854,10 @@ class BackupJobStatus {
   }
 
   bool get isRunning =>
-      status == 'PENDING' || status == 'SCANNING' || status == 'COPYING';
+      status == 'PENDING' ||
+      status == 'SCANNING' ||
+      status == 'COPYING' ||
+      status == 'PRUNING';
   bool get isComplete => status == 'COMPLETED';
   bool get isFailed => status == 'FAILED';
 }
