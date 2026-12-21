@@ -4,7 +4,7 @@
 -- dir is path or starts with path/, which the queries take as dir = path or
 -- dir in [dir_from, dir_to), with dir_from = path + '/' and dir_to = path + '0'
 -- ('0' is the byte after '/'), so the (serial, dir, name) index serves it as a
--- range on both engines.
+-- range.
 
 -- name: UpsertIndexedEntry :exec
 INSERT INTO file_index (serial, dir, name, search_name, is_dir, size, mod_time, indexed_at)
@@ -35,8 +35,7 @@ WHERE serial = sqlc.arg(serial)
   AND (dir = sqlc.arg(path) OR (dir >= sqlc.arg(dir_from) AND dir < sqlc.arg(dir_to)));
 
 -- MoveIndexedDescendants rewrites the dir of everything under the folder at
--- path to sit under new_path instead. LENGTH and SUBSTR count characters on
--- both engines.
+-- path to sit under new_path instead. LENGTH and SUBSTR count characters.
 -- name: MoveIndexedDescendants :execrows
 UPDATE file_index
 SET dir = sqlc.arg(new_path) || SUBSTR(dir, LENGTH(CAST(sqlc.arg(path) AS TEXT)) + 1)
@@ -85,15 +84,29 @@ WHERE serial = sqlc.arg(serial)
 -- search_name holds query, in (dir, name) order after (after_dir,
 -- after_name). The leading dir >= after_dir lets the index seek to the page
 -- rather than read past every earlier row. db.SearchIndexedFiles is the
--- caller and query is already lowered; the empty query matches every file.
--- instr rather than LIKE, so % and _ in a query are only characters: sqlc's
--- SQLite parser takes no ESCAPE, and PostgreSQL's instr is defined in
--- 046_file_index.
+-- caller, for a query under three characters, already lowered; the empty query
+-- matches every file.
+-- instr (defined in 046_file_index) rather than LIKE keeps the planner off the
+-- trigram index, which cannot narrow a query this short.
 -- name: ListIndexedFilesPage :many
 SELECT dir, name, size, mod_time FROM file_index
 WHERE serial = sqlc.arg(serial)
   AND is_dir = FALSE
   AND instr(search_name, sqlc.arg(query)) > 0
+  AND dir >= sqlc.arg(after_dir)
+  AND (dir > sqlc.arg(after_dir) OR name > sqlc.arg(after_name))
+ORDER BY dir, name
+LIMIT CAST(sqlc.arg('limit') AS BIGINT);
+
+-- SearchIndexedFilesPage is ListIndexedFilesPage for a query of three or more
+-- characters, which LIKE answers from the pg_trgm GIN index
+-- (067_file_index_trgm). pattern is the lowered query with LIKE's wildcards
+-- escaped, between two %.
+-- name: SearchIndexedFilesPage :many
+SELECT dir, name, size, mod_time FROM file_index
+WHERE serial = sqlc.arg(serial)
+  AND is_dir = FALSE
+  AND search_name LIKE sqlc.arg(pattern)
   AND dir >= sqlc.arg(after_dir)
   AND (dir > sqlc.arg(after_dir) OR name > sqlc.arg(after_name))
 ORDER BY dir, name

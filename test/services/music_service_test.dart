@@ -255,14 +255,6 @@ void main() {
     expect(hit.snippet, '<b>Feeling</b> Good');
   });
 
-  test('a Quark on PostgreSQL refuses search with 501', () async {
-    answer(501, {'error': 'not implemented'});
-    await expectLater(
-      MusicService.search('x'),
-      throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 501)),
-    );
-  });
-
   test('reads the status, scanning or not', () async {
     answer(200, {
       'trackCount': 0,

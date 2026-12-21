@@ -457,10 +457,10 @@ type ListByTypeParams struct {
 	Visibility visibilityutil.View
 	// FileType is the type every returned file matches.
 	FileType storageutil.FileType
-	// MirrorSerial is the default-storage drive live sync copies the internal
-	// drive onto, empty when no external drive holds the role. A file there
-	// at the same path as one on the internal drive is that file's mirror,
-	// and is left out so each document is listed once (#3338).
+	// MirrorSerial is the default-storage drive, empty when no external
+	// drive holds the role. Older versions kept a copy of the internal drive
+	// there, so a file at the same path as one on the internal drive is that
+	// file's mirror, and is left out so each document is listed once (#3338).
 	MirrorSerial string
 	// Index answers the listing from file_index when one has been built; nil
 	// walks the VFS.

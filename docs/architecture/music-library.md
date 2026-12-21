@@ -271,7 +271,7 @@ A new package `internal/server/api/v0/music` (`package v0_music`), mounted in `a
 | `GET /music/albums`                     | `list_albums.go`      | `{albums: Album[], total}`; `Album` is `albumKey, title, albumArtist, year, trackCount, durationMs, coverPath` (a track path to ask the thumbnail endpoint for) |
 | `GET /music/artists`                    | `list_artists.go`     | `{artists: [{name, albumCount, trackCount, coverPath}], total}`        |
 | `GET /music/genres`                     | `list_genres.go`      | `{genres: [{name, trackCount}]}`                                       |
-| `GET /music/search?q=`                  | `search_music.go`     | `{results: [{track: Track, snippet}]}`; 501 on PostgreSQL until #2958  |
+| `GET /music/search?q=`                  | `search_music.go`     | `{results: [{track: Track, snippet}]}`, best match first               |
 | `GET /music/status`                     | `get_status.go`       | `{trackCount, lastScanAt, scanJobId?}`, so an empty page can say "scanning" rather than "no music" |
 | `POST /music/rescan` (admin)            | `rescan_library.go`   | 202 with the queued `Job`                                              |
 | `POST /music/plays`                     | `record_play.go`      | 204; body `{serial, relPath}`                                          |

@@ -50,12 +50,10 @@ var (
 
 	// Chat restore errors.
 	ErrChatNotEmpty            = errors.New("chat already has channels or messages")
-	ErrChatBackupVersion       = errors.New("chat backup was written by a different version of Quark")
 	ErrChatRestoreRoleRequired = errors.New("chat is restored only from a drive with the snapshot-backup role")
 
 	// Vault restore errors.
 	ErrVaultNotEmpty       = errors.New("a vault already has items")
-	ErrVaultBackupVersion  = errors.New("vault backup was written by a different version of Quark")
 	ErrVaultAccountMissing = errors.New("the backup has a vault for an account this Quark does not have; " +
 		"add an account with the same username, letter for letter, and restore again")
 	ErrVaultKeyExists = errors.New("an account the backup has a vault for already has a vault on this Quark, " +
@@ -65,7 +63,6 @@ var (
 
 	// Library restore errors.
 	ErrLibraryNotEmpty            = errors.New("an account already has albums or favorites")
-	ErrLibraryBackupVersion       = errors.New("albums and favorites backup was written by a different version of Quark")
 	ErrLibraryRestoreRoleRequired = errors.New("albums and favorites are restored only from a drive with the snapshot-backup role")
 )
 

@@ -156,10 +156,7 @@ ORDER BY dhash, device_serial, rel_path;
 
 -- ListPhotosByContentHash returns every place one content hash is stored, for
 -- a client asking which photos the Quark already holds (#4161). It takes one
--- hash, not a list: an IN-list over a parameter has no form both engines
--- accept, and on SQLite sqlc types a list over this nullable column
--- differently from PostgreSQL's array, so a per-engine pair cannot share a
--- signature (rule 15 in sql/queries/AGENTS.md).
+-- hash, not a list.
 -- name: ListPhotosByContentHash :many
 SELECT device_serial, rel_path
 FROM photo_hashes

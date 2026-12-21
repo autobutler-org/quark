@@ -207,7 +207,7 @@ type Querier interface {
 	CreateChatChannelPseudonym(ctx context.Context, arg CreateChatChannelPseudonymParams) (int64, error)
 	// CreateChatDirectMessage adds a direct message (#2423) unless one with the
 	// same dm_key already exists, in which case it returns no row: the unique
-	// index on dm_key settles two openers racing, on either engine. forked is 1
+	// index on dm_key settles two openers racing. forked is 1
 	// for one started by adding people to another.
 	CreateChatDirectMessage(ctx context.Context, arg CreateChatDirectMessageParams) (ChatChannel, error)
 	// Chat messages (#2418). The Quark stores ciphertext and never opens it.
@@ -235,8 +235,7 @@ type Querier interface {
 	// ('screenshots', 'documents'), NULL for one the account wrote itself; the
 	// (user_id, smart_type) index keeps one of each preset per account.
 	CreateCollection(ctx context.Context, arg CreateCollectionParams) (PhotoAlbum, error)
-	// photo_albums.user_id is nullable only because SQLite cannot add a NOT NULL
-	// foreign key column (014); the CAST keeps the parameter a plain id.
+	// photo_albums.user_id is nullable; the CAST keeps the parameter a plain id.
 	CreateFavoritesAlbum(ctx context.Context, userID int64) (PhotoAlbum, error)
 	// CreateFeed stores a feed for user_id: their subscription, or, once
 	// AddFeedGroups gives it groups, a feed they publish. A second row with the
@@ -462,7 +461,7 @@ type Querier interface {
 	// X25519 key changes and they can no longer be opened.
 	DeleteUserChatKeyGrants(ctx context.Context, userID sql.NullInt64) error
 	// DeleteUserChatKeys removes an account's chat identity. The foreign key
-	// cascades too, but deletion says so rather than relying on the pragma.
+	// cascades too, but deletion says so rather than relying on it.
 	DeleteUserChatKeys(ctx context.Context, userID int64) error
 	// DeleteUserPathAccess drops a user's row on exactly one path. Rows on the
 	// folders that hold it stay.
@@ -913,8 +912,8 @@ type Querier interface {
 	ListChatChannelRetentions(ctx context.Context) ([]ListChatChannelRetentionsRow, error)
 	// ListChatChannelsForUser lists the channels an account has a row on,
 	// directly, through a group, or through everyone: one result row per
-	// membership row, adjacent per channel, since SQLite has no bitwise-OR
-	// aggregate and the caller unions the permissions (chatutil.ListChannels).
+	// membership row, adjacent per channel, since the
+	// caller unions the permissions (chatutil.ListChannels).
 	// is_private is whether everyone has no row on the channel.
 	ListChatChannelsForUser(ctx context.Context, userID sql.NullInt64) ([]ListChatChannelsForUserRow, error)
 	// ListChatKeyGrantRecipients is who holds which version of a channel's key. A
@@ -1045,10 +1044,10 @@ type Querier interface {
 	// search_name holds query, in (dir, name) order after (after_dir,
 	// after_name). The leading dir >= after_dir lets the index seek to the page
 	// rather than read past every earlier row. db.SearchIndexedFiles is the
-	// caller and query is already lowered; the empty query matches every file.
-	// instr rather than LIKE, so % and _ in a query are only characters: sqlc's
-	// SQLite parser takes no ESCAPE, and PostgreSQL's instr is defined in
-	// 046_file_index.
+	// caller, for a query under three characters, already lowered; the empty query
+	// matches every file.
+	// instr (defined in 046_file_index) rather than LIKE keeps the planner off the
+	// trigram index, which cannot narrow a query this short.
 	ListIndexedFilesPage(ctx context.Context, arg ListIndexedFilesPageParams) ([]ListIndexedFilesPageRow, error)
 	ListIndexedSerials(ctx context.Context) ([]string, error)
 	// ListJobs lists every job of the given kinds, newest first.
@@ -1063,9 +1062,8 @@ type Querier interface {
 	// instead.
 	//
 	// "Rock" and "rock" are one genre. The name shown is the spelling on the
-	// group's lowest id, the first one indexed, so it does not flicker and is the
-	// same on both engines: MIN() of the text is byte order on SQLite and the
-	// database collation on PostgreSQL (#3306). The Go aggregation keeps the first
+	// group's lowest id, the first one indexed, so it does not flicker and does
+	// not depend on the database collation, as MIN() of the text would (#3306). The Go aggregation keeps the first
 	// spelling it streams in id order, which is the same row. filter_artist is 0 or 1. 0 returns
 	// every album; 1 keeps LOWER(album_artist) = LOWER(artist), and artist may
 	// be empty.
@@ -1081,12 +1079,11 @@ type Querier interface {
 	ListMusicTrackScanStates(ctx context.Context, serial string) ([]ListMusicTrackScanStatesRow, error)
 	// Track listing. filter_* are 0 or 1; with 0 the matching value is ignored.
 	// sort is 'title', 'artist', 'album', 'year', 'added', or '' for album order;
-	// descending is 0 or 1. The sort keys are computed in the select list because
-	// sqlc's SQLite engine leaves a parameter in an ORDER BY CASE unexpanded. A key
+	// descending is 0 or 1. The sort keys are computed in the select list. A key
 	// the sort does not use is the same on every row and orders nothing. A numeric key
 	// is negated for descending. Every sort ends on the album order and then id,
-	// so a page boundary is stable, and nullable columns are COALESCEd so both
-	// engines order them alike.
+	// so a page boundary is stable, and nullable columns are COALESCEd so
+	// NULL sorts as the empty value.
 	ListMusicTracks(ctx context.Context, arg ListMusicTracksParams) ([]ListMusicTracksRow, error)
 	// ListMusicTracksAfter is every track in id order, one batch at a time: the
 	// stream a non-admin's browse aggregates in Go.
@@ -1105,7 +1102,7 @@ type Querier interface {
 	// MovePathAccessTree gives. The CASTs give sqlc a type for each COALESCE.
 	// Ordered because accessutil.ownerName takes the first owner on the deepest
 	// path, so two owners of one folder need an order: the earlier grant comes
-	// first. It is the order SQLite already returned, reading idx_path_access_path.
+	// first.
 	ListPathAccessOnAncestors(ctx context.Context, arg ListPathAccessOnAncestorsParams) ([]ListPathAccessOnAncestorsRow, error)
 	// ListPathOwners lists every owner row, with the name of the account or group
 	// it was granted to, for the per-account totals of the photos storage view
@@ -1123,7 +1120,7 @@ type Querier interface {
 	ListPhotoBackupDevices(ctx context.Context, userID int64) ([]PhotoBackupDevice, error)
 	// ListPhotoCaptionTexts is the caption every photo shows: the typed one, or
 	// the one its file carries when nobody has typed one. Search matches it in
-	// Go, so case folds the same way on both engines and for every alphabet. The
+	// Go, so case folds the same way for every alphabet. The
 	// caller checks access to each path, so no order is promised.
 	ListPhotoCaptionTexts(ctx context.Context) ([]ListPhotoCaptionTextsRow, error)
 	// ListPhotoDateEdits returns every corrected capture date, for the
@@ -1167,10 +1164,7 @@ type Querier interface {
 	ListPhotoVisibility(ctx context.Context, userID int64) ([]ListPhotoVisibilityRow, error)
 	// ListPhotosByContentHash returns every place one content hash is stored, for
 	// a client asking which photos the Quark already holds (#4161). It takes one
-	// hash, not a list: an IN-list over a parameter has no form both engines
-	// accept, and on SQLite sqlc types a list over this nullable column
-	// differently from PostgreSQL's array, so a per-engine pair cannot share a
-	// signature (rule 15 in sql/queries/AGENTS.md).
+	// hash, not a list.
 	ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error)
 	// ListPlaybackBookmarks returns an account's bookmarks in one file, in the
 	// order they come in the file (#4931).
@@ -1228,9 +1222,7 @@ type Querier interface {
 	// active admin (#3171). PostgreSQL makes a second such transaction wait here
 	// until the first commits, so its count of the admins sees what the first did;
 	// without the lock two of them at READ COMMITTED each count the other's admin
-	// as still there. On SQLite it takes the write lock before the transaction has
-	// read anything, so a second one waits under busy_timeout, where a
-	// transaction that read first fails as soon as it tries to write.
+	// as still there.
 	LockActiveAdmins(ctx context.Context) error
 	// LockAppGrants serializes every write of user_app_grants and
 	// users.apps_customized until the transaction ends (#5132). Every writer runs
@@ -1250,11 +1242,8 @@ type Querier interface {
 	// members (#3171). PostgreSQL makes a second such transaction on the channel
 	// wait here until the first commits, so its count of the holders of
 	// manage_channel sees what the first did; without the lock two of them at
-	// READ COMMITTED each count the other's holder as still there. On SQLite it
-	// takes the write lock before the transaction has read anything, so a second
-	// one waits under busy_timeout, where a transaction that read first fails as
-	// soon as it tries to write. name is not a key column, so on PostgreSQL the
-	// lock does not hold up an insert that references the channel.
+	// READ COMMITTED each count the other's holder as still there. name is not
+	// a key column, so the lock does not hold up an insert that references the channel.
 	LockChatChannel(ctx context.Context, id int64) error
 	// LockFeedPublish serializes publishing url until the transaction ends, so
 	// two admins publishing one address at once cannot both pass
@@ -1263,11 +1252,10 @@ type Querier interface {
 	// LockInstall changes nothing: it is a no-op UPDATE run for the row lock it
 	// takes on the install's one row, which every database has from its first
 	// migration, as the first statement of first-boot setup (#3647). Before setup
-	// there is no user row to lock, so two setups at READ COMMITTED on PostgreSQL
+	// there is no user row to lock, so two setups at READ COMMITTED
 	// would each count no users and both create a founding admin; with the lock
 	// the second waits here until the first commits and its count sees the first's
-	// user. On SQLite the transaction already holds the write lock (BEGIN
-	// IMMEDIATE), and this changes nothing.
+	// user.
 	LockInstall(ctx context.Context) error
 	// Serializes claims in one kind's lane until the transaction ends. ClaimJob
 	// counts the lane's running jobs, and two instances claiming different rows at
@@ -1306,9 +1294,6 @@ type Querier interface {
 	// MoveAlbumItems points album rows at a moved file, or at everything under a
 	// moved folder. The count guard skips a row whose destination the album already
 	// holds; DeletePhotoFromAllAlbums on the old path clears those leftovers.
-	// It replaces UPDATE OR IGNORE, which PostgreSQL has no form of. COUNT(*) = 0
-	// and not NOT EXISTS: sqlc v1.30.0's SQLite engine leaves a parameter under a
-	// NOT unexpanded (sqlc-dev/sqlc#4110; v1.31.1 expands it).
 	MoveAlbumItems(ctx context.Context, arg MoveAlbumItemsParams) error
 	// MoveBookAnnotations points every account's marks at a moved book or
 	// folder. Marks are keyed by id, so none collides at the destination.
@@ -1325,13 +1310,9 @@ type Querier interface {
 	// MoveFavorites points favorites at a moved file or folder, for every account.
 	// The count guard skips a row whose destination is already that account's favorite;
 	// DeleteFavoritesUnder on the old path clears those leftovers.
-	// It replaces UPDATE OR IGNORE, which PostgreSQL has no form of. COUNT(*) = 0
-	// and not NOT EXISTS: sqlc v1.30.0's SQLite engine leaves a parameter under a
-	// NOT unexpanded (sqlc-dev/sqlc#4110; v1.31.1 expands it).
 	MoveFavorites(ctx context.Context, arg MoveFavoritesParams) error
 	// MoveIndexedDescendants rewrites the dir of everything under the folder at
-	// path to sit under new_path instead. LENGTH and SUBSTR count characters on
-	// both engines.
+	// path to sit under new_path instead. LENGTH and SUBSTR count characters.
 	MoveIndexedDescendants(ctx context.Context, arg MoveIndexedDescendantsParams) (int64, error)
 	// MoveMusicTracks rewrites rel_path for old_rel_path and everything under it.
 	// album_key embeds the folder and is not recomputed here: the hash is built
@@ -1433,9 +1414,8 @@ type Querier interface {
 	PurgeDeletedCalendarEvents(ctx context.Context, cutoff time.Time) (int64, error)
 	// ReassignOwnerRows gives an heir every path one user owns, before that user
 	// is deleted and ON DELETE CASCADE drops the rest of their rows (#1909). A
-	// path the heir already has a row on becomes theirs to own. The WHERE clause
-	// is load-bearing: without one, SQLite reads the ON of the upsert as a join
-	// constraint of the SELECT. The CAST gives sqlc a type for the heir's id.
+	// path the heir already has a row on becomes theirs to own. The CAST gives
+	// sqlc a type for the heir's id.
 	ReassignOwnerRows(ctx context.Context, arg ReassignOwnerRowsParams) (int64, error)
 	// ReassignPublishedFeeds hands every published feed one account published to
 	// an heir, before that account is deleted, so the feed outlives it. An heir
@@ -1528,6 +1508,11 @@ type Querier interface {
 	// a lowercased LIKE pattern with '\' escaping. Active repeating series and
 	// newer events sort ahead of older one-offs so the limit keeps what matters.
 	SearchCalendarEvents(ctx context.Context, arg SearchCalendarEventsParams) ([]SearchCalendarEventsRow, error)
+	// SearchIndexedFilesPage is ListIndexedFilesPage for a query of three or more
+	// characters, which LIKE answers from the pg_trgm GIN index
+	// (067_file_index_trgm). pattern is the lowered query with LIKE's wildcards
+	// escaped, between two %.
+	SearchIndexedFilesPage(ctx context.Context, arg SearchIndexedFilesPageParams) ([]SearchIndexedFilesPageRow, error)
 	// SetAlbumAutoAdd sets, pauses, or (with a NULL rule) removes an ordinary
 	// album's auto-add rule (#3568). A collection is left alone: its rules already
 	// choose everything it holds.
@@ -1738,15 +1723,15 @@ type Querier interface {
 	// dir is path or starts with path/, which the queries take as dir = path or
 	// dir in [dir_from, dir_to), with dir_from = path + '/' and dir_to = path + '0'
 	// ('0' is the byte after '/'), so the (serial, dir, name) index serves it as a
-	// range on both engines.
+	// range.
 	UpsertIndexedEntry(ctx context.Context, arg UpsertIndexedEntryParams) error
 	// UpsertLoginGuardKnown records a known account/address digest with a 30-day
 	// expiry.
 	UpsertLoginGuardKnown(ctx context.Context, arg UpsertLoginGuardKnownParams) error
 	// UpsertLoginGuardRecord stores an updated failure count and lockout deadline.
 	UpsertLoginGuardRecord(ctx context.Context, arg UpsertLoginGuardRecordParams) error
-	// Music library cache (#2982). pkg/util/musicutil is the caller. Search is
-	// FTS5 (SQLite only, #2958) and is raw SQL there, not a query here.
+	// Music library cache (#2982). pkg/util/musicutil is the caller. Search picks
+	// its tsquery function at run time, so it is raw SQL (internal/db/music_search.go).
 	//
 	// A path and the files under it are matched with substr rather than LIKE, so
 	// a '%' or '_' in a name is not a wildcard. The same shape as DeleteFavoritesUnder.

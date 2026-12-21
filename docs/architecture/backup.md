@@ -77,8 +77,8 @@ attached is refused before the job is queued (`ErrSourceNotDataDrive`, a 400). E
 A drive named but unplugged between the start and the run is skipped, as any source is.
 
 The dump holds every table, accounts, sessions, groups and access grants included. Only the chat, vault and library
-restores read it back today ([Restoring and verifying a run](#restoring-and-verifying-a-run)); `RestorePostgres`,
-which restores the whole dump, has no route yet. To move a whole Quark, use `quark bundle export`
+restores read it back, each its own tables ([Restoring and verifying a run](#restoring-and-verifying-a-run));
+nothing restores the whole dump. To move a whole Quark, use `quark bundle export`
 ([Moving a whole Quark to a new install](bundle.md)).
 
 ### Older snapshots

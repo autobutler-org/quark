@@ -55,8 +55,7 @@ typedef UpdateMusicPlaylistEntryFn =
 /// again on `music_library_changed` and `resync`.
 ///
 /// A failed refresh keeps what it had and sets [error]; a failed search sets
-/// [searchError], which is how a Quark on PostgreSQL's 501 reaches the page.
-/// Both are the thrown objects, for the page to word with `Errors.message`.
+/// [searchError]. Both are the thrown objects, for the page to word with `Errors.message`.
 /// Service calls arrive as parameters defaulting to [MusicService], so a
 /// test passes fakes.
 class MusicController extends ChangeNotifier with SafeNotifier {

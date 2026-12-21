@@ -161,7 +161,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /files/by-type": {
 		Summary:     "List all files of a given type",
-		Description: "Recursively walks all managed devices and returns files whose fileType matches the given value, sorted newest-first. A live-sync copy on the default-storage drive of a file on the internal drive is listed once, as the internal file.",
+		Description: "Recursively walks all managed devices and returns files whose fileType matches the given value, sorted newest-first. A file on the default-storage drive at the same path as one on the internal drive is listed once, as the internal file.",
 		Tags:        []string{"files"},
 		Params: []serverutil.ParamSpec{
 			{Name: "fileType", In: "query", Required: true, Description: "File type to filter by (e.g. qdoc, qsheet)"},

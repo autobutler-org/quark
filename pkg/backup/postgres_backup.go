@@ -27,9 +27,6 @@ var (
 	// ErrPostgresToolsNotFound reports that pg_dump or pg_restore is not
 	// installed on PATH.
 	ErrPostgresToolsNotFound = errors.New("PostgreSQL client tools (pg_dump/pg_restore) not found on PATH")
-	// ErrPostgresRestoreRoleRequired reports a drive that does not have the
-	// snapshot-backup role.
-	ErrPostgresRestoreRoleRequired = errors.New("a PostgreSQL backup is restored only from a drive with the snapshot-backup role")
 )
 
 type pgCommandRunner struct {
@@ -67,33 +64,6 @@ func FindPostgresTools() (pgDump, pgRestore string) {
 	return pgDump, pgRestore
 }
 
-// ExportPostgres writes a custom-format pg_dump of liveDB to
-// postgres_backup.dump in targetDir and returns its path. A failed export
-// leaves any previous backup intact.
-func ExportPostgres(ctx context.Context, liveDB *sql.DB, targetDir string) (string, error) {
-	return exportPostgresDump(ctx, liveDB, targetDir, backupPostgresFilename, nil, nil)
-}
-
-// ImportPostgres restores postgres_backup.dump from backupDir into liveDB
-// using pg_restore in a single transaction.
-func ImportPostgres(ctx context.Context, liveDB *sql.DB, backupDir string) error {
-	return importPostgresDump(ctx, liveDB, filepath.Join(backupDir, backupPostgresFilename))
-}
-
-// RestorePostgres restores the full PostgreSQL backup a snapshot wrote to the
-// drive params.DeviceSerial names, from params.Run or the newest complete run.
-func RestorePostgres(params RestorePostgresParams) (PostgresImportResult, error) {
-	run, dir, cleanup, err := extractBoundDBFromDrive(params, ErrPostgresRestoreRoleRequired)
-	if err != nil {
-		return PostgresImportResult{}, err
-	}
-	defer cleanup()
-	if err := ImportPostgres(params.Ctx, params.LiveDB, dir); err != nil {
-		return PostgresImportResult{}, err
-	}
-	return PostgresImportResult{Run: run.Folder}, nil
-}
-
 // pgDumpArgs builds the argument list for pg_dump. Password is never placed in
 // arguments; callers supply it via pgCommandEnv.
 func pgDumpArgs(info db.PostgresConnInfo, outPath string, tables []string) []string {
@@ -112,17 +82,6 @@ func pgDumpArgs(info db.PostgresConnInfo, outPath string, tables []string) []str
 		args = append(args, "--schema="+info.Schema)
 	}
 	return append(args, "--file="+outPath)
-}
-
-// pgRestoreArgs builds the argument list for pg_restore. Password is never
-// placed in arguments; callers supply it via pgCommandEnv.
-func pgRestoreArgs(info db.PostgresConnInfo, dumpPath string) []string {
-	args := []string{"--no-owner", "--no-acl", "--single-transaction", "--exit-on-error"}
-	args = appendPGConnArgs(args, info)
-	if info.Schema != "" {
-		args = append(args, "--schema="+info.Schema)
-	}
-	return append(args, "--clean", "--if-exists", dumpPath)
 }
 
 func appendPGConnArgs(args []string, info db.PostgresConnInfo) []string {
@@ -207,39 +166,6 @@ func checkPostgresDumpExists(backupDir string) (string, error) {
 		return "", fmt.Errorf("read %s on device: %w", backupPostgresFilename, err)
 	}
 	return dumpPath, nil
-}
-
-// importPostgresDump runs pg_restore on dumpPath against liveDB, replacing
-// the whole schema in one transaction.
-func importPostgresDump(ctx context.Context, liveDB *sql.DB, dumpPath string) error {
-	filename := filepath.Base(dumpPath)
-	if _, err := os.Stat(dumpPath); err != nil {
-		if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
-			err = pathErr.Err
-		}
-		if errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%s not found on device: %w", filename, fs.ErrNotExist)
-		}
-		return fmt.Errorf("read %s on device: %w", filename, err)
-	}
-	pgRestoreBin, err := pgRunner.lookPath("pg_restore")
-	if err != nil {
-		return fmt.Errorf("%w: install postgresql-client so pg_restore is available: %v", ErrPostgresToolsNotFound, err)
-	}
-	info, err := pgRunner.connInfo(ctx, liveDB)
-	if err != nil {
-		return err
-	}
-
-	args := pgRestoreArgs(info, dumpPath)
-	if output, err := pgRunner.run(ctx, pgRestoreBin, args, pgCommandEnv(info)); err != nil {
-		msg := strings.TrimSpace(string(output))
-		if msg != "" {
-			return fmt.Errorf("pg_restore %s failed: %s (%w)", filename, msg, err)
-		}
-		return fmt.Errorf("pg_restore %s failed: %w", filename, err)
-	}
-	return nil
 }
 
 // inspectPostgresDumpSchema reads the TOC of a custom-format dump with

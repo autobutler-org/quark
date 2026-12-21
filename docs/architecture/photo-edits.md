@@ -628,7 +628,6 @@ original, and nobody else can.
 | A file is uploaded over an edited photo, or to the path of one waiting in the trash | The kept original stays, so the new file offers Revert to a photo it never was |
 | A photo is moved to another drive                                   | Its original stays on the first drive, hidden, and Revert is gone     |
 | A move event is missed (subscriber overflow, restart)               | The original is left at the old path until a delete in that folder sweeps it |
-| An edited photo is renamed while live sync mirrors the drive        | The mirror keeps the original under the old name until its next full pass copies it under the new one |
 | Revert                                                              | The stored rotation, which is an instruction and not part of the file, is kept |
 | A redacted photo saved over                                         | Its kept original still shows what was hidden, to anyone who can read the folder, until **Revert** or the photo is deleted |
 | An account's home is renamed or missing                             | Its presets go with the home, or saving one is refused until the home is repaired |

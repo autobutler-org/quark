@@ -43,9 +43,8 @@ SET
 
 -- ReassignOwnerRows gives an heir every path one user owns, before that user
 -- is deleted and ON DELETE CASCADE drops the rest of their rows (#1909). A
--- path the heir already has a row on becomes theirs to own. The WHERE clause
--- is load-bearing: without one, SQLite reads the ON of the upsert as a join
--- constraint of the SELECT. The CAST gives sqlc a type for the heir's id.
+-- path the heir already has a row on becomes theirs to own. The CAST gives
+-- sqlc a type for the heir's id.
 -- name: ReassignOwnerRows :execrows
 INSERT INTO
     path_access (device_serial, rel_path, user_id, level)
@@ -149,7 +148,7 @@ ORDER BY
 -- MovePathAccessTree gives. The CASTs give sqlc a type for each COALESCE.
 -- Ordered because accessutil.ownerName takes the first owner on the deepest
 -- path, so two owners of one folder need an order: the earlier grant comes
--- first. It is the order SQLite already returned, reading idx_path_access_path.
+-- first.
 -- name: ListPathAccessOnAncestors :many
 SELECT
     path_access.rel_path,

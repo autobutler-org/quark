@@ -69,7 +69,7 @@ type CreateChatDirectMessageParams struct {
 
 // CreateChatDirectMessage adds a direct message (#2423) unless one with the
 // same dm_key already exists, in which case it returns no row: the unique
-// index on dm_key settles two openers racing, on either engine. forked is 1
+// index on dm_key settles two openers racing. forked is 1
 // for one started by adding people to another.
 func (q *Queries) CreateChatDirectMessage(ctx context.Context, arg CreateChatDirectMessageParams) (ChatChannel, error) {
 	row := q.db.QueryRowContext(ctx, createChatDirectMessage, arg.CreatedBy, arg.DmKey, arg.Forked)
@@ -633,8 +633,8 @@ type ListChatChannelsForUserRow struct {
 
 // ListChatChannelsForUser lists the channels an account has a row on,
 // directly, through a group, or through everyone: one result row per
-// membership row, adjacent per channel, since SQLite has no bitwise-OR
-// aggregate and the caller unions the permissions (chatutil.ListChannels).
+// membership row, adjacent per channel, since the
+// caller unions the permissions (chatutil.ListChannels).
 // is_private is whether everyone has no row on the channel.
 func (q *Queries) ListChatChannelsForUser(ctx context.Context, userID sql.NullInt64) ([]ListChatChannelsForUserRow, error) {
 	rows, err := q.db.QueryContext(ctx, listChatChannelsForUser, userID)
@@ -684,11 +684,8 @@ UPDATE chat_channels SET name = name WHERE id = $1
 // members (#3171). PostgreSQL makes a second such transaction on the channel
 // wait here until the first commits, so its count of the holders of
 // manage_channel sees what the first did; without the lock two of them at
-// READ COMMITTED each count the other's holder as still there. On SQLite it
-// takes the write lock before the transaction has read anything, so a second
-// one waits under busy_timeout, where a transaction that read first fails as
-// soon as it tries to write. name is not a key column, so on PostgreSQL the
-// lock does not hold up an insert that references the channel.
+// READ COMMITTED each count the other's holder as still there. name is not
+// a key column, so the lock does not hold up an insert that references the channel.
 func (q *Queries) LockChatChannel(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, lockChatChannel, id)
 	return err

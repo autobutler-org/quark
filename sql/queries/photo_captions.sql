@@ -52,7 +52,7 @@ WHERE
 
 -- ListPhotoCaptionTexts is the caption every photo shows: the typed one, or
 -- the one its file carries when nobody has typed one. Search matches it in
--- Go, so case folds the same way on both engines and for every alphabet. The
+-- Go, so case folds the same way for every alphabet. The
 -- caller checks access to each path, so no order is promised.
 -- name: ListPhotoCaptionTexts :many
 SELECT

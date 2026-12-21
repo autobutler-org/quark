@@ -14,8 +14,8 @@ import 'package:quark/services/music_service.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// The Music page's state (#3283): loading the library, filtering songs by
-/// genre, fetching again on `music_library_changed`, and search's 501 on a
-/// Quark running PostgreSQL.
+/// genre, fetching again on `music_library_changed`, and a search that
+/// fails.
 void main() {
   late List<MusicTrack> library;
   late List<MusicHistoryEntry> recentHistory;
@@ -200,17 +200,14 @@ void main() {
     expect(controller.isSearching, isFalse);
   });
 
-  test("search's 501 on PostgreSQL reads as unsupported", () async {
-    searchFailure = ApiException(501, 'search music');
+  test("a failed search keeps its error for the page", () async {
+    searchFailure = ApiException(500, 'search music');
     final controller = build();
     controller.search('so');
     await pumpEventQueue();
 
     expect(controller.results, isEmpty);
-    expect(
-      Errors.message(controller.searchError, 'search your music'),
-      "Your Quark doesn't support that yet.",
-    );
+    expect(controller.searchError, same(searchFailure));
   });
 
   test('a rescan lists the library again', () async {

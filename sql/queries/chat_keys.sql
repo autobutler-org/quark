@@ -50,7 +50,7 @@ RETURNING
     *;
 
 -- DeleteUserChatKeys removes an account's chat identity. The foreign key
--- cascades too, but deletion says so rather than relying on the pragma.
+-- cascades too, but deletion says so rather than relying on it.
 -- name: DeleteUserChatKeys :exec
 DELETE FROM user_chat_keys
 WHERE

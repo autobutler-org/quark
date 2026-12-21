@@ -26,9 +26,6 @@ WHERE
 -- MoveFavorites points favorites at a moved file or folder, for every account.
 -- The count guard skips a row whose destination is already that account's favorite;
 -- DeleteFavoritesUnder on the old path clears those leftovers.
--- It replaces UPDATE OR IGNORE, which PostgreSQL has no form of. COUNT(*) = 0
--- and not NOT EXISTS: sqlc v1.30.0's SQLite engine leaves a parameter under a
--- NOT unexpanded (sqlc-dev/sqlc#4110; v1.31.1 expands it).
 -- name: MoveFavorites :exec
 UPDATE photo_favorites
 SET
@@ -71,8 +68,7 @@ WHERE
 ORDER BY
     created_at DESC;
 
--- photo_albums.user_id is nullable only because SQLite cannot add a NOT NULL
--- foreign key column (014); the CAST keeps the parameter a plain id.
+-- photo_albums.user_id is nullable; the CAST keeps the parameter a plain id.
 -- name: CreateFavoritesAlbum :one
 INSERT INTO
     photo_albums (name, smart_type, user_id)

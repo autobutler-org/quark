@@ -124,9 +124,7 @@ class MusicService with AuthenticatedService {
     }
   }
 
-  /// Searches the library's tags for [query], best match first. A Quark on
-  /// PostgreSQL answers 501, thrown as an [ApiException] for `Errors` to
-  /// read.
+  /// Searches the library's tags for [query], best match first.
   ///
   /// api: GET /api/v0/music/search
   static Future<List<MusicSearchHit>> search(String query) async {

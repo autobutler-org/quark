@@ -65,8 +65,7 @@ VALUES
 RETURNING id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
 `
 
-// photo_albums.user_id is nullable only because SQLite cannot add a NOT NULL
-// foreign key column (014); the CAST keeps the parameter a plain id.
+// photo_albums.user_id is nullable; the CAST keeps the parameter a plain id.
 func (q *Queries) CreateFavoritesAlbum(ctx context.Context, userID int64) (PhotoAlbum, error) {
 	row := q.db.QueryRowContext(ctx, createFavoritesAlbum, userID)
 	var i PhotoAlbum
@@ -284,9 +283,6 @@ type MoveFavoritesParams struct {
 // MoveFavorites points favorites at a moved file or folder, for every account.
 // The count guard skips a row whose destination is already that account's favorite;
 // DeleteFavoritesUnder on the old path clears those leftovers.
-// It replaces UPDATE OR IGNORE, which PostgreSQL has no form of. COUNT(*) = 0
-// and not NOT EXISTS: sqlc v1.30.0's SQLite engine leaves a parameter under a
-// NOT unexpanded (sqlc-dev/sqlc#4110; v1.31.1 expands it).
 func (q *Queries) MoveFavorites(ctx context.Context, arg MoveFavoritesParams) error {
 	_, err := q.db.ExecContext(ctx, moveFavorites,
 		arg.NewDeviceSerial,

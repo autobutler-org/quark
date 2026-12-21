@@ -537,8 +537,8 @@ type devicesDetector []storageutil.Device
 
 func (d devicesDetector) DetectDevices() ([]storageutil.Device, error) { return d, nil }
 
-// The reported symptom (#3338): a new doc on the internal drive, mirrored by
-// live sync onto the default-storage drive, was listed once per drive.
+// The reported symptom (#3338): a new doc on the internal drive, mirrored
+// onto the default-storage drive, was listed once per drive.
 func TestListByType_HidesTheDefaultStorageMirror(t *testing.T) {
 	const ssd, other = "USB-SSD", "USB-OTHER"
 	var devices devicesDetector

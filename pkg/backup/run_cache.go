@@ -15,8 +15,8 @@ import (
 )
 
 // runCacheKeyPrefix, followed by a backup drive's serial, is the settings row
-// holding the copies its run folders held when it was last scanned, as a JSON
-// list of [RunCopy]. The run folders are the truth (#4037); the row only
+// holding the copies its restic snapshots held when it was last scanned, as a
+// JSON list of [RunCopy]. The snapshots are the truth (#4037); the row only
 // answers for a drive that is not attached. Built-in storage's serial is
 // empty.
 const runCacheKeyPrefix = "backupRuns:"
@@ -62,8 +62,8 @@ func RefreshRunCache(ctx context.Context, queries db.Querier, serial string, fsy
 // LastSnapshot returns when the newest complete run on any backup drive
 // completed, or the zero time when no backup drive holds one. It reads each
 // snapshot-backup drive's run cache, which every scan of the drive, every
-// backup, delete and prune rewrites from the run folders, so it follows the
-// folders and answers for a drive that is away (#4044).
+// backup, delete and prune rewrites from the snapshots, so it follows
+// them and answers for a drive that is away (#4044).
 func LastSnapshot(ctx context.Context, queries db.Querier) (time.Time, error) {
 	backups, err := backupSerials(ctx, queries)
 	if err != nil {

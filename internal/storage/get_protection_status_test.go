@@ -172,7 +172,7 @@ func TestGetProtectionStatus_NoBackupDrive(t *testing.T) {
 }
 
 // A backup drive's newest run holding a data drive is its copy, and counts
-// until it is older than StaleAfter. The run folders are read on every
+// until it is older than StaleAfter. The snapshots are read on every
 // request, so deleting one changes the next answer (#4037).
 func TestGetProtectionStatus_CopiesComeFromRuns(t *testing.T) {
 	database := dbtest.NewDB(t)

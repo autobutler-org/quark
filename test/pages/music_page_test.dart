@@ -323,7 +323,7 @@ void main() {
     expect(find.byKey(const ValueKey('music_scan')), findsNothing);
   });
 
-  testWidgets('searches, and says when the Quark cannot', (tester) async {
+  testWidgets('searches, and says when a search fails', (tester) async {
     tap.setViewport(tester, tap.narrowViewport);
     await visit(tester, AppRoutes.music);
 
@@ -334,10 +334,13 @@ void main() {
     // The matched terms' <b> tags are not drawn.
     expect(find.text('title: So What'), findsOneWidget);
 
-    searchFailure = ApiException(501, 'search music');
+    searchFailure = ApiException(500, 'search music');
     await tester.enterText(find.byKey(const ValueKey('music_search')), 'sow');
     await tester.pumpAndSettle();
-    expect(find.text("Your Quark doesn't support that yet."), findsOneWidget);
+    expect(
+      find.text('Your Quark ran into a problem. Try again.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the library changing on the Quark lists it again', (
