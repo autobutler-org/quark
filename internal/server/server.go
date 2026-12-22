@@ -388,6 +388,20 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		runPeriodically(ctx, deps.Database.Queries, "chat-retention-purge", time.Hour, purge)
 	})
 
+	// Remove chat attachment files no row names, daily (#5244).
+	rt.goLoop(func() {
+		sweep := func() {
+			n, err := chat.SweepOrphanAttachmentFiles(ctx, deps.Database.Queries, storageutil.GetDataDir())
+			if err != nil && ctx.Err() == nil {
+				log.Printf("[chat] orphan attachment sweep failed: %v", err)
+			}
+			if n > 0 {
+				log.Printf("[chat] removed %d orphaned attachment file(s)", n)
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "chat-orphan-attachments", 24*time.Hour, sweep)
+	})
+
 	// Delete trashed items older than storageutil.TrashRetentionDays, hourly,
 	// on every device namespace in the registry (#1814, #2641).
 	rt.goLoop(func() {

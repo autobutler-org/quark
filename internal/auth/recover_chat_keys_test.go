@@ -44,7 +44,7 @@ func TestRecover_ChatKeys(t *testing.T) {
 	keys := func(fill byte) chat.Keys {
 		b := func(n int) []byte { return bytes.Repeat([]byte{fill}, n) }
 		return chat.Keys{
-			BoxPublicKey: b(32), SignPublicKey: b(32),
+			BoxPublicKey: b(32), SignPublicKey: b(32), KemPublicKey: b(chat.KemPublicKeyBytes),
 			WrappedByPassword: b(104), SaltPw: b(16),
 			WrappedByPhrase: b(104), SaltRp: b(16),
 			KdfParams: json.RawMessage(`{"alg":"argon2id13","opsLimit":3,"memLimit":67108864}`),

@@ -458,7 +458,7 @@ type Querier interface {
 	DeleteUser(ctx context.Context, id int64) error
 	DeleteUserAppGrants(ctx context.Context, userID int64) error
 	// DeleteUserChatKeyGrants drops every grant sealed to an account, for when its
-	// X25519 key changes and they can no longer be opened.
+	// X-Wing key changes and they can no longer be opened.
 	DeleteUserChatKeyGrants(ctx context.Context, userID sql.NullInt64) error
 	// DeleteUserChatKeys removes an account's chat identity. The foreign key
 	// cascades too, but deletion says so rather than relying on it.
@@ -734,7 +734,8 @@ type Querier interface {
 	// already has one: a member's join point never moves while they stay.
 	InsertChatChannelJoin(ctx context.Context, arg InsertChatChannelJoinParams) error
 	// InsertChatKeyGrant stores a grant unless the account already has one for
-	// that version: the first grant wins.
+	// that version: the first grant wins. A stored grant of another length, in a
+	// format from before #5244 that nobody can open, is replaced.
 	InsertChatKeyGrant(ctx context.Context, arg InsertChatKeyGrantParams) error
 	// InsertDownloadToken stores a newly issued download token hash.
 	InsertDownloadToken(ctx context.Context, arg InsertDownloadTokenParams) error
@@ -916,8 +917,9 @@ type Querier interface {
 	// caller unions the permissions (chatutil.ListChannels).
 	// is_private is whether everyone has no row on the channel.
 	ListChatChannelsForUser(ctx context.Context, userID sql.NullInt64) ([]ListChatChannelsForUserRow, error)
-	// ListChatKeyGrantRecipients is who holds which version of a channel's key. A
-	// NULL user_id is a grant to an account since deleted.
+	// ListChatKeyGrantRecipients is who holds which version of a channel's key,
+	// with each sealed key's length, so a grant in an older format counts for
+	// nothing (#5244). A NULL user_id is a grant to an account since deleted.
 	ListChatKeyGrantRecipients(ctx context.Context, channelID int64) ([]ListChatKeyGrantRecipientsRow, error)
 	// ListChatKeyGrantsForUser is one account's grants on a channel, every version.
 	ListChatKeyGrantsForUser(ctx context.Context, arg ListChatKeyGrantsForUserParams) ([]ChatKeyGrant, error)
@@ -1548,8 +1550,9 @@ type Querier interface {
 	// unique violation.
 	SetChatChannelPseudonymAlias(ctx context.Context, arg SetChatChannelPseudonymAliasParams) (int64, error)
 	// SetChatChannelPseudonymKeys stores the public keys an account's app derived
-	// for one anonymous channel, unless it already published some, which is 0
-	// rows.
+	// for one anonymous channel, unless it already published them, which is 0
+	// rows. A row an older server stored without an X-Wing key can still be
+	// completed with the same X25519 and Ed25519 keys, never replaced (#5244).
 	SetChatChannelPseudonymKeys(ctx context.Context, arg SetChatChannelPseudonymKeysParams) (int64, error)
 	// SetChatChannelRetention sets how many days a channel keeps its messages
 	// before the sweep deletes them, NULL for forever (#4361).
@@ -1767,7 +1770,11 @@ type Querier interface {
 	// UpsertUploadGroupReservation creates or refreshes a group number reservation.
 	UpsertUploadGroupReservation(ctx context.Context, arg UpsertUploadGroupReservationParams) error
 	// UpsertUserChatKeys creates or replaces an account's chat identity row.
-	// created_at survives a replace, so it dates the account's first key.
+	// created_at survives a replace, so it dates the account's first key. A NULL
+	// kem_public_key keeps the stored one when the X25519 key is unchanged, so an
+	// app from before #5244 changing its password can't write NULL over the key a
+	// newer device published meanwhile; with another X25519 key it is stored as
+	// NULL, so a new identity never inherits the old one's.
 	UpsertUserChatKeys(ctx context.Context, arg UpsertUserChatKeysParams) (UserChatKey, error)
 }
 

@@ -49,7 +49,7 @@ func putAsSession(t *testing.T, database *db.DatabaseSqlc, caller db.User, sessi
 func chatKeysOf(fill byte) chat.Keys {
 	b := func(n int) []byte { return bytes.Repeat([]byte{fill}, n) }
 	return chat.Keys{
-		BoxPublicKey: b(32), SignPublicKey: b(32),
+		BoxPublicKey: b(32), SignPublicKey: b(32), KemPublicKey: b(chat.KemPublicKeyBytes),
 		WrappedByPassword: b(104), SaltPw: b(16),
 		WrappedByPhrase: b(104), SaltRp: b(16),
 		KdfParams: json.RawMessage(`{"alg":"argon2id13","opsLimit":3,"memLimit":67108864}`),
@@ -249,6 +249,7 @@ func TestSetRecoveryKey_ConfirmCurrentKey(t *testing.T) {
 	// Seed chat keys and vault key with no phrase wrap.
 	noPhraseChat := chat.Keys{
 		BoxPublicKey: bytes.Repeat([]byte{1}, 32), SignPublicKey: bytes.Repeat([]byte{1}, 32),
+		KemPublicKey:      bytes.Repeat([]byte{1}, chat.KemPublicKeyBytes),
 		WrappedByPassword: bytes.Repeat([]byte{1}, 104), SaltPw: bytes.Repeat([]byte{1}, 16),
 		KdfParams: json.RawMessage(`{"alg":"argon2id13","opsLimit":3,"memLimit":67108864}`),
 	}

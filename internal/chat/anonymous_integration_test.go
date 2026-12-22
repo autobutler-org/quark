@@ -60,9 +60,9 @@ func leakedIDs(t *testing.T, body string, accounts map[int64]string) []string {
 }
 
 // channelKeysBody is a PUT /keys/me body for an anonymous channel: a box key
-// filled with fill and signer(fill)'s signing key.
+// and a KEM key filled with fill and signer(fill)'s signing key.
 func channelKeysBody(fill byte) string {
-	return `{"boxPublicKey":"` + b64(fill, 32) + `","signPublicKey":"` +
+	return `{"boxPublicKey":"` + b64(fill, 32) + `","kemPublicKey":"` + b64(fill, chat.KemPublicKeyBytes) + `","signPublicKey":"` +
 		base64.StdEncoding.EncodeToString(signer(fill).Public().(ed25519.PublicKey)) + `"}`
 }
 

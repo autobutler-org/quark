@@ -82,13 +82,13 @@ func TestChatChannelKeys_Distribution(t *testing.T) {
 	}
 
 	// carol rejects her grant: she is pending again, and only once.
-	h.expect(t, http.StatusOK, http.MethodDelete, keysPath+"/grants/1", "carol", "", nil)
+	h.expect(t, http.StatusOK, http.MethodDelete, keysPath+"/grants/1?format=2", "carol", "", nil)
 	h.expect(t, http.StatusOK, http.MethodGet, keysPath, "carol", "", &keys)
 	if len(keys.Grants) != 0 {
 		t.Errorf("carol's grants after rejecting = %+v", keys.Grants)
 	}
-	h.expect(t, http.StatusNotFound, http.MethodDelete, keysPath+"/grants/1", "carol", "", nil)
-	h.expect(t, http.StatusNotFound, http.MethodDelete, keysPath+"/grants/x", "carol", "", nil)
+	h.expect(t, http.StatusNotFound, http.MethodDelete, keysPath+"/grants/1?format=2", "carol", "", nil)
+	h.expect(t, http.StatusNotFound, http.MethodDelete, keysPath+"/grants/x?format=2", "carol", "", nil)
 	h.expect(t, http.StatusOK, http.MethodGet, keysPath+"/pending", "bob", "", &pending)
 	if len(pending.Pending) != 1 || pending.Pending[0].UserID != h.users["carol"] {
 		t.Errorf("pending after carol rejected = %+v, want carol", pending)

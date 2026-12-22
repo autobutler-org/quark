@@ -14,7 +14,8 @@ WHERE
 SELECT
     user_chat_keys.user_id,
     user_chat_keys.box_public_key,
-    user_chat_keys.sign_public_key
+    user_chat_keys.sign_public_key,
+    user_chat_keys.kem_public_key
 FROM
     user_chat_keys
     JOIN users ON users.id = user_chat_keys.user_id
@@ -23,23 +24,33 @@ WHERE
     AND users.status = 'active';
 
 -- UpsertUserChatKeys creates or replaces an account's chat identity row.
--- created_at survives a replace, so it dates the account's first key.
+-- created_at survives a replace, so it dates the account's first key. A NULL
+-- kem_public_key keeps the stored one when the X25519 key is unchanged, so an
+-- app from before #5244 changing its password can't write NULL over the key a
+-- newer device published meanwhile; with another X25519 key it is stored as
+-- NULL, so a new identity never inherits the old one's.
 -- name: UpsertUserChatKeys :one
 INSERT INTO user_chat_keys (
     user_id,
     box_public_key,
     sign_public_key,
+    kem_public_key,
     wrapped_by_password,
     salt_pw,
     wrapped_by_phrase,
     salt_rp,
     kdf_params
 ) VALUES (
-    sqlc.arg(user_id), sqlc.arg(box_public_key), sqlc.arg(sign_public_key), sqlc.arg(wrapped_by_password), sqlc.arg(salt_pw), sqlc.arg(wrapped_by_phrase), sqlc.arg(salt_rp), sqlc.arg(kdf_params)
+    sqlc.arg(user_id), sqlc.arg(box_public_key), sqlc.arg(sign_public_key), sqlc.arg(kem_public_key), sqlc.arg(wrapped_by_password), sqlc.arg(salt_pw), sqlc.arg(wrapped_by_phrase), sqlc.arg(salt_rp), sqlc.arg(kdf_params)
 )
 ON CONFLICT (user_id) DO UPDATE SET
     box_public_key = excluded.box_public_key,
     sign_public_key = excluded.sign_public_key,
+    kem_public_key = CASE
+        WHEN excluded.kem_public_key IS NULL AND excluded.box_public_key = user_chat_keys.box_public_key
+            THEN user_chat_keys.kem_public_key
+        ELSE excluded.kem_public_key
+    END,
     wrapped_by_password = excluded.wrapped_by_password,
     salt_pw = excluded.salt_pw,
     wrapped_by_phrase = excluded.wrapped_by_phrase,

@@ -294,12 +294,13 @@ func TestAnonymousMembersRenameOnlyThemselves(t *testing.T) {
 	}
 }
 
-// putChannelKeys publishes keys for as in an anonymous channel: a box key
-// filled with fill and signer(fill)'s signing key.
+// putChannelKeys publishes keys for as in an anonymous channel: a box key and
+// a KEM key filled with fill and signer(fill)'s signing key.
 func (f fixture) putChannelKeys(as string, channelID int64, fill byte) (chat.PutChannelKeysResult, error) {
 	return chat.PutChannelKeys(chat.PutChannelKeysParams{
 		Ctx: context.Background(), Database: f.database, EventBus: f.bus, Principal: f.as(as), ChannelID: channelID,
 		BoxPublicKey: sealed(fill, chat.PublicKeyBytes), SignPublicKey: signer(fill).Public().(ed25519.PublicKey),
+		KemPublicKey: sealed(fill, chat.KemPublicKeyBytes),
 	})
 }
 
@@ -339,6 +340,14 @@ func TestAnonymousChannelKeys(t *testing.T) {
 	// and not in a channel that isn't anonymous.
 	if _, err := f.createVersion("bob", room.ID, 1); !errors.Is(err, chat.ErrKeysNotFound) {
 		t.Errorf("creating a version before publishing channel keys = %v, want ErrKeysNotFound", err)
+	}
+	// Grants are sealed to the KEM key (#5244), so keys without one are
+	// refused.
+	if _, err := chat.PutChannelKeys(chat.PutChannelKeysParams{
+		Ctx: ctx, Database: f.database, Principal: f.as("bob"), ChannelID: room.ID,
+		BoxPublicKey: sealed(bobKey, chat.PublicKeyBytes), SignPublicKey: signer(bobKey).Public().(ed25519.PublicKey),
+	}); !errors.Is(err, chat.ErrInvalidKeys) {
+		t.Errorf("channel keys without a KEM key = %v, want ErrInvalidKeys", err)
 	}
 	bob, err := f.putChannelKeys("bob", room.ID, bobKey)
 	if err != nil || bob.SelfID != room.SelfID {
@@ -404,8 +413,8 @@ func TestAnonymousChannelKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := pending()
-	if len(got) != 1 || got[0].UserID != carol.SelfID || !bytes.Equal(got[0].BoxPublicKey, sealed(carolKey, chat.PublicKeyBytes)) {
-		t.Fatalf("pending = %+v, want carol's pseudonym with her channel box key", got)
+	if len(got) != 1 || got[0].UserID != carol.SelfID || !bytes.Equal(got[0].KemPublicKey, sealed(carolKey, chat.KemPublicKeyBytes)) {
+		t.Fatalf("pending = %+v, want carol's pseudonym with her channel KEM key", got)
 	}
 	upload := func(g chat.GrantUpload) (chat.UploadGrantsResult, error) {
 		return chat.UploadGrants(chat.UploadGrantsParams{

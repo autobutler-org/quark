@@ -185,6 +185,9 @@ type PutChannelKeysParams struct {
 	ChannelID     int64
 	BoxPublicKey  []byte
 	SignPublicKey []byte
+	// KemPublicKey is the X-Wing key grants in the channel are sealed to
+	// (#5244).
+	KemPublicKey []byte
 }
 
 // PutChannelKeysResult is the caller's pseudonym in the channel.
@@ -192,7 +195,7 @@ type PutChannelKeysResult struct {
 	SelfID int64 `json:"selfId"`
 }
 
-// PutChannelKeys stores the X25519 and Ed25519 public keys the caller's app
+// PutChannelKeys stores the X25519, Ed25519 and X-Wing public keys the caller's app
 // derived for one anonymous channel (#2949), against the caller's pseudonym
 // there, made if they have none. In an anonymous channel these, not the
 // account's keys, are what grants are sealed to and what grants and events
@@ -205,7 +208,8 @@ type PutChannelKeysResult struct {
 // publish, and an admin in any channel but a direct message; anyone else
 // gets ErrChannelNotFound. The key holders hear chat_key_needed.
 func PutChannelKeys(params PutChannelKeysParams) (PutChannelKeysResult, error) {
-	if len(params.BoxPublicKey) != PublicKeyBytes || len(params.SignPublicKey) != PublicKeyBytes {
+	if len(params.BoxPublicKey) != PublicKeyBytes || len(params.SignPublicKey) != PublicKeyBytes ||
+		len(params.KemPublicKey) != KemPublicKeyBytes {
 		return PutChannelKeysResult{}, ErrInvalidKeys
 	}
 	if params.Database == nil {
@@ -228,7 +232,7 @@ func PutChannelKeys(params PutChannelKeysParams) (PutChannelKeysResult, error) {
 		return PutChannelKeysResult{}, err
 	}
 	stored, err := queries.SetChatChannelPseudonymKeys(params.Ctx, db.SetChatChannelPseudonymKeysParams{
-		BoxPublicKey: params.BoxPublicKey, SignPublicKey: params.SignPublicKey,
+		BoxPublicKey: params.BoxPublicKey, SignPublicKey: params.SignPublicKey, KemPublicKey: params.KemPublicKey,
 		ChannelID: params.ChannelID, UserID: params.Principal.UserID,
 	})
 	if err != nil {
@@ -239,7 +243,8 @@ func PutChannelKeys(params PutChannelKeysParams) (PutChannelKeysResult, error) {
 			return PutChannelKeysResult{}, err
 		}
 		row := p.byUser[params.Principal.UserID]
-		if !bytes.Equal(row.BoxPublicKey, params.BoxPublicKey) || !bytes.Equal(row.SignPublicKey, params.SignPublicKey) {
+		if !bytes.Equal(row.BoxPublicKey, params.BoxPublicKey) || !bytes.Equal(row.SignPublicKey, params.SignPublicKey) ||
+			!bytes.Equal(row.KemPublicKey, params.KemPublicKey) {
 			return PutChannelKeysResult{}, ErrChannelKeysSet
 		}
 	}

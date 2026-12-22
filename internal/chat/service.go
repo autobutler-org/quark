@@ -992,12 +992,13 @@ func RemoveMember(params RemoveMemberParams) (ListMembersResult, error) {
 		EventMemberRemoved, params.Principal, payload, p)
 }
 
-// Sizes a stored chat identity must have (#2416). The public keys are X25519
-// and Ed25519, and the salts are libsodium's crypto_pwhash_SALTBYTES. A
-// wrapped key is nonce, ciphertext and tag, which the Quark can't open, so it
-// is only bounded.
+// Sizes a stored chat identity must have (#2416). The box and signing keys are
+// X25519 and Ed25519, the KEM key is X-Wing's (#5244), and the salts are
+// libsodium's crypto_pwhash_SALTBYTES. A wrapped key is nonce, ciphertext and
+// tag, which the Quark can't open, so it is only bounded.
 const (
 	PublicKeyBytes      = 32
+	KemPublicKeyBytes   = 1216
 	SaltBytes           = 16
 	MaxWrappedKeyBytes  = 512
 	MaxKdfParamsBytes   = 512
@@ -1017,8 +1018,12 @@ var (
 // recovery phrase. The Quark stores the bytes and never opens them. Byte
 // fields travel as base64.
 type Keys struct {
-	BoxPublicKey      []byte `json:"boxPublicKey"`
-	SignPublicKey     []byte `json:"signPublicKey"`
+	BoxPublicKey  []byte `json:"boxPublicKey"`
+	SignPublicKey []byte `json:"signPublicKey"`
+	// KemPublicKey is the X-Wing (X25519 + ML-KEM-768) key grants are sealed
+	// to (#5244). It is absent from a key stored before it existed, until the
+	// app publishes it. Sent without one, PutKeys keeps the stored one.
+	KemPublicKey      []byte `json:"kemPublicKey,omitempty"`
 	WrappedByPassword []byte `json:"wrappedByPassword"`
 	SaltPw            []byte `json:"saltPw"`
 	// WrappedByPhrase and SaltRp are both present or both absent.
@@ -1036,6 +1041,8 @@ type PublicKeys struct {
 	UserID        int64  `json:"userId"`
 	BoxPublicKey  []byte `json:"boxPublicKey"`
 	SignPublicKey []byte `json:"signPublicKey"`
+	// KemPublicKey is absent until the account's app publishes one (#5244).
+	KemPublicKey []byte `json:"kemPublicKey,omitempty"`
 }
 
 // ValidateKeys checks the sizes and shape of keys a client sent, so a
@@ -1045,6 +1052,7 @@ func ValidateKeys(keys Keys) error {
 	var params map[string]any
 	switch {
 	case len(keys.BoxPublicKey) != PublicKeyBytes, len(keys.SignPublicKey) != PublicKeyBytes,
+		keys.KemPublicKey != nil && len(keys.KemPublicKey) != KemPublicKeyBytes,
 		!wrapped(keys.WrappedByPassword), len(keys.SaltPw) != SaltBytes,
 		(keys.WrappedByPhrase == nil) != (keys.SaltRp == nil),
 		keys.WrappedByPhrase != nil && (!wrapped(keys.WrappedByPhrase) || len(keys.SaltRp) != SaltBytes),
@@ -1092,10 +1100,14 @@ type PutKeysParams struct {
 // PutKeysResult is the identity as stored.
 
 // PutKeys validates and stores an account's chat identity, replacing any it
-// had. A new X25519 key drops the account's key grants, which were sealed to
-// the old one; call NotifyKeyNeeded afterward so members refill them. A new
-// identity also clears the keys the account published for each anonymous
-// channel, which were derived from the old one.
+// had. A new identity drops the account's key grants, which were sealed to
+// the old one; call NotifyKeyNeeded afterward so members refill them. It
+// also clears the keys the account published for each anonymous channel,
+// which were derived from the old one. Publishing the X-Wing key over keys
+// stored without one, box and signing keys unchanged, is the same identity
+// (#5244). Keys without an X-Wing key keep the stored one when the box key
+// is the stored one, as an app from before #5244 re-wraps them for a
+// password change or a recovery; otherwise they are ErrInvalidKeys.
 func PutKeys(params PutKeysParams) (Keys,
 
 	error) {
@@ -1105,7 +1117,7 @@ func PutKeys(params PutKeysParams) (Keys,
 			err
 	}
 	k := params.Keys
-	// Grants sealed to an old X25519 key can't be opened any more, so they go
+	// Grants sealed to an old X-Wing key can't be opened any more, so they go
 	// and the account becomes pending again: members refill them, history
 	// included.
 	existing, err := params.Queries.GetUserChatKeys(params.Ctx, params.UserID)
@@ -1114,7 +1126,17 @@ func PutKeys(params PutKeysParams) (Keys,
 
 			err
 	}
-	if err == nil && !bytes.Equal(existing.BoxPublicKey, k.BoxPublicKey) {
+	found := err == nil
+	sameBox := found && bytes.Equal(existing.BoxPublicKey, k.BoxPublicKey)
+	if k.KemPublicKey == nil {
+		if !sameBox {
+			return Keys{}, ErrInvalidKeys
+		}
+		k.KemPublicKey = existing.KemPublicKey
+	}
+	same := sameBox && bytes.Equal(existing.SignPublicKey, k.SignPublicKey) &&
+		(existing.KemPublicKey == nil || bytes.Equal(existing.KemPublicKey, k.KemPublicKey))
+	if found && !same {
 		if err := params.Queries.DeleteUserChatKeyGrants(params.Ctx, sql.NullInt64{Int64: params.UserID, Valid: true}); err != nil {
 			return Keys{},
 
@@ -1124,7 +1146,7 @@ func PutKeys(params PutKeysParams) (Keys,
 	// The keys published for each anonymous channel are derived from the
 	// identity (#2949), so a new one makes them stale: the app publishes them
 	// again, derived from the new one.
-	if err != nil || !bytes.Equal(existing.BoxPublicKey, k.BoxPublicKey) || !bytes.Equal(existing.SignPublicKey, k.SignPublicKey) {
+	if !same {
 		if err := params.Queries.ClearChatChannelPseudonymKeysForUser(params.Ctx, params.UserID); err != nil {
 			return Keys{},
 
@@ -1135,6 +1157,7 @@ func PutKeys(params PutKeysParams) (Keys,
 		UserID:            params.UserID,
 		BoxPublicKey:      k.BoxPublicKey,
 		SignPublicKey:     k.SignPublicKey,
+		KemPublicKey:      k.KemPublicKey,
 		WrappedByPassword: k.WrappedByPassword,
 		SaltPw:            k.SaltPw,
 		WrappedByPhrase:   k.WrappedByPhrase,
@@ -1174,21 +1197,23 @@ func GetPublicKeys(params GetPublicKeysParams) (
 		UserID:        row.UserID,
 		BoxPublicKey:  row.BoxPublicKey,
 		SignPublicKey: row.SignPublicKey,
+		KemPublicKey:  row.KemPublicKey,
 	}, nil
 }
 
-// Sizes a key grant must have (#2417). A sealed channel key is the 32-byte
-// XChaCha20-Poly1305 key plus the 48 bytes crypto_box_seal adds; a signature is
-// Ed25519's 64 bytes.
+// Sizes a key grant must have (#2417). A sealed channel key (#5244) is an
+// X-Wing ciphertext (1120 bytes) followed by the 32-byte channel key under
+// XChaCha20-Poly1305 with its 16-byte tag; a signature is Ed25519's 64 bytes.
 const (
-	SealedKeyBytes = 80
+	SealedKeyBytes = 1120 + 32 + 16
 	SignatureBytes = 64
 	// MaxGrantsPerUpload bounds one UploadGrants call.
 	MaxGrantsPerUpload = 256
 	// MaxEventsPage is the most events ListEvents returns at once.
 	MaxEventsPage = 200
-	// MaxGrantsRequestBytes caps a grant upload's body.
-	MaxGrantsRequestBytes = 128 << 10
+	// MaxGrantsRequestBytes caps a grant upload's body: MaxGrantsPerUpload
+	// grants of about 1.7 KiB each in JSON and base64.
+	MaxGrantsRequestBytes = 512 << 10
 )
 
 // Event kinds a channel's system events carry.
@@ -1222,6 +1247,9 @@ var (
 	ErrGrantSignature error = serverutil.NewHttpError(http.StatusBadRequest, "that key grant's signature doesn't match your chat keys")
 	// ErrGrantNotFound reports rejecting a grant the caller doesn't have.
 	ErrGrantNotFound error = serverutil.NewHttpError(http.StatusNotFound, "you have no grant of that key version")
+	// ErrGrantFormat reports rejecting a grant without saying it was read in
+	// the current format, as an app from before #5244 does.
+	ErrGrantFormat error = serverutil.NewHttpError(http.StatusBadRequest, "update the app: it can't read this channel's key grants")
 	// ErrEventNotFound reports an event that doesn't exist on the channel or
 	// wasn't the caller's to sign.
 	ErrEventNotFound error = serverutil.NewHttpError(http.StatusNotFound, "no event with that id for you to sign")
@@ -1243,8 +1271,8 @@ type KeyVersion struct {
 type KeyGrant struct {
 	Version int64 `json:"version"`
 	UserID  int64 `json:"userId"`
-	// SealedKey is crypto_box_seal of the channel key to the member's X25519
-	// key.
+	// SealedKey is the channel key sealed to the member's X-Wing key
+	// (docs/chat-security.md).
 	SealedKey []byte `json:"sealedKey"`
 	// GrantedBy is absent when the granter's account was deleted.
 	GrantedBy int64 `json:"grantedBy,omitempty"`
@@ -1267,12 +1295,12 @@ type GrantUpload struct {
 
 // GrantMessage is the bytes a grant's signature covers (#2417):
 //
-//	"quark-chat-grant-v1" 0x00 || be64(channelId) || be64(version) ||
+//	"quark-chat-grant-v2" 0x00 || be64(channelId) || be64(version) ||
 //	be64(recipientUserId) || BLAKE2b-256(sealedKey)
 //
 // It must match the app's ChatCrypto.grantMessage byte for byte.
 func GrantMessage(channelID, version, userID int64, sealedKey []byte) []byte {
-	msg := append([]byte("quark-chat-grant-v1"), 0)
+	msg := append([]byte("quark-chat-grant-v2"), 0)
 	for _, n := range []int64{channelID, version, userID} {
 		msg = binary.BigEndian.AppendUint64(msg, uint64(n))
 	}
@@ -1280,12 +1308,12 @@ func GrantMessage(channelID, version, userID int64, sealedKey []byte) []byte {
 	return append(msg, sum[:]...)
 }
 
-// PendingGrant is a member missing a version of the key, and the X25519 key to
+// PendingGrant is a member missing a version of the key, and the X-Wing key to
 // seal it to.
 type PendingGrant struct {
 	Version      int64  `json:"version"`
 	UserID       int64  `json:"userId"`
-	BoxPublicKey []byte `json:"boxPublicKey"`
+	KemPublicKey []byte `json:"kemPublicKey"`
 }
 
 // ChannelEvent is a membership or key change, shown as a system line. The
@@ -1462,7 +1490,7 @@ func UploadGrants(params UploadGrantsParams) (UploadGrantsResult, error) {
 	if err != nil {
 		return UploadGrantsResult{}, err
 	}
-	signKey, err := callerSignKey(params.Ctx, queries, params.Principal, p)
+	signKey, _, err := callerKeys(params.Ctx, queries, params.Principal, p)
 	if err != nil {
 		return UploadGrantsResult{}, err
 	}
@@ -1478,7 +1506,7 @@ func UploadGrants(params UploadGrantsParams) (UploadGrantsResult, error) {
 		}
 		// In a channel that hides its history, a version made before the
 		// recipient joined is not theirs to hold (#4426).
-		if !validGrant(g.SealedKey, g.Signature) || state.boxKeys[recipient] == nil || (p != nil && g.UserID > 0) ||
+		if !validGrant(g.SealedKey, g.Signature) || state.kemKeys[recipient] == nil || (p != nil && g.UserID > 0) ||
 			g.Version < state.firstVersion(recipient) {
 			return UploadGrantsResult{}, ErrInvalidGrant
 		}
@@ -1606,7 +1634,12 @@ func CreateKeyVersion(params CreateKeyVersionParams) (CreateKeyVersionResult, er
 	if err := p.done(); err != nil {
 		return CreateKeyVersionResult{}, err
 	}
-	signKey, err := callerSignKey(params.Ctx, queries, params.Principal, p)
+	// The caller's own grant is sealed to its X-Wing key, so a caller whose
+	// app hasn't published one yet can't start a version (#5244).
+	signKey, kemKey, err := callerKeys(params.Ctx, queries, params.Principal, p)
+	if err == nil && kemKey == nil {
+		err = ErrKeysNotFound
+	}
 	if err != nil {
 		return CreateKeyVersionResult{}, err
 	}
@@ -1775,7 +1808,7 @@ func SignEvent(params SignEventParams) (SignEventResult, error) {
 			return SignEventResult{}, ErrEventNotFound
 		}
 	}
-	signKey, err := callerSignKey(params.Ctx, queries, params.Principal, p)
+	signKey, _, err := callerKeys(params.Ctx, queries, params.Principal, p)
 	if err != nil {
 		return SignEventResult{}, err
 	}
@@ -3388,14 +3421,19 @@ type keyState struct {
 	// members are the active accounts the channel's rows reach with
 	// read_messages, the only ones entitled to the key.
 	members map[int64]bool
-	// boxKeys are the members with published chat keys, by account: in an
-	// anonymous channel the X25519 key each published for that channel.
-	boxKeys map[int64][]byte
+	// kemKeys are the members with published chat keys, by account: the X-Wing
+	// key grants are sealed to, in an anonymous channel the one each published
+	// for that channel. A member whose app hasn't published one yet has none.
+	kemKeys map[int64][]byte
 	// holders maps a version to the accounts holding a grant of it.
 	holders map[int64]map[int64]bool
 	// strangers is whether a current-version grant belongs to an account that
 	// is no longer an active member, or was deleted.
 	strangers bool
+	// unreadable is whether the current version has grants and none of them
+	// is SealedKeyBytes long, as the grants of an app from before #5244 are.
+	// A rejected or wiped grant leaves no row, so it never counts.
+	unreadable bool
 	// hidden is whether the channel hides its history from new members
 	// (#4426). Then joins is the first version each member may hold, and a
 	// member without one joined after the current version was made.
@@ -3418,11 +3456,12 @@ type keyEventPayload struct {
 }
 
 // rotationNeeded is whether someone outside the channel holds its current
-// key, so the next message needs a new one, or, in a channel that hides its
+// key, so the next message needs a new one, or every grant of it is in a
+// format from before #5244, which only a new version mends, or, in a channel that hides its
 // history (#4426), whether a member with published keys joined after the
 // current version was made and may hold only one made from now on.
 func (s keyState) rotationNeeded() bool {
-	return s.current > 0 && (s.strangers || len(s.newcomers()) > 0)
+	return s.current > 0 && (s.strangers || s.unreadable || len(s.newcomers()) > 0)
 }
 
 // newcomers are the members with published keys of a channel that hides its
@@ -3433,7 +3472,7 @@ func (s keyState) newcomers() []int64 {
 	if !s.hidden {
 		return newcomers
 	}
-	for id := range s.boxKeys {
+	for id := range s.kemKeys {
 		if _, ok := s.joins[id]; !ok {
 			newcomers = append(newcomers, id)
 		}
@@ -3460,8 +3499,8 @@ func (s keyState) firstVersion(id int64) int64 {
 // unless the channel hides it (#4426): then only the versions from their
 // join point on.
 func (s keyState) pending() []PendingGrant {
-	users := make([]int64, 0, len(s.boxKeys))
-	for id := range s.boxKeys {
+	users := make([]int64, 0, len(s.kemKeys))
+	for id := range s.kemKeys {
 		users = append(users, id)
 	}
 	slices.Sort(users)
@@ -3469,7 +3508,7 @@ func (s keyState) pending() []PendingGrant {
 	for _, v := range s.versions {
 		for _, id := range users {
 			if !s.holders[v.Version][id] && v.Version >= s.firstVersion(id) {
-				pending = append(pending, PendingGrant{Version: v.Version, UserID: id, BoxPublicKey: s.boxKeys[id]})
+				pending = append(pending, PendingGrant{Version: v.Version, UserID: id, KemPublicKey: s.kemKeys[id]})
 			}
 		}
 	}
@@ -4153,6 +4192,7 @@ func keysFromRow(row db.UserChatKey) Keys {
 	return Keys{
 		BoxPublicKey:      row.BoxPublicKey,
 		SignPublicKey:     row.SignPublicKey,
+		KemPublicKey:      row.KemPublicKey,
 		WrappedByPassword: row.WrappedByPassword,
 		SaltPw:            row.SaltPw,
 		WrappedByPhrase:   row.WrappedByPhrase,
@@ -4186,24 +4226,26 @@ func memberPerms(ctx context.Context, queries db.Querier, principal accessutil.P
 	return perms, nil
 }
 
-// callerSignKey is the caller's published Ed25519 key, or ErrKeysNotFound. In
-// an anonymous channel, whose pseudonyms p holds, it is the key the caller
-// published for that channel alone (#2949).
-func callerSignKey(ctx context.Context, queries db.Querier, principal accessutil.Principal, p *pseudonyms) ([]byte, error) {
+// callerKeys are the caller's published Ed25519 key and X-Wing key, the
+// latter nil until the caller's app publishes one (#5244), or
+// ErrKeysNotFound. In an anonymous channel, whose pseudonyms p holds, they
+// are the keys the caller published for that channel alone (#2949).
+func callerKeys(ctx context.Context, queries db.Querier, principal accessutil.Principal, p *pseudonyms) (signKey, kemKey []byte, err error) {
 	if p != nil {
-		if key := p.byUser[principal.UserID].SignPublicKey; key != nil {
-			return key, nil
+		row := p.byUser[principal.UserID]
+		if row.SignPublicKey == nil {
+			return nil, nil, ErrKeysNotFound
 		}
-		return nil, ErrKeysNotFound
+		return row.SignPublicKey, row.KemPublicKey, nil
 	}
 	row, err := queries.GetUserChatPublicKeys(ctx, principal.UserID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrKeysNotFound
+		return nil, nil, ErrKeysNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return row.SignPublicKey, nil
+	return row.SignPublicKey, row.KemPublicKey, nil
 }
 
 // validGrant checks a sealed key and signature have the sizes they must.
@@ -4250,7 +4292,7 @@ func loadKeyState(ctx context.Context, queries db.Querier, channelID int64) (key
 	state := keyState{
 		versions: make([]KeyVersion, 0, len(keys)),
 		members:  map[int64]bool{},
-		boxKeys:  map[int64][]byte{},
+		kemKeys:  map[int64][]byte{},
 		holders:  map[int64]map[int64]bool{},
 		hidden:   channel.HideHistory != 0,
 		joins:    make(map[int64]int64, len(joins)),
@@ -4275,8 +4317,8 @@ func loadKeyState(ctx context.Context, queries db.Querier, channelID int64) (key
 	// app published for that channel, and is pending only once it has.
 	if p != nil {
 		for userID, row := range p.byUser {
-			if state.members[userID] && row.BoxPublicKey != nil {
-				state.boxKeys[userID] = row.BoxPublicKey
+			if state.members[userID] && row.KemPublicKey != nil {
+				state.kemKeys[userID] = row.KemPublicKey
 			}
 		}
 	} else {
@@ -4285,12 +4327,24 @@ func loadKeyState(ctx context.Context, queries db.Querier, channelID int64) (key
 			return keyState{}, err
 		}
 		for _, row := range published {
-			if state.members[row.UserID] {
-				state.boxKeys[row.UserID] = row.BoxPublicKey
+			if state.members[row.UserID] && row.KemPublicKey != nil {
+				state.kemKeys[row.UserID] = row.KemPublicKey
 			}
 		}
 	}
+	currentRows, currentUsable := 0, 0
 	for _, row := range recipients {
+		if row.Version == state.current {
+			currentRows++
+		}
+		// A grant in a format from before #5244 can't be opened, so it is
+		// as good as none: its member is pending again.
+		if row.SealedBytes != SealedKeyBytes {
+			continue
+		}
+		if row.Version == state.current {
+			currentUsable++
+		}
 		if row.Version == state.current && (!row.UserID.Valid || !state.members[row.UserID.Int64]) {
 			state.strangers = true
 		}
@@ -4298,6 +4352,7 @@ func loadKeyState(ctx context.Context, queries db.Querier, channelID int64) (key
 			state.holders[row.Version][row.UserID.Int64] = true
 		}
 	}
+	state.unreadable = currentRows > 0 && currentUsable == 0
 	return state, nil
 }
 

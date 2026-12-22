@@ -174,7 +174,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /chat/channels/{id}/keys": {
 		Summary:     "Create the next version of a chat channel's key",
-		Description: "Starts a channel's key (version 1) or rotates it once rotationNeeded is true, storing the caller's own grant of the new key: sealedKey is the 80-byte crypto_box_seal of the key to the caller's X25519 key and signature the caller's 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members' grants. Any member with published chat keys may do it. Returns the key_created event for the caller to sign. Publishes chat_key_needed to key holders when members lack the new version.",
+		Description: "Starts a channel's key (version 1) or rotates it once rotationNeeded is true, storing the caller's own grant of the new key: sealedKey is the 1168-byte grant sealing the key to the caller's X-Wing key (docs/chat-security.md) and signature the caller's 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members' grants. Any member with published chat keys may do it. Returns the key_created event for the caller to sign. Publishes chat_key_needed to key holders when members lack the new version.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
@@ -187,7 +187,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /chat/channels/{id}/keys/grants": {
 		Summary:     "Upload key grants for other members",
-		Description: "Stores up to 256 grants, each a version of the channel key the caller holds, sealed (80 bytes) to a member with published chat keys and signed (64 bytes) by the caller, base64. The Quark verifies each signature against the caller's published signing key before storing anything. The first grant for a member and version wins: a later one is ignored and the stored one returned. Publishes chat_key_granted to the recipients.",
+		Description: "Stores up to 256 grants, each a version of the channel key the caller holds, sealed (1168 bytes) to a member's X-Wing key and signed (64 bytes) by the caller, base64. The Quark verifies each signature against the caller's published signing key before storing anything. The first grant for a member and version wins: a later one is ignored and the stored one returned. Publishes chat_key_granted to the recipients.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
@@ -200,18 +200,19 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"DELETE /chat/channels/{id}/keys/grants/{version}": {
 		Summary:     "Reject your own key grant",
-		Description: "Deletes the caller's own grant of one version of the channel key, for a grant the caller's app couldn't open or verify. Grants are first-write-wins, so this is how a recipient clears a useless one. The caller is pending again, and the key holders hear chat_key_needed so one of them refills it. Only the recipient can delete a grant.",
+		Description: "Deletes the caller's own grant of one version of the channel key, for a grant the caller's app couldn't open or verify. Grants are first-write-wins, so this is how a recipient clears a useless one. The caller is pending again, and the key holders hear chat_key_needed so one of them refills it. Only the recipient can delete a grant. The caller must send format=2, the grant format it read (X-Wing, #5244): an app from before then can't open the current grants, and without the marker its request is refused with 400 rather than deleting a grant its newer devices can open.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
 			{Name: "version", In: "path", Type: "integer", Required: true, Description: "Key version"},
+			{Name: "format", In: "query", Type: "integer", Required: true, Description: "The grant format the caller's app reads; must be 2"},
 		},
 		Response: RejectGrantResult{},
-		Errors:   []int{401, 404, 500},
+		Errors:   []int{400, 401, 404, 500},
 	},
 	"PUT /chat/channels/{id}/keys/me": {
 		Summary:     "Publish the caller's keys for an anonymous chat channel",
-		Description: "Stores the X25519 and Ed25519 public keys (32 bytes each, base64) the caller's app derived for one anonymous channel (#2949), against the caller's pseudonym there, made if they have none, and returns that pseudonym. In an anonymous channel grants are sealed to these keys and grants and events are checked against them, never the account's. Publishing the keys already stored does nothing; other keys are refused until the caller's chat identity changes, which clears them. Anyone the channel's rows give a set may publish, and an admin in any channel but a direct message. Publishes chat_key_needed to the channel's key holders.",
+		Description: "Stores the X25519, Ed25519 and X-Wing public keys (32, 32 and 1216 bytes, base64) the caller's app derived for one anonymous channel (#2949), against the caller's pseudonym there, made if they have none, and returns that pseudonym. In an anonymous channel grants are sealed to these keys and grants and events are checked against them, never the account's. Publishing the keys already stored does nothing; other keys are refused until the caller's chat identity changes, which clears them. Anyone the channel's rows give a set may publish, and an admin in any channel but a direct message. Publishes chat_key_needed to the channel's key holders.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
@@ -224,7 +225,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /chat/channels/{id}/keys/pending": {
 		Summary:     "List the key grants the caller can fill",
-		Description: "Lists the holders of read_messages, direct or through a group or everyone, who have published chat keys but lack a version of the channel's key that the caller holds, each with the X25519 key to seal it to. Also says whether the key needs rotating. Needs read_messages; anyone else, delegated managers included, gets 404.",
+		Description: "Lists the holders of read_messages, direct or through a group or everyone, who have published chat keys but lack a version of the channel's key that the caller holds, each with the X-Wing key to seal it to; a member who has published no X-Wing key yet is not listed. Also says whether the key needs rotating. Needs read_messages; anyone else, delegated managers included, gets 404.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
@@ -234,7 +235,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /chat/channels/{id}/keys/regenerate": {
 		Summary:     "Regenerate a chat channel's key",
-		Description: "Creates the next version of a channel's key even when rotationNeeded is false, storing the caller's own grant of the new key: sealedKey is the 80-byte crypto_box_seal of the key to the caller's X25519 key and signature the caller's 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members' grants, so a channel stuck on an offline holder can open. Admin only, and the admin must already hold read_messages: another member gets 403, and anyone without read_messages gets 404. Returns the key_created event for the caller to sign. Shares the key-version rate limit. Publishes chat_key_needed to key holders when members lack the new version.",
+		Description: "Creates the next version of a channel's key even when rotationNeeded is false, storing the caller's own grant of the new key: sealedKey is the 1168-byte grant sealing the key to the caller's X-Wing key (docs/chat-security.md) and signature the caller's 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members' grants, so a channel stuck on an offline holder can open. Admin only, and the admin must already hold read_messages: another member gets 403, and anyone without read_messages gets 404. Returns the key_created event for the caller to sign. Shares the key-version rate limit. Publishes chat_key_needed to key holders when members lack the new version.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
@@ -377,7 +378,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /chat/keys/me": {
 		Summary:         "Create or replace the caller's chat identity",
-		Description:     "Stores the caller's chat public keys (32 bytes each) and private seeds wrapped on the client (at most 512 bytes each), with 16-byte Argon2id salts and the client's kdfParams object. wrappedByPhrase and saltRp are both present or both absent. Byte fields are base64 and the body is at most 8 KiB. Replaces any keys the caller had; a new box key drops the caller's channel key grants, which were sealed to the old one, and asks members to refill them with chat_key_needed.",
+		Description:     "Stores the caller's chat public keys (X25519 and Ed25519 of 32 bytes, X-Wing of 1216) and private seeds wrapped on the client (at most 512 bytes each), with 16-byte Argon2id salts and the client's kdfParams object. wrappedByPhrase and saltRp are both present or both absent. Byte fields are base64 and the body is at most 8 KiB. kemPublicKey may be left out only with the stored X25519 key, as an app from before #5244 sends it, and the stored X-Wing key is kept; otherwise it is required, and without it the request is refused with 400. Replaces any keys the caller had; a new identity drops the caller's channel key grants, which were sealed to the old X-Wing key, and asks members to refill them with chat_key_needed. Adding an X-Wing key to a row stored without one, with the same X25519 and Ed25519 keys, keeps them.",
 		Tags:            []string{"chat"},
 		Request:         Keys{},
 		RequestRequired: true,
@@ -387,7 +388,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /chat/keys/{userId}": {
 		Summary:     "Get an account's public chat keys",
-		Description: "Returns an active account's X25519 box and Ed25519 signing public keys, base64, and never its wrapped private seeds. Any signed-in account may ask. 404 means the account doesn't exist, isn't active, or has no chat keys yet.",
+		Description: "Returns an active account's X25519 box, Ed25519 signing and, once published, X-Wing public keys, base64, and never its wrapped private seeds. Any signed-in account may ask. 404 means the account doesn't exist, isn't active, or has no chat keys yet.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "userId", In: "path", Type: "integer", Required: true, Description: "Account id"},
@@ -646,6 +647,7 @@ type setMemberAliasBody struct {
 type putMyChannelKeysBody struct {
 	BoxPublicKey  []byte `json:"boxPublicKey"`
 	SignPublicKey []byte `json:"signPublicKey"`
+	KemPublicKey  []byte `json:"kemPublicKey"`
 }
 
 // removeMemberBody removes one account's or group's row from a channel.

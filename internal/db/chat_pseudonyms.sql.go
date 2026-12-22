@@ -39,7 +39,8 @@ const clearChatChannelPseudonymKeysForUser = `-- name: ClearChatChannelPseudonym
 UPDATE chat_channel_pseudonyms
 SET
     box_public_key = NULL,
-    sign_public_key = NULL
+    sign_public_key = NULL,
+    kem_public_key = NULL
 WHERE
     user_id = $1
 `
@@ -85,7 +86,7 @@ func (q *Queries) CreateChatChannelPseudonym(ctx context.Context, arg CreateChat
 
 const listChatChannelPseudonyms = `-- name: ListChatChannelPseudonyms :many
 SELECT
-    channel_id, user_id, pseudonym_id, alias, box_public_key, sign_public_key
+    channel_id, user_id, pseudonym_id, alias, box_public_key, sign_public_key, kem_public_key
 FROM
     chat_channel_pseudonyms
 WHERE
@@ -112,6 +113,7 @@ func (q *Queries) ListChatChannelPseudonyms(ctx context.Context, channelID int64
 			&i.Alias,
 			&i.BoxPublicKey,
 			&i.SignPublicKey,
+			&i.KemPublicKey,
 		); err != nil {
 			return nil, err
 		}
@@ -156,27 +158,38 @@ const setChatChannelPseudonymKeys = `-- name: SetChatChannelPseudonymKeys :execr
 UPDATE chat_channel_pseudonyms
 SET
     box_public_key = $1,
-    sign_public_key = $2
+    sign_public_key = $2,
+    kem_public_key = $3
 WHERE
-    channel_id = $3
-    AND user_id = $4
-    AND box_public_key IS NULL
+    channel_id = $4
+    AND user_id = $5
+    AND (
+        box_public_key IS NULL
+        OR (
+            kem_public_key IS NULL
+            AND box_public_key = $1
+            AND sign_public_key = $2
+        )
+    )
 `
 
 type SetChatChannelPseudonymKeysParams struct {
 	BoxPublicKey  []byte
 	SignPublicKey []byte
+	KemPublicKey  []byte
 	ChannelID     int64
 	UserID        int64
 }
 
 // SetChatChannelPseudonymKeys stores the public keys an account's app derived
-// for one anonymous channel, unless it already published some, which is 0
-// rows.
+// for one anonymous channel, unless it already published them, which is 0
+// rows. A row an older server stored without an X-Wing key can still be
+// completed with the same X25519 and Ed25519 keys, never replaced (#5244).
 func (q *Queries) SetChatChannelPseudonymKeys(ctx context.Context, arg SetChatChannelPseudonymKeysParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setChatChannelPseudonymKeys,
 		arg.BoxPublicKey,
 		arg.SignPublicKey,
+		arg.KemPublicKey,
 		arg.ChannelID,
 		arg.UserID,
 	)

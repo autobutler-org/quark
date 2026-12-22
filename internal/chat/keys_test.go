@@ -26,6 +26,7 @@ func sampleKeys(fill byte) chat.Keys {
 	return chat.Keys{
 		BoxPublicKey:      b(chat.PublicKeyBytes),
 		SignPublicKey:     keyTestSigner(fill).Public().(ed25519.PublicKey),
+		KemPublicKey:      b(chat.KemPublicKeyBytes),
 		WrappedByPassword: b(104),
 		SaltPw:            b(chat.SaltBytes),
 		WrappedByPhrase:   b(104),
@@ -38,6 +39,7 @@ func TestValidateKeys(t *testing.T) {
 	cases := map[string]func(*chat.Keys){
 		"short box key":          func(k *chat.Keys) { k.BoxPublicKey = k.BoxPublicKey[:31] },
 		"long sign key":          func(k *chat.Keys) { k.SignPublicKey = append(k.SignPublicKey, 0) },
+		"X25519-sized KEM key":   func(k *chat.Keys) { k.KemPublicKey = k.KemPublicKey[:chat.PublicKeyBytes] },
 		"no password wrap":       func(k *chat.Keys) { k.WrappedByPassword = nil },
 		"oversized wrap":         func(k *chat.Keys) { k.WrappedByPassword = make([]byte, chat.MaxWrappedKeyBytes+1) },
 		"short salt":             func(k *chat.Keys) { k.SaltPw = k.SaltPw[:8] },
@@ -58,6 +60,12 @@ func TestValidateKeys(t *testing.T) {
 	}
 	if err := chat.ValidateKeys(sampleKeys(1)); err != nil {
 		t.Errorf("well-formed keys: %v", err)
+	}
+	// PutKeys decides whether keys without a KEM key keep the stored one.
+	noKem := sampleKeys(1)
+	noKem.KemPublicKey = nil
+	if err := chat.ValidateKeys(noKem); err != nil {
+		t.Errorf("keys without a KEM key: %v", err)
 	}
 	noPhrase := sampleKeys(1)
 	noPhrase.WrappedByPhrase, noPhrase.SaltRp = nil, nil
@@ -116,8 +124,8 @@ func TestGetPublicKeys_OnlyPublicHalf(t *testing.T) {
 	encoded, _ := json.Marshal(got)
 	var fields map[string]any
 	_ = json.Unmarshal(encoded, &fields)
-	if len(fields) != 3 || fields["boxPublicKey"] == nil || fields["signPublicKey"] == nil || fields["userId"] == nil {
-		t.Errorf("public keys = %s, want only userId, boxPublicKey and signPublicKey", encoded)
+	if len(fields) != 4 || fields["boxPublicKey"] == nil || fields["signPublicKey"] == nil || fields["kemPublicKey"] == nil || fields["userId"] == nil {
+		t.Errorf("public keys = %s, want only userId, boxPublicKey, signPublicKey and kemPublicKey", encoded)
 	}
 
 	if _, err := chat.GetPublicKeys(chat.GetPublicKeysParams{Ctx: ctx, Queries: q, UserID: f.users["carol"]}); !errors.Is(err, chat.ErrKeysNotFound) {

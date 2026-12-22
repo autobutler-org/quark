@@ -116,7 +116,7 @@ DELETE FROM chat_key_grants WHERE user_id = $1
 `
 
 // DeleteUserChatKeyGrants drops every grant sealed to an account, for when its
-// X25519 key changes and they can no longer be opened.
+// X-Wing key changes and they can no longer be opened.
 func (q *Queries) DeleteUserChatKeyGrants(ctx context.Context, userID sql.NullInt64) error {
 	_, err := q.db.ExecContext(ctx, deleteUserChatKeyGrants, userID)
 	return err
@@ -216,7 +216,14 @@ INSERT INTO chat_key_grants (
     channel_id, version, user_id, sealed_key, granted_by, granter_sign_key, signature
 ) VALUES (
     $1, $2, $3, $4, $5, $6, $7
-) ON CONFLICT (channel_id, version, user_id) DO NOTHING
+) ON CONFLICT (channel_id, version, user_id) DO UPDATE SET
+    sealed_key = excluded.sealed_key,
+    granted_by = excluded.granted_by,
+    granter_sign_key = excluded.granter_sign_key,
+    signature = excluded.signature,
+    created_at = CURRENT_TIMESTAMP
+WHERE
+    octet_length(chat_key_grants.sealed_key) <> octet_length(excluded.sealed_key)
 `
 
 type InsertChatKeyGrantParams struct {
@@ -230,7 +237,8 @@ type InsertChatKeyGrantParams struct {
 }
 
 // InsertChatKeyGrant stores a grant unless the account already has one for
-// that version: the first grant wins.
+// that version: the first grant wins. A stored grant of another length, in a
+// format from before #5244 that nobody can open, is replaced.
 func (q *Queries) InsertChatKeyGrant(ctx context.Context, arg InsertChatKeyGrantParams) error {
 	_, err := q.db.ExecContext(ctx, insertChatKeyGrant,
 		arg.ChannelID,
@@ -248,7 +256,8 @@ const listActiveUserChatPublicKeys = `-- name: ListActiveUserChatPublicKeys :man
 SELECT
     user_chat_keys.user_id,
     user_chat_keys.box_public_key,
-    user_chat_keys.sign_public_key
+    user_chat_keys.sign_public_key,
+    user_chat_keys.kem_public_key
 FROM
     user_chat_keys
     JOIN users ON users.id = user_chat_keys.user_id
@@ -260,6 +269,7 @@ type ListActiveUserChatPublicKeysRow struct {
 	UserID        int64
 	BoxPublicKey  []byte
 	SignPublicKey []byte
+	KemPublicKey  []byte
 }
 
 // ListActiveUserChatPublicKeys is every active account's published keys.
@@ -272,7 +282,12 @@ func (q *Queries) ListActiveUserChatPublicKeys(ctx context.Context) ([]ListActiv
 	var items []ListActiveUserChatPublicKeysRow
 	for rows.Next() {
 		var i ListActiveUserChatPublicKeysRow
-		if err := rows.Scan(&i.UserID, &i.BoxPublicKey, &i.SignPublicKey); err != nil {
+		if err := rows.Scan(
+			&i.UserID,
+			&i.BoxPublicKey,
+			&i.SignPublicKey,
+			&i.KemPublicKey,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -426,16 +441,18 @@ func (q *Queries) ListChatChannelKeys(ctx context.Context, channelID int64) ([]C
 }
 
 const listChatKeyGrantRecipients = `-- name: ListChatKeyGrantRecipients :many
-SELECT version, user_id FROM chat_key_grants WHERE channel_id = $1 ORDER BY version, user_id NULLS FIRST
+SELECT version, user_id, CAST(octet_length(sealed_key) AS BIGINT) AS sealed_bytes FROM chat_key_grants WHERE channel_id = $1 ORDER BY version, user_id NULLS FIRST
 `
 
 type ListChatKeyGrantRecipientsRow struct {
-	Version int64
-	UserID  sql.NullInt64
+	Version     int64
+	UserID      sql.NullInt64
+	SealedBytes int64
 }
 
-// ListChatKeyGrantRecipients is who holds which version of a channel's key. A
-// NULL user_id is a grant to an account since deleted.
+// ListChatKeyGrantRecipients is who holds which version of a channel's key,
+// with each sealed key's length, so a grant in an older format counts for
+// nothing (#5244). A NULL user_id is a grant to an account since deleted.
 func (q *Queries) ListChatKeyGrantRecipients(ctx context.Context, channelID int64) ([]ListChatKeyGrantRecipientsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listChatKeyGrantRecipients, channelID)
 	if err != nil {
@@ -445,7 +462,7 @@ func (q *Queries) ListChatKeyGrantRecipients(ctx context.Context, channelID int6
 	var items []ListChatKeyGrantRecipientsRow
 	for rows.Next() {
 		var i ListChatKeyGrantRecipientsRow
-		if err := rows.Scan(&i.Version, &i.UserID); err != nil {
+		if err := rows.Scan(&i.Version, &i.UserID, &i.SealedBytes); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
