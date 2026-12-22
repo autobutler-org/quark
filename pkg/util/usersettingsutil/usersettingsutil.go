@@ -51,13 +51,16 @@ const (
 	// NotificationTypeCalendarReminder means a calendar event's reminder is
 	// due (#4843).
 	NotificationTypeCalendarReminder NotificationType = "calendar_reminder"
+	// NotificationTypeOneAdmin means the account is the Quark's only active
+	// admin while another active account has been there a week (#5223).
+	NotificationTypeOneAdmin NotificationType = "one_admin"
 )
 
 // NotificationTypes returns every notification type.
 func NotificationTypes() []NotificationType {
 	return []NotificationType{
 		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed, NotificationTypeFeedNewEntries,
-		NotificationTypeCalendarReminder,
+		NotificationTypeCalendarReminder, NotificationTypeOneAdmin,
 	}
 }
 

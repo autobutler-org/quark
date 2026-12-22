@@ -274,4 +274,29 @@ void main() {
       expect(opened.last.link, '/feeds');
     },
   );
+
+  // #5223: the only admin is asked to name a second one.
+  testWidgets('one_admin asks for a second adult', (tester) async {
+    final opened = <AppNotification>[];
+    final controller = build(
+      () async => const [
+        AppNotification(
+          type: NotificationType.oneAdmin,
+          link: '/settings/people',
+        ),
+      ],
+    );
+    await controller.load();
+    await pumpList(tester, controller, onOpen: opened.add);
+    expect(find.text('Name a second adult'), findsOneWidget);
+    expect(
+      find.text(
+        "You're the only person who can look after this Quark. Choose "
+        'someone who could take over.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('notification_tile_one_admin')));
+    expect(opened.single.link, '/settings/people');
+  });
 }

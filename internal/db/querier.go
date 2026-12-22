@@ -1374,6 +1374,10 @@ type Querier interface {
 	// A row whose account already has a place at the destination is skipped;
 	// DeleteReadingStateUnder on the old path clears those leftovers.
 	MoveReadingState(ctx context.Context, arg MoveReadingStateParams) error
+	// NeedsSecondAdmin is whether the Quark has exactly one active admin and at
+	// least one other active account created at or before created_before: the
+	// one_admin notification (#5223). Pending and disabled accounts do not count.
+	NeedsSecondAdmin(ctx context.Context, createdBefore time.Time) (sql.NullBool, error)
 	// NewestPhotoBackupTakenAt is the latest capture date among the photos a
 	// device copied, from the dates the library index read out of each photo. No
 	// row when none of them has a date yet.

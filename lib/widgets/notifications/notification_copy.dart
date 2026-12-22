@@ -14,6 +14,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.backupCheckFailed => 'A backup failed its check',
     NotificationType.feedNewEntries => 'New feed articles',
     NotificationType.calendarReminder => 'Calendar reminder',
+    NotificationType.oneAdmin => 'Name a second adult',
   };
 
   /// The name of the type's switch in Settings.
@@ -24,6 +25,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.backupCheckFailed => 'Backup failed its check',
     NotificationType.feedNewEntries => 'New feed articles',
     NotificationType.calendarReminder => 'Calendar reminders',
+    NotificationType.oneAdmin => 'Only one admin',
   };
 
   /// What the type's switch in Settings turns on.
@@ -40,6 +42,8 @@ extension NotificationTypeCopy on NotificationType {
       'Notify me when opted-in feeds have new articles.',
     NotificationType.calendarReminder =>
       'Remind me of my calendar events when their reminders are due.',
+    NotificationType.oneAdmin =>
+      "Remind me while I'm the only person who can look after this Quark.",
   };
 }
 
@@ -95,6 +99,9 @@ extension AppNotificationCopy on AppNotification {
         '${localizations.formatMediumDate(startsAt)} at '
             '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(startsAt))}',
       NotificationType.calendarReminder => 'Open the calendar to see it.',
+      NotificationType.oneAdmin =>
+        "You're the only person who can look after this Quark. Choose "
+            'someone who could take over.',
     };
   }
 }

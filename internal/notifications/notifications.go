@@ -33,6 +33,9 @@ const (
 	TypeFeedNewEntries = usersettingsutil.NotificationTypeFeedNewEntries
 	// TypeCalendarReminder is one calendar event's reminder, due now (#4843).
 	TypeCalendarReminder = usersettingsutil.NotificationTypeCalendarReminder
+	// TypeOneAdmin asks the Quark's only active admin to name a second one
+	// (#5223).
+	TypeOneAdmin = usersettingsutil.NotificationTypeOneAdmin
 )
 
 // BackupStaleAfter is how old the last snapshot backup gets before it is
@@ -51,6 +54,15 @@ const FeedsLink = "/feeds"
 // ?date= and the occurrence's date, so the calendar opens on that day in the
 // view the account chose.
 const CalendarLink = "/calendar"
+
+// OneAdminAfter is how long another active account has been on the Quark
+// before its only admin gets TypeOneAdmin, so a new household member is not
+// pushed into running the Quark on their first day.
+const OneAdminAfter = 7 * 24 * time.Hour
+
+// PeopleLink is the app route TypeOneAdmin opens: Settings > People, where
+// an admin makes another account an admin.
+const PeopleLink = "/settings/people"
 
 // Types returns every notification type.
 func Types() []Type {
@@ -141,6 +153,11 @@ type ListResult struct {
 // TypeBackupCheckFailed is one per backup drive whose last check failed, gone
 // once a later check passes.
 //
+// TypeOneAdmin goes to an admin while the Quark has exactly one active admin
+// and another active account at least OneAdminAfter old, so a household of one
+// never gets it. A second active admin clears it, and losing that admin brings
+// it back.
+//
 // TypeFeedNewEntries goes to any signed-in account (unless globally muted or
 // inside QuietHours), summarizing active feed notification batches into at
 // most one immediate ('all') and one digest notification (#3717).
@@ -178,6 +195,15 @@ func List(ctx context.Context, params ListParams) (ListResult, error) {
 					DeviceSerial: serial,
 					CheckedAt:    &checkedAt,
 				})
+			}
+		}
+		if !slices.Contains(params.Disabled, TypeOneAdmin) {
+			needed, err := params.Queries.NeedsSecondAdmin(ctx, params.Now.Add(-OneAdminAfter))
+			if err != nil {
+				return ListResult{}, fmt.Errorf("list notifications: %w", err)
+			}
+			if needed.Bool {
+				result.Notifications = append(result.Notifications, Notification{Type: TypeOneAdmin, Link: PeopleLink})
 			}
 		}
 		if !slices.Contains(params.Disabled, TypeCameraCard) {

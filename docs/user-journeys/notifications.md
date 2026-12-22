@@ -2,8 +2,9 @@
 
 Covers the notifications a Quark has for an account: the bell in every main page's top bar, the list it opens, and
 the Settings switch that turns a type off. The types today are the admin-only backup and camera reminders
-(`backup_due`, `backup_stale`, `backup_check_failed`, `camera_card`), plus per-account batched feed notifications
-(`feed_new_entries`) and due calendar reminders (`calendar_reminder`).
+(`backup_due`, `backup_stale`, `backup_check_failed`, `camera_card`), the admin-only reminder to name a second admin
+(`one_admin`), plus per-account batched feed notifications (`feed_new_entries`) and due calendar reminders
+(`calendar_reminder`).
 
 The bell shows whenever someone is signed in. It wears a count while the account has notifications and no count
 while it has none. Push delivery waits on #1150; this is in-app only (#2493, under the epic #1145).
@@ -103,7 +104,7 @@ snapshot-backup role is connected.
 
 **Expected result:**
 
-- After step 1, admins see switches for **No backup yet**, **Backup out of date**, **Camera card connected**, **Backup failed its check**, **New feed articles**, and **Calendar reminders**, plus a **Quiet hours** control, all enabled by default (Quiet hours off by default).
+- After step 1, admins see switches for **No backup yet**, **Backup out of date**, **Camera card connected**, **Backup failed its check**, **New feed articles**, **Calendar reminders**, and **Only one admin**, plus a **Quiet hours** control, all enabled by default (Quiet hours off by default).
 - After step 2, the bell's count goes away.
 - After step 3, the sheet says **You're all caught up**.
 - After step 4, the switch is still off and the bell still has no count.
@@ -232,3 +233,35 @@ damaged (JN-SD-022).
 - The entry carries `eventId`, `eventTitle`, `startsAt` and `allDay`. The answer's `refreshAt` says when the list next
   changes, and the app asks again then; it also asks on `calendar_changed`.
 - Keys: `notification_tile_calendar_reminder_<eventId>_<start in ms>`, `notification_toggle_calendar_reminder`.
+
+---
+
+### JN-NT-009: The only admin is asked to name a second adult
+
+**Preconditions:** User is signed in as this Quark's only active admin. At least one other active account was
+created 7 or more days ago.
+
+**Steps:**
+
+1. Tap the bell in the top bar.
+2. Tap **Name a second adult**.
+3. Make another account an admin (JN-USR-003).
+4. Remove that admin (JN-USR-004), or disable their account.
+
+**Expected result:**
+
+- After step 1, the sheet has a row **Name a second adult**: "You're the only person who can look after this Quark.
+  Choose someone who could take over."
+- After step 2, Settings opens on its People tab.
+- After step 3, the row is gone.
+- After step 4, the row is back.
+
+**Notes:**
+
+- A household of one never sees it: it needs another active account at least 7 days old. Pending requests and
+  disabled accounts do not count, and neither does an account made less than 7 days ago.
+- Only an admin gets it; the other accounts do not.
+- Derived on each request, not stored: there is nothing to dismiss. Turn it off under **Only one admin**
+  (JN-NT-004); that hides it for that account only.
+- The entry is `type` `one_admin` with `link` `/settings/people`.
+- Keys: `notification_tile_one_admin`, `notification_toggle_one_admin`.

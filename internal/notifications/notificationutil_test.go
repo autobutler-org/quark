@@ -470,3 +470,133 @@ func TestList_CalendarReminders(t *testing.T) {
 		t.Errorf("with calendar_reminder off = %+v, want none and no refresh time", got)
 	}
 }
+
+// oneAdmin lists only the one_admin notifications an account gets at now.
+func oneAdmin(t *testing.T, params notifications.ListParams) []notifications.Notification {
+	t.Helper()
+	result, err := notifications.List(context.Background(), params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []notifications.Notification
+	for _, n := range result.Notifications {
+		if n.Type == notifications.TypeOneAdmin {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// An admin is asked to name a second adult while they are this Quark's only
+// active admin and another account has been active for OneAdminAfter (#5223).
+func TestList_OneAdmin(t *testing.T) {
+	// other is an account besides the sole admin: its status, and whether it
+	// is an admin too.
+	type other struct {
+		status string
+		admin  bool
+	}
+	settled := time.Now().Add(notifications.OneAdminAfter + time.Hour)
+	tests := []struct {
+		name     string
+		others   []other
+		now      time.Time
+		disabled []notifications.Type
+		want     bool
+	}{
+		{name: "a settled member", others: []other{{status: "active"}}, now: settled, want: true},
+		{name: "a member under seven days old", others: []other{{status: "active"}}, now: time.Now()},
+		{name: "a single account", now: settled},
+		{name: "two active admins", others: []other{{status: "active", admin: true}}, now: settled},
+		{name: "only a pending request", others: []other{{status: "pending"}}, now: settled},
+		{name: "only a disabled account", others: []other{{status: "disabled"}}, now: settled},
+		{name: "a disabled second admin", others: []other{{status: "disabled", admin: true}, {status: "active"}}, now: settled, want: true},
+		{name: "turned off", others: []other{{status: "active"}}, now: settled, disabled: []notifications.Type{notifications.TypeOneAdmin}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			database := dbtest.NewDB(t)
+			queries := database.Queries
+			admin := testkit.CreateUser(t, database, "admin")
+			if _, err := queries.PromoteToAdmin(ctx, admin.Username); err != nil {
+				t.Fatal(err)
+			}
+			for i, other := range tt.others {
+				user := testkit.CreateUser(t, database, fmt.Sprintf("other%d", i))
+				if other.admin {
+					if _, err := queries.PromoteToAdmin(ctx, user.Username); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if other.status != "active" {
+					if _, err := queries.SetUserStatus(ctx, db.SetUserStatusParams{Username: user.Username, FromStatus: "active", ToStatus: other.status}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			got := oneAdmin(t, notifications.ListParams{
+				Queries: queries, UserID: admin.ID, IsAdmin: true, Disabled: tt.disabled, Now: tt.now,
+			})
+			if !tt.want {
+				if len(got) != 0 {
+					t.Fatalf("notifications = %+v, want no one_admin", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].Link != notifications.PeopleLink {
+				t.Fatalf("notifications = %+v, want one one_admin linking to %s", got, notifications.PeopleLink)
+			}
+		})
+	}
+}
+
+// The member the admin should promote is never asked, and losing the second
+// admin, to a demotion or a disabled account, brings the reminder back.
+func TestList_OneAdminReturnsWithoutASecondAdmin(t *testing.T) {
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	queries := database.Queries
+	admin := testkit.CreateUser(t, database, "admin")
+	member := testkit.CreateUser(t, database, "member")
+	if _, err := queries.PromoteToAdmin(ctx, admin.Username); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Add(notifications.OneAdminAfter + time.Hour)
+	asAdmin := notifications.ListParams{Queries: queries, UserID: admin.ID, IsAdmin: true, Now: now}
+	if got := oneAdmin(t, asAdmin); len(got) != 1 {
+		t.Fatalf("admin's one_admin = %+v, want one", got)
+	}
+	if got := oneAdmin(t, notifications.ListParams{Queries: queries, UserID: member.ID, Now: now}); len(got) != 0 {
+		t.Fatalf("member's one_admin = %+v, want none", got)
+	}
+
+	if _, err := queries.PromoteToAdmin(ctx, member.Username); err != nil {
+		t.Fatal(err)
+	}
+	if got := oneAdmin(t, asAdmin); len(got) != 0 {
+		t.Fatalf("one_admin with a second admin = %+v, want none", got)
+	}
+	if _, err := queries.DemoteFromAdmin(ctx, member.Username); err != nil {
+		t.Fatal(err)
+	}
+	if got := oneAdmin(t, asAdmin); len(got) != 1 {
+		t.Fatalf("one_admin after the second admin was demoted = %+v, want one", got)
+	}
+
+	// A disabled second admin leaves no other active account, so a third,
+	// settled member is what brings it back.
+	testkit.CreateUser(t, database, "third")
+	if _, err := queries.PromoteToAdmin(ctx, member.Username); err != nil {
+		t.Fatal(err)
+	}
+	if got := oneAdmin(t, asAdmin); len(got) != 0 {
+		t.Fatalf("one_admin with a second admin = %+v, want none", got)
+	}
+	if _, err := queries.SetUserStatus(ctx, db.SetUserStatusParams{Username: member.Username, FromStatus: "active", ToStatus: "disabled"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := oneAdmin(t, asAdmin); len(got) != 1 {
+		t.Fatalf("one_admin after the second admin was disabled = %+v, want one", got)
+	}
+}

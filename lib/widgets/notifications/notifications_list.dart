@@ -97,6 +97,7 @@ class NotificationsList extends StatelessWidget {
                   NotificationType.feedNewEntries => QuarkIcons.rss_feed,
                   NotificationType.calendarReminder =>
                     QuarkIcons.calendar_month_outlined,
+                  NotificationType.oneAdmin => QuarkIcons.shield_outlined,
                   _ => QuarkIcons.backup_outlined,
                 }),
                 title: Text(notification.headline(now)),
