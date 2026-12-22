@@ -682,12 +682,10 @@ Every managed drive gets a verdict on `GET /api/v0/storage/devices/status`, in `
 verdict is `healthy`, `watch`, `replace-soon`, or `unknown`, and `reason` is one sentence. `unknown` is what a
 failed read returns, including when the health tool is not installed. A failed read is never `healthy`.
 
-On Linux the read is `smartctl` JSON. `quark install` writes `/usr/local/libexec/quark/drive-health` and a
-sudoers entry so the service can run it as root. The script accepts only a whole-disk path, tries the disk,
-then tries SATA passthrough for USB bridges (`smartctl -d sat`). It does not install `smartctl`. When that
-binary is missing the script exits 127 and every drive is `unknown` with a reason that says the health tool is
-not installed; the device list still loads. Without the helper, the service runs `smartctl` itself the same
-way and treats a missing binary the same. On macOS the verdict comes from the `SMART Status` line of
+On Linux the read goes to udisks2 over D-Bus (`pkg/util/storageutil/udisks2.go`): the ATA or NVMe SMART
+attributes of the drive behind the device. When udisks2 is not reachable every drive is `unknown` with a reason
+that says the health tool is not installed; the device list still loads. A drive udisks2 answers for without
+SMART, such as a USB bridge that rejects SATA passthrough, is `unknown` too. On macOS the verdict comes from the `SMART Status` line of
 `diskutil info`: Verified is healthy, Failing is replace soon, and Not Supported or a missing line is unknown.
 
 Age is power-on hours, not a manufacture year. A drive with 40000 hours or more is `watch`, and the sentence

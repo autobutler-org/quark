@@ -154,8 +154,8 @@ Memory is not the first limit. The idle server is 50–100 MB, an app costs a fe
 the file index is a database table rather than heap (#2956). Decodes are refused above 64 MP
 (`photoutil.MaxDecodePixels`) from the header alone, so one costs at most 256 MiB at four bytes a pixel (512 MiB for a 16-bit
 PNG), and the decode class admits two at once on a 4-core board. `quark serve` sets a Go soft memory limit of 60% of RAM unless `GOMEMLIMIT` is
-set, so the heap collects near its live set, and `quark install` writes a systemd drop-in
-(`/etc/systemd/system/quark.service.d/50-memory.conf`) with `MemoryHigh` at 80% and `MemoryMax` at 90% of RAM, which
+set, so the heap collects near its live set, and the appliance's unit (`nix/modules/appliance.nix`)
+sets `MemoryHigh` at 80% and `MemoryMax` at 90% of RAM, which
 cover its dcraw and exiftool children too (run only for a RAW with no embedded preview, #4198): the kernel throttles and then kills inside the service before the board swaps (#2761).
 
 ## Known limits

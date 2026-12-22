@@ -445,6 +445,10 @@ or `root`, so a keyboard and monitor give no way to sign in.
 
 ### JN-ST-025: Repair the installation
 
+**Retired.** #4683 removed **Repair installation**, the `/api/v0/admin/repair` routes and `quark install`,
+whose setup the repair reapplied. Nothing replaces it: a NixOS appliance's system is declarative and changes only
+through an OTA update. The steps below describe the removed feature.
+
 **Preconditions:** Logged in as an admin (JN-AUTH-002). The Quark runs on Linux as its installed service
 (`sudo quark install`), with a unit from after #2120.
 
@@ -847,8 +851,8 @@ IP) that it has connected to before.
 
 ### JN-ST-039: Restart Quark
 
-**Preconditions:** Logged in as an admin (JN-AUTH-002). Something starts Quark again after it exits: it runs as its
-installed service (`sudo quark install`), or in a container with a restart policy and `QUARK_RESTART_SUPERVISED=1`
+**Preconditions:** Logged in as an admin (JN-AUTH-002). Something starts Quark again after it exits: it runs under
+systemd, as on the NixOS appliance, or in a container with a restart policy and `QUARK_RESTART_SUPERVISED=1`
 ([container.md](../container.md#updating)).
 
 **Steps:**
