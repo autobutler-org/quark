@@ -5,7 +5,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The Account tab of Settings (#2350): the [profile] card (#2419),
 /// [landingApp] choice (#4120), [pinnedApps] choice (#4662), a prompt to make
 /// a new recovery phrase while the account's is short (#3183), a Change password
-/// row (#3022), sign out,
+/// row (#3022), a New recovery phrase row (#5225), sign out,
 /// the [sessions] card (#1663), who manages accounts (#2474), with an Account
 /// and data row at the bottom that leads to Delete account and, for an admin,
 /// Reset this Quark (#2346).
@@ -21,14 +21,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// gets a row to Settings › People where it happens (#2474, #4152).
 ///
 /// Changing the password is for members and admins alike: it is the one
-/// change to an account its owner makes without an admin.
+/// change to an account its owner makes without an admin. So is making a new
+/// recovery phrase, which every signed-in account can do whatever the length
+/// of its old one: the old phrase may be lost, or sealed in an envelope that
+/// should stop working (#5225).
 ///
 /// With [onConnectPhone], a Connect a phone row above Change password opens
 /// the QR code a phone scans to sign in as this account (#2345). The page
 /// passes it only in a browser, which shows the code and never scans one.
 ///
 /// Keys: `new_recovery_phrase_button`, `settings_account_connect_phone`,
-/// `settings_account_change_password`, `settings_account_users`, `settings_account_admin_note` and
+/// `settings_account_change_password`, `settings_account_new_recovery_phrase`,
+/// `settings_account_users`, `settings_account_admin_note` and
 /// `settings_account_and_data`.
 class SettingsAccountTab extends StatelessWidget {
   /// Creates the tab.
@@ -72,7 +76,8 @@ class SettingsAccountTab extends StatelessWidget {
   /// shows a prompt to make a new one until it is (#3183).
   final bool shortRecoveryPhrase;
 
-  /// Called when the user taps New recovery phrase on that prompt.
+  /// Called when the user taps New recovery phrase, on that prompt or on the
+  /// row every signed-in account has.
   final VoidCallback onNewRecoveryPhrase;
 
   /// Called when the user taps Account and data.
@@ -180,6 +185,17 @@ class SettingsAccountTab extends StatelessWidget {
               title: const Text('Change password'),
               chevron: true,
               onTap: onChangePassword,
+            ),
+          ),
+          const Divider(height: 1),
+          Tooltip(
+            message: 'Replace your recovery phrase; the old one stops working',
+            child: SettingsRow(
+              key: const ValueKey('settings_account_new_recovery_phrase'),
+              leading: const Icon(QuarkIcons.key),
+              title: const Text('New recovery phrase'),
+              chevron: true,
+              onTap: onNewRecoveryPhrase,
             ),
           ),
           const Divider(height: 1),

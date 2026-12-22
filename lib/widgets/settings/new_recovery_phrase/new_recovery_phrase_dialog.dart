@@ -4,8 +4,9 @@ import 'package:quark/widgets/settings/change_password/change_password_field.dar
 import 'package:quark/widgets/setup/recovery_phrase_step.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The dialog body for giving a short-phrase account a new recovery phrase
-/// (#3183): the current password first, then, once the Quark has taken the
+/// The dialog body for giving an account a new recovery phrase (#3183,
+/// #5225): the current password first, with word that the old phrase and any
+/// envelope holding it stop working, then, once the Quark has taken the
 /// new phrase, that phrase shown once with [RecoveryPhraseStep].
 ///
 /// Data in, callbacks out: it neither changes anything nor closes itself.
@@ -112,7 +113,8 @@ class _NewRecoveryPhraseDialogState extends State<NewRecoveryPhraseDialog> {
           children: [
             const Text(
               'Enter your password to make a new recovery phrase. Your old '
-              'phrase stops working once the new one is made.',
+              'phrase stops working once the new one is made, so replace any '
+              'envelope or copy that holds it.',
             ),
             const SizedBox(height: 16),
             ChangePasswordField(

@@ -983,7 +983,8 @@ class AuthService {
   }
 
   /// Gives the signed-in account a new recovery phrase from Settings, for
-  /// one whose phrase is short (#3183), and returns it to show once.
+  /// one whose phrase is short (#3183) or any other (#5225), and returns it
+  /// to show once.
   ///
   /// [password] is the account's, which re-confirms the caller as
   /// [changePassword]'s current password does, and opens the chat keys and
