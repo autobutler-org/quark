@@ -43,7 +43,7 @@ func newPairHarnessWith(t *testing.T, username func(*gin.Context) string) pairHa
 		t.Fatal(err)
 	}
 	remote := settings.NewManager(store)
-	t.Cleanup(remote.SetStatusForTesting(settings.StatusResult{Connected: true, RemoteURL: "http://100.64.0.7:80"}))
+	t.Cleanup(remote.SetStatusForTesting(settings.StatusResult{Connected: true, RemoteURL: "https://100.64.0.7:443"}))
 	t.Setenv("QUARK_HEADSCALE_URL", "")
 
 	limiter := ratelimitutil.NewWithRate(settings.PairDeviceRate, settings.PairDeviceBurst)
@@ -107,7 +107,7 @@ func TestPairDevice_NonAdminGetsKey(t *testing.T) {
 	want := settings.PairDeviceResponse{
 		AuthKey:      "hskey-phone",
 		ControlURL:   "https://quark.ts.autobutler.org",
-		QuarkAddress: "http://100.64.0.7:80",
+		QuarkAddress: "https://100.64.0.7:443",
 	}
 	if got != want {
 		t.Errorf("response = %+v; want %+v", got, want)
@@ -218,7 +218,7 @@ func TestPairDevice_RefusalSpendsNothing(t *testing.T) {
 		}
 	}
 	restore()
-	t.Cleanup(h.remote.SetStatusForTesting(settings.StatusResult{Connected: true, RemoteURL: "http://100.64.0.7:80"}))
+	t.Cleanup(h.remote.SetStatusForTesting(settings.StatusResult{Connected: true, RemoteURL: "https://100.64.0.7:443"}))
 
 	if w := doSettingsReq(h.engine, http.MethodPost, pairPath, nil); w.Code != http.StatusOK {
 		t.Errorf("POST once connected returned %d; want 200: %s", w.Code, w.Body.String())

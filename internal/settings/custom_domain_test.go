@@ -134,7 +134,7 @@ func TestCustomDomainRoutes_AdminLifecycle(t *testing.T) {
 	remote := settingspkg.NewManager(store)
 	restore := remote.SetStatusForTesting(settingspkg.StatusResult{
 		Connected: true,
-		RemoteURL: "http://100.64.0.10:80",
+		RemoteURL: "https://100.64.0.10:443",
 		DNSName:   "quark-a1b2c3d4.tailnet.ts.net",
 	})
 	t.Cleanup(restore)

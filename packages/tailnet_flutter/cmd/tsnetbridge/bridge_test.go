@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -144,22 +145,90 @@ func TestStart_RejectsBadUpstream(t *testing.T) {
 		t.Fatalf("status after failure = %+v", st)
 	}
 	// A rejected start must not stick the bridge in the running state.
-	if _, _, err := Start(Config{Upstream: "https://100.64.0.1", Dial: dial}); err == nil {
-		t.Fatal("https upstream started")
+	if _, _, err := Start(Config{Upstream: "ftp://100.64.0.1", Dial: dial}); err == nil {
+		t.Fatal("ftp upstream started")
+	}
+}
+
+// TestProxy_HTTPSUpstreamNegotiatesPostQuantumTLS verifies an https upstream
+// is reached with TLS 1.3 and the hybrid X25519MLKEM768 key exchange inside
+// the tunnel, so traffic recorded on a relay stays sealed against a future
+// quantum computer (#5245), and that a Quark offering only a classical
+// exchange is refused rather than used.
+func TestProxy_HTTPSUpstreamNegotiatesPostQuantumTLS(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		curves []tls.CurveID
+		status int
+	}{
+		{"hybrid", nil, http.StatusOK},
+		{"classical only", []tls.CurveID{tls.X25519}, http.StatusBadGateway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.TLS == nil || r.TLS.Version != tls.VersionTLS13 || r.TLS.CurveID != tls.X25519MLKEM768 {
+					t.Errorf("TLS = %+v", r.TLS)
+				}
+				if r.Host != "100.64.0.8:443" {
+					t.Errorf("Host = %q", r.Host)
+				}
+				_, _ = io.WriteString(w, "sealed")
+			}))
+			backend.TLS = &tls.Config{MinVersion: tls.VersionTLS13, CurvePreferences: tc.curves}
+			backend.StartTLS()
+			t.Cleanup(backend.Close)
+
+			var dialed string
+			port, token, err := Start(Config{
+				Upstream: "https://100.64.0.8",
+				Dial: func(_ context.Context, _, addr string) (net.Conn, error) {
+					dialed = addr
+					return net.Dial("tcp", backend.Listener.Addr().String())
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = Stop() })
+
+			req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:"+strconv.Itoa(port)+"/api/v0/version", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set(TokenHeader, token)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != tc.status {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.status)
+			}
+			if tc.status == http.StatusOK && string(got) != "sealed" {
+				t.Fatalf("body = %q", got)
+			}
+			if dialed != "100.64.0.8:443" {
+				t.Fatalf("dialed %q", dialed)
+			}
+		})
 	}
 }
 
 func TestParseUpstream(t *testing.T) {
 	cases := []struct {
-		in   string
-		host string
-		err  bool
+		in     string
+		scheme string
+		host   string
+		err    bool
 	}{
-		{in: "http://100.64.0.1", host: "100.64.0.1:80"},
-		{in: "http://100.64.0.1:8080", host: "100.64.0.1:8080"},
-		{in: "  100.64.0.1 ", host: "100.64.0.1:80"},
+		{in: "http://100.64.0.1", scheme: "http", host: "100.64.0.1:80"},
+		{in: "http://100.64.0.1:8080", scheme: "http", host: "100.64.0.1:8080"},
+		{in: "  100.64.0.1 ", scheme: "http", host: "100.64.0.1:80"},
+		{in: "https://100.64.0.1", scheme: "https", host: "100.64.0.1:443"},
+		{in: "https://100.64.0.1:8443", scheme: "https", host: "100.64.0.1:8443"},
 		{in: "", err: true},
-		{in: "https://100.64.0.1", err: true},
+		{in: "ftp://100.64.0.1", err: true},
 		{in: "not a url", err: true},
 	}
 	for _, tc := range cases {
@@ -174,7 +243,7 @@ func TestParseUpstream(t *testing.T) {
 			t.Errorf("parseUpstream(%q): %v", tc.in, err)
 			continue
 		}
-		if u.Scheme != "http" || u.Host != tc.host || u.Path != "" {
+		if u.Scheme != tc.scheme || u.Host != tc.host || u.Path != "" {
 			t.Errorf("parseUpstream(%q) = %s %s", tc.in, u.Scheme, u.Host)
 		}
 	}

@@ -9,15 +9,18 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"golang.org/x/time/rate"
 )
@@ -1182,7 +1185,7 @@ func connectionFromStatus(st *localStatus) StatusResult {
 		if len(st.TailscaleIPs) == 0 {
 			return StatusResult{Connected: true, DNSName: dnsName}
 		}
-		return StatusResult{Connected: true, RemoteURL: fmt.Sprintf("http://%s:80", st.TailscaleIPs[0]), DNSName: dnsName}
+		return StatusResult{Connected: true, RemoteURL: tailnetURL(st.TailscaleIPs[0]), DNSName: dnsName}
 	case stateNeedsLogin:
 		// A fresh pre-auth key also sits in NeedsLogin until its first network
 		// map; only an auth URL means control wants a human.
@@ -1193,6 +1196,20 @@ func connectionFromStatus(st *localStatus) StatusResult {
 	default:
 		return StatusResult{}
 	}
+}
+
+// tailnetURL is the URL peers reach the Quark at on its tailnet address ip:
+// the listener the server actually bound, over HTTPS when it serves TLS
+// (#5245). The tunnel's WireGuard handshake is X25519 alone, so traffic
+// recorded on a relay today could be decrypted by a future quantum computer;
+// the Quark's TLS 1.3 listener negotiates the hybrid X25519MLKEM768 exchange
+// inside the tunnel, which keeps that recording sealed.
+func tailnetURL(ip netip.Addr) string {
+	scheme := "http"
+	if serverutil.ServingTLS() {
+		scheme = "https"
+	}
+	return scheme + "://" + net.JoinHostPort(ip.String(), strconv.Itoa(serverutil.ServingPort()))
 }
 
 // nodeHostname is the Tailscale hostname for the Quark with deviceID:

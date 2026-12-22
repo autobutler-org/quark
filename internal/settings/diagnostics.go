@@ -2,6 +2,8 @@ package settings
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"net/http"
 	"time"
 )
@@ -144,7 +146,10 @@ func ProbeRemoteURL(ctx context.Context, url string) bool {
 	}}
 	resp, err := client.Do(req)
 	if err != nil {
-		return false
+		// The Quark presents its own self-signed certificate, which no CA
+		// vouches for. A TLS server that sent one is listening (#5245).
+		var unverified *tls.CertificateVerificationError
+		return errors.As(err, &unverified)
 	}
 	_ = resp.Body.Close()
 	return true

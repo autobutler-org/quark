@@ -81,7 +81,7 @@ func TestGetRemoteAccess_StaleFlagNeedsSetup(t *testing.T) {
 	}
 	restore := h.remote.SetStatusForTesting(settingspkg.StatusResult{
 		Connected: true,
-		RemoteURL: "http://100.64.0.1:80",
+		RemoteURL: "https://100.64.0.1:443",
 		Error:     "stale",
 	})
 	t.Cleanup(restore)
@@ -389,8 +389,8 @@ func TestRemoteAccess_EndToEndViaLocalAPI(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &enabled); err != nil {
 		t.Fatalf("decode enable response: %v", err)
 	}
-	if !enabled.Enabled || !enabled.Connected || enabled.RemoteURL != "http://100.64.0.42:80" || enabled.Household != "household-xyz" {
-		t.Errorf("enable response = %+v; want enabled, connected at http://100.64.0.42:80 in household-xyz", enabled)
+	if !enabled.Enabled || !enabled.Connected || enabled.RemoteURL != "https://100.64.0.42:443" || enabled.Household != "household-xyz" {
+		t.Errorf("enable response = %+v; want enabled, connected at https://100.64.0.42:443 in household-xyz", enabled)
 	}
 	mu.Lock()
 	ak := gotAuthKey

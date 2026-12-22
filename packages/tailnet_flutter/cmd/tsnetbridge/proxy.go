@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -40,6 +41,27 @@ var (
 	responseHeaderTimeout = 15 * time.Second
 )
 
+// tunnelTLS is the TLS an https upstream is reached with: TLS 1.3 and only the
+// hybrid X25519MLKEM768 key exchange, so a Quark that cannot negotiate it is
+// refused rather than reached over a classical one (#5245). The WireGuard
+// handshake is X25519 alone, and the relays a session crosses are public and
+// shared, so without this layer a recording of today's traffic could be
+// decrypted once a large quantum computer exists.
+//
+// The certificate is not verified. The Quark's is self-signed for its LAN
+// name, and the dial already reaches it through WireGuard to the tailnet
+// address control vouches for, which is what authenticates the peer. This
+// layer's job is the post-quantum key exchange; a passive recorder cannot
+// break that whatever certificate is presented.
+// ponytail: no pin here; pass the app's pinned certificate (local_trust_pin_io.dart) through Start if WireGuard's peer authentication ever stops being enough.
+func tunnelTLS() *tls.Config {
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS13,
+		CurvePreferences:   []tls.CurveID{tls.X25519MLKEM768},
+		InsecureSkipVerify: true,
+	}
+}
+
 // serveProxy listens on 127.0.0.1 and forwards each request to upstream over
 // dial. Response bodies are streamed with io.Copy. Nothing is buffered.
 //
@@ -71,6 +93,7 @@ func serveProxy(upstream string, dial DialFunc) (int, string, *http.Server, erro
 			defer cancel()
 			return dial(ctx, network, addr)
 		},
+		TLSClientConfig:       tunnelTLS(),
 		ResponseHeaderTimeout: responseHeaderTimeout,
 		DisableCompression:    true,
 		MaxIdleConnsPerHost:   8,
@@ -277,11 +300,12 @@ func parseUpstream(s string) (*url.URL, error) {
 	if err != nil || u.Host == "" {
 		return nil, errors.New("upstream is not an address like http://100.64.0.1")
 	}
-	if u.Scheme != "http" {
-		return nil, errors.New("upstream scheme is not supported; the Quark serves plain HTTP on the tailnet")
+	defaultPort := map[string]string{"http": "80", "https": "443"}[u.Scheme]
+	if defaultPort == "" {
+		return nil, errors.New("upstream scheme is not supported; use the Quark's https:// or http:// address")
 	}
 	if u.Port() == "" {
-		u.Host = net.JoinHostPort(u.Hostname(), "80")
+		u.Host = net.JoinHostPort(u.Hostname(), defaultPort)
 	}
 	return &url.URL{Scheme: u.Scheme, Host: u.Host}, nil
 }

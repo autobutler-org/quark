@@ -114,9 +114,13 @@ These do not need measuring. They explain why a relayed path is likely and why i
 - **Docker adds a NAT.** The Quark appliance runs the binary as a system service, so this does not apply
   there. A remote-access daemon in a container on bridge networking sits behind a second NAT unless its
   UDP port is published (`docs/container.md`).
-- **The Quark-side TLS loopback hop** (`newProxy` with `localTLS`) re-encrypts each request to the Quark
-  itself. That costs CPU on the ODROID but adds no network round trip. The request timings above include
-  it.
+- **TLS runs inside the tunnel.** The Quark reports its remote address as `https://<tailnet IP>:<HTTPS
+  port>`, and the app's bridge reaches that listener with TLS 1.3 and only the hybrid X25519MLKEM768 key
+  exchange (#5245). The WireGuard handshake is X25519 alone, so without this layer a recording taken on a
+  shared relay could be decrypted once a large quantum computer exists. The bridge does not verify the
+  self-signed certificate: WireGuard already authenticates the peer, and this layer is there for the key
+  exchange. It costs CPU on the ODROID but adds no network round trip, and the request timings above
+  include it. A Quark in plain-HTTP mode (`--insecure`) reports `http://` and gets no second layer.
 
 ## Recommendation
 

@@ -31,7 +31,7 @@ func TestDiagnose(t *testing.T) {
 		canPair:  true,
 		status: settings.StatusResult{
 			Connected:   true,
-			RemoteURL:   "http://100.64.0.7:80",
+			RemoteURL:   "https://100.64.0.7:443",
 			State:       settings.NodeConnected,
 			LastContact: contact,
 		},
@@ -59,7 +59,7 @@ func TestDiagnose(t *testing.T) {
 		if got != want {
 			t.Errorf("Diagnose() = %+v; want %+v", got, want)
 		}
-		if probed != "http://100.64.0.7:80" {
+		if probed != "https://100.64.0.7:443" {
 			t.Errorf("probed %q; want the remote address", probed)
 		}
 	})
@@ -105,6 +105,13 @@ func TestProbeRemoteURL(t *testing.T) {
 	defer ts.Close()
 	if !settings.ProbeRemoteURL(context.Background(), ts.URL) {
 		t.Error("ProbeRemoteURL(redirecting server) = false; want true without following")
+	}
+	// The Quark's own self-signed certificate answers too: the probe asks
+	// whether it listens, not whether a CA vouches for it (#5245).
+	tlsServer := httptest.NewTLSServer(http.NotFoundHandler())
+	defer tlsServer.Close()
+	if !settings.ProbeRemoteURL(context.Background(), tlsServer.URL) {
+		t.Error("ProbeRemoteURL(self-signed TLS server) = false; want true")
 	}
 	closed := httptest.NewServer(http.NotFoundHandler())
 	url := closed.URL
