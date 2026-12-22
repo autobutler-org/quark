@@ -6,7 +6,7 @@ import 'package:quark/utils/safe_set_state_mixin.dart';
 typedef FetchPeaks =
     Future<Uint8List?> Function(String relPath, {String? serial});
 
-/// Measures a file's peaks; see [AudioPeaksService.measureWav].
+/// Measures a file's peaks; see [AudioPeaksService.measure].
 typedef MeasurePeaks =
     Future<Uint8List?> Function(
       String relPath, {
@@ -22,8 +22,8 @@ typedef UploadPeaks =
 /// player to draw in place of its plain progress bar.
 ///
 /// [load] asks the Quark for the peaks kept for the file. When there are
-/// none and the file is one this device can measure ([canMeasure], a WAV),
-/// it measures it as it streams and gives the peaks to the Quark, so the
+/// none and the file is one this device can measure
+/// ([AudioPeaksService.canMeasure]), it measures it as it downloads and gives the peaks to the Quark, so the
 /// next open, on any device, reads them rather than measuring again. That
 /// upload needs write access; a reader's measurement is shown but not kept.
 ///
@@ -35,7 +35,7 @@ class AudioWaveformController extends ChangeNotifier with SafeNotifier {
   /// own.
   AudioWaveformController({
     FetchPeaks fetch = AudioPeaksService.fetch,
-    MeasurePeaks measure = AudioPeaksService.measureWav,
+    MeasurePeaks measure = AudioPeaksService.measure,
     UploadPeaks upload = AudioPeaksService.upload,
     bool Function(String relPath) canMeasure = AudioPeaksService.canMeasure,
   }) : _fetch = fetch,

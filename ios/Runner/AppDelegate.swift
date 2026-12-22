@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreMotion
 import Flutter
 import Network
@@ -31,6 +32,7 @@ import UserNotifications
     PhoneBackupBackground.shared.attach(messenger: messenger, isApp: true)
     LocalAlerts.shared.attach(messenger: messenger)
     GyroscopeChannel.shared.attach(messenger: messenger)
+    AudioPeaks.attach(messenger: messenger)
   }
 
   /// iOS relaunched the app to deliver what phone backup's background
@@ -424,5 +426,73 @@ final class GyroscopeChannel: NSObject, FlutterStreamHandler {
   func onCancel(withArguments arguments: Any?) -> FlutterError? {
     motionManager.stopGyroUpdates()
     return nil
+  }
+}
+
+/// Measures a recording's waveform with the system's decoder (#4929), on
+/// `org.autobutler.quark/audio_peaks`: one byte for each hundredth of a
+/// second, the loudest sample in it from 0 to 255, or nil for a file
+/// AVAudioFile cannot read.
+enum AudioPeaks {
+  private static let queue = DispatchQueue(
+    label: "org.autobutler.quark.audio_peaks", qos: .userInitiated)
+  private static let windowsPerSecond = 100.0
+
+  static func attach(messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(
+      name: "org.autobutler.quark/audio_peaks",
+      binaryMessenger: messenger
+    ).setMethodCallHandler { call, result in
+      guard call.method == "measure" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let args = call.arguments as? [String: Any], let path = args["path"] as? String else {
+        result(FlutterError(code: "bad_args", message: "path is required", details: nil))
+        return
+      }
+      queue.async {
+        let windows = try? measure(URL(fileURLWithPath: path))
+        DispatchQueue.main.async {
+          result(windows.map { FlutterStandardTypedData(bytes: $0) })
+        }
+      }
+    }
+  }
+
+  private static func measure(_ url: URL) throws -> Data? {
+    let file = try AVAudioFile(forReading: url)
+    let format = file.processingFormat
+    guard
+      let buffer = AVAudioPCMBuffer(
+        pcmFormat: format, frameCapacity: AVAudioFrameCount(format.sampleRate))
+    else { return nil }
+    let windowFrames = max(1, Int(format.sampleRate / windowsPerSecond))
+    var windows = Data()
+    var loudest: Float = 0
+    var framesInWindow = 0
+    while file.framePosition < file.length {
+      try file.read(into: buffer)
+      guard buffer.frameLength > 0, let channels = buffer.floatChannelData else { break }
+      for frame in 0..<Int(buffer.frameLength) {
+        for channel in 0..<Int(format.channelCount) {
+          loudest = max(loudest, abs(channels[channel][frame]))
+        }
+        framesInWindow += 1
+        if framesInWindow == windowFrames {
+          windows.append(byte(loudest))
+          loudest = 0
+          framesInWindow = 0
+        }
+      }
+    }
+    if framesInWindow > 0 {
+      windows.append(byte(loudest))
+    }
+    return windows.isEmpty ? nil : windows
+  }
+
+  private static func byte(_ peak: Float) -> UInt8 {
+    UInt8((min(peak, 1) * 255).rounded())
   }
 }
