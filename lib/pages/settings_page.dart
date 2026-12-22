@@ -984,7 +984,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  /// Shows the new-recovery-phrase dialog (#3183): the password, then the
+  /// Shows the new-recovery-phrase dialog (#3183, #5225): the password, then the
   /// new phrase once, which stays up until its saving is acknowledged.
   Future<void> _newRecoveryPhrase() async {
     final controller = NewRecoveryPhraseController();

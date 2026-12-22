@@ -598,3 +598,31 @@ signed in there. Their phone has the Quark app installed, is on the same Wi-Fi, 
 **Notes:**
 
 - Removing TOTP during recovery guarantees that a lost authenticator device never causes a permanent lockout while the recovery phrase is intact.
+
+---
+
+### JN-AUTH-025: Make a new recovery phrase from Settings
+
+**Preconditions:** The user is signed in, with a recovery phrase of any length. They lost the phrase they saved, or
+want a copy of it, such as one sealed in an envelope, to stop working.
+
+**Steps:**
+
+1. Open Settings → Account.
+2. Tap **New recovery phrase**. An account whose phrase is short also sees a prompt card with the same button.
+3. Read that the old phrase stops working and that any envelope or copy holding it needs replacing.
+4. Enter the account's password and tap **Make phrase**.
+5. A new recovery phrase is displayed.
+6. Check the acknowledgment checkbox and tap **Continue**.
+
+**Expected result:**
+
+- The new phrase resets the password (JN-AUTH-005) and brings the account's vault and chat history along, and the old
+  phrase is refused.
+- A vault that had no phrase wrap has one afterward, so the new phrase opens it.
+- The prompt for a short phrase is gone.
+
+**Notes:**
+
+- A wrong password shows an error and changes nothing; the old phrase keeps working.
+- The dialog cannot be dismissed by tapping outside it, because the new phrase is never shown again.

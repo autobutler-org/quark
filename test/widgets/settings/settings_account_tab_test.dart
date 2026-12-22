@@ -19,6 +19,9 @@ void main() {
   final newPhraseButton = find.byKey(
     const ValueKey('new_recovery_phrase_button'),
   );
+  final newPhraseRow = find.byKey(
+    const ValueKey('settings_account_new_recovery_phrase'),
+  );
 
   Future<List<String>> pumpTab(
     WidgetTester tester, {
@@ -118,6 +121,28 @@ void main() {
     expect(newPhraseButton, findsNothing);
   });
 
+  // #5225: a lost phrase, or an envelope that should stop working, needs a
+  // new phrase whatever the length of the old one.
+  for (final shortRecoveryPhrase in [false, true]) {
+    testWidgets('a New recovery phrase row is there when the phrase is '
+        '${shortRecoveryPhrase ? 'short' : 'full length'}', (tester) async {
+      final calls = await pumpTab(
+        tester,
+        isAdmin: false,
+        shortRecoveryPhrase: shortRecoveryPhrase,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.ancestor(of: newPhraseRow, matching: find.byType(Tooltip)),
+        findsWidgets,
+      );
+      await tester.ensureVisible(newPhraseRow);
+      await tester.tap(newPhraseRow);
+      expect(calls, ['new recovery phrase']);
+    });
+  }
+
   testWidgets('nobody signed in has no password to change', (tester) async {
     await pumpTab(
       tester,
@@ -129,6 +154,7 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(changePasswordRow, findsNothing);
+    expect(newPhraseRow, findsNothing);
     expect(find.text('Quark opens on'), findsNothing);
     expect(find.text('Pinned apps slot'), findsNothing);
     expect(find.text('Not signed in'), findsOneWidget);
@@ -194,10 +220,14 @@ void main() {
           findsNothing,
         );
         expect(
+          find.ancestor(of: newPhraseRow, matching: find.byType(Card)),
+          findsNothing,
+        );
+        expect(
           find.ancestor(of: newPhraseButton, matching: find.byType(Card)),
           findsOneWidget,
         );
-        expect(find.byType(Divider), findsNWidgets(2));
+        expect(find.byType(Divider), findsNWidgets(3));
         await expectTapTargetGuidelines(tester);
       },
     );
