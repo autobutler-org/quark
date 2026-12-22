@@ -517,8 +517,8 @@ page's own origin, as a Quark serves its web app. Keys: `settings_music_eq`, `se
 
 ### JN-MU-021: Scrub a voice memo on its waveform
 
-**Preconditions:** JN-MU-010's first step passes. Files holds a recording as a `.wav`, a minute or two long, in a
-folder the account may write. A second account may only read it.
+**Preconditions:** JN-MU-010's first step passes. Files holds a recording as a `.wav`, an `.m4a` and an `.opus`, each
+a minute or two long, in a folder the account may write. A second account may only read it.
 
 **Steps:**
 
@@ -527,7 +527,8 @@ folder the account may write. A second account may only read it.
 3. Tab to the waveform and press the left and right arrow keys.
 4. Close the player and open the recording again, on this device or another.
 5. Sign in as the reading account and open it.
-6. Open an `.m4a` or `.opus` recording.
+6. As the first account, open the `.m4a`, then the `.opus`, in a browser and on a phone.
+7. Open a compressed recording nobody has measured in the Linux app.
 
 **Expected result:**
 
@@ -537,13 +538,16 @@ folder the account may write. A second account may only read it.
   and forward, as a screen reader's increase and decrease do, and the ten-second buttons still work.
 - Opened again, the waveform is there at once: the Quark kept it, so the recording is not measured twice.
 - The reading account sees the waveform the Quark kept.
-- A compressed recording keeps the plain progress bar.
+- A compressed recording gets its waveform the same way wherever the browser or phone can decode it.
+- The Linux app keeps the plain progress bar until another device has measured the recording. So does a browser or
+  phone with no decoder for the format, and a browser given a compressed recording longer than 15 minutes.
 
 **Notes:** #4929. The Quark decodes no audio (#2378), so the app measures a WAV itself, streaming it once and
 keeping only 512 peaks, and uploads them as the file's `peaks` part (`PUT /api/v0/thumbnails/{filePath}`). It reads
 them back with `GET /api/v0/thumbnails/{filePath}?size=peaks`, which answers 404 with `clientRender` until someone
 who may write the file has measured it. A reading account that opens a WAV nobody measured measures it for itself and
-keeps nothing. `.m4a` and `.opus` wait for an audio decoder in the app (#2997). The waveform is keyed
+keeps nothing. An `.m4a` or `.opus` of up to 32 MiB is measured with the decoder the platform ships, not a bundled
+one: `decodeAudioData` in a browser, `AVAudioFile` on iOS and `MediaCodec` on Android. The waveform is keyed
 `music_waveform`.
 
 ---

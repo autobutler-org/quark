@@ -57,9 +57,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// A recording the Quark keeps a waveform for (#4929) shows it as the
 /// scrubber, tapped or dragged to seek. A WAV with none yet is measured on
-/// this device as it streams, and the waveform handed to the Quark for next
-/// time; any other file keeps the plain progress bar until one is kept. An
-/// [AudioWaveformController] does that.
+/// this device, as is an `.m4a` or `.opus` where the platform can decode it,
+/// and the waveform handed to the Quark for next time; any other file keeps
+/// the plain progress bar until one is kept. An [AudioWaveformController]
+/// does that.
 ///
 /// More options renames the file playing, keeping its extension, and plays
 /// on from the new name; and trims it, with the video viewer's trim bar

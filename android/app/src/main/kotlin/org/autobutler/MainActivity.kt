@@ -43,6 +43,7 @@ class MainActivity : AudioServiceActivity() {
         PhoneChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Exact frames of a Live Photo's motion, for its key photo (#4159).
         VideoFramesChannel.register(flutterEngine.dartExecutor.binaryMessenger)
+        AudioPeaksChannel.register(flutterEngine.dartExecutor.binaryMessenger)
         // Background phone backup's wakes, schedule and notification
         // permission (#4165).
         PhoneBackupBackground.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true) {

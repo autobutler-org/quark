@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' show Request;
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/services/audio_decoder.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/wav_peaks.dart';
 
@@ -12,17 +13,29 @@ import 'package:quark/utils/wav_peaks.dart';
 class AudioPeaksService {
   AudioPeaksService._();
 
-  /// The largest file [measureWav] reads. Twenty minutes of CD-quality
-  /// stereo; a voice memo is far smaller.
-  static const int maxMeasuredBytes = 200 << 20;
+  /// The largest WAV [measure] reads. Twenty minutes of CD-quality stereo; a
+  /// voice memo is far smaller.
+  static const int maxWavBytes = 200 << 20;
 
-  /// Whether [relPath] is a file [measureWav] can measure: a WAV, whose
-  /// samples need no decoder. A compressed recording (`.m4a`, `.opus`) waits
-  /// for an audio decoder (#2997).
-  static bool canMeasure(String relPath) {
-    final lower = relPath.toLowerCase();
-    return lower.endsWith('.wav') || lower.endsWith('.wave');
-  }
+  /// The largest compressed recording [measure] reads: over an hour of a
+  /// voice memo recorded in the app.
+  static const int maxCompressedBytes = 32 << 20;
+
+  /// Whether [relPath] is a file [measure] can measure: a WAV, whose samples
+  /// need no decoder, or an `.m4a` or `.opus` where the platform [decodes]
+  /// audio ([canDecodeAudio]).
+  static bool canMeasure(String relPath, {bool? decodes}) =>
+      _isWav(relPath) ||
+      (_isCompressed(relPath) && (decodes ?? canDecodeAudio));
+
+  static bool _isWav(String relPath) =>
+      _hasExtension(relPath, const ['.wav', '.wave']);
+
+  static bool _isCompressed(String relPath) =>
+      _hasExtension(relPath, const ['.m4a', '.opus']);
+
+  static bool _hasExtension(String relPath, List<String> extensions) =>
+      extensions.any(relPath.toLowerCase().endsWith);
 
   /// The peaks kept for the audio file at [relPath], one byte each from 0
   /// (silence) to 255 (full scale), or null when nobody has measured it yet.
@@ -44,39 +57,41 @@ class AudioPeaksService {
     return response.bodyBytes.isEmpty ? null : response.bodyBytes;
   }
 
-  /// Measures the WAV at [relPath] as it downloads, never holding it whole
-  /// ([WavPeaks]), or null when it is too large, is not a WAV this can read,
-  /// or [canceled] says to stop.
+  /// Measures the recording at [relPath] as it downloads: a WAV by its
+  /// samples ([WavPeaks]), anything else with the platform's decoder
+  /// ([decodeAudioPeaks]). Null when it is too large, cannot be read, or
+  /// [canceled] says to stop.
   ///
   /// api: GET /api/v0/files/download
-  static Future<Uint8List?> measureWav(
+  static Future<Uint8List?> measure(
     String relPath, {
     String? serial,
     bool Function()? canceled,
   }) async {
+    final wav = _isWav(relPath);
+    final maxBytes = wav ? maxWavBytes : maxCompressedBytes;
     final response = await FilesService.instance.authenticatedSend(
       Request('GET', FilesService.downloadUrl(relPath, serial: serial)),
     );
     final length = response.contentLength;
-    if (response.statusCode < 200 ||
-        response.statusCode >= 300 ||
-        (length != null && length > maxMeasuredBytes)) {
+    final failed = response.statusCode < 200 || response.statusCode >= 300;
+    if (failed || (length != null && length > maxBytes)) {
       // Let go of the body unread: it may be the whole file.
       await response.stream.listen(null).cancel();
-      if (response.statusCode < 200 || response.statusCode >= 300) {
+      if (failed) {
         throw ApiException(response.statusCode, 'Failed to read the recording');
       }
       return null;
     }
     var read = 0;
-    return WavPeaks.measure(
-      response.stream.map((chunk) {
-        read += chunk.length;
-        return chunk;
-      }),
-      length: length,
-      canceled: () => read > maxMeasuredBytes || (canceled?.call() ?? false),
-    );
+    final bytes = response.stream.map((chunk) {
+      read += chunk.length;
+      return chunk;
+    });
+    bool stop() => read > maxBytes || (canceled?.call() ?? false);
+    return wav
+        ? WavPeaks.measure(bytes, length: length, canceled: stop)
+        : decodeAudioPeaks(bytes, relPath, canceled: stop);
   }
 
   /// Keeps [peaks] on the Quark for the audio file at [relPath]. Needs write

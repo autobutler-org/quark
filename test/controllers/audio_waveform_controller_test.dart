@@ -13,6 +13,7 @@ void main() {
   late List<(String, Uint8List)> uploaded;
 
   AudioWaveformController controller({
+    bool decodes = false,
     Map<String, Uint8List> kept = const {},
     Future<Uint8List?> Function(String relPath, bool Function() canceled)?
     measure,
@@ -35,6 +36,8 @@ void main() {
         if (uploadError != null) throw uploadError;
         uploaded.add((relPath, peaks));
       },
+      canMeasure: (relPath) =>
+          AudioPeaksService.canMeasure(relPath, decodes: decodes),
     );
     addTearDown(c.dispose);
     return c;
@@ -75,7 +78,30 @@ void main() {
     expect(uploaded.single.$2, [0, 64, 128]);
   });
 
-  test('a compressed file with none keeps the progress bar', () async {
+  test('a compressed file with none is measured where it decodes', () async {
+    final c = controller(decodes: true);
+
+    await c.load('Memos/c.m4a');
+    await Future<void>.delayed(Duration.zero);
+
+    expect(measured, ['Memos/c.m4a']);
+    expect(c.peaks, [0, 0.5, 1]);
+    expect(uploaded.single.$1, 'Memos/c.m4a');
+  });
+
+  test('a file the platform cannot decode keeps the progress bar', () async {
+    final c = controller(
+      decodes: true,
+      measure: (relPath, canceled) async => throw Exception('no decoder'),
+    );
+
+    await c.load('Memos/c.opus');
+
+    expect(c.peaks, isNull);
+    expect(uploaded, isEmpty);
+  });
+
+  test('with no decoder a compressed file keeps the progress bar', () async {
     final c = controller();
 
     await c.load('Memos/c.opus');
@@ -126,10 +152,15 @@ void main() {
     expect(uploaded, isEmpty);
   });
 
-  test('only a WAV is measured on the device', () {
-    expect(AudioPeaksService.canMeasure('a/b.wav'), isTrue);
-    expect(AudioPeaksService.canMeasure('a/b.WAVE'), isTrue);
-    expect(AudioPeaksService.canMeasure('a/b.m4a'), isFalse);
-    expect(AudioPeaksService.canMeasure('a/wav.opus'), isFalse);
+  test('a WAV is always measurable, m4a and opus only with a decoder', () {
+    for (final decodes in [true, false]) {
+      bool can(String relPath) =>
+          AudioPeaksService.canMeasure(relPath, decodes: decodes);
+      expect(can('a/b.wav'), isTrue);
+      expect(can('a/b.WAVE'), isTrue);
+      expect(can('a/b.M4A'), decodes);
+      expect(can('a/wav.opus'), decodes);
+      expect(can('a/b.mp3'), isFalse);
+    }
   });
 }
