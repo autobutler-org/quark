@@ -24,7 +24,7 @@ func (q *Queries) DeleteUserChatKeys(ctx context.Context, userID int64) error {
 
 const getUserChatKeys = `-- name: GetUserChatKeys :one
 SELECT
-    user_id, box_public_key, sign_public_key, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at
+    user_id, box_public_key, sign_public_key, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at, kem_public_key
 FROM
     user_chat_keys
 WHERE
@@ -47,6 +47,7 @@ func (q *Queries) GetUserChatKeys(ctx context.Context, userID int64) (UserChatKe
 		&i.KdfParams,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.KemPublicKey,
 	)
 	return i, err
 }
@@ -55,7 +56,8 @@ const getUserChatPublicKeys = `-- name: GetUserChatPublicKeys :one
 SELECT
     user_chat_keys.user_id,
     user_chat_keys.box_public_key,
-    user_chat_keys.sign_public_key
+    user_chat_keys.sign_public_key,
+    user_chat_keys.kem_public_key
 FROM
     user_chat_keys
     JOIN users ON users.id = user_chat_keys.user_id
@@ -68,6 +70,7 @@ type GetUserChatPublicKeysRow struct {
 	UserID        int64
 	BoxPublicKey  []byte
 	SignPublicKey []byte
+	KemPublicKey  []byte
 }
 
 // GetUserChatPublicKeys returns only the public half of an active account's
@@ -75,7 +78,12 @@ type GetUserChatPublicKeysRow struct {
 func (q *Queries) GetUserChatPublicKeys(ctx context.Context, userID int64) (GetUserChatPublicKeysRow, error) {
 	row := q.db.QueryRowContext(ctx, getUserChatPublicKeys, userID)
 	var i GetUserChatPublicKeysRow
-	err := row.Scan(&i.UserID, &i.BoxPublicKey, &i.SignPublicKey)
+	err := row.Scan(
+		&i.UserID,
+		&i.BoxPublicKey,
+		&i.SignPublicKey,
+		&i.KemPublicKey,
+	)
 	return i, err
 }
 
@@ -84,17 +92,23 @@ INSERT INTO user_chat_keys (
     user_id,
     box_public_key,
     sign_public_key,
+    kem_public_key,
     wrapped_by_password,
     salt_pw,
     wrapped_by_phrase,
     salt_rp,
     kdf_params
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8
+    $1, $2, $3, $4, $5, $6, $7, $8, $9
 )
 ON CONFLICT (user_id) DO UPDATE SET
     box_public_key = excluded.box_public_key,
     sign_public_key = excluded.sign_public_key,
+    kem_public_key = CASE
+        WHEN excluded.kem_public_key IS NULL AND excluded.box_public_key = user_chat_keys.box_public_key
+            THEN user_chat_keys.kem_public_key
+        ELSE excluded.kem_public_key
+    END,
     wrapped_by_password = excluded.wrapped_by_password,
     salt_pw = excluded.salt_pw,
     wrapped_by_phrase = excluded.wrapped_by_phrase,
@@ -102,13 +116,14 @@ ON CONFLICT (user_id) DO UPDATE SET
     kdf_params = excluded.kdf_params,
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 RETURNING
-    user_id, box_public_key, sign_public_key, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at
+    user_id, box_public_key, sign_public_key, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at, kem_public_key
 `
 
 type UpsertUserChatKeysParams struct {
 	UserID            int64
 	BoxPublicKey      []byte
 	SignPublicKey     []byte
+	KemPublicKey      []byte
 	WrappedByPassword []byte
 	SaltPw            []byte
 	WrappedByPhrase   []byte
@@ -117,12 +132,17 @@ type UpsertUserChatKeysParams struct {
 }
 
 // UpsertUserChatKeys creates or replaces an account's chat identity row.
-// created_at survives a replace, so it dates the account's first key.
+// created_at survives a replace, so it dates the account's first key. A NULL
+// kem_public_key keeps the stored one when the X25519 key is unchanged, so an
+// app from before #5244 changing its password can't write NULL over the key a
+// newer device published meanwhile; with another X25519 key it is stored as
+// NULL, so a new identity never inherits the old one's.
 func (q *Queries) UpsertUserChatKeys(ctx context.Context, arg UpsertUserChatKeysParams) (UserChatKey, error) {
 	row := q.db.QueryRowContext(ctx, upsertUserChatKeys,
 		arg.UserID,
 		arg.BoxPublicKey,
 		arg.SignPublicKey,
+		arg.KemPublicKey,
 		arg.WrappedByPassword,
 		arg.SaltPw,
 		arg.WrappedByPhrase,
@@ -141,6 +161,7 @@ func (q *Queries) UpsertUserChatKeys(ctx context.Context, arg UpsertUserChatKeys
 		&i.KdfParams,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.KemPublicKey,
 	)
 	return i, err
 }

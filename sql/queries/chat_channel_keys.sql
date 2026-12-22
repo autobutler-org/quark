@@ -14,19 +14,28 @@ INSERT INTO chat_channel_keys (channel_id, version, created_by) VALUES (sqlc.arg
 -- name: ListChatKeyGrantsForUser :many
 SELECT * FROM chat_key_grants WHERE channel_id = sqlc.arg(channel_id) AND user_id = sqlc.arg(user_id) ORDER BY version;
 
--- ListChatKeyGrantRecipients is who holds which version of a channel's key. A
--- NULL user_id is a grant to an account since deleted.
+-- ListChatKeyGrantRecipients is who holds which version of a channel's key,
+-- with each sealed key's length, so a grant in an older format counts for
+-- nothing (#5244). A NULL user_id is a grant to an account since deleted.
 -- name: ListChatKeyGrantRecipients :many
-SELECT version, user_id FROM chat_key_grants WHERE channel_id = sqlc.arg(channel_id) ORDER BY version, user_id NULLS FIRST;
+SELECT version, user_id, CAST(octet_length(sealed_key) AS BIGINT) AS sealed_bytes FROM chat_key_grants WHERE channel_id = sqlc.arg(channel_id) ORDER BY version, user_id NULLS FIRST;
 
 -- InsertChatKeyGrant stores a grant unless the account already has one for
--- that version: the first grant wins.
+-- that version: the first grant wins. A stored grant of another length, in a
+-- format from before #5244 that nobody can open, is replaced.
 -- name: InsertChatKeyGrant :exec
 INSERT INTO chat_key_grants (
     channel_id, version, user_id, sealed_key, granted_by, granter_sign_key, signature
 ) VALUES (
     sqlc.arg(channel_id), sqlc.arg(version), sqlc.arg(user_id), sqlc.arg(sealed_key), sqlc.arg(granted_by), sqlc.arg(granter_sign_key), sqlc.arg(signature)
-) ON CONFLICT (channel_id, version, user_id) DO NOTHING;
+) ON CONFLICT (channel_id, version, user_id) DO UPDATE SET
+    sealed_key = excluded.sealed_key,
+    granted_by = excluded.granted_by,
+    granter_sign_key = excluded.granter_sign_key,
+    signature = excluded.signature,
+    created_at = CURRENT_TIMESTAMP
+WHERE
+    octet_length(chat_key_grants.sealed_key) <> octet_length(excluded.sealed_key);
 
 -- name: GetChatKeyGrant :one
 SELECT * FROM chat_key_grants WHERE channel_id = sqlc.arg(channel_id) AND version = sqlc.arg(version) AND user_id = sqlc.arg(user_id);
@@ -37,7 +46,7 @@ SELECT * FROM chat_key_grants WHERE channel_id = sqlc.arg(channel_id) AND versio
 DELETE FROM chat_key_grants WHERE channel_id = sqlc.arg(channel_id) AND version = sqlc.arg(version) AND user_id = sqlc.arg(user_id);
 
 -- DeleteUserChatKeyGrants drops every grant sealed to an account, for when its
--- X25519 key changes and they can no longer be opened.
+-- X-Wing key changes and they can no longer be opened.
 -- name: DeleteUserChatKeyGrants :exec
 DELETE FROM chat_key_grants WHERE user_id = sqlc.arg(user_id);
 
@@ -46,7 +55,8 @@ DELETE FROM chat_key_grants WHERE user_id = sqlc.arg(user_id);
 SELECT
     user_chat_keys.user_id,
     user_chat_keys.box_public_key,
-    user_chat_keys.sign_public_key
+    user_chat_keys.sign_public_key,
+    user_chat_keys.kem_public_key
 FROM
     user_chat_keys
     JOIN users ON users.id = user_chat_keys.user_id

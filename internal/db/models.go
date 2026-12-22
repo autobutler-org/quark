@@ -211,6 +211,7 @@ type ChatChannelPseudonym struct {
 	Alias         string
 	BoxPublicKey  []byte
 	SignPublicKey []byte
+	KemPublicKey  []byte
 }
 
 type ChatKeyGrant struct {
@@ -796,6 +797,7 @@ type UserChatKey struct {
 	KdfParams         string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	KemPublicKey      []byte
 }
 
 type UserSetting struct {

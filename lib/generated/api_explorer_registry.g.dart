@@ -2579,7 +2579,7 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The caller\'s auth key, the new password\'s auth key and optionally the re-wrapped chat keys and vault key',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_ChangePasswordBody.json"],"format":"uri","readOnly":true,"type":"string"},"chatKeys":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"},"newAuthKey":{"type":"string"},"password":{"type":"string"},"vaultKey":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_Key.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}},"required":["password","newAuthKey"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_ChangePasswordBody.json"],"format":"uri","readOnly":true,"type":"string"},"chatKeys":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"kemPublicKey":{"contentEncoding":"base64","type":"string"},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"},"newAuthKey":{"type":"string"},"password":{"type":"string"},"vaultKey":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_Key.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}},"required":["password","newAuthKey"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '204',
@@ -2634,7 +2634,7 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The account, its recovery key or legacy phrase, the new keys, and optionally its re-wrapped chat keys and vault key',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_RecoverAccountBody.json"],"format":"uri","readOnly":true,"type":"string"},"chatKeys":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"},"newAuthKey":{"type":"string"},"newPassword":{"type":"string"},"newRecoveryKey":{"type":"string"},"recoveryKey":{"type":"string"},"recoveryPhrase":{"type":"string"},"recoveryPhraseWords":{"format":"int64","type":"integer"},"username":{"type":"string"},"vaultKey":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_Key.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}},"required":["username"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_RecoverAccountBody.json"],"format":"uri","readOnly":true,"type":"string"},"chatKeys":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"kemPublicKey":{"contentEncoding":"base64","type":"string"},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"},"newAuthKey":{"type":"string"},"newPassword":{"type":"string"},"newRecoveryKey":{"type":"string"},"recoveryKey":{"type":"string"},"recoveryPhrase":{"type":"string"},"recoveryPhraseWords":{"format":"int64","type":"integer"},"username":{"type":"string"},"vaultKey":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_Key.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}},"required":["username"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
@@ -2680,7 +2680,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"kemPublicKey":{"contentEncoding":"base64","type":"string"},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -2777,7 +2777,7 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The caller\'s auth key, either a new recoveryKey or currentRecoveryKey, and the re-wrapped chat keys and vault key',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_SetRecoveryKeyBody.json"],"format":"uri","readOnly":true,"type":"string"},"chatKeys":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"},"currentRecoveryKey":{"type":"string"},"password":{"type":"string"},"recoveryKey":{"type":"string"},"recoveryPhraseWords":{"format":"int64","type":"integer"},"vaultKey":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_Key.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}},"required":["password"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_SetRecoveryKeyBody.json"],"format":"uri","readOnly":true,"type":"string"},"chatKeys":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"kemPublicKey":{"contentEncoding":"base64","type":"string"},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"},"currentRecoveryKey":{"type":"string"},"password":{"type":"string"},"recoveryKey":{"type":"string"},"recoveryPhraseWords":{"format":"int64","type":"integer"},"vaultKey":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_Key.json"],"format":"uri","readOnly":true,"type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}},"required":["password"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '204',
@@ -5648,7 +5648,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Create the next version of a chat channel\'s key',
-    description: 'Starts a channel\'s key (version 1) or rotates it once rotationNeeded is true, storing the caller\'s own grant of the new key: sealedKey is the 80-byte crypto_box_seal of the key to the caller\'s X25519 key and signature the caller\'s 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members\' grants. Any member with published chat keys may do it. Returns the key_created event for the caller to sign. Publishes chat_key_needed to key holders when members lack the new version.',
+    description: 'Starts a channel\'s key (version 1) or rotates it once rotationNeeded is true, storing the caller\'s own grant of the new key: sealedKey is the 1168-byte grant sealing the key to the caller\'s X-Wing key (docs/chat-security.md) and signature the caller\'s 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members\' grants. Any member with published chat keys may do it. Returns the key_created event for the caller to sign. Publishes chat_key_needed to key holders when members lack the new version.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -5711,7 +5711,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Upload key grants for other members',
-    description: 'Stores up to 256 grants, each a version of the channel key the caller holds, sealed (80 bytes) to a member with published chat keys and signed (64 bytes) by the caller, base64. The Quark verifies each signature against the caller\'s published signing key before storing anything. The first grant for a member and version wins: a later one is ignored and the stored one returned. Publishes chat_key_granted to the recipients.',
+    description: 'Stores up to 256 grants, each a version of the channel key the caller holds, sealed (1168 bytes) to a member\'s X-Wing key and signed (64 bytes) by the caller, base64. The Quark verifies each signature against the caller\'s published signing key before storing anything. The first grant for a member and version wins: a later one is ignored and the stored one returned. Publishes chat_key_granted to the recipients.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -5774,7 +5774,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Reject your own key grant',
-    description: 'Deletes the caller\'s own grant of one version of the channel key, for a grant the caller\'s app couldn\'t open or verify. Grants are first-write-wins, so this is how a recipient clears a useless one. The caller is pending again, and the key holders hear chat_key_needed so one of them refills it. Only the recipient can delete a grant.',
+    description: 'Deletes the caller\'s own grant of one version of the channel key, for a grant the caller\'s app couldn\'t open or verify. Grants are first-write-wins, so this is how a recipient clears a useless one. The caller is pending again, and the key holders hear chat_key_needed so one of them refills it. Only the recipient can delete a grant. The caller must send format=2, the grant format it read (X-Wing, #5244): an app from before then can\'t open the current grants, and without the marker its request is refused with 400 rather than deleting a grant its newer devices can open.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -5790,12 +5790,24 @@ const List<ApiEndpoint> apiEndpoints = [
         type: 'integer',
         description: 'Key version',
       ),
+      ApiParameter(
+        name: 'format',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'integer',
+        description: 'The grant format the caller\'s app reads; must be 2',
+      ),
     ],
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_RejectGrantResult.json"],"format":"uri","readOnly":true,"type":"string"},"version":{"format":"int64","type":"integer"}},"required":["version"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -5821,7 +5833,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Publish the caller\'s keys for an anonymous chat channel',
-    description: 'Stores the X25519 and Ed25519 public keys (32 bytes each, base64) the caller\'s app derived for one anonymous channel (#2949), against the caller\'s pseudonym there, made if they have none, and returns that pseudonym. In an anonymous channel grants are sealed to these keys and grants and events are checked against them, never the account\'s. Publishing the keys already stored does nothing; other keys are refused until the caller\'s chat identity changes, which clears them. Anyone the channel\'s rows give a set may publish, and an admin in any channel but a direct message. Publishes chat_key_needed to the channel\'s key holders.',
+    description: 'Stores the X25519, Ed25519 and X-Wing public keys (32, 32 and 1216 bytes, base64) the caller\'s app derived for one anonymous channel (#2949), against the caller\'s pseudonym there, made if they have none, and returns that pseudonym. In an anonymous channel grants are sealed to these keys and grants and events are checked against them, never the account\'s. Publishing the keys already stored does nothing; other keys are refused until the caller\'s chat identity changes, which clears them. Anyone the channel\'s rows give a set may publish, and an admin in any channel but a direct message. Publishes chat_key_needed to the channel\'s key holders.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -5838,7 +5850,7 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The caller\'s public keys for this channel',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_PutMyChannelKeysBody.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_PutMyChannelKeysBody.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"kemPublicKey":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","kemPublicKey"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
@@ -5879,7 +5891,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'List the key grants the caller can fill',
-    description: 'Lists the holders of read_messages, direct or through a group or everyone, who have published chat keys but lack a version of the channel\'s key that the caller holds, each with the X25519 key to seal it to. Also says whether the key needs rotating. Needs read_messages; anyone else, delegated managers included, gets 404.',
+    description: 'Lists the holders of read_messages, direct or through a group or everyone, who have published chat keys but lack a version of the channel\'s key that the caller holds, each with the X-Wing key to seal it to; a member who has published no X-Wing key yet is not listed. Also says whether the key needs rotating. Needs read_messages; anyone else, delegated managers included, gets 404.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -5893,7 +5905,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListPendingGrantsResult.json"],"format":"uri","readOnly":true,"type":"string"},"currentVersion":{"format":"int64","type":"integer"},"pending":{"items":{"additionalProperties":false,"properties":{"boxPublicKey":{"contentEncoding":"base64","type":"string"},"userId":{"format":"int64","type":"integer"},"version":{"format":"int64","type":"integer"}},"required":["version","userId","boxPublicKey"],"type":"object"},"type":["array","null"]},"rotationNeeded":{"type":"boolean"}},"required":["pending","currentVersion","rotationNeeded"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListPendingGrantsResult.json"],"format":"uri","readOnly":true,"type":"string"},"currentVersion":{"format":"int64","type":"integer"},"pending":{"items":{"additionalProperties":false,"properties":{"kemPublicKey":{"contentEncoding":"base64","type":"string"},"userId":{"format":"int64","type":"integer"},"version":{"format":"int64","type":"integer"}},"required":["version","userId","kemPublicKey"],"type":"object"},"type":["array","null"]},"rotationNeeded":{"type":"boolean"}},"required":["pending","currentVersion","rotationNeeded"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -5919,7 +5931,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Regenerate a chat channel\'s key',
-    description: 'Creates the next version of a channel\'s key even when rotationNeeded is false, storing the caller\'s own grant of the new key: sealedKey is the 80-byte crypto_box_seal of the key to the caller\'s X25519 key and signature the caller\'s 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members\' grants, so a channel stuck on an offline holder can open. Admin only, and the admin must already hold read_messages: another member gets 403, and anyone without read_messages gets 404. Returns the key_created event for the caller to sign. Shares the key-version rate limit. Publishes chat_key_needed to key holders when members lack the new version.',
+    description: 'Creates the next version of a channel\'s key even when rotationNeeded is false, storing the caller\'s own grant of the new key: sealedKey is the 1168-byte grant sealing the key to the caller\'s X-Wing key (docs/chat-security.md) and signature the caller\'s 64-byte Ed25519 signature over the grant, both base64. The caller then fills the other members\' grants, so a channel stuck on an offline holder can open. Admin only, and the admin must already hold read_messages: another member gets 403, and anyone without read_messages gets 404. Returns the key_created event for the caller to sign. Shares the key-version rate limit. Publishes chat_key_needed to key holders when members lack the new version.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -6568,7 +6580,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"kemPublicKey":{"contentEncoding":"base64","type":"string"},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -6594,7 +6606,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Create or replace the caller\'s chat identity',
-    description: 'Stores the caller\'s chat public keys (32 bytes each) and private seeds wrapped on the client (at most 512 bytes each), with 16-byte Argon2id salts and the client\'s kdfParams object. wrappedByPhrase and saltRp are both present or both absent. Byte fields are base64 and the body is at most 8 KiB. Replaces any keys the caller had; a new box key drops the caller\'s channel key grants, which were sealed to the old one, and asks members to refill them with chat_key_needed.',
+    description: 'Stores the caller\'s chat public keys (X25519 and Ed25519 of 32 bytes, X-Wing of 1216) and private seeds wrapped on the client (at most 512 bytes each), with 16-byte Argon2id salts and the client\'s kdfParams object. wrappedByPhrase and saltRp are both present or both absent. Byte fields are base64 and the body is at most 8 KiB. kemPublicKey may be left out only with the stored X25519 key, as an app from before #5244 sends it, and the stored X-Wing key is kept; otherwise it is required, and without it the request is refused with 400. Replaces any keys the caller had; a new identity drops the caller\'s channel key grants, which were sealed to the old X-Wing key, and asks members to refill them with chat_key_needed. Adding an X-Wing key to a row stored without one, with the same X25519 and Ed25519 keys, keeps them.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -6604,12 +6616,12 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The caller\'s chat identity; createdAt and updatedAt are ignored',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"kemPublicKey":{"contentEncoding":"base64","type":"string"},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Keys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"kdfParams":{},"kemPublicKey":{"contentEncoding":"base64","type":"string"},"saltPw":{"contentEncoding":"base64","type":"string"},"saltRp":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"},"wrappedByPassword":{"contentEncoding":"base64","type":"string"},"wrappedByPhrase":{"contentEncoding":"base64","type":"string"}},"required":["boxPublicKey","signPublicKey","wrappedByPassword","saltPw","kdfParams","createdAt","updatedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -6635,7 +6647,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Get an account\'s public chat keys',
-    description: 'Returns an active account\'s X25519 box and Ed25519 signing public keys, base64, and never its wrapped private seeds. Any signed-in account may ask. 404 means the account doesn\'t exist, isn\'t active, or has no chat keys yet.',
+    description: 'Returns an active account\'s X25519 box, Ed25519 signing and, once published, X-Wing public keys, base64, and never its wrapped private seeds. Any signed-in account may ask. 404 means the account doesn\'t exist, isn\'t active, or has no chat keys yet.',
     parameters: [
       ApiParameter(
         name: 'userId',
@@ -6649,7 +6661,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_PublicKeys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"userId":{"format":"int64","type":"integer"}},"required":["userId","boxPublicKey","signPublicKey"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_PublicKeys.json"],"format":"uri","readOnly":true,"type":"string"},"boxPublicKey":{"contentEncoding":"base64","type":"string"},"kemPublicKey":{"contentEncoding":"base64","type":"string"},"signPublicKey":{"contentEncoding":"base64","type":"string"},"userId":{"format":"int64","type":"integer"}},"required":["userId","boxPublicKey","signPublicKey"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',

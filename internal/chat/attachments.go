@@ -348,3 +348,105 @@ func removeEmptyDir(dir string) error {
 	}
 	return err
 }
+
+// SweepOrphanAttachmentFiles removes attachment files no row names, older than
+// an upload could still be in flight, and the channel directories it empties,
+// and returns how many files it removed. Every other cleanup finds a file
+// through its row, so a file whose row is gone, as migration 107 deleted every
+// row (#5244), would otherwise stay forever. Directories are read in batches,
+// never listed whole.
+//
+// It trusts the database only where it can tell the files are that
+// database's: a directory whose channel has no row is left alone (deleting a
+// channel removes its files already), and so is a file older than its
+// channel's row. A fresh or wrong database against a real data directory,
+// whose only channel rows are the seeded ones, made just now, then removes
+// nothing. A database error stops the sweep before it removes anything more.
+func SweepOrphanAttachmentFiles(ctx context.Context, queries db.Querier, dataDir string) (int, error) {
+	root, err := os.Open(filepath.Join(dataDir, "chat-attachments"))
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = root.Close() }()
+	cutoff := time.Now().Add(-unboundAttachmentMaxAge)
+	removed := 0
+	for {
+		entries, err := root.ReadDir(256)
+		for _, entry := range entries {
+			channelID, parseErr := strconv.ParseInt(entry.Name(), 10, 64)
+			if parseErr != nil || !entry.IsDir() {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				return removed, err
+			}
+			n, sweepErr := sweepOrphanChannel(ctx, queries, dataDir, channelID, cutoff)
+			removed += n
+			if sweepErr != nil {
+				return removed, sweepErr
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return removed, nil
+		}
+		if err != nil {
+			return removed, err
+		}
+	}
+}
+
+func sweepOrphanChannel(ctx context.Context, queries db.Querier, dataDir string, channelID int64, cutoff time.Time) (int, error) {
+	channel, err := queries.GetChatChannel(ctx, channelID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	ids, err := queries.ListChatAttachmentIDsByChannel(ctx, channelID)
+	if err != nil {
+		return 0, err
+	}
+	known := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		known[id] = true
+	}
+	dir := channelAttachmentDir(dataDir, channelID)
+	f, err := os.Open(dir)
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for {
+		entries, rerr := f.ReadDir(256)
+		for _, entry := range entries {
+			id := entry.Name()
+			if !validAttachmentID(id) || known[id] {
+				continue
+			}
+			if err := ctx.Err(); err != nil {
+				_ = f.Close()
+				return removed, err
+			}
+			info, infoErr := entry.Info()
+			if infoErr != nil || !info.ModTime().Before(cutoff) || info.ModTime().Before(channel.CreatedAt) {
+				continue
+			}
+			if err := removeAttachment(dataDir, channelID, id); err != nil {
+				_ = f.Close()
+				return removed, err
+			}
+			removed++
+		}
+		if rerr != nil {
+			_ = f.Close()
+			if !errors.Is(rerr, io.EOF) {
+				return removed, rerr
+			}
+			return removed, removeEmptyDir(dir)
+		}
+	}
+}

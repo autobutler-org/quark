@@ -95,8 +95,8 @@ func (f fixture) pendingFor(t *testing.T, as string, channelID int64) map[int64]
 				names[p.Version] = append(names[p.Version], name)
 			}
 		}
-		if len(p.BoxPublicKey) != chat.PublicKeyBytes {
-			t.Errorf("pending %+v has no box key", p)
+		if len(p.KemPublicKey) != chat.KemPublicKeyBytes {
+			t.Errorf("pending %+v has no KEM key", p)
 		}
 	}
 	for v := range names {
@@ -347,6 +347,14 @@ func TestGrantsAreForMembersOnly(t *testing.T) {
 		Grants: []chat.GrantUpload{{Version: 1, UserID: f.users["dave"], SealedKey: sealed(1, 10), Signature: sealed(1, chat.SignatureBytes)}},
 	}); !errors.Is(err, chat.ErrInvalidGrant) {
 		t.Errorf("a short sealed key was accepted: %v", err)
+	}
+	// An 80-byte crypto_box_seal grant is the format before #5244, which a
+	// quantum computer could open later.
+	if _, err := chat.UploadGrants(chat.UploadGrantsParams{
+		Ctx: ctx, Database: f.database, Principal: f.as("bob"), ChannelID: channel.ID,
+		Grants: []chat.GrantUpload{{Version: 1, UserID: f.users["dave"], SealedKey: sealed(1, 80), Signature: sealed(1, chat.SignatureBytes)}},
+	}); !errors.Is(err, chat.ErrInvalidGrant) {
+		t.Errorf("an 80-byte sealed-box grant was accepted: %v", err)
 	}
 	if _, err := f.createVersion("bob", channel.ID, 3); !errors.Is(err, chat.ErrVersionConflict) {
 		t.Errorf("skipping a version: %v, want ErrVersionConflict", err)
@@ -653,16 +661,16 @@ func TestEventsAreRecordedAndSignedOnce(t *testing.T) {
 
 // TestGrantMessageVector pins the grant transcript and its signature to a
 // fixed vector: seed 32 bytes of 0x42, channel 7, version 2, recipient 42 and
-// a sealed key of 80 bytes of 0xab. The message was cross-checked against
+// a sealed key of SealedKeyBytes (1168) bytes of 0xab. The message was cross-checked against
 // an independent Python BLAKE2b and struct packing; the signature is Go's Ed25519
 // over it, which is deterministic from the seed, as libsodium's is.
 func TestGrantMessageVector(t *testing.T) {
 	const (
 		wantPublic  = "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12"
-		wantMessage = "717561726b2d636861742d6772616e742d7631000000000000000007000000000000000200000000000000" +
-			"2afc447c9d8c582d5538c677983efb708ea39840d09f695a7e1bc13bce1c27f9d3"
-		wantSignature = "5d56361c47c8464f77021ed3b14c8bee9c489cc5fc7fdb4b82a5cb2f2f4bcc1c" +
-			"a53db7597dc8e50ad58bd80590452b7a778587db86dff8316138dc37ce1b8b0d"
+		wantMessage = "717561726b2d636861742d6772616e742d7632000000000000000007000000000000000200000000000000" +
+			"2a0c901a0b9776a5067da674a565bd61b8f12100cf7f0d51641be16e14d5574970"
+		wantSignature = "b567da1c8c154d19e9a16e981232452316c13e729fb2a3c1ede9c3c1107cbdca" +
+			"0079b6026f7254dde204a26671834b35dd9f4911768497ce84ef96bc6dd01905"
 	)
 	key := signer(0x42)
 	message := chat.GrantMessage(7, 2, 42, sealed(0xab, chat.SealedKeyBytes))

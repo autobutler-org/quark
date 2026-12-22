@@ -127,6 +127,7 @@ func (r *router) putMyChannelKeys(c *gin.Context) *serverutil.Response {
 		ChannelID:     id,
 		BoxPublicKey:  body.BoxPublicKey,
 		SignPublicKey: body.SignPublicKey,
+		KemPublicKey:  body.KemPublicKey,
 	})
 	if err != nil {
 		return chatError(err)
@@ -279,6 +280,12 @@ func (r *router) deleteKeyGrant(c *gin.Context) *serverutil.Response {
 	version, err := strconv.ParseInt(c.Param("version"), 10, 64)
 	if err != nil || version <= 0 {
 		return serverutil.NotFound(ErrGrantNotFound)
+	}
+	// An app from before #5244 can't open an X-Wing grant and would delete
+	// it for every device on the account. Only an app that sends format=2
+	// knows the grant it rejects is in the current format.
+	if c.Query("format") != "2" {
+		return serverutil.BadRequest(ErrGrantFormat)
 	}
 	result, err := RejectGrant(RejectGrantParams{
 		Ctx: c.Request.Context(), Database: r.deps.Database, EventBus: r.deps.EventBus,

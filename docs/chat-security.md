@@ -10,10 +10,25 @@ encrypted with the same account keys, and [The vault](#the-vault) covers it.
 
 Each account has a chat identity, generated in the app, never on the Quark:
 
-- an **X25519** keypair. Channel keys are sealed to it (`crypto_box_seal`) so only this account can open them.
-- an **Ed25519** keypair. It signs key grants and channel events, so a grant the Quark forged is rejected.
+- an **X-Wing** keypair (#5244), the hybrid of X25519 and ML-KEM-768 (FIPS 203). Channel keys are sealed to it, so
+  only this account can open them, and a grant stays closed unless both halves are broken: a copy of the database
+  taken today can't be opened later by a quantum computer.
+- an **X25519** keypair, published beside it. Grants were sealed to it before #5244.
+- an **Ed25519** keypair. It signs key grants and channel events, so a grant the Quark forged is rejected. Signatures
+  stay classical: forging one needs a quantum computer at the time of the attack, not later.
 
-The private halves come from two random 32-byte seeds. Those 64 bytes leave the device only encrypted, and they
+The private halves come from two random 32-byte seeds, the box seed and the signing seed. The X-Wing seed is derived
+from the box seed, so nothing new is stored or wrapped and the recovery phrase restores it with the rest:
+
+```text
+kemSeed = HKDF-Expand(HKDF-Extract(boxSeed), "quark-chat-kem-v1", 32)
+```
+
+An account whose keys were stored before #5244 has no X-Wing key on the Quark. The app publishes it with
+`PUT /api/v0/chat/keys/me`, wraps unchanged, the next time it unlocks the identity, and until then the account is
+not pending for any grant.
+
+The two seeds, 64 bytes, leave the device only encrypted, and they
 are encrypted twice:
 
 1. under a key derived from the **login password**
@@ -128,8 +143,8 @@ malicious Quark cannot silently substitute a member's public key after first con
   their account ids and published public keys (`ChatCrypto.safetyNumber`):
 
   ```text
-  enc(u)  = be64(u.userId) || u.boxPublicKey || u.signPublicKey
-  digest  = BLAKE2b-512("quark-chat-safety-number-v1" 0x00 || enc(first) || enc(second))
+  enc(u)  = be64(u.userId) || u.boxPublicKey || u.signPublicKey || u.kemPublicKey
+  digest  = BLAKE2b-512("quark-chat-safety-number-v2" 0x00 || enc(first) || enc(second))
   ```
 
   The two tuples are ordered canonically (ascending by `userId`, breaking ties by key bytes) so both sides compute the
@@ -137,10 +152,10 @@ malicious Quark cannot silently substitute a member's public key after first con
   modulo 100,000, zero-padded to five digits. Comparing those digits in person or over another trusted channel proves
   both sides hold the same public keys.
 - **Local pinning (TOFU and verified).** `ChatIdentityTrustStore` stores pins locally per `(host, selfUserId)` on the
-  device and never uploads them to the Quark. The first time a member's X25519 or Ed25519 key is seen, the device
-  pins it on trust-on-first-use (`verified: false`). Confirming the safety number marks both keys verified
+  device and never uploads them to the Quark. The first time a member's X25519, X-Wing or Ed25519 key is seen, the
+  device pins it on trust-on-first-use (`verified: false`). Confirming the safety number marks all three keys verified
   (`verified: true`).
-- **Key-change enforcement.** When a later pending grant (`boxPublicKey`), incoming grant (`granterSignKey`), or
+- **Key-change enforcement.** When a later pending grant (`kemPublicKey`), incoming grant (`granterSignKey`), or
   fetched key differs from a member's pinned key, the device keeps the older pin intact, records a mismatch warning on
   the channel and in the member list, and refuses to seal or accept channel keys with that member until the user
   reviews and explicitly re-verifies the new safety number. Channel events (`verifyEvent`) signed by a key that
@@ -157,7 +172,7 @@ malicious Quark cannot silently substitute a member's public key after first con
 
 - `GET /api/v0/chat/keys/me`: the caller's row, wraps included, or 404 before it has one.
 - `PUT /api/v0/chat/keys/me`: create or replace it. The Quark checks sizes and caps the body at 8 KiB.
-- `GET /api/v0/chat/keys/:userId`: an active account's two public keys, to any signed-in account. Never a wrap.
+- `GET /api/v0/chat/keys/:userId`: an active account's public keys (`kemPublicKey` only once it has published one), to any signed-in account. Never a wrap.
 - `POST /api/v0/auth/recover/keys`: no session, rate-limited like sign-in. Checks the `recoveryKey`, or for an
   account that has none yet the raw phrase, and returns the wraps, so the app can open them before it resets the
   password.
@@ -172,15 +187,32 @@ malicious Quark cannot silently substitute a member's public key after first con
 ## Channel keys
 
 Each channel has a symmetric XChaCha20-Poly1305 key with a version number. A member holds a version through a
-**key grant**: the key sealed to their X25519 key (`crypto_box_seal`, 80 bytes) and signed with the Ed25519 key of
-the member who granted it. Clients make keys and grants; the Quark stores them and can open neither.
+**key grant**: the key sealed to their X-Wing key and signed with the Ed25519 key of the member who granted it.
+Clients make keys and grants; the Quark stores them and can open neither.
+
+### How a grant is sealed (#5244)
+
+```text
+(ct, ss)  = X-Wing.Encapsulate(kemPublicKey)                  ct is 1120 bytes, ss 32
+k         = HKDF-Expand(ss, "quark-chat-grant-v2", 32)
+sealedKey = ct || XChaCha20-Poly1305(k, nonce = 24 zero bytes, aad = "quark-chat-grant-v2", channelKey)
+```
+
+`ChatCrypto.seal` and `ChatCrypto.openSealed` are the construction. Every grant encapsulates afresh, so each key `k`
+encrypts exactly one message and a fixed nonce is safe. A sealed key is always 1168 bytes, and the Quark refuses
+any other length, the 80-byte `crypto_box_seal` grants from before included.
+
+Chats from before #5244 were not carried over: migration 107 deleted every channel key version, which took the
+old grants with it, and every message, reaction, poll and attachment record sealed under those keys. Channels,
+direct messages and their members stayed, and each starts its key again at version 1. Re-sealing the old keys
+would not have helped, since a database copy taken before the change already holds them sealed the old way.
 
 ### What a signature covers
 
 A grant's signature covers these bytes, so it can't be replayed to another account, version or channel:
 
 ```text
-"quark-chat-grant-v1" 0x00 || be64(channelId) || be64(version) || be64(recipientUserId) || BLAKE2b-256(sealedKey)
+"quark-chat-grant-v2" 0x00 || be64(channelId) || be64(version) || be64(recipientUserId) || BLAKE2b-256(sealedKey)
 ```
 
 The Quark copies the granter's published signing key into the grant when it's uploaded (`granterSignKey`), and the
@@ -199,6 +231,33 @@ A grant is first-write-wins, so a member holding the key could get in first with
 to nothing useful. When the app can't verify or open a grant addressed to it, it deletes it with
 `DELETE /chat/channels/:id/keys/grants/:version`, which only the recipient can do for their own grant. The account
 is pending again, and the holders hear `chat_key_needed` and refill it. The bad grant's `grantedBy` names who sent it.
+
+The request must carry `?format=2`, the grant format the app reads. An app from before #5244 can't open an X-Wing
+grant, and without the marker the Quark refuses its delete with 400, so an outdated device can't wipe a grant the
+account's updated devices can open. A stored grant of another length counts as no grant: its member is pending
+again and a refill replaces it, while a usable grant stays first-write-wins. When the current version has grants and
+none of them is the right length, it is due for rotation. A rejected grant leaves no row, so rejecting your own grant
+never lets you mint a version (#2485).
+
+### Rolling out the X-Wing key
+
+An account's row from before #5244 has no `kemPublicKey`. An updated app publishes it on its next start, waiting up
+to 5 seconds for the Quark before it opens chat anyway (creating a key version then republishes it once if the Quark
+still lacks it). It publishes only when the stored X25519 and Ed25519 keys are its own, and adding it to the same X25519 and Ed25519 keys keeps the account's grants and its anonymous
+pseudonyms' keys, since the identity hasn't changed. A `PUT` without `kemPublicKey`, as an outdated app sends when it
+changes the password or recovers the account, is accepted only with the stored X25519 key and keeps the stored X-Wing
+key, even when a newer device published it at the same moment; any other identity change must include one, and a
+new X25519 key never inherits the old identity's X-Wing key. Creating a key version needs the caller's X-Wing key (their
+pseudonym's, in an anonymous channel), and a pseudonym stored without one can add it once, with the X25519 and
+Ed25519 keys it already has.
+
+Migration 107 deleted the attachment rows, and the server's daily orphan sweep removes the files on disk that no row
+names any more. It trusts the database only where it can tell the files are that database's. It leaves alone a
+channel directory with no `chat_channels` row, and any file older than its channel's row, so a fresh or wrong database
+pointed at a real data directory removes nothing. That rests on file times being newer than the channel's row, so it
+doesn't protect a fresh database made while the clock is behind, such as an appliance without a clock battery before
+time sync, against an old data directory. And a file left over from the migration that is under 24 hours old stays if
+its channel is deleted before the next sweep.
 
 ### Distribution
 
@@ -221,7 +280,7 @@ is pending again, and the holders hear `chat_key_needed` and refill it. The bad 
 - **The first key.** A channel starts with no version. The first member client to open it, `general` on a new
   Quark included, creates version 1. Creating a version must name the next number, so two clients racing leave
   one winner.
-- **A new identity.** When an account uploads a different X25519 key, its grants are deleted, since nothing can
+- **A new identity.** When an account uploads a different X-Wing key, its grants are deleted, since nothing can
   open them now. It becomes pending again and members refill them, history included.
 
 ### Hiding history from new members (#4426)
@@ -302,7 +361,7 @@ All need `read_messages`: anyone else gets 404, delegated managers and admins in
   another member with `read_messages` gets 403. It shares the key-version rate limit.
 - `GET /api/v0/chat/channels/:id/keys/pending` returns the grants the caller can fill.
 - `POST /api/v0/chat/channels/:id/keys/grants` uploads grants for versions the caller holds.
-- `DELETE /api/v0/chat/channels/:id/keys/grants/:version` deletes the caller's own grant of a version.
+- `DELETE /api/v0/chat/channels/:id/keys/grants/:version?format=2` deletes the caller's own grant of a version.
 - `GET /api/v0/chat/channels/:id/events` returns the channel's events.
 - `PUT /api/v0/chat/channels/:id/events/:eventId/signature` lets the actor sign an event, once.
 
@@ -1022,20 +1081,22 @@ boxSeed' = HKDF-Expand(prk, "quark-chat-anon-box-v1:<channelId>", 32)
 signSeed' = HKDF-Expand(prk, "quark-chat-anon-sign-v1:<channelId>", 32)
 ```
 
+The channel identity's X-Wing key comes from `boxSeed'` exactly as the account's comes from `boxSeed`.
+
 `ChatCrypto.channelIdentity` is the construction. Every device holding the account's seeds derives the same keys,
 so nothing new is stored, wrapped or synced. Channel ids are never reused, so no two channels share keys.
 
 The app publishes the public halves with `PUT /api/v0/chat/channels/:id/keys/me`
-(`{boxPublicKey, signPublicKey}`, 32 bytes each, base64), which answers the caller's `selfId` and makes the
+(`{boxPublicKey, signPublicKey, kemPublicKey}`, 32, 32 and 1216 bytes, base64), which answers the caller's `selfId` and makes the
 pseudonym if it is the first. It publishes for every anonymous channel it lists, once per session, and for a
 channel it manages without being listed in it, as an admin outside a channel does. The Quark keeps the keys on the
-pseudonym's row, `box_public_key` and `sign_public_key` in `chat_channel_pseudonyms`. Publishing the same keys again
+pseudonym's row, `box_public_key`, `sign_public_key` and `kem_public_key` in `chat_channel_pseudonyms`. Publishing the same keys again
 does nothing; other keys are 409 until the account's identity changes, which clears them on every channel and the
 app publishes again. A channel that isn't anonymous is 400. Anyone the channel's rows give a set may publish, and an
 admin in any channel but a direct message; anyone else gets 404.
 
 In an anonymous channel the Quark then reads those keys wherever it would read the account's: a pending grant's
-`boxPublicKey` is the recipient's channel box key, and a member is pending only once they have published one. A
+`kemPublicKey` is the recipient's channel X-Wing key, and a member is pending only once they have published one. A
 grant, an own grant of a new version, and an event are checked against, and stored with, the caller's channel
 signing key as `granterSignKey` or `signerSignKey`. A caller who has not published gets 404, and a signature made
 with the account key is 400. `GET /api/v0/chat/keys/:userId` is unchanged and serves account keys only, which
