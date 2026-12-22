@@ -62,11 +62,23 @@ Every journey assumes the user is signed in as an admin unless its preconditions
 1. Navigate to `/settings/people`.
 2. Tap the actions menu on that account's row.
 3. Tap **Make admin**.
+4. Read the dialog, then tap **Cancel**.
+5. Repeat steps 2 and 3, then tap **Make admin** in the dialog.
 
 **Expected result:**
 
-- The row is marked **Admin**.
+- After step 3, a dialog asks **Make <name> an admin?** and says what it gives: "They can open everyone's files and
+  photos, including photos marked private, remove accounts, including yours, and reset this Quark. They can't open
+  your vault or your private chats."
+- After step 4, the dialog closes and nothing changes: the account is not an admin.
+- After step 5, the row is marked **Admin**.
 - That person's Settings gains the **This Quark** sections, **People** among them, without signing out.
+
+**Notes:**
+
+- Only promoting asks first; **Remove admin** (JN-USR-004) does not.
+- A second admin clears the **Name a second adult** reminder (JN-NT-009).
+- Keys: `promote_user_confirm`, `promote_user_cancel`.
 
 ---
 

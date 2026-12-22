@@ -1242,4 +1242,68 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  // #5223: Make admin says what it gives and changes nothing until confirmed.
+  testWidgets('Make admin asks first, and canceling changes nothing', (
+    tester,
+  ) async {
+    final promoted = <String>[];
+    sharedHttpClientFactory = () => MockClient((request) async {
+      if (request.method == 'PUT' &&
+          request.url.path.startsWith('/api/v0/admin/promote/')) {
+        promoted.add(request.url.pathSegments.last);
+        return http.Response('{}', 200);
+      }
+      final Object? body = switch (request.url.path) {
+        '/api/v0/admin/users' => [
+          {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
+          {'id': 2, 'username': 'bob', 'isAdmin': false, 'status': 'active'},
+        ],
+        '/api/v0/auth/status' => {'setup': true, 'accessRequestsEnabled': true},
+        '/api/v0/admin/groups' => <Object>[],
+        '/api/v0/admin/account-requests/history' => <Object>[],
+        _ => null,
+      };
+      return body == null
+          ? http.Response('', 404)
+          : http.Response(jsonEncode(body), 200);
+    });
+    setViewport(tester, const Size(1280, 2400));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+        home: const Scaffold(body: PeopleTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> chooseMakeAdmin() async {
+      await tester.tap(find.byKey(const ValueKey('user_menu_bob')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('user_action_promote_bob')));
+      await tester.pumpAndSettle();
+    }
+
+    await chooseMakeAdmin();
+    expect(find.text('Make bob an admin?'), findsOneWidget);
+    expect(
+      find.text(
+        "They can open everyone's files and photos, including photos marked "
+        'private, remove accounts, including yours, and reset this Quark. '
+        "They can't open your vault or your private chats.",
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('promote_user_cancel')));
+    await tester.pumpAndSettle();
+    expect(find.text('Make bob an admin?'), findsNothing);
+    expect(promoted, isEmpty);
+
+    await chooseMakeAdmin();
+    await tester.tap(find.byKey(const ValueKey('promote_user_confirm')));
+    await tester.pumpAndSettle();
+    expect(promoted, ['bob']);
+
+    await tester.pumpWidget(const SizedBox());
+  });
 }

@@ -5,6 +5,17 @@ UPDATE users SET is_admin = sqlc.arg(is_admin) WHERE username = sqlc.arg(usernam
 -- name: CountActiveAdmins :one
 SELECT COUNT(*) FROM users WHERE is_admin = 1 AND status = 'active';
 
+-- NeedsSecondAdmin is whether the Quark has exactly one active admin and at
+-- least one other active account created at or before created_before: the
+-- one_admin notification (#5223). Pending and disabled accounts do not count.
+-- name: NeedsSecondAdmin :one
+SELECT (SELECT COUNT(*) FROM users AS admins WHERE admins.is_admin = 1 AND admins.status = 'active') = 1
+    AND EXISTS (
+        SELECT 1 FROM users AS others
+        WHERE others.is_admin = 0 AND others.status = 'active'
+            AND others.created_at <= sqlc.arg(created_before)::timestamptz
+    ) AS needed;
+
 -- CountOtherActiveAdmins counts the active admins other than one account, so a
 -- change to that account can tell whether it would leave the Quark with none.
 -- name: CountOtherActiveAdmins :one

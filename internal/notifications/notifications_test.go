@@ -53,6 +53,7 @@ func (h harness) backedUp(t *testing.T, at time.Time) {
 type harness struct {
 	engine            *gin.Engine
 	queries           db.Querier
+	sqlDB             *sql.DB
 	adminID, memberID int64
 }
 
@@ -75,7 +76,7 @@ func newHarness(t *testing.T) harness {
 		}),
 		testkit.WithRouter(notifications.NewRouter(notifications.Deps{Database: database})),
 	)
-	return harness{engine: engine, queries: database.Queries, adminID: adminID, memberID: memberID}
+	return harness{engine: engine, queries: database.Queries, sqlDB: database.Db, adminID: adminID, memberID: memberID}
 }
 
 // disable turns backup_due off in one account's own settings.
@@ -153,6 +154,49 @@ func TestListNotifications_DisabledTypeIsOmitted(t *testing.T) {
 	h.disable(t, h.adminID)
 	if got := h.list(t, "admin"); len(got) != 0 {
 		t.Fatalf("notifications with backup_due turned off = %+v, want none", got)
+	}
+}
+
+// TestListNotifications_OneAdminDisabledPerAccount checks one_admin reaches
+// the only admin once the member is a week old, and that the member turning it
+// off changes nothing for the admin while the admin turning it off hides it.
+func TestListNotifications_OneAdminDisabledPerAccount(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if _, err := h.queries.PromoteToAdmin(ctx, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sqlDB.ExecContext(ctx, `UPDATE users SET created_at = $1 WHERE id = $2`,
+		time.Now().Add(-notifications.OneAdminAfter), h.memberID); err != nil {
+		t.Fatal(err)
+	}
+	hasOneAdmin := func(user string) bool {
+		return slices.ContainsFunc(h.list(t, user), func(n notifications.Notification) bool {
+			return n.Type == notifications.TypeOneAdmin
+		})
+	}
+	if !hasOneAdmin("admin") {
+		t.Fatal("the only admin has no one_admin")
+	}
+	if hasOneAdmin("member") {
+		t.Fatal("the member got one_admin")
+	}
+	turnOff := func(userID int64) {
+		t.Helper()
+		if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
+			Queries: h.queries, UserID: userID,
+			Settings: usersettingsutil.Settings{DisabledNotifications: []notifications.Type{notifications.TypeOneAdmin}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turnOff(h.memberID)
+	if !hasOneAdmin("admin") {
+		t.Fatal("the member turning one_admin off hid it from the admin")
+	}
+	turnOff(h.adminID)
+	if hasOneAdmin("admin") {
+		t.Fatal("one_admin turned off is still listed")
 	}
 }
 

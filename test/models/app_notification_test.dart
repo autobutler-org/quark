@@ -143,4 +143,14 @@ void main() {
     expect(clamped.endMinute, NotificationQuietHours.defaultEndMinute);
     expect(clamped.utcOffsetMinutes, 0);
   });
+
+  test('reads a one_admin entry, which opens Settings > People', () {
+    final notification = AppNotification.tryFromJson({
+      'type': 'one_admin',
+      'link': '/settings/people',
+    });
+    expect(notification?.type, NotificationType.oneAdmin);
+    expect(notification?.link, '/settings/people');
+    expect(NotificationType.oneAdmin.adminOnly, isTrue);
+  });
 }

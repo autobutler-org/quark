@@ -16,6 +16,7 @@ void main() {
   const dueToggle = ValueKey('notification_toggle_backup_due');
   const staleToggle = ValueKey('notification_toggle_backup_stale');
   const feedToggle = ValueKey('notification_toggle_feed_new_entries');
+  const oneAdminToggle = ValueKey('notification_toggle_one_admin');
   const quietToggle = ValueKey('notification_quiet_hours_toggle');
   const quietStart = ValueKey('notification_quiet_hours_start');
   const quietEnd = ValueKey('notification_quiet_hours_end');
@@ -120,6 +121,7 @@ void main() {
       );
       expect(isOn(tester, dueToggle), isTrue);
       expect(isOn(tester, staleToggle), isFalse);
+      expect(isOn(tester, oneAdminToggle), isTrue);
 
       await tester.tap(find.byKey(dueToggle));
       await tester.pumpAndSettle();
@@ -228,6 +230,7 @@ void main() {
       await pumpCard(tester, build(), isAdmin: false);
       expect(find.byKey(dueToggle), findsNothing);
       expect(find.byKey(staleToggle), findsNothing);
+      expect(find.byKey(oneAdminToggle), findsNothing);
       expect(find.byKey(feedToggle), findsOneWidget);
       expect(find.byKey(quietToggle), findsOneWidget);
       expect(find.byKey(quietStart), findsNothing);

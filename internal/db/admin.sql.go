@@ -191,6 +191,25 @@ func (q *Queries) LockActiveAdmins(ctx context.Context) error {
 	return err
 }
 
+const needsSecondAdmin = `-- name: NeedsSecondAdmin :one
+SELECT (SELECT COUNT(*) FROM users AS admins WHERE admins.is_admin = 1 AND admins.status = 'active') = 1
+    AND EXISTS (
+        SELECT 1 FROM users AS others
+        WHERE others.is_admin = 0 AND others.status = 'active'
+            AND others.created_at <= $1::timestamptz
+    ) AS needed
+`
+
+// NeedsSecondAdmin is whether the Quark has exactly one active admin and at
+// least one other active account created at or before created_before: the
+// one_admin notification (#5223). Pending and disabled accounts do not count.
+func (q *Queries) NeedsSecondAdmin(ctx context.Context, createdBefore time.Time) (sql.NullBool, error) {
+	row := q.db.QueryRowContext(ctx, needsSecondAdmin, createdBefore)
+	var needed sql.NullBool
+	err := row.Scan(&needed)
+	return needed, err
+}
+
 const promoteToAdmin = `-- name: PromoteToAdmin :one
 UPDATE users SET is_admin = 1 WHERE username = $1 AND status = 'active' RETURNING id, username, is_admin, created_at
 `

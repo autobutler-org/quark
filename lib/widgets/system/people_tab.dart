@@ -267,6 +267,24 @@ class _PeopleTabState extends State<PeopleTab>
     await _report(_controller.delete(username), 'delete $username');
   }
 
+  /// Asks before making [username] an admin, naming what it gives them,
+  /// then promotes (#5223). Canceling changes nothing.
+  Future<void> _confirmPromote(String username) async {
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Make $username an admin?',
+      body:
+          "They can open everyone's files and photos, including photos marked "
+          'private, remove accounts, including yours, and reset this Quark. '
+          "They can't open your vault or your private chats.",
+      keyPrefix: 'promote_user',
+      confirmLabel: 'Make admin',
+      destructive: false,
+    );
+    if (!confirmed || !mounted) return;
+    await _report(_controller.promote(username), 'make $username an admin');
+  }
+
   /// Opens the dialog naming a new group, or renaming [group]. It rebuilds
   /// with the controller, so a refusal such as a taken name shows in the open
   /// dialog, and it closes once the name is saved.
@@ -469,8 +487,7 @@ class _PeopleTabState extends State<PeopleTab>
                       'reset the apps for $username',
                       success: '$username uses the default apps now.',
                     ),
-                    onPromote: (username) =>
-                        _report(c.promote(username), 'make $username an admin'),
+                    onPromote: _confirmPromote,
                     onDemote: (username) => _report(
                       c.demote(username),
                       'remove $username as an admin',

@@ -22,7 +22,11 @@ enum NotificationType {
   feedNewEntries('feed_new_entries'),
 
   /// A calendar event's reminder is due (#4843).
-  calendarReminder('calendar_reminder');
+  calendarReminder('calendar_reminder'),
+
+  /// This account is the Quark's only admin while someone else has used it
+  /// for a week: name a second adult (#5223).
+  oneAdmin('one_admin');
 
   const NotificationType(this.wire);
 
