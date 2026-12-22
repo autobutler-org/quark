@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/internal/music"
@@ -666,6 +667,14 @@ func (r *router) getAudiobook(c *gin.Context) *serverutil.Response {
 	if !ok {
 		return serverutil.NotFound(errAudioNotFound)
 	}
+	// The player names the book as the library does, any correction applied
+	// (#5228).
+	correction, err := books.GetCorrection(c.Request.Context(), r.deps.Database.Queries, manifest.DeviceSerial, manifest.RelPath)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	details := correction.Apply(books.Details{Title: manifest.Title, Authors: manifest.Authors})
+	manifest.Title, manifest.Authors = details.Title, details.Authors
 	return serverutil.Ok().WithData(manifest)
 }
 

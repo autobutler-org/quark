@@ -40,6 +40,7 @@ func TestGetBookDetails(t *testing.T) {
 	want := books.BookDetailsJSON{
 		Language: "en", Publisher: "Atheneum", Published: "1971", Description: "One.\n\nTwo.",
 		StartedAt: finished.Format(time.RFC3339), FinishedAt: finished.Format(time.RFC3339),
+		CanEdit: true,
 	}
 	if got != want {
 		t.Errorf("details = %+v, want %+v", got, want)

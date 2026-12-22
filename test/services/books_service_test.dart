@@ -1,3 +1,5 @@
+// cspell:ignore Atuan Earthsea Tehanu
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,7 +10,7 @@ import 'package:quark/models/book_sort.dart';
 import 'package:quark/services/books_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show BookKindFilter, BookStatusFilter;
+    show BookEditValue, BookKindFilter, BookStatusFilter;
 
 import '../support/fake_quark_http.dart';
 
@@ -262,6 +264,77 @@ void main() {
     expect(details.description, 'One.\n\nTwo.');
     expect(details.startedAt, DateTime.utc(2026, 12, 1, 10));
     expect(details.finishedAt, isNull);
+  });
+
+  group('correcting a book (#5228)', () {
+    const book = Book(
+      path: 'a/tombs.epub',
+      fileName: 'tombs.epub',
+      deviceSerial: 'STICK',
+    );
+    const corrected = {
+      'title': 'The Tombs of Atuan',
+      'authors': ['Ursula K. Le Guin'],
+      'series': 'Earthsea',
+      'seriesIndex': 2,
+      'own': {
+        'title': 'Unknown',
+        'authors': <String>[],
+        'series': '',
+        'seriesIndex': 0,
+      },
+    };
+
+    test('reads the details beside what the book says', () async {
+      answer(200, corrected);
+      final edit = await BooksService.getEdit(book);
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.path, '/api/v0/books/edits');
+      expect(requests.single.url.queryParameters, {
+        'path': 'a/tombs.epub',
+        'serial': 'STICK',
+      });
+      expect(
+        edit.current,
+        const BookEditValue(
+          title: 'The Tombs of Atuan',
+          authors: ['Ursula K. Le Guin'],
+          series: 'Earthsea',
+          seriesNumber: 2,
+        ),
+      );
+      expect(edit.own, const BookEditValue(title: 'Unknown'));
+    });
+
+    test('sends every field as it should read', () async {
+      answer(200, corrected);
+      await BooksService.saveEdit(
+        book,
+        const BookEditValue(title: 'Tehanu', series: 'Earthsea'),
+      );
+      expect(requests.single.method, 'PUT');
+      expect(jsonDecode(requests.single.body), {
+        'relPath': 'a/tombs.epub',
+        'deviceSerial': 'STICK',
+        'title': 'Tehanu',
+        'authors': <String>[],
+        'series': 'Earthsea',
+        'seriesIndex': 0,
+      });
+    });
+
+    test('drops the corrections, and a refusal throws', () async {
+      answer(200, corrected);
+      await BooksService.dropEdit(book);
+      expect(requests.single.method, 'DELETE');
+      expect(requests.single.url.queryParameters['path'], 'a/tombs.epub');
+
+      answer(403, {'error': 'no'});
+      expect(
+        () => BooksService.dropEdit(book),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 403)),
+      );
+    });
   });
 
   test('a book the Quark has not read yet has no details', () async {

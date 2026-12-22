@@ -3818,7 +3818,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'Get what a book says about itself',
-    description: 'Answers what the library index read from one book past the listing: its language, publisher, publication date, description as plain text with any markup removed and paragraphs apart by a blank line, and a PDF\'s page count; and when the caller started and finished it, RFC 3339, absent when they have not. A field the book does not give is absent. A book the index has not read yet, or the caller cannot read, is a 404. Needs read access on the book.',
+    description: 'Answers what the library index read from one book past the listing: its language, publisher, publication date, description as plain text with any markup removed and paragraphs apart by a blank line, and a PDF\'s page count; and when the caller started and finished it, RFC 3339, absent when they have not; and in canEdit whether they can correct its details. A field the book does not give is absent. A book the index has not read yet, or the caller cannot read, is a 404. Needs read access on the book.',
     parameters: [
       ApiParameter(
         name: 'path',
@@ -3838,7 +3838,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookDetailsJSON.json"],"format":"uri","readOnly":true,"type":"string"},"description":{"type":"string"},"finishedAt":{"type":"string"},"language":{"type":"string"},"pageCount":{"format":"int64","type":"integer"},"published":{"type":"string"},"publisher":{"type":"string"},"startedAt":{"type":"string"}},"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookDetailsJSON.json"],"format":"uri","readOnly":true,"type":"string"},"canEdit":{"type":"boolean"},"description":{"type":"string"},"finishedAt":{"type":"string"},"language":{"type":"string"},"pageCount":{"format":"int64","type":"integer"},"published":{"type":"string"},"publisher":{"type":"string"},"startedAt":{"type":"string"}},"required":["canEdit"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -3857,6 +3857,169 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['BooksService.details'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/books/edits',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Get a book\'s details as corrected and as the book gives them',
+    description: 'Answers the title, authors, series and series number a book is shown with, any correction applied, and beside them in own what the book itself says, read from the file. A path that is not a book is a 404. Needs write access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The book\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","title","authors","series","seriesIndex"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BooksService.getEdit'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/books/edits',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Correct a book\'s title, authors and series',
+    description: 'Stores how a book\'s details should read, for every account that can see it; the file is never changed. Every field is given as it should read: one that matches what the book says is not a correction, and clears one stored before. An empty series is no series, and a seriesIndex of 0 no number. The title is required, each field holds at most 512 bytes, and an author named twice is kept once. Publishes book_library_changed. Needs write access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The book, and every field as it should read',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditRequest.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"deviceSerial":{"type":"string"},"relPath":{"type":"string"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["relPath","deviceSerial","title","authors","series","seriesIndex"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","title","authors","series","seriesIndex"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BooksService.saveEdit'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/books/edits',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Use a book\'s own details',
+    description: 'Drops every correction to a book, so it shows what the book itself says. A book with no correction answers the same. Publishes book_library_changed. Needs write access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The book\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","title","authors","series","seriesIndex"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BooksService.dropEdit'],
   ),
   ApiEndpoint(
     method: 'GET',

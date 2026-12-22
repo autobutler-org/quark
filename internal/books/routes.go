@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/audiobookutil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
@@ -30,7 +31,10 @@ import (
 
 // Deps holds the dependencies required by the /api/v0/books router.
 type Deps struct {
-	Database  *db.DatabaseSqlc
+	Database *db.DatabaseSqlc
+	// EventBus hears book_library_changed when a book's details are
+	// corrected; nil skips it.
+	EventBus  *eventbus.Bus
 	FileIndex *indexutil.FileIndex
 	// IOSemaphore bounds reading a book's package document and chapters;
 	// they take the Decode class, as document previews do.
@@ -46,8 +50,8 @@ type Deps struct {
 }
 
 // NewRouter serves /books: the library listing and its authors and series,
-// the reader's routes into one book, and each account's own collections
-// (#4894).
+// the reader's routes into one book, corrections to a book's details (#5228),
+// and each account's own collections (#4894).
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.SearchRateLimiter == nil {
 		deps.SearchRateLimiter = ratelimitutil.NewWithRate(searchRate, searchBurst)
@@ -101,7 +105,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Summary: "Get what a book says about itself",
 		Description: "Answers what the library index read from one book past the listing: its language, publisher, publication date, " +
 			"description as plain text with any markup removed and paragraphs apart by a blank line, and a PDF's page count; " +
-			"and when the caller started and finished it, RFC 3339, absent when they have not. " +
+			"and when the caller started and finished it, RFC 3339, absent when they have not; and in canEdit whether they can correct its details. " +
 			"A field the book does not give is absent. A book the index has not read yet, or the caller cannot read, is a 404. " +
 			"Needs read access on the book.",
 		Tags: []string{"books"},
@@ -229,7 +233,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return append(serverutil.AttachOperations([]*serverutil.Route{
+	return slices.Concat(serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/books", r.listBooks),
 		serverutil.ApiRoute("GET", "/books/authors", r.listAuthors),
 		serverutil.ApiRoute("GET", "/books/series", r.listSeries),
@@ -240,7 +244,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/books/search", r.searchBook),
 		serverutil.ApiRoute("GET", "/books/comic", r.getComic),
 		serverutil.ApiRoute("GET", "/books/comic/page", r.getComicPage),
-	}, routeOps), r.collectionRoutes()...)
+	}, routeOps), r.editRoutes(), r.collectionRoutes())
 }
 
 // BookJSON is one book in GET /books.
@@ -284,6 +288,9 @@ type BookDetailsJSON struct {
 	// book, RFC 3339.
 	StartedAt  string `json:"startedAt,omitempty"`
 	FinishedAt string `json:"finishedAt,omitempty"`
+	// CanEdit is whether the caller can correct the book's details: they
+	// can write to it.
+	CanEdit bool `json:"canEdit"`
 }
 
 // BookRefJSON names one book file.
@@ -491,6 +498,7 @@ func (r *router) getDetails(c *gin.Context) *serverutil.Response {
 	out := BookDetailsJSON{
 		Language: row.Language, Publisher: row.Publisher, Published: row.Published,
 		Description: row.Description, PageCount: row.PageCount,
+		CanEdit: access.Check(serial, relPath, accessutil.Write).Allowed,
 	}
 	if row.StartedAt.Valid {
 		out.StartedAt = row.StartedAt.Time.UTC().Format(time.RFC3339)

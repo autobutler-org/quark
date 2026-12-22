@@ -1,4 +1,4 @@
-// cspell:ignore Atuan Earthsea Tenar
+// cspell:ignore Atuan Earthsea Tenar Tehanu
 
 import 'dart:async';
 
@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
+import 'package:quark/models/book_edit.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
@@ -17,7 +18,12 @@ import 'package:quark/utils/books_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show BookDrive, BookKindFilter, BookStatusFilter, UploadTarget;
+    show
+        BookDrive,
+        BookEditValue,
+        BookKindFilter,
+        BookStatusFilter,
+        UploadTarget;
 import 'package:shared_preferences/shared_preferences.dart';
 
 Book _book(String path, {String serial = '', String title = ''}) => Book(
@@ -558,6 +564,37 @@ void main() {
       expect(c.aboutError, isNotNull);
       expect(c.aboutItem!.title, 'The Tombs of Atuan');
     });
+
+    test(
+      'a corrected title shows though the search misses it (#5228)',
+      () async {
+        const value = BookEditValue(title: 'Tehanu', authors: ['Le Guin']);
+        var saved = false;
+        final c = BooksController(
+          listBooks: (_, _) async => saved ? const [] : [tombs],
+          getDetails: (_) async => const BookDetails(canEdit: true),
+          saveEdit: (_, value) async {
+            saved = true;
+            return BookEdit(current: value, own: const BookEditValue());
+          },
+          listAuthors: () async => [
+            if (saved) const BookGroup(name: 'Le Guin', bookCount: 1),
+          ],
+          listSeries: () async => const [],
+        );
+        addTearDown(c.dispose);
+        await c.refresh();
+        expect(c.canEditAbout, isFalse);
+        await c.openAbout(c.items.single);
+        expect(c.canEditAbout, isTrue);
+
+        await c.saveAboutEdit(c.about!, value);
+        expect(c.items, isEmpty);
+        expect(c.aboutItem!.title, 'Tehanu');
+        expect(c.aboutItem!.authors, ['Le Guin']);
+        expect(c.authorNames, ['Le Guin']);
+      },
+    );
 
     test('marking the book from About shows the change', () async {
       var isFinished = false;

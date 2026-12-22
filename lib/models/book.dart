@@ -1,3 +1,5 @@
+import 'package:quark_widgets/quark_widgets.dart' show BookEditValue;
+
 /// One book from `GET /api/v0/books` (#4886): the file it is, what it says
 /// about itself, and how far the signed-in reader has got in it.
 class Book {
@@ -147,6 +149,25 @@ class Book {
   /// The drive's name in the Books filters (#4892): its serial, or
   /// `internal` for the internal drive.
   String get driveId => deviceSerial.isEmpty ? 'internal' : deviceSerial;
+
+  /// This book with its details as [value] says (#5228).
+  Book withDetails(BookEditValue value) => Book(
+    path: path,
+    fileName: fileName,
+    deviceSerial: deviceSerial,
+    deviceName: deviceName,
+    title: value.title,
+    authors: value.authors,
+    series: value.series,
+    seriesIndex: value.seriesNumber,
+    size: size,
+    format: format,
+    type: type,
+    hasCover: hasCover,
+    progress: progress,
+    finished: finished,
+    lastRead: lastRead,
+  );
 
   /// This book, said to be on the drive called [name].
   Book onDrive(String name) => Book(

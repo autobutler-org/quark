@@ -483,6 +483,7 @@ which the user has started reading, kept in a folder.
 - The buttons read **Continue** for a started book and **Read** otherwise, then **Mark as finished** or
   **Mark as unread** as JN-BK-009 and JN-BK-010 describe, and **Download**. Marking the book from here updates the
   sheet in place.
+- Someone who can change the book also sees **Edit details** (JN-BK-074).
 - **Show in Files** closes the sheet and opens the book's folder in Files; **Continue** opens the book where the user
   left off.
 
@@ -2082,3 +2083,48 @@ and cannot be changed, with a line saying the device is set to reduce motion. Th
 `ReaderConfig.tapEdgeFraction` of the page's width. The first-time reading tips (JN-BK-056) follow the same tap areas.
 The keys are `reader_tap_layout_<standard|forwardAnywhere|leftHanded>`, `reader_tap_diagram`,
 `reader_tap_diagram_<left|center|right>`, `reader_tap_back_hint`, and `reader_volume_keys`.
+
+---
+
+### JN-BK-074: Correct a book's title, authors and series
+
+<!-- cspell:ignore Atuan -->
+
+**Preconditions:** JN-BK-020 passes, with an EPUB the user can change whose own title is "Unknown" and which names no
+series. Another book in the library is by Ursula K. Le Guin. A second account can read the book's folder but not change
+it.
+
+**Steps:**
+
+1. Open **About this book** on the book and tap **Edit details**.
+2. Change the title to "The Tombs of Atuan". Under **Authors**, clear the box, type "le guin", and tap the name
+   suggested.
+3. Type "Earthsea" as the series and "2" as its number, and tap **Save**.
+4. Search the library for "atuan", look at the **Authors** and **Series** tabs, and open the book.
+5. Sign in as the second account and open About this book on it.
+6. As the first account, rename the book in Files, move it to the trash, and restore it. Look at Books again.
+7. Open **Edit details**, tap **Use the book's own details**, and confirm.
+
+**Expected result:**
+
+- Step 1 shows the title, the authors one on each line, the series and the number in the series, and says the file
+  stays as it is.
+- In step 2, a line under a changed field says what the book itself says: "The book says: Unknown". **Save** waits
+  while the title is empty or the number is not one.
+- After step 3 the form closes and the sheet shows the new details at once.
+- In step 4 the search finds the book by its new title, it sorts under it, it is listed under the author and as
+  Earthsea, book 2, and the reader shows the new title. The file itself is unchanged: its size and date in Files are
+  what they were.
+- In step 5 the second account sees the corrected details, and no **Edit details**.
+- In step 6 the book keeps its corrected details after the rename, and comes back from the trash with them.
+- After step 7 the book shows "Unknown" and no series again, for both accounts.
+- Clearing the series takes the book out of it. A field set back to what the book says is no longer a correction.
+- If the Quark refuses the change, the form stays open with what was typed and says why.
+
+**Notes:** The API is `GET`, `PUT` and `DELETE /api/v0/books/edits`, and each needs write access to the book: 403 for
+someone who can only read it, 404 for someone who cannot see it. Corrections are kept in `book_edits`, not in the
+book ([design](../design/book-corrections.md)), and beat a Calibre `metadata.opf`. They work on every kind of book, a
+folder audiobook included. The button is `book_details_edit`; the form's parts are `book_edit_title`,
+`book_edit_authors`, `book_edit_series`, `book_edit_number`, each with `_own` and `_suggestion_<index>`,
+`book_edit_use_own`, `book_edit_cancel` and `book_edit_save`; the question is `book_use_own_confirm` and
+`book_use_own_cancel`.

@@ -27,8 +27,8 @@ type FinishDeleteParams struct {
 	TrashErr   error
 }
 
-// FinishDelete moves access rows for trashed items into the trash, returns any
-// trash error, and schedules async DB/event cleanup for the deleted paths.
+// FinishDelete moves access rows and book corrections for trashed items into the
+// trash, returns any trash error, and schedules async DB/event cleanup for the deleted paths.
 func FinishDelete(params FinishDeleteParams) error {
 	for _, item := range params.Trashed.Trashed {
 		if _, rowErr := accessutil.MoveRows(accessutil.MoveRowsParams{
@@ -41,6 +41,14 @@ func FinishDelete(params FinishDeleteParams) error {
 			NewPath:   storageutil.TrashPath(item.TrashName, ""),
 		}); rowErr != nil {
 			log.Printf("quark: delete cleanup: move access rows for %q into the trash (serial=%q): %v",
+				item.OriginalPath, params.Serial, rowErr)
+		}
+		if params.Database == nil {
+			continue
+		}
+		if rowErr := reading.MoveBookEdits(context.Background(), params.Database.Queries, params.Serial, item.OriginalPath,
+			params.Serial, storageutil.TrashPath(item.TrashName, "")); rowErr != nil {
+			log.Printf("quark: delete cleanup: move book corrections for %q into the trash (serial=%q): %v",
 				item.OriginalPath, params.Serial, rowErr)
 		}
 	}
@@ -150,6 +158,23 @@ func FinishDelete(params FinishDeleteParams) error {
 	}
 
 	return nil
+}
+
+// DropBookEdits forgets the corrections (#5228) to books deleted from the trash
+// for good. paths are the items removed, each a storageutil.TrashPath. The
+// files are gone by now, so a failure is logged rather than returned.
+func DropBookEdits(ctx context.Context, database *db.DatabaseSqlc, serial string, paths []string) {
+	if database == nil {
+		return
+	}
+	for _, p := range paths {
+		if err := database.Queries.DeleteBookEditsUnder(ctx, db.DeleteBookEditsUnderParams{
+			DeviceSerial: serial,
+			RelPath:      accessutil.Canonical(p),
+		}); err != nil {
+			log.Printf("quark: trash: remove book corrections for %q (serial=%q): %v", p, serial, err)
+		}
+	}
 }
 
 // IsDeviceNotFound reports whether err wraps storageutil.ErrDeviceNotFound.

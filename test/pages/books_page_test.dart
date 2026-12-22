@@ -1,4 +1,4 @@
-// cspell:ignore Atuan Earthsea Tenar
+// cspell:ignore Atuan Earthsea Tenar Tehanu
 
 import 'dart:async';
 
@@ -11,6 +11,7 @@ import 'package:quark/controllers/reading_insights_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_collection.dart';
+import 'package:quark/models/book_edit.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
@@ -67,6 +68,10 @@ void main() {
   late List<(String, bool)> marked;
   late List<BookFilters> searched;
   late BookDetails? details;
+  // What the book on the fake Quark says about itself, and every save.
+  late BookEditValue ownDetails;
+  late List<BookEditValue> savedDetails;
+  late Object? editFailure;
   // The reader's collections on the fake Quark: names, and each one's books.
   late Map<int, String> collectionNames;
   // The Quark's authors and series lists (#4893).
@@ -116,6 +121,9 @@ void main() {
     marked = [];
     searched = [];
     details = null;
+    ownDetails = const BookEditValue();
+    savedDetails = [];
+    editFailure = null;
   });
 
   BookCollection collectionAnswer(int id) => BookCollection(
@@ -218,6 +226,31 @@ void main() {
         ];
       },
       getDetails: (_) async => details,
+      getEdit: (book) async => BookEdit(
+        current: BookEditValue(
+          title: book.title,
+          authors: book.authors,
+          series: book.series,
+          seriesNumber: book.seriesIndex,
+        ),
+        own: ownDetails,
+      ),
+      saveEdit: (book, value) async {
+        final f = editFailure;
+        if (f != null) throw f;
+        savedDetails.add(value);
+        listing = [
+          for (final b in listing) b.key == book.key ? b.withDetails(value) : b,
+        ];
+        return BookEdit(current: value, own: ownDetails);
+      },
+      dropEdit: (book) async {
+        listing = [
+          for (final b in listing)
+            b.key == book.key ? b.withDetails(ownDetails) : b,
+        ];
+        return BookEdit(current: ownDetails, own: ownDetails);
+      },
       pickBooks: () async => [
         for (final name in picked)
           PendingUpload(relativeDir: '', name: name, build: () async => null),
@@ -859,6 +892,109 @@ void main() {
       expect(find.text('files Books/Earthsea'), findsOneWidget);
     });
   }
+
+  group('Edit details (#5228)', () {
+    Future<void> openAbout(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('book_menu_tombs.epub')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book_about_tombs.epub')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapKey(WidgetTester tester, String key) async {
+      final finder = find.byKey(ValueKey(key));
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is not offered to someone who can only read', (tester) async {
+      listing = [_node('tombs.epub', title: 'Unknown')];
+      details = const BookDetails();
+      await visit(tester);
+      await openAbout(tester);
+      expect(find.byType(QuarkBookDetails), findsOneWidget);
+      expect(find.byKey(const ValueKey('book_details_edit')), findsNothing);
+    });
+
+    testWidgets('corrects the book here and in the library', (tester) async {
+      listing = [_node('tombs.epub', title: 'Unknown')];
+      ownDetails = const BookEditValue(title: 'Unknown');
+      details = const BookDetails(canEdit: true);
+      authors = [const BookGroup(name: 'Ursula K. Le Guin', bookCount: 3)];
+      await visit(tester);
+      await openAbout(tester);
+      await tapKey(tester, 'book_details_edit');
+
+      await tester.enterText(
+        find.byKey(const ValueKey('book_edit_title')),
+        'The Tombs of Atuan',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('book_edit_authors')),
+        'le guin',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('The book says: Unknown'), findsOneWidget);
+      await tapKey(tester, 'book_edit_authors_suggestion_0');
+      await tapKey(tester, 'book_edit_save');
+
+      expect(savedDetails, [
+        const BookEditValue(
+          title: 'The Tombs of Atuan',
+          authors: ['Ursula K. Le Guin'],
+        ),
+      ]);
+      expect(find.byType(QuarkBookEditDialog), findsNothing);
+      expect(
+        tester.widget<QuarkBookDetails>(find.byType(QuarkBookDetails)).book,
+        isA<BookDetailsItem>()
+            .having((b) => b.title, 'title', 'The Tombs of Atuan')
+            .having((b) => b.authors, 'authors', ['Ursula K. Le Guin']),
+      );
+    });
+
+    testWidgets('goes back to what the book says after asking', (tester) async {
+      listing = [_node('tombs.epub', title: 'The Tombs of Atuan')];
+      ownDetails = const BookEditValue(title: 'Unknown');
+      details = const BookDetails(canEdit: true);
+      await visit(tester);
+      await openAbout(tester);
+      await tapKey(tester, 'book_details_edit');
+      await tapKey(tester, 'book_edit_use_own');
+      expect(listing.single.title, 'The Tombs of Atuan');
+      await tapKey(tester, 'book_use_own_confirm');
+
+      expect(find.byType(QuarkBookEditDialog), findsNothing);
+      expect(
+        tester
+            .widget<QuarkBookDetails>(find.byType(QuarkBookDetails))
+            .book
+            .title,
+        'Unknown',
+      );
+    });
+
+    testWidgets('keeps what was typed when the Quark refuses', (tester) async {
+      listing = [_node('tombs.epub', title: 'Unknown')];
+      ownDetails = const BookEditValue(title: 'Unknown');
+      details = const BookDetails(canEdit: true);
+      editFailure = Exception('down');
+      await visit(tester);
+      await openAbout(tester);
+      await tapKey(tester, 'book_details_edit');
+      await tester.enterText(
+        find.byKey(const ValueKey('book_edit_title')),
+        'Tehanu',
+      );
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'book_edit_save');
+
+      expect(find.byKey(const ValueKey('book_edit_error')), findsOneWidget);
+      expect(find.text('Tehanu'), findsOneWidget);
+    });
+  });
 
   testWidgets('Read in About this book opens the book', (tester) async {
     listing = [_node('Dune.epub', title: 'Dune')];

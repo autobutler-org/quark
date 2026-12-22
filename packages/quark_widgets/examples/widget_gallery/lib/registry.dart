@@ -1,4 +1,4 @@
-// cspell:ignore gcode toolpath EFGH IJKL MNOP Atuan Earthsea Atheneum
+// cspell:ignore gcode toolpath EFGH IJKL MNOP Atuan Earthsea Atheneum Hainish
 // @dart=3.11
 // cspell:words reallocated
 import 'dart:typed_data';
@@ -7107,6 +7107,7 @@ final List<GalleryEntry> registry = [
           onMarkUnread: () => log('QuarkBookDetails.onMarkUnread'),
           onAddToCollection: () => log('QuarkBookDetails.onAddToCollection'),
           onDownload: () => log('QuarkBookDetails.onDownload'),
+          onEdit: () => log('QuarkBookDetails.onEdit'),
           onShowInFiles: () => log('QuarkBookDetails.onShowInFiles'),
           onAuthor: (author) => log('QuarkBookDetails.onAuthor($author)'),
           onSeries: () => log('QuarkBookDetails.onSeries'),
@@ -7121,6 +7122,37 @@ final List<GalleryEntry> registry = [
           loading: true,
           onRead: () => log('QuarkBookDetails.onRead'),
           onDownload: () => log('QuarkBookDetails.onDownload'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkBookEditDialog',
+    group: 'Books',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        QuarkBookEditDialog(
+          value: const BookEditValue(
+            title: 'The Tombs of Atuan',
+            authors: ['Ursula K. Le Guin'],
+            series: 'Earthsea',
+            seriesNumber: 2,
+          ),
+          own: const BookEditValue(title: 'Unknown', authors: ['Le Guin, U.']),
+          knownAuthors: const ['Ursula K. Le Guin', 'Ursula Vernon'],
+          knownSeries: const ['Earthsea', 'Hainish Cycle'],
+          onSave: (value) => log('QuarkBookEditDialog.onSave(${value.title})'),
+          onUseOwn: () => log('QuarkBookEditDialog.onUseOwn'),
+          onCancel: () => log('QuarkBookEditDialog.onCancel'),
+        ),
+        QuarkBookEditDialog(
+          value: null,
+          own: const BookEditValue(),
+          error: "Couldn't load the book's details.",
+          onSave: (_) {},
+          onUseOwn: () {},
+          onCancel: () => log('QuarkBookEditDialog.onCancel'),
         ),
       ],
     ),

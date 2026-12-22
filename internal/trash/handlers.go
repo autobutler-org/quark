@@ -60,6 +60,7 @@ func (r *router) deleteTrash(c *gin.Context) *serverutil.Response {
 	}); rowErr != nil {
 		slog.Error("trash: could not delete access rows", "paths", result.Removed, "err", rowErr)
 	}
+	DropBookEdits(context.WithoutCancel(c.Request.Context()), r.deps.Database, req.Serial, result.Removed)
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
@@ -122,6 +123,7 @@ func (r *router) emptyTrash(c *gin.Context) *serverutil.Response {
 	}); rowErr != nil {
 		slog.Error("trash: could not delete access rows", "paths", removed, "err", rowErr)
 	}
+	DropBookEdits(context.WithoutCancel(c.Request.Context()), r.deps.Database, req.Serial, removed)
 	if emptyErr != nil {
 		return serverutil.ErrorResponse(emptyErr)
 	}
@@ -248,6 +250,7 @@ func (r *router) restoreTrash(c *gin.Context) *serverutil.Response {
 	result, err := Restore(RestoreParams{
 		Device:   device,
 		Items:    req.Items,
+		Database: r.deps.Database,
 		EventBus: r.deps.EventBus,
 	})
 	// Access rows come back out with each item, including the ones a failed

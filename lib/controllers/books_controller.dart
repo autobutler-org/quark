@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
+import 'package:quark/models/book_edit.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
@@ -30,6 +31,7 @@ import 'package:quark_widgets/quark_widgets.dart'
     show
         BookDetailsItem,
         BookDrive,
+        BookEditValue,
         BookGroupItem,
         BookItem,
         BookKindFilter,
@@ -52,6 +54,14 @@ typedef ListDrivesFn = Future<List<StorageDevice>> Function();
 /// Fetches what the Quark knows about a book past the listing; null when it
 /// has not read the book yet.
 typedef BookDetailsFn = Future<BookDetails?> Function(Book book);
+
+/// Fetches a book's details as they read now beside its own, or drops every
+/// correction to them.
+typedef BookEditFn = Future<BookEdit> Function(Book book);
+
+/// Corrects a book's details for everyone who can see it.
+typedef SaveBookEditFn =
+    Future<BookEdit> Function(Book book, BookEditValue value);
 
 /// Fetches the library's authors or its series.
 typedef ListBookGroupsFn = Future<List<BookGroup>> Function();
@@ -136,6 +146,9 @@ Future<List<RecentReading>> _noRecent() async => const [];
 /// description, when the reader started and finished it — once
 /// [getDetails] answers; [aboutLoading] and [aboutError] say how that is
 /// going. A refresh, or marking the book, brings the sheet up to date.
+/// Someone who can change the book, [canEditAbout], corrects its title,
+/// authors and series with [saveAboutEdit] and goes back to the book's own
+/// with [dropAboutEdit] (#5228).
 ///
 /// The Authors and Series tabs (#4893) list [authors] and [series], which
 /// [refreshGroups] fetches from the Quark apart from the books, so typing a
@@ -166,6 +179,9 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     this.listDrives = StorageService.listDevices,
     this.setFinished = BooksService.setFinished,
     this.getDetails = BooksService.details,
+    this.getEdit = BooksService.getEdit,
+    this.saveEdit = BooksService.saveEdit,
+    this.dropEdit = BooksService.dropEdit,
     this.listAuthors = BooksService.listAuthors,
     this.listSeries = BooksService.listSeries,
     this.searchDebounce = BooksConfig.searchDebounce,
@@ -193,6 +209,9 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   final ListDrivesFn listDrives;
   final SetBookFinishedFn setFinished;
   final BookDetailsFn getDetails;
+  final BookEditFn getEdit;
+  final SaveBookEditFn saveEdit;
+  final BookEditFn dropEdit;
   final ListBookGroupsFn listAuthors;
   final ListBookGroupsFn listSeries;
 
@@ -471,6 +490,15 @@ class BooksController extends ChangeNotifier with SafeNotifier {
 
   /// [about] as the grid and the menu know it, for marking it from the sheet.
   BookItem? get aboutBook => _about == null ? null : itemFor(_about!);
+
+  /// Whether the signed-in reader can correct [about]'s details.
+  bool get canEditAbout => _aboutDetails?.canEdit ?? false;
+
+  /// The names of the authors in the library, for Edit details to suggest.
+  List<String> get authorNames => [for (final a in _authors) a.name];
+
+  /// The names of the series in the library, for Edit details to suggest.
+  List<String> get seriesNames => [for (final s in _series) s.name];
 
   /// Whether [about]'s details are on their way.
   bool get aboutLoading => _aboutLoading;
@@ -791,6 +819,27 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     _aboutDetails = null;
     _descriptionExpanded = false;
     await _loadAbout();
+  }
+
+  /// Corrects [book]'s details to [value] for everyone, and fetches the
+  /// library again. Throws when the Quark refuses.
+  Future<void> saveAboutEdit(Book book, BookEditValue value) async =>
+      _edited(book, await saveEdit(book, value));
+
+  /// Puts [book]'s own details back, and fetches the library again. Throws
+  /// when the Quark refuses.
+  Future<void> dropAboutEdit(Book book) async =>
+      _edited(book, await dropEdit(book));
+
+  /// Shows [edit] in About at once, which a refresh would not do for a book
+  /// whose new title the search no longer finds.
+  Future<void> _edited(Book book, BookEdit edit) async {
+    final about = _about;
+    if (about != null && about.key == book.key) {
+      _about = about.withDetails(edit.current);
+      notifyListeners();
+    }
+    await Future.wait([refresh(), refreshGroups()]);
   }
 
   /// Closes About this book; details still on their way are dropped.

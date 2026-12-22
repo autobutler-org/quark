@@ -54,7 +54,13 @@ func (r *router) getManifest(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	defer r.closeBook(c, opened)
-	return serverutil.Ok().WithData(opened.Manifest())
+	correction, resp := r.correction(c)
+	if resp != nil {
+		return resp
+	}
+	manifest := opened.Manifest()
+	manifest.Metadata = manifest.Metadata.corrected(correction)
+	return serverutil.Ok().WithData(manifest)
 }
 
 func (r *router) getChapter(c *gin.Context) *serverutil.Response {
@@ -170,7 +176,26 @@ func (r *router) getComic(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	defer r.closeComic(c, opened)
-	return serverutil.Ok().WithData(ComicManifest(opened.Comic))
+	correction, resp := r.correction(c)
+	if resp != nil {
+		return resp
+	}
+	manifest := ComicManifest(opened.Comic)
+	manifest.Metadata = manifest.Metadata.corrected(correction)
+	return serverutil.Ok().WithData(manifest)
+}
+
+// correction is what a person changed about the book a reader route opened
+// (#5228), so the reader names it as the library does.
+func (r *router) correction(c *gin.Context) (Correction, *serverutil.Response) {
+	if r.deps.Database == nil {
+		return Correction{}, nil
+	}
+	correction, err := GetCorrection(c.Request.Context(), r.deps.Database.Queries, c.Query("serial"), c.Query("path"))
+	if err != nil {
+		return Correction{}, serverutil.InternalServerError(err)
+	}
+	return correction, nil
 }
 
 func (r *router) getComicPage(c *gin.Context) *serverutil.Response {

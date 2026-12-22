@@ -5,6 +5,7 @@ package playback_test
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/playback"
 	"github.com/autobutler-org/quark/internal/testkit"
@@ -188,6 +190,20 @@ func TestPlayback_AudiobookManifestAndFolderChapters(t *testing.T) {
 		if manifest.Chapters[i].TrackIndex != i || manifest.Chapters[i].BookMs != wantStarts[i] {
 			t.Errorf("chapter[%d] = %+v, want trackIndex=%d bookMs=%d", i, manifest.Chapters[i], i, wantStarts[i])
 		}
+	}
+
+	// A corrected book is named as the library names it (#5228).
+	if err := h.queries.SaveBookEdit(context.Background(), db.SaveBookEditParams{
+		RelPath: "shared/Audiobooks/Dune",
+		Title:   sql.NullString{String: "Dune, read aloud", Valid: true},
+		Authors: sql.NullString{String: `["F. Herbert"]`, Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w = h.do(http.MethodGet, "/api/v0/playback/audiobook?relPath="+url.QueryEscape("shared/Audiobooks/Dune"), "")
+	var corrected playback.AudiobookManifest
+	if err := json.Unmarshal(w.Body.Bytes(), &corrected); err != nil || corrected.Title != "Dune, read aloud" || !slices.Equal(corrected.Authors, []string{"F. Herbert"}) {
+		t.Errorf("corrected manifest = %d %+v, %v", w.Code, corrected, err)
 	}
 
 	// Opening a chapter file inside the folder promotes to the enclosing folder audiobook.

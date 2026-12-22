@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/books_controller.dart';
+import 'package:quark/models/book.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -24,6 +25,7 @@ class BookDetailsSheet extends StatelessWidget {
     required this.onDownload,
     required this.onShowInFiles,
     required this.onAddToCollection,
+    required this.onEdit,
     super.key,
   });
 
@@ -47,6 +49,10 @@ class BookDetailsSheet extends StatelessWidget {
 
   /// Called by Add to collection… with the book.
   final ValueChanged<BookItem> onAddToCollection;
+
+  /// Called by Edit details with the book, offered to someone who can change
+  /// it (#5228).
+  final ValueChanged<Book> onEdit;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -76,6 +82,7 @@ class BookDetailsSheet extends StatelessWidget {
         onDownload: book.isFolder ? null : () => onDownload(item),
         onShowInFiles: () => onShowInFiles(item),
         onAddToCollection: () => onAddToCollection(item),
+        onEdit: controller.canEditAbout ? () => onEdit(book) : null,
       );
     },
   );

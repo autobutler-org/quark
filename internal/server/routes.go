@@ -350,6 +350,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		[]string{authutil.AppBooks},
 		books.NewRouter(books.Deps{
 			Database:    deps.Database,
+			EventBus:    deps.EventBus,
 			FileIndex:   deps.FileIndex,
 			IOSemaphore: deps.IOSemaphore,
 			Storage:     deps.StorageService,

@@ -610,6 +610,23 @@ type MetadataJSON struct {
 	Identifiers []string `json:"identifiers"`
 }
 
+// corrected is m with c laid over it. A corrected title or author list drops
+// the sort forms the book gave for the old ones.
+func (m MetadataJSON) corrected(c Correction) MetadataJSON {
+	d := c.Apply(Details{Title: m.Title, Series: m.Series, SeriesIndex: m.SeriesIndex})
+	if c.Title != nil {
+		m.Title, m.TitleSort = d.Title, ""
+	}
+	if c.Authors != nil {
+		m.Authors = make([]AuthorJSON, 0, len(d.Authors))
+		for _, name := range d.Authors {
+			m.Authors = append(m.Authors, AuthorJSON{Name: name})
+		}
+	}
+	m.Series, m.SeriesIndex = d.Series, d.SeriesIndex
+	return m
+}
+
 // AuthorJSON is one author of a book.
 type AuthorJSON struct {
 	Name   string `json:"name"`
@@ -752,6 +769,13 @@ type ComicMetadataJSON struct {
 	Publisher   string   `json:"publisher,omitempty"`
 	Published   string   `json:"published,omitempty"`
 	Description string   `json:"description,omitempty"`
+}
+
+// corrected is m with c laid over it.
+func (m ComicMetadataJSON) corrected(c Correction) ComicMetadataJSON {
+	d := c.Apply(Details{Title: m.Title, Authors: m.Authors, Series: m.Series, SeriesIndex: m.SeriesIndex})
+	m.Title, m.Authors, m.Series, m.SeriesIndex = d.Title, d.Authors, d.Series, d.SeriesIndex
+	return m
 }
 
 // ComicPageJSON is one image page in natural order.
