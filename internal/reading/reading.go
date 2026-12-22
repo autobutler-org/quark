@@ -14,8 +14,9 @@
 // changes another's marks.
 //
 // Both, the items of each account's book collections (#4894, owned by
-// internal/books), and each account's daily reading time in reading_days
-// (#4917) follow a moved file ([MovePath]). On delete ([DeleteUnder]),
+// internal/books), each account's daily reading time in reading_days (#4917),
+// and the corrections in book_edits (#5228, owned by internal/books) follow a
+// moved file ([MovePath]). On delete ([DeleteUnder]),
 // state, marks and collection items are dropped while reading_days rows are
 // archived under the book's last known title so past totals never shrink.
 package reading
@@ -244,8 +245,8 @@ func ListRecent(ctx context.Context, params ListRecentParams) (ListRecentResult,
 }
 
 // MovePath points every account's state, marks, collection items (#4894) and
-// active reading days (#4917) for a moved book, or for every book under a
-// moved folder, at the new path. A state row whose account already has state
+// active reading days (#4917), and any correction ([MoveBookEdits]), for a
+// moved book, or for every book under a moved folder, at the new path. A state row whose account already has state
 // at the destination, or an item whose collection already holds it, is dropped:
 // the file it named is gone. Any active reading_days rows already at the
 // destination are archived under their last known title first so overwriting a
@@ -273,6 +274,9 @@ func MovePath(ctx context.Context, queries db.Querier, oldSerial, oldPath, newSe
 	}); err != nil {
 		return err
 	}
+	if err := MoveBookEdits(ctx, queries, oldSerial, oldPath, newSerial, newPath); err != nil {
+		return err
+	}
 	if err := queries.ArchiveReadingDaysUnder(ctx, db.ArchiveReadingDaysUnderParams{
 		DeviceSerial: newSerial, RelPath: newPath,
 	}); err != nil {
@@ -287,10 +291,33 @@ func MovePath(ctx context.Context, queries db.Querier, oldSerial, oldPath, newSe
 	return DeleteUnder(ctx, queries, oldSerial, oldPath)
 }
 
+// MoveBookEdits points the corrections to a moved book's details (#5228), or
+// to every book under a moved folder, at the new path. A correction describes
+// the book rather than an account, so the moved book's replaces whatever was
+// stored at the destination, even when it has none of its own.
+//
+// The trash uses it on its own: a trashed book keeps its correction under its
+// path in the trash, so restoring the book brings it back.
+func MoveBookEdits(ctx context.Context, queries db.Querier, oldSerial, oldPath, newSerial, newPath string) error {
+	oldPath, newPath = accessutil.Canonical(oldPath), accessutil.Canonical(newPath)
+	if oldPath == "" || newPath == "" || (oldSerial == newSerial && oldPath == newPath) {
+		return nil
+	}
+	if err := queries.DeleteBookEditsUnder(ctx, db.DeleteBookEditsUnderParams{DeviceSerial: newSerial, RelPath: newPath}); err != nil {
+		return err
+	}
+	return queries.MoveBookEdits(ctx, db.MoveBookEditsParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	})
+}
+
 // DeleteUnder drops every account's state, marks and collection items for a
 // deleted book, or for every book under a deleted folder, and archives active
 // reading_days rows under each book's last known title so past totals never
-// shrink (#4917). The device root is never matched.
+// shrink (#4917). The device root is never matched. Corrections (#5228) are not
+// dropped here: they go into the trash with the book ([MoveBookEdits]), and a
+// restore may already have brought them back.
 func DeleteUnder(ctx context.Context, queries db.Querier, serial, relPath string) error {
 	relPath = accessutil.Canonical(relPath)
 	if relPath == "" {

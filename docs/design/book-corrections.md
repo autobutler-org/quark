@@ -1,7 +1,8 @@
 # Correcting a book's details
 
-**Status: Proposed** (#4899, part of #4824). Nothing here is built. The owner has not chosen yet: the questions at the
-end are for Brandon and James, and their answers get recorded here. The build tickets are #5228, #5229 and #5230.
+**Status: Accepted** (#4899, part of #4824). The owner chose Option B, and the [answers](#the-owners-answers) are at the
+end. Correcting the title, authors and series is built (#5228). The cover (#5229) and renaming an author (#5230) are
+not yet.
 
 ## The problem
 
@@ -15,6 +16,7 @@ two ways, a series with no numbers, a missing cover. A person should be able to 
 2. **It belongs to the book.** Everyone who can see the book sees it, and only someone who can change the book's file
    can make one.
 3. **Two spellings of an author can be merged** in one step, from the author's page, with **Undo**.
+4. **It survives the trash.** A book put back from the trash comes back corrected.
 
 ## What exists today
 
@@ -50,16 +52,16 @@ One row per corrected book, keyed by `(device_serial, rel_path)` like `photo_edi
 
 - **For:**
   - It works for any book on any drive, whatever else is in the folder, a read-only drive included.
-  - `reading.MovePath` and `reading.DeleteUnder` already carry a book's rows through every move, rename and delete,
-    between drives too. This is one more table in each.
+  - `reading.MovePath` already carries a book's rows through every move and rename, between drives too. This is one
+    more table in it.
   - Merging an author across 80 books is one transaction. It happens or it does not.
   - The database dump in every backup holds it, and so does `quark bundle export`.
 - **Against:**
   - It is a table, which `AGENTS.md` asks us to avoid.
   - A drive moved to another Quark, or a folder copied off with a laptop, leaves its corrections behind. So does a
     book renamed outside Quark.
-  - Moving a book to the trash drops its corrections, and restoring it does not bring them back. Reading progress and
-    photo edits do the same today.
+  - The rows about a file are dropped when it goes to the trash, as reading progress and photo edits are today, so
+    keeping corrections takes work of its own. See [In the trash](#in-the-trash).
 
 ### Option C: write into the book
 
@@ -101,7 +103,7 @@ CREATE TABLE book_edits (
     authors       TEXT,              -- a JSON array, as in book_library
     series        TEXT,              -- '' is "in no series"
     series_index  DOUBLE PRECISION,  -- 0 is "no number"
-    cover         BYTEA,             -- a JPEG the Quark encoded
+    cover         BYTEA,             -- a JPEG the Quark encoded; added by #5229
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_by    BIGINT REFERENCES users (id) ON DELETE SET NULL,
     PRIMARY KEY (device_serial, rel_path)
@@ -123,6 +125,18 @@ CREATE TABLE book_edits (
 - **The reader and the audiobook player show the corrected title and authors,** which needs the manifest to apply the
   correction too.
 - **A drive that is unplugged keeps its corrections.** Only its `book_library` rows go.
+
+### In the trash
+
+A trashed file is addressed as `.trash/<trash name>/...`, so a correction can follow the book there and back, a whole
+folder of books included.
+
+- **Trashing** moves the rows to the trash path before the delete is answered (`trash.FinishDelete`). The cleanup that
+  drops reading progress and the rest leaves `book_edits` alone.
+- **Restoring** moves them to wherever the book lands, before the event that has the book indexed again, so it never
+  shows its old title in between.
+- **Deleting from the trash**, emptying it, and the purge after 30 days drop them. A new book later saved at the old
+  path starts from its own details.
 
 ### On the screen
 
@@ -182,13 +196,13 @@ and one more rename fixes it.
 
 | Ticket | What | Waits for |
 | --- | --- | --- |
-| #5228 | Correct a book's title, authors and series | the owner's choice |
+| #5228 | Correct a book's title, authors and series | built |
 | #5229 | Choose a cover for a book | #5228 |
 | #5230 | Rename an author, or merge two spellings, across books | #5228 |
 
-## Questions for Brandon and James
+## The owner's answers
 
-1. Is a new table acceptable (Option B)? If a correction should travel with a drive to another Quark, choose Option D
-   and accept the extra work in `sidecarutil`.
-2. Confirm that a correction is for everyone, and that making one needs write access to the book.
-3. Is it acceptable that a book restored from the trash comes back without its corrections?
+1. **Is a new table acceptable?** Yes, Option B.
+2. **Is a correction for everyone, and does making one need write access to the book?** Yes to both.
+3. **Is it acceptable that a book restored from the trash comes back without its corrections?** No. It must come back
+   with them.

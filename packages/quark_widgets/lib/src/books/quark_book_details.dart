@@ -35,7 +35,8 @@ import 'quark_book_details/book_details_section.dart';
 /// Nothing animates, so reduced motion needs nothing here.
 ///
 /// Key prefixes: `book_details_read`, `book_details_mark_finished`,
-/// `book_details_mark_unread`, `book_details_add_to_collection` and
+/// `book_details_mark_unread`, `book_details_add_to_collection`,
+/// `book_details_edit` and
 /// `book_details_download` on the actions; `book_details_author_<index>` and
 /// `book_details_series` on the authors and the series; `book_details_more`
 /// on More or Less; `book_details_show_in_files` on that button;
@@ -65,6 +66,7 @@ class QuarkBookDetails extends StatelessWidget {
     this.onMarkUnread,
     this.onAddToCollection,
     this.onDownload,
+    this.onEdit,
     this.onShowInFiles,
     this.onAuthor,
     this.onSeries,
@@ -110,6 +112,10 @@ class QuarkBookDetails extends StatelessWidget {
 
   /// Called by **Download**.
   final VoidCallback? onDownload;
+
+  /// Called by **Edit details**, offered to someone who can change the
+  /// book.
+  final VoidCallback? onEdit;
 
   /// Called by **Show in Files**, beside where the book is kept.
   final VoidCallback? onShowInFiles;
@@ -180,6 +186,7 @@ class QuarkBookDetails extends StatelessWidget {
           onMarkUnread: onMarkUnread,
           onAddToCollection: onAddToCollection,
           onDownload: onDownload,
+          onEdit: onEdit,
         ),
         if (loading)
           Padding(

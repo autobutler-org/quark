@@ -14,6 +14,7 @@ class BookDetails {
     this.pageCount = 0,
     this.startedAt,
     this.finishedAt,
+    this.canEdit = false,
   });
 
   /// Reads the endpoint's answer.
@@ -25,6 +26,7 @@ class BookDetails {
     pageCount: (json['pageCount'] as num?)?.toInt() ?? 0,
     startedAt: DateTime.tryParse(json['startedAt']?.toString() ?? ''),
     finishedAt: DateTime.tryParse(json['finishedAt']?.toString() ?? ''),
+    canEdit: json['canEdit'] == true,
   );
 
   /// The language the book is written in, a BCP 47 tag such as `en`.
@@ -48,4 +50,7 @@ class BookDetails {
 
   /// When the reader finished it.
   final DateTime? finishedAt;
+
+  /// Whether the signed-in reader can correct the book's details (#5228).
+  final bool canEdit;
 }

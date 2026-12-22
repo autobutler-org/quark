@@ -34,6 +34,7 @@ void main() {
     bool loading = false,
     String? error,
     bool links = false,
+    VoidCallback? onEdit,
   }) {
     void add(String what) => log?.add(what);
     return SingleChildScrollView(
@@ -49,12 +50,26 @@ void main() {
         onMarkUnread: () => add('unread'),
         onAddToCollection: () => add('collection'),
         onDownload: () => add('download'),
+        onEdit: onEdit,
         onShowInFiles: () => add('files'),
         onAuthor: links ? (a) => add('author $a') : null,
         onSeries: links ? () => add('series') : null,
       ),
     );
   }
+
+  testWidgets('Edit details is there only for someone who can (#5228)', (
+    tester,
+  ) async {
+    const edit = ValueKey('book_details_edit');
+    await pumpAt(tester, details(everything));
+    expect(find.byKey(edit), findsNothing);
+
+    var edits = 0;
+    await pumpAt(tester, details(everything, onEdit: () => edits++));
+    await tester.tap(find.byKey(edit));
+    expect(edits, 1);
+  });
 
   testBothViewports('a book with every field shows each one', (
     tester,

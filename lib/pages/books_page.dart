@@ -22,6 +22,7 @@ import 'package:quark/widgets/books/book_collection_name_dialog.dart';
 import 'package:quark/widgets/books/book_collections_body.dart';
 import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/books/book_details_sheet.dart';
+import 'package:quark/widgets/books/book_edit_dialog.dart';
 import 'package:quark/widgets/books/book_groups_body.dart';
 import 'package:quark/widgets/books/books_body.dart';
 import 'package:quark/widgets/books/books_insights_body.dart';
@@ -310,6 +311,7 @@ class _BooksPageState extends State<BooksPage>
           _showInFiles(book);
         },
         onAddToCollection: _addToCollection,
+        onEdit: (book) => BookEditDialog.show(context, _controller, book),
       ),
     );
     _controller.closeAbout();

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_details.dart';
+import 'package:quark/models/book_edit.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
@@ -13,7 +14,7 @@ import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show BookKindFilter, BookStatusFilter;
+    show BookEditValue, BookKindFilter, BookStatusFilter;
 
 /// The books API: `GET /api/v0/books`, every PDF and EPUB on every managed
 /// drive that the signed-in user can read, with its title, authors and the
@@ -96,6 +97,66 @@ class BooksService with AuthenticatedService {
     }
     final decoded = jsonDecode(response.body);
     return BookDetails.fromJson(
+      decoded is Map<String, dynamic> ? decoded : const {},
+    );
+  }
+
+  /// [book]'s title, authors and series as they read now, beside what the
+  /// book itself says (#5228). For someone who can change the book.
+  ///
+  /// api: GET /api/v0/books/edits
+  static Future<BookEdit> getEdit(Book book) async => _edit(
+    await instance.authenticatedGet(_editUri(book)),
+    'get a book\'s own details',
+  );
+
+  /// Corrects how [book]'s details read, for everyone who can see it. A
+  /// field that matches what the book says is not a correction.
+  ///
+  /// api: PUT /api/v0/books/edits
+  static Future<BookEdit> saveEdit(Book book, BookEditValue value) async =>
+      _edit(
+        await instance.authenticatedPut(
+          apiBaseUri.replace(path: '/api/v0/books/edits'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'relPath': book.path,
+            'deviceSerial': book.deviceSerial,
+            'title': value.title,
+            'authors': value.authors,
+            'series': value.series,
+            'seriesIndex': value.seriesNumber,
+          }),
+        ),
+        'correct a book\'s details',
+      );
+
+  /// Drops every correction to [book], so it shows its own details.
+  ///
+  /// api: DELETE /api/v0/books/edits
+  static Future<BookEdit> dropEdit(Book book) async => _edit(
+    await instance.authenticatedDelete(_editUri(book)),
+    'use a book\'s own details',
+  );
+
+  /// Where [book]'s corrections are, for the callers that name it in the
+  /// address.
+  ///
+  /// api: none
+  static Uri _editUri(Book book) => apiBaseUri.replace(
+    path: '/api/v0/books/edits',
+    queryParameters: {
+      'path': book.path,
+      if (book.deviceSerial.isNotEmpty) 'serial': book.deviceSerial,
+    },
+  );
+
+  static BookEdit _edit(http.Response response, String context) {
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, context);
+    }
+    final decoded = jsonDecode(response.body);
+    return BookEdit.fromJson(
       decoded is Map<String, dynamic> ? decoded : const {},
     );
   }

@@ -58,6 +58,9 @@ lib/widgets/
     book_details_sheet.dart     About this book: QuarkBookDetails over the
                                 Books controller, writing its error with
                                 Errors
+    book_edit_dialog.dart       Edit details: QuarkBookEditDialog over the
+                                Books controller, writing its failures with
+                                Errors
     books_body.dart             the Books grid or list (QuarkBookGrid,
                                 QuarkBookListRow): reuses SlidesErrorView,
                                 which opens Settings and writes its sentence

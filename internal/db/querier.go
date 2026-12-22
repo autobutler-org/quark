@@ -297,6 +297,11 @@ type Querier interface {
 	// DeleteBookCollectionItemsUnder drops every account's items for a deleted
 	// book, or for every book under a deleted folder.
 	DeleteBookCollectionItemsUnder(ctx context.Context, arg DeleteBookCollectionItemsUnderParams) error
+	// DeleteBookEdit drops one book's correction, nothing under it.
+	DeleteBookEdit(ctx context.Context, arg DeleteBookEditParams) error
+	// DeleteBookEditsUnder drops the correction of the book at rel_path, and of
+	// every book under it when rel_path is a folder.
+	DeleteBookEditsUnder(ctx context.Context, arg DeleteBookEditsUnderParams) error
 	// DeleteBooksBySerial drops a device's books when the drive goes away.
 	DeleteBooksBySerial(ctx context.Context, deviceSerial string) (int64, error)
 	// DeleteBooksUnder drops the book at rel_path, and every book under it when
@@ -562,6 +567,10 @@ type Querier interface {
 	// and finished it. started_at and finished_at are null for a book it has not
 	// opened, finished_at also for one it has not finished.
 	GetBookDetails(ctx context.Context, arg GetBookDetailsParams) (GetBookDetailsRow, error)
+	// Corrections to a book's title, authors and series (#5228). internal/books
+	// lays them over what the book says when it writes a book_library row;
+	// internal/reading moves them with the book, into the trash and out of it.
+	GetBookEdit(ctx context.Context, arg GetBookEditParams) (BookEdit, error)
 	// The unchanged-file check. A file whose size, mtime and scanner_version still
 	// match its row is not opened. Get is one path; List is every path on a
 	// device, one read for a whole backfill pass.
@@ -1304,6 +1313,10 @@ type Querier interface {
 	// folder. An item whose collection already holds the destination is skipped;
 	// DeleteBookCollectionItemsUnder on the old path clears those leftovers.
 	MoveBookCollectionItems(ctx context.Context, arg MoveBookCollectionItemsParams) error
+	// MoveBookEdits points the corrections of a moved book or folder at its new
+	// path. The caller clears the destination with DeleteBookEditsUnder first, so
+	// no moved row collides with one already there.
+	MoveBookEdits(ctx context.Context, arg MoveBookEditsParams) error
 	// MoveBooks rewrites rel_path for old_rel_path and everything under it. A
 	// cover_path beside a moved book (a Calibre sidecar) moves with it. The caller
 	// clears the destination first; a row already there fails the statement on
@@ -1500,6 +1513,9 @@ type Querier interface {
 	// The id is made in Go (db.NewInstallID), so no engine needs a random-bytes
 	// function.
 	RotateInstallID(ctx context.Context, installID string) error
+	// SaveBookEdit replaces a book's whole correction. authors is a JSON array, as
+	// in book_library; NULL in any column is a field left to the book.
+	SaveBookEdit(ctx context.Context, arg SaveBookEditParams) error
 	// Chat saved messages (#3562): each account's private list. Every query is
 	// scoped to one account; none lists another's saves.
 	// SaveChatMessage adds a message to an account's list. Saving one already

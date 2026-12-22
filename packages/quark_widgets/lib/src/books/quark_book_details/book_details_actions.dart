@@ -7,12 +7,12 @@ import '../../theme/quark_tokens.dart';
 /// The buttons of `QuarkBookDetails`, wrapping onto more lines on a narrow
 /// screen: **Read** (or **Continue** for a started book), **Mark as
 /// finished** for a book not finished, **Mark as unread** for one started or
-/// finished, **Add to collection…** and **Download**. A button whose
-/// callback is null is left out.
+/// finished, **Add to collection…**, **Download** and **Edit details**. A
+/// button whose callback is null is left out.
 ///
 /// Key prefixes: `book_details_read`, `book_details_mark_finished`,
-/// `book_details_mark_unread`, `book_details_add_to_collection` and
-/// `book_details_download`.
+/// `book_details_mark_unread`, `book_details_add_to_collection`,
+/// `book_details_download` and `book_details_edit`.
 class BookDetailsActions extends StatelessWidget {
   /// The actions for [book].
   const BookDetailsActions({
@@ -22,6 +22,7 @@ class BookDetailsActions extends StatelessWidget {
     this.onMarkUnread,
     this.onAddToCollection,
     this.onDownload,
+    this.onEdit,
     super.key,
   });
 
@@ -43,6 +44,9 @@ class BookDetailsActions extends StatelessWidget {
   /// Called by **Download**.
   final VoidCallback? onDownload;
 
+  /// Called by **Edit details**.
+  final VoidCallback? onEdit;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -50,6 +54,7 @@ class BookDetailsActions extends StatelessWidget {
     final markUnread = onMarkUnread;
     final addToCollection = onAddToCollection;
     final download = onDownload;
+    final edit = onEdit;
     final canMarkUnread = book.finished || book.started;
     return Wrap(
       spacing: tokens.spacingSm,
@@ -98,6 +103,13 @@ class BookDetailsActions extends StatelessWidget {
             onPressed: download,
             icon: const Icon(QuarkIcons.download_outlined),
             label: const Text('Download'),
+          ),
+        if (edit != null)
+          OutlinedButton.icon(
+            key: const ValueKey('book_details_edit'),
+            onPressed: edit,
+            icon: const Icon(QuarkIcons.edit_outlined),
+            label: const Text('Edit details'),
           ),
       ],
     );

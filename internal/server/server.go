@@ -424,6 +424,7 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 				}); rowErr != nil && ctx.Err() == nil {
 					log.Printf("[trash] could not delete access rows for %s: %v", removed.Path, rowErr)
 				}
+				trash.DropBookEdits(ctx, deps.Database, removed.DeviceSerial, []string{removed.Path})
 			}
 			if res.Purged > 0 {
 				log.Printf("[trash] purged %d expired item(s)", res.Purged)

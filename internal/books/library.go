@@ -166,7 +166,8 @@ func unchanged(s scanState, fi vfs.FileInfo) bool {
 	return s == scanState{Size: fi.Size, Mtime: fi.ModTime.Unix(), ScannerVersion: ScannerVersion}
 }
 
-// indexFile reads one book's metadata and upserts its row. A book whose
+// indexFile reads one book's metadata and upserts its row, any correction laid
+// over it. A book whose
 // metadata cannot be read is still a row, titled from its file name; only a
 // file that cannot be opened is an error.
 func indexFile(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath string, fi vfs.FileInfo) error {
@@ -174,21 +175,40 @@ func indexFile(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath
 	if err != nil {
 		return err
 	}
-	names := make([]string, 0, len(m.Authors))
-	authorSort := ""
-	for i, a := range m.Authors {
-		names = append(names, a.Name)
-		if i == 0 {
-			authorSort = a.SortName
-		}
+	return db.InTx(ctx, sqlDB, func(q db.Querier) error {
+		return writeRow(ctx, q, serial, relPath, fi, m, func() (Correction, error) {
+			return GetCorrection(ctx, q, serial, relPath)
+		})
+	})
+}
+
+// writeRow upserts a book's row with its correction laid over what the book
+// says (#5228). The first upsert locks the row, so a scan and a save of the
+// same book take turns: correction runs under that lock, and whichever goes
+// second sees what the first committed.
+func writeRow(ctx context.Context, q db.Querier, serial, relPath string, fi vfs.FileInfo, m Metadata, correction func() (Correction, error)) error {
+	if err := q.UpsertBook(ctx, bookRow(serial, relPath, fi, m)); err != nil {
+		return err
 	}
-	return db.NewQueries(sqlDB).UpsertBook(ctx, db.UpsertBookParams{
+	c, err := correction()
+	if err != nil || c.IsEmpty() {
+		return err
+	}
+	return q.UpsertBook(ctx, bookRow(serial, relPath, fi, m.corrected(c)))
+}
+
+func bookRow(serial, relPath string, fi vfs.FileInfo, m Metadata) db.UpsertBookParams {
+	authorSort := ""
+	if len(m.Authors) > 0 {
+		authorSort = m.Authors[0].SortName
+	}
+	return db.UpsertBookParams{
 		DeviceSerial:   serial,
 		RelPath:        relPath,
 		Format:         string(m.Format),
 		Title:          m.Title,
 		SortTitle:      m.SortTitle,
-		Authors:        jsonList(names),
+		Authors:        jsonList(m.details().Authors),
 		AuthorSort:     authorSort,
 		Series:         m.Series,
 		SeriesIndex:    m.SeriesIndex,
@@ -203,7 +223,7 @@ func indexFile(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath
 		Size:           fi.Size,
 		Mtime:          fi.ModTime.Unix(),
 		ScannerVersion: ScannerVersion,
-	})
+	}
 }
 
 // jsonList encodes a list of strings as a JSON array, leaving '&', '<' and

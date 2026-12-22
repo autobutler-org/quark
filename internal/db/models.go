@@ -57,6 +57,17 @@ type BookCollectionItem struct {
 	AddedAt      time.Time
 }
 
+type BookEdit struct {
+	DeviceSerial string
+	RelPath      string
+	Title        sql.NullString
+	Authors      sql.NullString
+	Series       sql.NullString
+	SeriesIndex  sql.NullFloat64
+	UpdatedAt    time.Time
+	UpdatedBy    sql.NullInt64
+}
+
 type BookLibrary struct {
 	ID             int64
 	DeviceSerial   string

@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/reading"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"log/slog"
 	"path"
 	"strings"
 	"time"
@@ -188,6 +191,9 @@ func ListContents(params ListContentsParams) (vfs.TrashContents,
 type RestoreParams struct {
 	Device
 	Items []vfs.TrashRef
+	// Database, when set, brings each restored book's correction back with it
+	// (#5228) before anything hears the book is back.
+	Database *db.DatabaseSqlc
 	// EventBus hears upload (a file) or new_folder (a folder) for each
 	// restored item, then trash_changed. Nil skips them.
 	EventBus *eventbus.Bus
@@ -206,6 +212,14 @@ func Restore(params RestoreParams) (RestoreResult, error) {
 		return RestoreResult{}, err
 	}
 	restored, err := trasher.RestoreTrash(ctxOf(params.Device), params.Items)
+	if params.Database != nil {
+		for _, item := range restored {
+			if rowErr := reading.MoveBookEdits(context.WithoutCancel(ctxOf(params.Device)), params.Database.Queries,
+				params.Serial, item.Source, params.Serial, item.Path); rowErr != nil {
+				slog.Error("trash: could not bring book corrections back", "from", item.Source, "to", item.Path, "err", rowErr)
+			}
+		}
+	}
 	publishRestored(params.EventBus, params.Serial, restored)
 	return RestoreResult{Restored: restored}, err
 }
