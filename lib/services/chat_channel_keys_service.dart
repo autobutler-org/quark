@@ -102,10 +102,7 @@ class ChatChannelKeysService with AuthenticatedService {
     final response = await instance.authenticatedPut(
       _uri(channelId, '/keys/me'),
       headers: const {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'boxPublicKey': base64Encode(keys.boxPublicKey),
-        'signPublicKey': base64Encode(keys.signPublicKey),
-      }),
+      body: jsonEncode(keys.toJson()),
     );
     if (response.statusCode == 400) return null;
     throwUnlessOk(response, 'publish keys for channel $channelId');
@@ -142,12 +139,14 @@ class ChatChannelKeysService with AuthenticatedService {
   }
 
   /// Deletes this account's own grant of [version], one it couldn't open or
-  /// verify, so another member refills it (#2486).
+  /// verify, so another member refills it (#2486). `format=2` tells the
+  /// Quark the grant was read as X-Wing, which it requires so that an app
+  /// from before #5244 can't delete grants it can't read (#5244).
   ///
   /// api: DELETE /api/v0/chat/channels/{id}/keys/grants/{version}
   static Future<void> rejectGrant(int channelId, int version) async {
     final response = await instance.authenticatedDelete(
-      _uri(channelId, '/keys/grants/$version'),
+      _uri(channelId, '/keys/grants/$version', const {'format': '2'}),
     );
     throwUnlessOk(response, 'reject grant $version of channel $channelId');
   }

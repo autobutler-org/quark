@@ -20,8 +20,8 @@ import 'package:sodium/sodium_sumo.dart';
 ///   for an anonymous channel (#2949), and for the split
 ///   wraps [deriveAuthKeys], [deriveRecoveryKeys], [wrapWithKey] and
 ///   [unwrapWithKey] (#2430). [generateRecoveryPhrase] makes the phrase.
-/// - Key grants (#2417): [seal] and [openSealed] for `crypto_box_seal` to a
-///   member's X25519 key, and [sign] and [verify] for Ed25519.
+/// - Key grants (#2417): [seal] and [openSealed] to a member's X-Wing key
+///   (#5244), and [sign] and [verify] for Ed25519.
 /// - Messages (#2418): [newChannelKey], [channelKeyFromBytes], [encrypt] and
 ///   [decrypt], XChaCha20-Poly1305 with a random nonce, bound to
 ///   [messageAad], which binds a side conversation's reply to its root too.
@@ -50,6 +50,15 @@ class ChatCrypto {
       ChatCrypto((await AccountCrypto.load()).sodium);
 
   Aead get _aead => sodium.crypto.aeadXChaCha20Poly1305IETF;
+
+  /// The domain-separation string of a sealed grant's key and additional
+  /// data (#5244).
+  static const _grantContext = 'quark-chat-grant-v2';
+
+  /// The length of every sealed grant: an X-Wing ciphertext (1120 bytes), the
+  /// 32-byte channel key and XChaCha20-Poly1305's 16-byte tag. The Quark
+  /// refuses any other length.
+  static const sealedKeyBytes = 1120 + 32 + 16;
 
   /// A new identity from fresh random seeds.
   ChatIdentity generateIdentity() => _identityFromSeeds(
@@ -97,17 +106,30 @@ class ChatCrypto {
     }
   }
 
+  /// Builds an identity from its two seeds. The X-Wing seed is an HKDF-SHA256
+  /// expand of the box seed (#5244), so the 64 wrapped bytes stay as they
+  /// were and the recovery phrase restores the KEM key with the rest.
   ChatIdentity _identityFromSeeds(SecureKey boxSeed, SecureKey signSeed) {
+    final hkdf = sodium.crypto.kdfHkdfSha256;
+    final prk = hkdf.extract(ikm: boxSeed.extractBytes());
+    final kemSeed = hkdf.expand(
+      masterKey: prk,
+      context: 'quark-chat-kem-v1',
+      outLen: sodium.crypto.kem.seedBytes,
+    );
     try {
       return ChatIdentity(
         box: sodium.crypto.box.seedKeyPair(boxSeed),
         sign: sodium.crypto.sign.seedKeyPair(signSeed),
+        kem: sodium.crypto.kem.seedKeyPair(kemSeed),
         seeds: Uint8List.fromList([
           ...boxSeed.extractBytes(),
           ...signSeed.extractBytes(),
         ]),
       );
     } finally {
+      prk.dispose();
+      kemSeed.dispose();
       boxSeed.dispose();
       signSeed.dispose();
     }
@@ -170,19 +192,76 @@ class ChatCrypto {
     account.unwrapWithKey(wrapped, key, wrongSecret: wrongSecret),
   );
 
-  /// `crypto_box_seal`: [message] readable only by the holder of
-  /// [boxPublicKey]'s secret half. Used for key grants (#2417).
-  Uint8List seal(Uint8List message, Uint8List boxPublicKey) =>
-      sodium.crypto.box.seal(message: message, publicKey: boxPublicKey);
+  /// Seals [channelKey] so only the holder of [kemPublicKey]'s secret half
+  /// can open it: a key grant (#2417), post-quantum since #5244.
+  ///
+  /// `ct || XChaCha20-Poly1305(k, nonce 0, aad "quark-chat-grant-v2", key)`,
+  /// where `(ct, ss)` is a fresh X-Wing encapsulation to [kemPublicKey] and
+  /// `k = HKDF-Expand(ss, "quark-chat-grant-v2", 32)`. Every grant
+  /// encapsulates afresh, so each `k` encrypts exactly one message, and the
+  /// fixed nonce never repeats under a key.
+  Uint8List seal(Uint8List channelKey, Uint8List kemPublicKey) {
+    final (:ciphertext, :sharedSecret) = sodium.crypto.kem.enc(
+      publicKey: kemPublicKey,
+    );
+    final key = _grantKey(sharedSecret);
+    try {
+      return Uint8List.fromList([
+        ...ciphertext,
+        ..._aead.encrypt(
+          message: channelKey,
+          additionalData: _grantAad,
+          nonce: _grantNonce,
+          key: key,
+        ),
+      ]);
+    } finally {
+      key.dispose();
+    }
+  }
 
-  /// Opens a [seal]ed box addressed to [identity]. Throws [SodiumException]
-  /// when it was sealed to anyone else or tampered with.
-  Uint8List openSealed(Uint8List sealed, ChatIdentity identity) =>
-      sodium.crypto.box.sealOpen(
-        cipherText: sealed,
-        publicKey: identity.box.publicKey,
-        secretKey: identity.box.secretKey,
+  /// Opens a [seal]ed grant addressed to [identity]. Throws when it was
+  /// sealed to anyone else, is the wrong length, or was tampered with.
+  Uint8List openSealed(Uint8List sealed, ChatIdentity identity) {
+    final kem = sodium.crypto.kem;
+    if (sealed.length != sealedKeyBytes) {
+      throw const FormatException('a sealed grant has the wrong length');
+    }
+    final sharedSecret = kem.dec(
+      ciphertext: Uint8List.sublistView(sealed, 0, kem.ciphertextBytes),
+      secretKey: identity.kem.secretKey,
+    );
+    final key = _grantKey(sharedSecret);
+    try {
+      return _aead.decrypt(
+        cipherText: Uint8List.sublistView(sealed, kem.ciphertextBytes),
+        additionalData: _grantAad,
+        nonce: _grantNonce,
+        key: key,
       );
+    } finally {
+      key.dispose();
+    }
+  }
+
+  /// The grant's XChaCha20-Poly1305 key from an X-Wing shared secret, which
+  /// is already uniformly random, so it is HKDF's pseudorandom key as it is.
+  /// Disposes [sharedSecret].
+  SecureKey _grantKey(SecureKey sharedSecret) {
+    try {
+      return sodium.crypto.kdfHkdfSha256.expand(
+        masterKey: sharedSecret,
+        context: _grantContext,
+        outLen: _aead.keyBytes,
+      );
+    } finally {
+      sharedSecret.dispose();
+    }
+  }
+
+  Uint8List get _grantAad => Uint8List.fromList(utf8.encode(_grantContext));
+
+  Uint8List get _grantNonce => Uint8List(_aead.nonceBytes);
 
   /// A detached Ed25519 signature over [message] by [identity].
   Uint8List sign(Uint8List message, ChatIdentity identity) => sodium.crypto.sign
@@ -205,13 +284,17 @@ class ChatCrypto {
   /// formatted as twelve space-separated 5-digit groups.
   ///
   /// Both sides pass their own and the other member's account id and published
-  /// public keys; the two `(userId, boxPublicKey, signPublicKey)` tuples are
+  /// public keys; the two `(userId, boxPublicKey, signPublicKey, kemPublicKey)`
+  /// tuples are
   /// ordered canonically (ascending by `userId`, breaking ties by key bytes) so
   /// both sides always derive the exact same string.
   ///
   /// Construction: BLAKE2b-512 over
-  /// `"quark-chat-safety-number-v1" 0x00 || enc(first) || enc(second)`, where
-  /// `enc(u) = be64(u.userId) || u.boxPublicKey || u.signPublicKey`. Each of
+  /// `"quark-chat-safety-number-v2" 0x00 || enc(first) || enc(second)`, where
+  /// `enc(u) = be64(u.userId) || u.boxPublicKey || u.signPublicKey ||
+  /// u.kemPublicKey`. The KEM key is covered since #5244, so the Quark can't
+  /// swap the key grants are sealed to unnoticed. Keys without one are a
+  /// [FormatException]. Each of
   /// the 12 groups reads 5 consecutive digest bytes as an unsigned 40-bit
   /// big-endian integer modulo 100,000, zero-padded to 5 digits.
   String safetyNumber({
@@ -231,14 +314,16 @@ class ChatCrypto {
     final secondKeys = selfFirst ? otherKeys : selfKeys;
 
     final payload = Uint8List.fromList([
-      ...utf8.encode('quark-chat-safety-number-v1'),
+      ...utf8.encode('quark-chat-safety-number-v2'),
       0,
       ..._be64(firstId),
       ...firstKeys.boxPublicKey,
       ...firstKeys.signPublicKey,
+      ...firstKeys.kemPublicKey!,
       ..._be64(secondId),
       ...secondKeys.boxPublicKey,
       ...secondKeys.signPublicKey,
+      ...secondKeys.kemPublicKey!,
     ]);
     final digest = sodium.crypto.genericHash(message: payload, outLen: 64);
     final groups = <String>[];
@@ -254,7 +339,8 @@ class ChatCrypto {
 
   void _checkPublicKeys(ChatPublicKeys keys) {
     if (keys.boxPublicKey.length != sodium.crypto.box.publicKeyBytes ||
-        keys.signPublicKey.length != sodium.crypto.sign.publicKeyBytes) {
+        keys.signPublicKey.length != sodium.crypto.sign.publicKeyBytes ||
+        keys.kemPublicKey?.length != sodium.crypto.kem.publicKeyBytes) {
       throw const FormatException('chat public keys have the wrong length');
     }
   }
@@ -269,7 +355,9 @@ class ChatCrypto {
     if (idCmp != 0) return idCmp;
     final boxCmp = _compareBytes(aKeys.boxPublicKey, bKeys.boxPublicKey);
     if (boxCmp != 0) return boxCmp;
-    return _compareBytes(aKeys.signPublicKey, bKeys.signPublicKey);
+    final signCmp = _compareBytes(aKeys.signPublicKey, bKeys.signPublicKey);
+    if (signCmp != 0) return signCmp;
+    return _compareBytes(aKeys.kemPublicKey!, bKeys.kemPublicKey!);
   }
 
   static int _compareBytes(Uint8List a, Uint8List b) {
@@ -283,7 +371,7 @@ class ChatCrypto {
 
   /// The bytes a key grant's signature covers (#2417):
   ///
-  /// `"quark-chat-grant-v1" 0x00 || be64(channelId) || be64(version) ||
+  /// `"quark-chat-grant-v2" 0x00 || be64(channelId) || be64(version) ||
   /// be64(userId) || BLAKE2b-256(sealedKey)`
   ///
   /// Binding the recipient and version means a grant can't be replayed to
@@ -294,7 +382,7 @@ class ChatCrypto {
     required int userId,
     required Uint8List sealedKey,
   }) => Uint8List.fromList([
-    ...utf8.encode('quark-chat-grant-v1'),
+    ...utf8.encode(_grantContext),
     0,
     ..._be64(channelId),
     ..._be64(version),
@@ -681,16 +769,25 @@ class ChatCrypto {
 
 int _smaller(int a, int b) => a < b ? a : b;
 
-/// A user's unlocked chat identity: an X25519 keypair for sealed boxes and an
-/// Ed25519 keypair for signatures (#2416).
+/// A user's unlocked chat identity (#2416): an X-Wing keypair key grants are
+/// sealed to (#5244), an X25519 keypair published beside it, and an Ed25519
+/// keypair for signatures.
 ///
 /// Holds secret keys. [dispose] it when the identity is locked.
 class ChatIdentity {
   /// Builds an identity from its keypairs and the seeds they came from.
-  ChatIdentity({required this.box, required this.sign, required this.seeds});
+  ChatIdentity({
+    required this.box,
+    required this.sign,
+    required this.kem,
+    required this.seeds,
+  });
 
-  /// X25519: what key grants are sealed to.
+  /// X25519: what key grants were sealed to before #5244.
   final KeyPair box;
+
+  /// X-Wing (X25519 + ML-KEM-768): what key grants are sealed to (#5244).
+  final KeyPair kem;
 
   /// Ed25519: what key grants and system events are signed with.
   final KeyPair sign;
@@ -703,12 +800,14 @@ class ChatIdentity {
   ChatPublicKeys get publicKeys => ChatPublicKeys(
     boxPublicKey: box.publicKey,
     signPublicKey: sign.publicKey,
+    kemPublicKey: kem.publicKey,
   );
 
   /// Frees the secret keys and zeroes the seeds.
   void dispose() {
     box.dispose();
     sign.dispose();
+    kem.dispose();
     seeds.fillRange(0, seeds.length, 0);
   }
 }

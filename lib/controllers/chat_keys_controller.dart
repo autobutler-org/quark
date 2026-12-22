@@ -9,6 +9,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_key_service.dart';
+import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/chat_identity_cache.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/recovery_phrase.dart';
@@ -59,7 +60,9 @@ class ChatKeysController extends ChangeNotifier {
     String? Function()? activeHost,
     bool persist = true,
     this.kdfParams = KdfParams.standard,
-  }) : _loadCrypto = loadCrypto ?? ChatCrypto.load,
+    Duration publishTimeout = ChatConfig.keyPublishTimeout,
+  }) : _publishTimeout = publishTimeout,
+       _loadCrypto = loadCrypto ?? ChatCrypto.load,
        _fetchMine = fetchMine ?? ChatKeyService.fetchMine,
        _putMine = putMine ?? ChatKeyService.putMine,
        _fetchForRecovery =
@@ -88,6 +91,7 @@ class ChatKeysController extends ChangeNotifier {
   final Future<void> Function(String key) _deleteCache;
   final String? Function() _activeHost;
   final bool _persist;
+  final Duration _publishTimeout;
 
   /// The Argon2id cost new wraps use.
   final KdfParams kdfParams;
@@ -167,20 +171,19 @@ class ChatKeysController extends ChangeNotifier {
       await _putMine(current, sessionToken: sessionToken);
     } else {
       identity = _openByPassword(crypto, stored, password);
-      if (!stored.kdfParams.isSplit && authSalt != null) {
+      final split = !stored.kdfParams.isSplit && authSalt != null;
+      if (split || _lacksKem(stored, identity)) {
         // The phrase wrap is kept as it is, so the cost it records has to
         // stay the one it was made with, unless that is below [kdfParams]:
         // never copy a weaker cost than the app's own (#3648).
-        final params = stored.kdfParams.split.atLeast(kdfParams);
+        final params = split
+            ? stored.kdfParams.split.atLeast(kdfParams)
+            : stored.kdfParams;
         current = WrappedChatKeys(
-          publicKeys: stored.publicKeys,
-          byPassword: _wrapByPassword(
-            crypto,
-            identity,
-            password,
-            authSalt,
-            params,
-          ),
+          publicKeys: identity.publicKeys,
+          byPassword: split
+              ? _wrapByPassword(crypto, identity, password, authSalt, params)
+              : stored.byPassword,
           byPhrase: stored.byPhrase,
           kdfParams: params,
         );
@@ -253,7 +256,7 @@ class ChatKeysController extends ChangeNotifier {
               .atLeast(kdfParams)
               .phraseSplit;
       return WrappedChatKeys(
-        publicKeys: stored.publicKeys,
+        publicKeys: identity.publicKeys,
         byPassword: _wrapByPassword(
           crypto,
           identity,
@@ -304,7 +307,7 @@ class ChatKeysController extends ChangeNotifier {
           (stored.kdfParams.isSplit ? stored.kdfParams : stored.kdfParams.split)
               .atLeast(kdfParams);
       return WrappedChatKeys(
-        publicKeys: stored.publicKeys,
+        publicKeys: identity.publicKeys,
         byPassword: _wrapByPassword(
           crypto,
           identity,
@@ -319,6 +322,11 @@ class ChatKeysController extends ChangeNotifier {
       identity.dispose();
     }
   }
+
+  /// Whether [stored] lacks [identity]'s X-Wing key, as keys stored before
+  /// #5244 do.
+  static bool _lacksKem(WrappedChatKeys stored, ChatIdentity identity) =>
+      !listEquals(stored.publicKeys.kemPublicKey, identity.kem.publicKey);
 
   /// Opens [stored]'s password wrap in whichever scheme it records.
   static ChatIdentity _openByPassword(
@@ -505,17 +513,87 @@ class ChatKeysController extends ChangeNotifier {
     final host = _activeHost();
     if (!_persist || host == null) return;
     if (AppSettings.instance.sessionToken == null) return;
+    // Another Quark may have become active during any await: its session
+    // isn't this identity's, so the restore stops and sets nothing.
+    bool moved() => _activeHost() != host;
     final cached = await _readCache(_cacheKey(host));
-    if (cached == null) return;
+    if (cached == null || moved()) return;
     try {
       final crypto = await _cryptoLoaded();
       // A sign-in that finished while the cache was read wins.
-      if (_identity != null) return;
-      _setIdentity(crypto.identityFromSeeds(base64Decode(cached)), host);
-      unawaited(refreshPhraseWrapStatus());
+      if (_identity != null || moved()) return;
+      final identity = crypto.identityFromSeeds(base64Decode(cached));
+      final stored = await _publishMissingKem(
+        identity,
+        host,
+      ).timeout(_publishTimeout, onTimeout: () => null);
+      if (_identity != null || moved()) {
+        identity.dispose();
+        return;
+      }
+      _setIdentity(
+        identity,
+        host,
+        hasPhraseWrap: stored == null ? null : stored.byPhrase != null,
+      );
+      if (stored == null) unawaited(refreshPhraseWrapStatus());
     } catch (e) {
       debugPrint('[chat_keys_controller.dart] cached identity unreadable: $e');
       await _deleteCache(_cacheKey(host));
+    }
+  }
+
+  /// Publishes the unlocked identity's X-Wing key if the Quark lacks it, as
+  /// creating a channel key version answers 404 when it does (#5244).
+  Future<void> republishKeys() async {
+    if (_identity case final identity?) {
+      await _publishMissingKem(identity, _identityHost);
+    }
+  }
+
+  /// Publishes the X-Wing key keys stored before #5244 lack, wraps
+  /// unchanged, before [_restore] shows the identity: a listener that opens
+  /// a chat then makes a channel key, which needs the caller's X-Wing key on
+  /// the Quark. Returns the stored keys it read, null when it couldn't.
+  /// Failures are logged, so an offline start still opens chat.
+  ///
+  /// It writes only when the stored keys are [identity]'s own X25519 and
+  /// Ed25519 keys without an X-Wing key, and [host] is still the active
+  /// Quark with the same session: anything else is another identity, whose
+  /// wraps this one's public keys must never be paired with.
+  Future<WrappedChatKeys?> _publishMissingKem(
+    ChatIdentity identity,
+    String? host,
+  ) async {
+    try {
+      // One token for the read and the write: another account signing in on
+      // the same Quark in between must not get this identity's keys.
+      final token = AppSettings.instance.sessionToken;
+      final stored = await _fetchMine(sessionToken: token);
+      if (stored == null ||
+          _activeHost() != host ||
+          AppSettings.instance.sessionToken != token) {
+        return null;
+      }
+      final keys = stored.publicKeys;
+      if (keys.kemPublicKey != null ||
+          !listEquals(keys.boxPublicKey, identity.box.publicKey) ||
+          !listEquals(keys.signPublicKey, identity.sign.publicKey)) {
+        return stored;
+      }
+      await _putMine(
+        WrappedChatKeys(
+          publicKeys: identity.publicKeys,
+          byPassword: stored.byPassword,
+          byPhrase: stored.byPhrase,
+          kdfParams: stored.kdfParams,
+        ),
+        sessionToken: token,
+      );
+      return stored;
+    } catch (e) {
+      debugPrint('[chat_keys_controller.dart] X-Wing key publish failed: $e');
+      return null;
     }
   }
 

@@ -11,14 +11,15 @@ import 'package:quark/services/chat_channel_keys_service.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 /// Opens, shares and rotates channel keys for the signed-in account (#2417).
 ///
 /// A channel's messages are encrypted under a key the Quark never sees. Each
-/// version of it reaches a member as a grant: the key sealed to their X25519
-/// key and signed by the member who shared it. This controller does the
+/// version of it reaches a member as a grant: the key sealed to their X-Wing
+/// key (#5244) and signed by the member who shared it. This controller does the
 /// client's half:
 ///
 /// - [ensureKeys] fetches this account's grants, rejects any whose signature
@@ -83,8 +84,11 @@ class ChatChannelKeysController extends ChangeNotifier {
     Future<void> Function(int channelId, int version)? rejectGrant,
     Future<List<ChatChannel>> Function()? listChannels,
     Future<int?> Function(int channelId, ChatPublicKeys keys)? putChannelKeys,
+    Future<void> Function()? republishKeys,
     ChatIdentityTrustStore? trustStore,
-  }) : _identity = identity ?? (() => ChatKeysController.instance.identity),
+  }) : _republishKeys =
+           republishKeys ?? ChatKeysController.instance.republishKeys,
+       _identity = identity ?? (() => ChatKeysController.instance.identity),
        _crypto = crypto ?? (() => ChatKeysController.instance.crypto),
        _userId = userId ?? (() => AppSettings.instance.userId.value),
        _fetchKeys = fetchKeys ?? ChatChannelKeysService.fetchKeys,
@@ -135,6 +139,7 @@ class ChatChannelKeysController extends ChangeNotifier {
   final Future<List<ChatChannel>> Function() _listChannels;
   final Future<int?> Function(int channelId, ChatPublicKeys keys)
   _putChannelKeys;
+  final Future<void> Function() _republishKeys;
   final ChatIdentityTrustStore _trustStore;
 
   /// Each channel seen in a channel list: this account's pseudonym in an
@@ -511,7 +516,7 @@ class ChatChannelKeysController extends ChangeNotifier {
     post,
   ) async {
     final key = crypto.newChannelKey();
-    final sealed = crypto.seal(key.extractBytes(), identity.box.publicKey);
+    final sealed = crypto.seal(key.extractBytes(), identity.kem.publicKey);
     final signature = crypto.sign(
       crypto.grantMessage(
         channelId: channelId,
@@ -521,9 +526,22 @@ class ChatChannelKeysController extends ChangeNotifier {
       ),
       identity,
     );
-    final ChatChannelEvent? event;
+    ChatChannelEvent? event;
     try {
-      event = await post(channelId, version, sealed, signature);
+      try {
+        event = await post(channelId, version, sealed, signature);
+      } on ApiException catch (e) {
+        // 404 is "no chat keys for that account": the Quark lacks the
+        // caller's X-Wing key, as when publishing it at startup failed
+        // (#5244). Publish it again and retry once.
+        if (e.statusCode != 404) rethrow;
+        if (_selves[channelId] == null) {
+          await _republishKeys();
+        } else {
+          await _putChannelKeys(channelId, identity.publicKeys);
+        }
+        event = await post(channelId, version, sealed, signature);
+      }
     } catch (_) {
       key.dispose();
       rethrow;
@@ -549,7 +567,7 @@ class ChatChannelKeysController extends ChangeNotifier {
 
   /// Seals and signs every version we hold for the members who lack it.
   ///
-  /// For non-anonymous accounts (`userId > 0`), checks the recipient's X25519
+  /// For non-anonymous accounts (`userId > 0`), checks the recipient's X-Wing
   /// key against [_trustStore] first and refuses to seal or upload a grant
   /// when the key differs from the local pin (#2748).
   Future<void> _fillPending(
@@ -561,11 +579,12 @@ class ChatChannelKeysController extends ChangeNotifier {
     final uploads = <ChatGrantUpload>[];
     for (final p in pending.pending) {
       final key = keyFor(channelId, p.version);
-      if (key == null) continue;
+      final kemPublicKey = p.kemPublicKey;
+      if (key == null || kemPublicKey == null) continue;
       if (p.userId > 0) {
-        final observation = await _trustStore.observeBoxKey(
+        final observation = await _trustStore.observeKemKey(
           p.userId,
-          p.boxPublicKey,
+          kemPublicKey,
         );
         if (observation == ChatKeyObservation.changed) {
           debugPrint(
@@ -576,7 +595,7 @@ class ChatChannelKeysController extends ChangeNotifier {
           continue;
         }
       }
-      final sealed = crypto.seal(key.extractBytes(), p.boxPublicKey);
+      final sealed = crypto.seal(key.extractBytes(), kemPublicKey);
       uploads.add(
         ChatGrantUpload(
           version: p.version,

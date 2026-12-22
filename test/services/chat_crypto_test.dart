@@ -28,7 +28,7 @@ void main() {
       userId: -7606701978878848,
       sealedKey: Uint8List(0),
     );
-    final at = utf8.encode('quark-chat-grant-v1').length + 1 + 16;
+    final at = utf8.encode('quark-chat-grant-v2').length + 1 + 16;
 
     expect(message.sublist(at, at + 8), [
       0xff,
@@ -40,6 +40,87 @@ void main() {
       0xfc,
       0x80,
     ]);
+  });
+
+  // #5244: the same vector as Go's TestGrantMessageVector in
+  // internal/chat/channel_keys_test.go, so the two sides agree byte for byte.
+  test('a grant message and its signature match the Go vector', () {
+    String hex(List<int> bytes) =>
+        bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final message = crypto.grantMessage(
+      channelId: 7,
+      version: 2,
+      userId: 42,
+      sealedKey: Uint8List(ChatCrypto.sealedKeyBytes)
+        ..fillRange(0, ChatCrypto.sealedKeyBytes, 0xab),
+    );
+    final signer = crypto.sodium.crypto.sign.seedKeyPair(
+      crypto.sodium.secureCopy(Uint8List(32)..fillRange(0, 32, 0x42)),
+    );
+
+    expect(
+      hex(message),
+      '717561726b2d636861742d6772616e742d763200000000000000000700000000000000'
+      '02000000000000002a0c901a0b9776a5067da674a565bd61b8f12100cf7f0d51641be1'
+      '6e14d5574970',
+    );
+    // Go's Ed25519 signature over it, from the seed of 32 bytes of 0x42.
+    final goSignature = Uint8List.fromList([
+      for (final pair in RegExp('..').allMatches(
+        'b567da1c8c154d19e9a16e981232452316c13e729fb2a3c1ede9c3c1107cbdca'
+        '0079b6026f7254dde204a26671834b35dd9f4911768497ce84ef96bc6dd01905',
+      ))
+        int.parse(pair.group(0)!, radix: 16),
+    ]);
+    expect(crypto.verify(message, goSignature, signer.publicKey), isTrue);
+  });
+
+  test('the KEM keypair is X-Wing, derived stably from the box seed', () {
+    final seeds = Uint8List.fromList(List.generate(64, (i) => i));
+    final account = crypto.identityFromSeeds(Uint8List.fromList(seeds));
+    final again = crypto.identityFromSeeds(Uint8List.fromList(seeds));
+    final otherSign = crypto.identityFromSeeds(
+      Uint8List.fromList(seeds)..[63] ^= 1,
+    );
+    final otherBox = crypto.identityFromSeeds(
+      Uint8List.fromList(seeds)..[0] ^= 1,
+    );
+
+    expect(crypto.sodium.crypto.kem.primitive, 'xwing');
+    expect(account.kem.publicKey, hasLength(1216));
+    expect(again.kem.publicKey, account.kem.publicKey);
+    expect(otherSign.kem.publicKey, account.kem.publicKey);
+    expect(otherBox.kem.publicKey, isNot(account.kem.publicKey));
+    expect(account.seeds, seeds, reason: 'the wrapped seeds are unchanged');
+    expect(account.publicKeys.kemPublicKey, account.kem.publicKey);
+    expect(
+      crypto.channelIdentity(account, 42).kem.publicKey,
+      isNot(account.kem.publicKey),
+    );
+    expect(
+      crypto.channelIdentity(account, 42).kem.publicKey,
+      crypto.channelIdentity(again, 42).kem.publicKey,
+    );
+  });
+
+  // #5244: a fixed vector, worked out independently in Go: HKDF-SHA256 of the
+  // box seed (seeds 0..31, no salt, info quark-chat-kem-v1, 32 bytes), then
+  // X-Wing's key generation from the standard library (SHAKE256 to 96 bytes,
+  // ML-KEM-768 from the first 64, X25519 from the last 32), and
+  // BLAKE2b-256 of the 1216-byte public key.
+  test('the KEM public key matches the Go vector', () {
+    final account = crypto.identityFromSeeds(
+      Uint8List.fromList(List.generate(64, (i) => i)),
+    );
+    final digest = crypto.sodium.crypto.genericHash(
+      message: account.kem.publicKey,
+      outLen: 32,
+    );
+
+    expect(
+      digest.map((b) => b.toRadixString(16).padLeft(2, '0')).join(),
+      '7422dca6a8b6e817d0417178f1e3e491d645fd217a3f6c0757857c48b962e5f5',
+    );
   });
 
   // #2949: a fixed vector, worked out independently with Go's x/crypto
@@ -223,15 +304,35 @@ void main() {
     expect(a.wrapped, isNot(b.wrapped));
   });
 
-  test('a sealed box opens only for its recipient', () {
+  test('a sealed grant opens only for its recipient, intact', () {
     final alice = crypto.generateIdentity();
     final bob = crypto.generateIdentity();
-    final message = Uint8List.fromList(utf8.encode('channel key'));
+    final key = crypto.newChannelKey().extractBytes();
 
-    final sealed = crypto.seal(message, bob.box.publicKey);
+    final sealed = crypto.seal(key, bob.kem.publicKey);
 
-    expect(crypto.openSealed(sealed, bob), message);
+    expect(sealed, hasLength(ChatCrypto.sealedKeyBytes));
+    expect(ChatCrypto.sealedKeyBytes, 1168);
+    expect(crypto.openSealed(sealed, bob), key);
     expect(() => crypto.openSealed(sealed, alice), throwsA(anything));
+    expect(
+      crypto.seal(key, bob.kem.publicKey),
+      isNot(sealed),
+      reason: 'every grant encapsulates afresh',
+    );
+    for (final at in [0, 1119, 1120, ChatCrypto.sealedKeyBytes - 1]) {
+      final tampered = Uint8List.fromList(sealed)..[at] ^= 1;
+      expect(
+        () => crypto.openSealed(tampered, bob),
+        throwsA(anything),
+        reason: 'byte $at flipped',
+      );
+    }
+    expect(
+      () => crypto.openSealed(Uint8List.sublistView(sealed, 0, 80), bob),
+      throwsA(anything),
+      reason: 'an 80-byte crypto_box_seal grant is no longer read',
+    );
   });
 
   test('a signature verifies only for its signer and message', () {
@@ -280,6 +381,7 @@ void main() {
 
     expect(rebuilt.box.publicKey, identity.box.publicKey);
     expect(rebuilt.sign.publicKey, identity.sign.publicKey);
+    expect(rebuilt.kem.publicKey, identity.kem.publicKey);
   });
 
   test('a signed grant verifies only for its channel, version and '
@@ -287,7 +389,7 @@ void main() {
     final granter = crypto.generateIdentity();
     final recipient = crypto.generateIdentity();
     final key = crypto.newChannelKey();
-    final sealed = crypto.seal(key.extractBytes(), recipient.box.publicKey);
+    final sealed = crypto.seal(key.extractBytes(), recipient.kem.publicKey);
     Uint8List message({int channel = 7, int version = 1, int user = 3}) =>
         crypto.grantMessage(
           channelId: channel,
@@ -521,10 +623,14 @@ void main() {
       signPublicKey: Uint8List.fromList(
         List.generate(32, (i) => start + 32 + i),
       ),
+      kemPublicKey: Uint8List.fromList(
+        List.generate(1216, (i) => (start + 64 + i) & 0xff),
+      ),
     );
 
     // Computed independently with Python BLAKE2b-512 over
-    // "quark-chat-safety-number-v1\x00" || enc(1, 0..63) || enc(2, 64..127).
+    // "quark-chat-safety-number-v2\x00" || enc(1, offset 0) || enc(2, offset
+    // 64), each enc the id then the box, sign and KEM keys (#5244).
     test('matches the fixed known-answer vector and 60-digit format', () {
       final alice = keysFromOffset(0);
       final bob = keysFromOffset(64);
@@ -538,7 +644,7 @@ void main() {
 
       expect(
         number,
-        '50536 61691 67421 79404 04011 01196 40666 63300 09910 53744 84249 17847',
+        '79060 43717 36067 76082 33397 45968 64424 26711 76184 44034 50937 25314',
       );
       expect(
         RegExp(r'^(\d{5} ){11}\d{5}$').hasMatch(number),
@@ -603,6 +709,7 @@ void main() {
       final flippedBox = ChatPublicKeys(
         boxPublicKey: Uint8List.fromList(bob.boxPublicKey)..[0] ^= 1,
         signPublicKey: bob.signPublicKey,
+        kemPublicKey: bob.kemPublicKey,
       );
       expect(
         crypto.safetyNumber(
@@ -616,6 +723,7 @@ void main() {
       final flippedSign = ChatPublicKeys(
         boxPublicKey: bob.boxPublicKey,
         signPublicKey: Uint8List.fromList(bob.signPublicKey)..[31] ^= 1,
+        kemPublicKey: bob.kemPublicKey,
       );
       expect(
         crypto.safetyNumber(
@@ -626,23 +734,46 @@ void main() {
         ),
         isNot(baseline),
       );
+      // A Quark swapping only the KEM key changes the number too (#5244).
+      final flippedKem = ChatPublicKeys(
+        boxPublicKey: bob.boxPublicKey,
+        signPublicKey: bob.signPublicKey,
+        kemPublicKey: Uint8List.fromList(bob.kemPublicKey!)..[1215] ^= 1,
+      );
+      expect(
+        crypto.safetyNumber(
+          selfUserId: 1,
+          selfKeys: alice,
+          otherUserId: 2,
+          otherKeys: flippedKem,
+        ),
+        isNot(baseline),
+      );
     });
 
     test('rejects public keys with wrong lengths', () {
       final valid = keysFromOffset(0);
-      final bad = ChatPublicKeys(
-        boxPublicKey: Uint8List(16),
-        signPublicKey: Uint8List(32),
-      );
-      expect(
-        () => crypto.safetyNumber(
-          selfUserId: 1,
-          selfKeys: valid,
-          otherUserId: 2,
-          otherKeys: bad,
+      for (final bad in [
+        ChatPublicKeys(
+          boxPublicKey: Uint8List(16),
+          signPublicKey: Uint8List(32),
+          kemPublicKey: Uint8List(1216),
         ),
-        throwsFormatException,
-      );
+        ChatPublicKeys(
+          boxPublicKey: Uint8List(32),
+          signPublicKey: Uint8List(32),
+        ),
+      ]) {
+        expect(
+          () => crypto.safetyNumber(
+            selfUserId: 1,
+            selfKeys: valid,
+            otherUserId: 2,
+            otherKeys: bad,
+          ),
+          throwsFormatException,
+        );
+      }
     });
   });
 }

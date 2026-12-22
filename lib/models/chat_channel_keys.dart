@@ -63,7 +63,8 @@ class ChatKeyGrant {
   /// The recipient.
   final int userId;
 
-  /// `crypto_box_seal` of the channel key to the recipient's X25519 key.
+  /// The channel key sealed to the recipient's X-Wing key
+  /// (`ChatCrypto.seal`).
   final Uint8List sealedKey;
 
   /// The granter, 0 once that account is deleted.
@@ -123,7 +124,7 @@ class ChatPendingGrant {
   const ChatPendingGrant({
     required this.version,
     required this.userId,
-    required this.boxPublicKey,
+    required this.kemPublicKey,
   });
 
   /// The version they lack.
@@ -132,15 +133,19 @@ class ChatPendingGrant {
   /// The member.
   final int userId;
 
-  /// Their X25519 key, to seal the channel key to.
-  final Uint8List boxPublicKey;
+  /// Their X-Wing key, to seal the channel key to (#5244). Null from a Quark
+  /// older than #5244, which can't take an X-Wing grant anyway.
+  final Uint8List? kemPublicKey;
 
   /// Reads one entry.
   factory ChatPendingGrant.fromJson(Map<String, dynamic> json) =>
       ChatPendingGrant(
         version: (json['version'] as num).toInt(),
         userId: (json['userId'] as num).toInt(),
-        boxPublicKey: base64Decode(json['boxPublicKey'] as String),
+        kemPublicKey: switch (json['kemPublicKey']) {
+          final String k => base64Decode(k),
+          _ => null,
+        },
       );
 }
 

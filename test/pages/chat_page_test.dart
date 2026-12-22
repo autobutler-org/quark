@@ -16,6 +16,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/utils/chat_config.dart';
+import 'package:quark/models/chat_keys.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -2645,7 +2646,7 @@ void main() {
 
         // Simulate Quark serving a different key for Bob.
         chat.userKeys[8] = bobRotated.publicKeys;
-        await chat.trustStore.observeBoxKey(8, bobRotated.box.publicKey);
+        await chat.trustStore.observeKemKey(8, bobRotated.kem.publicKey);
         await tester.pumpAndSettle();
 
         expect(
@@ -2669,6 +2670,39 @@ void main() {
         );
         expect(chat.trustStore.statusFor(8), ChatMemberTrustStatus.verified);
         expect(chat.calls, contains('ensure keys 1'));
+      },
+    );
+
+    testWidgets(
+      'a member whose keys have no X-Wing key is told to update the app',
+      (tester) async {
+        final alice = crypto.generateIdentity();
+        final bob = crypto.generateIdentity();
+        final chat =
+            FakeChat(
+                members: [
+                  ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+                  const ChatMember(
+                    userId: 8,
+                    name: 'bob',
+                    permissions: memberSet,
+                  ),
+                ],
+              )
+              ..chatCrypto = crypto
+              ..myPublicKeys = alice.publicKeys
+              // As an app from before #5244 published them.
+              ..userKeys[8] = ChatPublicKeys(
+                boxPublicKey: bob.box.publicKey,
+                signPublicKey: bob.sign.publicKey,
+              );
+
+        await pumpChat(tester, wide, chat: chat);
+        await tester.tap(find.byKey(const ValueKey('member_verify_8')));
+        await tester.pumpAndSettle();
+
+        expect(find.text(Errors.chatMemberAppOutdated('bob')), findsOneWidget);
+        expect(find.textContaining("hasn't set up chat"), findsNothing);
       },
     );
   });

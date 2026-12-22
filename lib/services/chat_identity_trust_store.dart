@@ -31,6 +31,7 @@ class ChatIdentityPin {
     required this.pinnedAt,
     this.boxPublicKey,
     this.signPublicKey,
+    this.kemPublicKey,
     this.verified = false,
     this.verifiedAt,
   });
@@ -38,8 +39,11 @@ class ChatIdentityPin {
   /// Account id (> 0).
   final int userId;
 
-  /// Pinned X25519 key used to seal channel key grants, if observed.
+  /// Pinned X25519 key, if observed.
   final Uint8List? boxPublicKey;
+
+  /// Pinned X-Wing key channel key grants are sealed to (#5244), if observed.
+  final Uint8List? kemPublicKey;
 
   /// Pinned Ed25519 key used to verify grants and events, if observed.
   final Uint8List? signPublicKey;
@@ -57,6 +61,7 @@ class ChatIdentityPin {
   Map<String, dynamic> toJson() => {
     if (boxPublicKey != null) 'boxPublicKey': base64Encode(boxPublicKey!),
     if (signPublicKey != null) 'signPublicKey': base64Encode(signPublicKey!),
+    if (kemPublicKey != null) 'kemPublicKey': base64Encode(kemPublicKey!),
     'verified': verified,
     'pinnedAt': pinnedAt.toUtc().toIso8601String(),
     if (verifiedAt != null) 'verifiedAt': verifiedAt!.toUtc().toIso8601String(),
@@ -67,13 +72,17 @@ class ChatIdentityPin {
     try {
       final box = json['boxPublicKey'] as String?;
       final sign = json['signPublicKey'] as String?;
+      final kem = json['kemPublicKey'] as String?;
       final pinnedAtRaw = json['pinnedAt'] as String?;
-      if (pinnedAtRaw == null || (box == null && sign == null)) return null;
+      if (pinnedAtRaw == null || (box == null && sign == null && kem == null)) {
+        return null;
+      }
       final verifiedAtRaw = json['verifiedAt'] as String?;
       return ChatIdentityPin(
         userId: userId,
         boxPublicKey: box == null ? null : base64Decode(box),
         signPublicKey: sign == null ? null : base64Decode(sign),
+        kemPublicKey: kem == null ? null : base64Decode(kem),
         verified: json['verified'] == true,
         pinnedAt: DateTime.parse(pinnedAtRaw).toUtc(),
         verifiedAt: verifiedAtRaw == null
@@ -280,21 +289,32 @@ class ChatIdentityTrustStore extends ChangeNotifier {
   Future<ChatKeyObservation> observeBoxKey(int userId, Uint8List boxKey) =>
       _observe(userId, boxKey: boxKey);
 
+  /// Observes [kemKey] for account [userId], pinning on first sight or
+  /// flagging a mismatch if it differs from the pinned X-Wing key (#5244).
+  Future<ChatKeyObservation> observeKemKey(int userId, Uint8List kemKey) =>
+      _observe(userId, kemKey: kemKey);
+
   /// Observes [signKey] for account [userId], pinning on first sight or
   /// flagging a mismatch if it differs from the pinned Ed25519 key.
   Future<ChatKeyObservation> observeSignKey(int userId, Uint8List signKey) =>
       _observe(userId, signKey: signKey);
 
-  /// Observes both halves of [keys] for account [userId].
+  /// Observes every key in [keys] for account [userId].
   Future<ChatKeyObservation> observePublicKeys(
     int userId,
     ChatPublicKeys keys,
-  ) => _observe(userId, boxKey: keys.boxPublicKey, signKey: keys.signPublicKey);
+  ) => _observe(
+    userId,
+    boxKey: keys.boxPublicKey,
+    signKey: keys.signPublicKey,
+    kemKey: keys.kemPublicKey,
+  );
 
   Future<ChatKeyObservation> _observe(
     int userId, {
     Uint8List? boxKey,
     Uint8List? signKey,
+    Uint8List? kemKey,
   }) async {
     if (userId <= 0) return ChatKeyObservation.trusted;
     await ensureLoaded();
@@ -309,8 +329,12 @@ class ChatIdentityTrustStore extends ChangeNotifier {
         signKey != null &&
         existing?.signPublicKey != null &&
         !listEquals(existing!.signPublicKey, signKey);
+    final kemMismatch =
+        kemKey != null &&
+        existing?.kemPublicKey != null &&
+        !listEquals(existing!.kemPublicKey, kemKey);
 
-    if (boxMismatch || signMismatch) {
+    if (boxMismatch || signMismatch || kemMismatch) {
       final previous = _mismatches[userId];
       _mismatches[userId] = ChatIdentityKeyMismatch(
         userId: userId,
@@ -333,24 +357,32 @@ class ChatIdentityTrustStore extends ChangeNotifier {
     final nextSign =
         existing?.signPublicKey ??
         (signKey == null ? null : Uint8List.fromList(signKey));
+    final nextKem =
+        existing?.kemPublicKey ??
+        (kemKey == null ? null : Uint8List.fromList(kemKey));
+    // A pin verified before #5244 never had its KEM key compared, so the
+    // first one seen is only trusted on first use.
+    final newKem = existing?.kemPublicKey == null && nextKem != null;
+    final verified = (existing?.verified ?? false) && !newKem;
     final updated =
         existing == null ||
         (existing.boxPublicKey == null && nextBox != null) ||
-        (existing.signPublicKey == null && nextSign != null);
+        (existing.signPublicKey == null && nextSign != null) ||
+        newKem;
     if (updated) {
       _pins[userId] = ChatIdentityPin(
         userId: userId,
         boxPublicKey: nextBox,
         signPublicKey: nextSign,
-        verified: existing?.verified ?? false,
+        kemPublicKey: nextKem,
+        verified: verified,
         pinnedAt: existing?.pinnedAt ?? _now().toUtc(),
-        verifiedAt: existing?.verifiedAt,
+        verifiedAt: verified ? existing?.verifiedAt : null,
       );
       await _save();
+      if (existing?.verified == true && !verified) notifyListeners();
     }
-    return (existing?.verified ?? false)
-        ? ChatKeyObservation.verified
-        : ChatKeyObservation.trusted;
+    return verified ? ChatKeyObservation.verified : ChatKeyObservation.trusted;
   }
 
   /// Explicitly accepts [keys] as the verified identity for [userId],
@@ -364,6 +396,9 @@ class ChatIdentityTrustStore extends ChangeNotifier {
       userId: userId,
       boxPublicKey: Uint8List.fromList(keys.boxPublicKey),
       signPublicKey: Uint8List.fromList(keys.signPublicKey),
+      kemPublicKey: keys.kemPublicKey == null
+          ? null
+          : Uint8List.fromList(keys.kemPublicKey!),
       verified: true,
       pinnedAt: now,
       verifiedAt: now,
@@ -384,6 +419,7 @@ class ChatIdentityTrustStore extends ChangeNotifier {
       userId: userId,
       boxPublicKey: existing.boxPublicKey,
       signPublicKey: existing.signPublicKey,
+      kemPublicKey: existing.kemPublicKey,
       verified: false,
       pinnedAt: existing.pinnedAt,
     );
