@@ -219,6 +219,28 @@ WHERE series <> ''
 GROUP BY LOWER(series)
 ORDER BY LOWER(series);
 
+-- LockBooksByAuthor is every book by an author, matched without case as
+-- ListBookAuthors groups them, locked for a rename (#5230) so a scan of the
+-- same book waits. The order keeps two renames from locking each other out.
+-- name: LockBooksByAuthor :many
+SELECT device_serial, rel_path, authors, author_sort
+FROM book_library
+WHERE device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
+    AND EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements_text(CAST(book_library.authors AS JSONB)) AS author (name)
+        WHERE LOWER(author.name) = LOWER(CAST(sqlc.arg(author) AS TEXT))
+    )
+ORDER BY id
+FOR UPDATE OF book_library;
+
+-- SetBookAuthors changes only who a book is by, for a rename and its undo
+-- (#5230). It changes no row when the book has left the library.
+-- name: SetBookAuthors :execrows
+UPDATE book_library
+SET authors = sqlc.arg(authors), author_sort = sqlc.arg(author_sort)
+WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
+
 -- GetBookCover is where the index found a book's cover (#4888): cover_kind
 -- is empty for none, 'package' for a part inside an EPUB, 'sidecar' for Calibre's
 -- cover.jpg beside it, 'chosen' for one a person chose, whose cover_path is its

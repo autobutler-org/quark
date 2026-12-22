@@ -874,6 +874,62 @@ func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBoo
 	return items, nil
 }
 
+const lockBooksByAuthor = `-- name: LockBooksByAuthor :many
+SELECT device_serial, rel_path, authors, author_sort
+FROM book_library
+WHERE device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
+    AND EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements_text(CAST(book_library.authors AS JSONB)) AS author (name)
+        WHERE LOWER(author.name) = LOWER(CAST($2 AS TEXT))
+    )
+ORDER BY id
+FOR UPDATE OF book_library
+`
+
+type LockBooksByAuthorParams struct {
+	Serials string
+	Author  string
+}
+
+type LockBooksByAuthorRow struct {
+	DeviceSerial string
+	RelPath      string
+	Authors      string
+	AuthorSort   string
+}
+
+// LockBooksByAuthor is every book by an author, matched without case as
+// ListBookAuthors groups them, locked for a rename (#5230) so a scan of the
+// same book waits. The order keeps two renames from locking each other out.
+func (q *Queries) LockBooksByAuthor(ctx context.Context, arg LockBooksByAuthorParams) ([]LockBooksByAuthorRow, error) {
+	rows, err := q.db.QueryContext(ctx, lockBooksByAuthor, arg.Serials, arg.Author)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockBooksByAuthorRow
+	for rows.Next() {
+		var i LockBooksByAuthorRow
+		if err := rows.Scan(
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.Authors,
+			&i.AuthorSort,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveBookCollectionItems = `-- name: MoveBookCollectionItems :exec
 UPDATE book_collection_items
 SET
@@ -999,6 +1055,34 @@ func (q *Queries) RenameBookCollection(ctx context.Context, arg RenameBookCollec
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const setBookAuthors = `-- name: SetBookAuthors :execrows
+UPDATE book_library
+SET authors = $1, author_sort = $2
+WHERE device_serial = $3 AND rel_path = $4
+`
+
+type SetBookAuthorsParams struct {
+	Authors      string
+	AuthorSort   string
+	DeviceSerial string
+	RelPath      string
+}
+
+// SetBookAuthors changes only who a book is by, for a rename and its undo
+// (#5230). It changes no row when the book has left the library.
+func (q *Queries) SetBookAuthors(ctx context.Context, arg SetBookAuthorsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setBookAuthors,
+		arg.Authors,
+		arg.AuthorSort,
+		arg.DeviceSerial,
+		arg.RelPath,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertBook = `-- name: UpsertBook :exec

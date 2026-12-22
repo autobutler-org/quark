@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/books_controller.dart';
+import 'package:quark/models/author_rename.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
@@ -9,6 +10,12 @@ import 'package:quark/services/books_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart' show BookItem;
 import 'package:shared_preferences/shared_preferences.dart';
+
+/// Renames an author on the Quark.
+typedef RenameAuthorFn = Future<AuthorRename> Function(String from, String to);
+
+/// Puts back what a rename changed.
+typedef UndoRenameAuthorFn = Future<AuthorRename> Function(AuthorRename rename);
 
 /// State behind one author's or one series' page (#4893): the books of the
 /// author or series [name], from the whole library.
@@ -27,6 +34,8 @@ class BookGroupController extends ChangeNotifier with SafeNotifier {
     required this.kind,
     required this.name,
     this.listBooks = BooksService.list,
+    this.renameAuthor = BooksService.renameAuthor,
+    this.undoRename = BooksService.undoRenameAuthor,
   }) {
     _loaded = _load();
   }
@@ -38,10 +47,16 @@ class BookGroupController extends ChangeNotifier with SafeNotifier {
   final String name;
 
   final ListBooksFn listBooks;
+  final RenameAuthorFn renameAuthor;
+
+  /// Puts back what a [rename] changed. It still works once the page, and this,
+  /// have gone.
+  final UndoRenameAuthorFn undoRename;
 
   late final Future<void> _loaded;
   List<Book> _books = const [];
   List<BookItem> _items = const [];
+  Map<String, String> _authors = const {};
   bool _hasListed = false;
   Object? _error;
   BookView _view = BookView.grid;
@@ -71,6 +86,28 @@ class BookGroupController extends ChangeNotifier with SafeNotifier {
   Book? bookFor(BookItem item) =>
       _books.where((b) => b.key == item.id).firstOrNull;
 
+  /// Whether there is an author here to rename (#5230): "Unknown author" is no
+  /// one, and a name with no books has nothing to change.
+  bool get canRename =>
+      kind == BookGroupKind.author && name.isNotEmpty && _books.isNotEmpty;
+
+  /// The author the library already has by [to], as it spells it, whom a rename
+  /// would join this one to. Null when there is none, and for this author's own
+  /// name in other capitals.
+  String? authorToJoin(String to) {
+    final key = tidyName(to).toLowerCase();
+    return key == name.toLowerCase() ? null : _authors[key];
+  }
+
+  /// Renames the author to [to], for everyone, on every book the reader can
+  /// change. Throws when the Quark refuses. The page goes to the new name: this
+  /// one keeps the old.
+  Future<AuthorRename> rename(String to) => renameAuthor(name, tidyName(to));
+
+  /// [name] as the Quark keeps it, with one space between words.
+  static String tidyName(String name) =>
+      name.trim().replaceAll(RegExp(r'\s+'), ' ');
+
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -91,6 +128,10 @@ class BookGroupController extends ChangeNotifier with SafeNotifier {
       if (generation != _generation) return;
       _books = belongingTo(kind, name, library);
       _items = [for (final b in _books) _itemFor(b)];
+      _authors = {
+        for (final b in library.reversed)
+          for (final a in b.authors) a.toLowerCase(): a,
+      };
       _hasListed = true;
       _error = null;
     } catch (e) {

@@ -249,7 +249,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/books/search", r.searchBook),
 		serverutil.ApiRoute("GET", "/books/comic", r.getComic),
 		serverutil.ApiRoute("GET", "/books/comic/page", r.getComicPage),
-	}, routeOps), r.editRoutes(), r.collectionRoutes())
+	}, routeOps), r.editRoutes(), r.renameRoutes(), r.collectionRoutes())
 }
 
 // BookJSON is one book in GET /books.

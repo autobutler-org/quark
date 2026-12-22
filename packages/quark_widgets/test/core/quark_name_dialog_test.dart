@@ -17,6 +17,7 @@ void main() {
     bool isSubmitting = false,
     String? error,
     String? Function(String name)? validator,
+    String? Function(String name)? notice,
     String title = 'New group',
     Brightness brightness = Brightness.dark,
     bool allowEmpty = false,
@@ -33,6 +34,7 @@ void main() {
         isSubmitting: isSubmitting,
         error: error,
         validator: validator,
+        notice: notice,
         allowEmpty: allowEmpty,
         onSubmit: submitted.add,
         onCancel: () => events?.add('cancel'),
@@ -83,6 +85,32 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
     expect(submitted, isEmpty);
+  });
+
+  testBothViewports('says what a name would also do, and holds nothing', (
+    tester,
+    size,
+  ) async {
+    final submitted = await pumpDialog(
+      tester,
+      size: size,
+      validator: (name) => name.contains('/') ? 'No slashes.' : null,
+      notice: (name) => name.startsWith('Family') ? 'This joins it.' : null,
+    );
+    final notice = find.byKey(const ValueKey('name_dialog_notice'));
+    expect(notice, findsNothing);
+
+    await tester.enterText(field(), 'Family/');
+    await tester.pump();
+    expect(find.text('No slashes.'), findsOneWidget);
+    expect(notice, findsNothing);
+
+    await tester.enterText(field(), 'Family ');
+    await tester.pump();
+    expect(find.text('This joins it.'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+    expect(submitted, ['Family']);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('submits an empty field when the text is optional', (
