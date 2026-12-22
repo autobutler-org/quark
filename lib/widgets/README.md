@@ -496,6 +496,10 @@ lib/widgets/
                                 CalendarAlertsSetting fed from
                                 CalendarAlertsController, which talks to the
                                 phone (#4845)
+    chat_alerts_setting_section.dart
+                                ChatAlertsSetting fed from
+                                ChatAlertsController, which talks to the
+                                phone and the Quark (#2427)
     calendar_color_setting.dart hosts CalendarPersonColors around
                                 CalendarColorsController (#4838): the
                                 account's calendar color, and everyone's for

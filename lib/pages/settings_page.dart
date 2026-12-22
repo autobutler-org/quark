@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
+import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/change_password_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/new_recovery_phrase_controller.dart';
@@ -39,6 +40,7 @@ import 'package:quark/widgets/system/storage_tab.dart';
 import 'package:quark/widgets/notifications/notification_preferences_card.dart';
 import 'package:quark/widgets/settings/calendar_color_setting.dart';
 import 'package:quark/widgets/settings/calendar_alerts_setting_section.dart';
+import 'package:quark/widgets/settings/chat_alerts_setting_section.dart';
 import 'package:quark/widgets/settings/change_password/change_password_dialog.dart';
 import 'package:quark/widgets/settings/landing_app_setting.dart';
 import 'package:quark/widgets/settings/pinned_apps_setting.dart';
@@ -479,6 +481,15 @@ class _SettingsPageState extends State<SettingsPage> {
                       hasHost &&
                       settings.sessionToken != null
                   ? const CalendarAlertsSettingSection()
+                  : null,
+              // Chat alerts show on phones (#2427), so iOS and Android only,
+              // and only for an account that has Chat.
+              chatAlerts:
+                  ChatAlertsController.instance.isSupported &&
+                      hasHost &&
+                      settings.sessionToken != null &&
+                      settings.hasApp(AppId.chat)
+                  ? const ChatAlertsSettingSection()
                   : null,
               // Every signed-in account can configure feed notifications and quiet
               // hours; admin-only backup reminders stay hidden for non-admins (#3717).

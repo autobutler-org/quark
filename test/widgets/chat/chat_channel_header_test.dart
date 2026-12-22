@@ -172,6 +172,32 @@ void main() {
       expect(key('chat_channel_menu_divider'), findsNothing);
     });
 
+    // #2427: the item says what a tap does, so it shows whether the channel
+    // is muted.
+    testWidgets('mutes and unmutes alerts at $size', (tester) async {
+      var toggles = 0;
+      for (final (muted, label) in [
+        (false, 'Mute alerts'),
+        (true, 'Unmute alerts'),
+      ]) {
+        await pumpHeader(
+          tester,
+          size,
+          ChatChannelHeader(
+            name: 'family',
+            isMuted: muted,
+            onToggleMute: () => toggles++,
+          ),
+        );
+        await openMenu(tester);
+        expect(find.text(label), findsOneWidget);
+        await tester.tap(key('chat_channel_mute'));
+        await tester.pumpAndSettle();
+      }
+      expect(toggles, 2);
+      expect(tester.takeException(), isNull);
+    });
+
     // #2429: search sits beside the settings, only where there is a timeline
     // to search.
     testWidgets('search shows only with a handler, and fires it at $size', (

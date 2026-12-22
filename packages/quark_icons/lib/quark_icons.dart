@@ -807,6 +807,8 @@ class QuarkIcons {
   static const IconData view_agenda_outlined = Icons.view_agenda_outlined;
   static const IconData event_repeat_outlined = Icons.event_repeat_outlined;
   static const IconData notifications_outlined = Icons.notifications_outlined;
+  static const IconData notifications_off_outlined =
+      Icons.notifications_off_outlined;
   static const IconData notes_rounded = Icons.notes_rounded;
 
   // ── Misc ─────────────────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), and sending stickers from a pack bundled with the app (#4410).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), sending stickers from a pack bundled with the app (#4410), and getting alerts for new messages on a phone while the app is open (#2427).
 
 ---
 
@@ -464,7 +464,7 @@ on two devices or browsers, one with `general` open and one on **Files**.
 - The `@` has to start a word, so an email address is not a mention.
 - Chat is end-to-end encrypted, so a mention is only the text `@name` inside the message. The app finds it after
   decrypting; the Quark is never told who was mentioned ([`docs/chat-security.md`](../chat-security.md)).
-- A mention sends no notification and adds no badge to a channel that isn't open.
+- A mention sends no alert of its own (any new message may, JN-CHAT-058) and adds no badge to a channel that isn't open.
 
 ---
 
@@ -1646,3 +1646,50 @@ loads first.
 - The stickers were drawn for Quark and ship under the repository's license (MIT No Attribution), listed in the
   app's software bill of materials. Animated stickers, stickers made from your own photos, and downloading more packs
   are not part of this.
+
+---
+
+### JN-CHAT-058: Get an alert for a new message, and quiet a channel
+
+**Preconditions:** `carol` and `dave` are **Members** of `family` and `garden`. `carol` is signed in on an iPhone or
+Android phone that has not yet allowed Quark to show alerts.
+
+**Steps:**
+
+1. As `carol`, open Chat on the phone. On **Get chat alerts on this phone?**, tap **Allow alerts**, then allow them
+   when the phone asks.
+2. Open Files. As `dave`, send `Dinner at 7` in `family`.
+3. As `carol`, tap the alert.
+4. With `family` on screen, as `dave`, send another message there.
+5. As `carol`, open the `family` header's settings and choose **Mute alerts**, then open Files. As `dave`, send a
+   message in `family` and one in `garden`.
+6. As `carol`, turn on **Settings > General > Chat alerts > Do Not Disturb**. As `dave`, send a message in `garden`.
+7. Turn **Do Not Disturb** off, then close the app fully. As `dave`, send a message in `garden`.
+
+**Expected result:**
+
+- In step 1 the question says that alerts arrive only while the app is open and that a closed app gets none.
+- In step 2 the phone shows **New message** with `#family` under it. `Dinner at 7` is nowhere in the alert.
+- In step 3 the app opens on `family`.
+- In step 4 there is no alert: the channel is on screen.
+- In step 5 the menu item then reads **Unmute alerts**. Only `garden` alerts. `family` still counts its unread
+  message in the channel list.
+- In step 6 there is no alert, and the settings section says in plain words that alerts arrive only while the app is
+  open.
+- In step 7 there is no alert, then or when the app opens again. The unread count shows the message.
+
+**Notes:**
+
+- The alert comes from the app itself, off the events socket it already holds open. Nothing goes through Google,
+  Apple or a relay. A phone soon pauses an app in the background, iOS within seconds, and a paused app gets no
+  alerts either.
+- A direct message's alert names the other people in place of a channel. The app never opens a message to alert.
+- Each channel has one alert: a newer message replaces it. The account's own messages, messages it already read on
+  another device, and replies in side conversations it is not part of raise none.
+- Mutes and Do Not Disturb belong to the account (`mutedChatChannels` and `chatDoNotDisturb` in
+  `PUT /settings/me`), so they hold on every phone it signs in on. The phone's permission is each phone's own.
+- **Not now** in step 1 is remembered on that phone; **Allow alerts on this phone** in the same settings section asks
+  again. When the phone refuses, the section says to allow notifications in the phone's settings.
+- The web and desktop apps show no alerts, and leave out both the settings section and the menu item.
+- Keys: `chat_alerts_ask_confirm`, `chat_alerts_ask_cancel`, `chat_channel_mute`, `settings_chat_do_not_disturb`,
+  `settings_chat_alerts_allow`.

@@ -12,7 +12,7 @@ import 'package:tailnet_flutter/tailnet_flutter.dart';
 
 /// The General tab of Settings (#2350): backend hosts, theme, the high
 /// contrast switch (#2601), the left-handed switch (#1812), the theme color (#2740), the view Calendar opens on
-/// (#2521) with the [morningSummary] under it (#4852), the [newEventReminders] a new event starts with (#4850), the [calendarColor] (#4838), the [calendarAlerts] switch (#4845), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), the [sharedLibrary] section (#4181), [musicLeveling] (#4765), the [musicEqualizer] (#4766), the auto-refresh interval and demo mode, plus a link to the
+/// (#2521) with the [morningSummary] under it (#4852), the [newEventReminders] a new event starts with (#4850), the [calendarColor] (#4838), the [calendarAlerts] switch (#4845), the [chatAlerts] (#2427), the [notifications] switches (#2493), the [photoCache] (#4221), what a HEIC photo downloads as (#4188), [phoneBackup] (#4162), the [photoFolders] (#4172), the [photoMap] (#3557), the [lookBack] switch (#3497), the [sharedLibrary] section (#4181), [musicLeveling] (#4765), the [musicEqualizer] (#4766), the auto-refresh interval and demo mode, plus a link to the
 /// drives, and last a **This device** section with [thisPhone], this
 /// device's own remote access (#4152). Beta switches live on Settings'
 /// Maintenance section (#2542).
@@ -39,6 +39,7 @@ class SettingsGeneralTab extends StatelessWidget {
     this.newEventReminders,
     this.calendarColor,
     this.calendarAlerts,
+    this.chatAlerts,
     this.notifications,
     this.photoCache,
     this.photoDownloadFormat = PhotoDownloadFormat.original,
@@ -123,6 +124,10 @@ class SettingsGeneralTab extends StatelessWidget {
   /// The switch for calendar alerts on this phone (#4845), shown under the
   /// calendar's view; null shows nothing, as on the web.
   final Widget? calendarAlerts;
+
+  /// The section for chat alerts on phones (#2427), shown under
+  /// [calendarAlerts]; null shows nothing, as on the web or without Chat.
+  final Widget? chatAlerts;
 
   /// The control for which notifications the account receives, shown under
   /// the calendar setting; null shows nothing.
@@ -345,6 +350,7 @@ class SettingsGeneralTab extends StatelessWidget {
         if (morningSummary != null) ...[sectionGap, morningSummary!],
         if (calendarColor != null) ...[sectionGap, calendarColor!],
         if (calendarAlerts != null) ...[sectionGap, calendarAlerts!],
+        if (chatAlerts != null) ...[sectionGap, chatAlerts!],
         if (notifications != null) ...[sectionGap, notifications!],
         if (photoCache != null) ...[sectionGap, photoCache!],
         if (onPhotoDownloadFormatChanged != null) ...[

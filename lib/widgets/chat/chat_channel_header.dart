@@ -24,6 +24,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [onRetention], for whoever may change it, puts **Auto-delete messages** in
 /// the menu.
 ///
+/// [onToggleMute] puts **Mute alerts** in the menu, or **Unmute alerts** when
+/// [isMuted] (#2427): whether this account's phones alert for the channel.
+///
 /// With [onSearch] set, a search button sits before the settings (#2429),
 /// and with [onBranches] a button that lists the side conversations before
 /// that (#4351).
@@ -34,7 +37,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// on the settings button; `chat_channel_private` on the lock;
 /// `chat_channel_anonymous` on the anonymous mark;
 /// `chat_channel_retention_notice` on the auto-delete line;
-/// `chat_channel_edit`, `chat_channel_retention`, `chat_channel_members`, `chat_channel_add_people`,
+/// `chat_channel_edit`, `chat_channel_retention`, `chat_channel_mute`, `chat_channel_members`, `chat_channel_add_people`,
 /// `chat_channel_menu_divider`, `chat_channel_leave` and
 /// `chat_channel_delete` on the menu's items.
 class ChatChannelHeader extends StatelessWidget {
@@ -53,6 +56,8 @@ class ChatChannelHeader extends StatelessWidget {
     this.onRetention,
     this.onMembers,
     this.onAddPeople,
+    this.isMuted = false,
+    this.onToggleMute,
     this.onDelete,
     this.onLeave,
     super.key,
@@ -111,6 +116,13 @@ class ChatChannelHeader extends StatelessWidget {
   /// new one with them (#2423); null leaves it out.
   final VoidCallback? onAddPeople;
 
+  /// Whether this account gets no alerts from the channel.
+  final bool isMuted;
+
+  /// Mutes the channel's alerts, or unmutes them when [isMuted]; null leaves
+  /// it out of the menu.
+  final VoidCallback? onToggleMute;
+
   /// Asks to delete the channel; null leaves it out.
   final VoidCallback? onDelete;
 
@@ -157,6 +169,19 @@ class ChatChannelHeader extends StatelessWidget {
           child: quarkMenuLabel(
             leading: const Icon(QuarkIcons.person_add_outlined),
             label: const Text('Add people'),
+          ),
+        ),
+      if (onToggleMute case final onToggleMute?)
+        MenuItemButton(
+          key: const ValueKey('chat_channel_mute'),
+          onPressed: onToggleMute,
+          child: quarkMenuLabel(
+            leading: Icon(
+              isMuted
+                  ? QuarkIcons.notifications_outlined
+                  : QuarkIcons.notifications_off_outlined,
+            ),
+            label: Text(isMuted ? 'Unmute alerts' : 'Mute alerts'),
           ),
         ),
     ];

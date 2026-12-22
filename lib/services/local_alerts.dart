@@ -32,7 +32,7 @@ class LocalAlert {
   final String link;
 }
 
-/// The phone's own scheduled alerts (#4852): `LocalAlertsChannel.kt` on
+/// The phone's own alerts (#4852), scheduled or shown at once: `LocalAlertsChannel.kt` on
 /// Android (AlarmManager, kept across a restart) and `LocalAlerts` in
 /// `AppDelegate.swift` on iOS (UNUserNotificationCenter). No cloud service is
 /// involved, so an alert knows only what the app knew when it scheduled it.
@@ -52,6 +52,11 @@ abstract final class LocalAlerts {
 
   /// Schedules [alert], replacing any alert with its id.
   static Future<void> schedule(LocalAlert alert) => localAlertsSchedule(alert);
+
+  /// Shows [alert] at once as a chat alert (#2427), replacing the chat alert
+  /// with its id if one still shows. Nothing is scheduled, so its
+  /// [LocalAlert.at] is only when it was made.
+  static Future<void> showChat(LocalAlert alert) => localAlertsShowChat(alert);
 
   /// Cancels the alert [id], if one is scheduled.
   static Future<void> cancel(int id) => localAlertsCancel(id);
