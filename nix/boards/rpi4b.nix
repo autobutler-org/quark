@@ -10,7 +10,8 @@
     };
   };
 
-  sdImage.compressImage = true;
+  # The build workflow compresses the image with xz (#5240).
+  sdImage.compressImage = false;
 
   # sd-image-aarch64.nix lists initrd modules for every board it supports, and the Raspberry Pi
   # kernel does not build some of them (dw-hdmi is the first), which fails the initrd module

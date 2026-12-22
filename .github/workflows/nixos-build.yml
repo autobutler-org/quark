@@ -216,20 +216,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          img_zst=$(find -L result/sd-image/ -maxdepth 1 -name '*.img.zst' | head -n 1)
-          if [ -n "${img_zst}" ]; then
-            cp "${img_zst}" "out/quark-nixos-${{ matrix.board }}.img.zst"
-          else
-            img=$(find -L result/sd-image/ -maxdepth 1 -name '*.img' | head -n 1)
-            if [ -z "${img}" ]; then
-              echo "No SD image found under result/sd-image/" >&2
-              exit 1
-            fi
-            nix run nixpkgs#zstd -- -T0 -c "${img}" > "out/quark-nixos-${{ matrix.board }}.img.zst"
+          img=$(find -L result/sd-image/ -maxdepth 1 -name '*.img' | head -n 1)
+          if [ -z "${img}" ]; then
+            echo "No SD image found under result/sd-image/" >&2
+            exit 1
           fi
+          # xz, not zstd: a common flashing tool writes a .zst to the card without decompressing it (#5240).
+          nix run nixpkgs#xz -- -T0 -c "${img}" > "out/quark-nixos-${{ matrix.board }}.img.xz"
           (
             cd out
-            sha256sum "quark-nixos-${{ matrix.board }}.img.zst" > "quark-nixos-${{ matrix.board }}.img.zst.sha256"
+            sha256sum "quark-nixos-${{ matrix.board }}.img.xz" > "quark-nixos-${{ matrix.board }}.img.xz.sha256"
           )
 
       # Azure CLI is preinstalled on GitHub-hosted Ubuntu runners, not on bare Errand runners;
