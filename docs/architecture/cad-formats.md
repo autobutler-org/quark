@@ -66,7 +66,7 @@ and degrade when it is missing.
 - **Memory.** OCCT's meshing grows with the model's face count and the chosen deflection, and a large
   assembly can take hundreds of MiB; this has not been measured on a board in this session, and a spike must
   measure it before the caps are fixed. What makes it safe is where it runs: a child process inside the
-  service's cgroup, which `quark install` already caps at `MemoryHigh` 80% and `MemoryMax` 90% of RAM
+  service's cgroup, which the appliance's unit (`nix/modules/appliance.nix`) already caps at `MemoryHigh` 80% and `MemoryMax` 90% of RAM
   (`docs/architecture/capacity.md`). The kernel kills the child and the Go server keeps serving; a failed
   mesh is one fallback, not an outage.
 - **Cross-compilation.** None changes. The `quark` binary stays `CGO_ENABLED=0` (`.goreleaser.yaml`) and
@@ -89,7 +89,7 @@ plugin host ever lands, the converter moves behind it without the endpoint chang
 
 Whichever it is, it has to reach the device. `AGENTS.md` keeps the OS image as a last resort, and the audience
 for Quark does not install packages from a terminal. The honest options are: put it in the image as a base
-package (an image change), have `quark install` fetch it (a download outside the package manager), or ship
+package (an image change), have the server fetch it (a download outside the package manager), or ship
 nothing and light the feature up only where an admin installed the converter, as dcraw is today.
 
 ### Option B: on the client (not recommended)

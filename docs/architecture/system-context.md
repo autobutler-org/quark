@@ -41,24 +41,21 @@ flowchart TB
 
 ## Processes and entry points
 
-`cmd/quark/main.go` is a cobra CLI with four commands:
+`cmd/quark/main.go` is a cobra CLI. These are its main commands:
 
 | Command         | What it does                                                                        |
 | --------------- | ----------------------------------------------------------------------------------- |
-| `quark install` | writes the service unit (`internal/install`) and places the binary for the service user |
 | `quark serve`   | builds `deputil.DefaultDependencies()` and calls `server.StartServer`                 |
 | `quark version` | prints the build version                                                            |
 | `quark auth-key` | derives the auth key a script signs in with, from a Quark's salt and a prompted password ([auth.md](../auth.md)) |
 
+`doctor`, `bundle`, `openapi` and `movetopostgres` are the others; `quark --help` lists them all.
+
 On NixOS appliances (`nix/modules/appliance.nix`), `quark serve` runs directly under a declarative systemd
-unit without `apt`. On legacy Debian/Ubuntu hosts with `apt`, `quark install --system-only` runs as root
-before every service start so its setup reaches devices already in the field; it also calls
-`pkg/util/aptutil`, writing `/etc/apt/apt.conf.d/52quark-unattended-upgrades` to limit unattended-upgrades to
-Debian's security pocket without auto-rebooting (#2122), installing that package in the background if missing,
-and holding installed kernel/bootloader packages with `apt-mark hold` (#2124, releasable via
-`sudo quark install --release-kernel-hold` / `/etc/quark/release-kernel-hold`). Legacy Armbian images were
-retired in favor of NixOS (`flake.nix`, `nix/`). Without `apt` (NixOS, macOS, minimal containers), the `apt`
-step is skipped with a log line.
+unit, and the system, kernel included, updates through the signed OTA update (`nix/modules/ota.nix`). The
+other supported host is a container ([container.md](../container.md)). #4683 removed `quark install` and the
+Debian/Ubuntu `apt` setup it ran as root before every service start; Armbian images were retired in favor of
+NixOS before that.
 
 `quark serve` binds `HTTPS_PORT` (default 443) with a self-signed certificate from `tlsutil`, or `PORT` (default
 8080) in insecure dev mode. The same listener serves the API under `/api/v0`, Swagger under `/swagger`, and the

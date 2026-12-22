@@ -45,8 +45,8 @@ sudo -u quark quark move-to-postgres --database-url 'postgres://quark:secret@db.
 
 When it finishes it prints each table's row count and checksum, the total and the time taken, and which tables
 were rebuilt, skipped or filled rather than copied. It records the receipt in PostgreSQL and leaves `quark.db`
-in place. Then the next step: set `QUARK_DATABASE_URL` for the service with `sudo systemctl edit quark`, a
-drop-in that survives the unit being rewritten by `quark install`, and start the service. Its first start finds
+in place. Then the next step: set `QUARK_DATABASE_URL` for the service (on the NixOS appliance,
+`nix/modules/appliance.nix` already sets it), and start the service. Its first start finds
 the matching receipt and archives `quark.db`.
 
 ## What it guarantees

@@ -13,7 +13,7 @@ this repository.
 ### Repo map
 
 ```text
-cmd/quark/                    entrypoint: install, serve, version, auth-key
+cmd/quark/                    entrypoint: serve, version, doctor, authkey, bundle, openapi, movetopostgres
 internal/<domain>/            vertical domain packages (HTTP handlers + domain logic grouped by topic)
 internal/apiutil/             shared HTTP request/access/visibility helpers
 internal/db/                  sqlc-generated queries and the embedded PostgreSQL migrations
@@ -403,17 +403,21 @@ When a change genuinely needs the database:
 5. Run `make serve/postgres` and `make test/db/postgres`.
 ### OS image changes are a last resort
 
-- Change the NixOS appliance image definitions (`flake.nix`, `nix/`) only as an absolute last resort. Before
-  adding something there, show why the backend cannot do the job.
-- Let the backend set itself up where possible; on non-NixOS Linux hosts `quark install` runs as root on
-  every service start, so it owns system files, drop-ins, users, and service registrations, while on NixOS
-  appliances (`nix/modules/appliance.nix`) declarative system units and runtime configuration remain minimal.
-- Application-owned setup is versioned with the Go code and reaches devices across updates without requiring
-  a full OS image re-flash.
-- The NixOS image keeps what Quark cannot do for itself: the kernel, board support (`nix/boards/`), base
-  system packages Quark depends on, and declarative appliance services (`nix/modules/appliance.nix`).
+Quark runs on two kinds of host: the NixOS appliance (`flake.nix`, `nix/`) and a container
+([`docs/container.md`](docs/container.md)). Debian, Ubuntu and Armbian hosts are no longer supported, and
+nothing runs as root when the service starts: #4683 deleted `quark install`.
 
-See #2312: the DNS-SD service file baked into the image moved into `quark install` (and into `services.avahi` on NixOS).
+- **The backend first.** Do what you can at run time, as the unprivileged `quark` user. Host changes go over
+  D-Bus: `org.freedesktop.hostname1`, `org.freedesktop.systemd1` and `org.freedesktop.Avahi` in
+  `internal/system/`, and `org.freedesktop.UDisks2` in `pkg/util/storageutil/`. That code is versioned with
+  the server and works in a container too.
+- **Then `nix/`, declaratively.** What needs root goes in `nix/modules/appliance.nix`: a unit setting, a
+  user, a package, a system daemon or its configuration. Before adding it, show why the backend cannot do
+  the job. It reaches devices in the field through the signed OTA update (`nix/modules/ota.nix`), not a
+  re-flash.
+- The image also holds the kernel and board support (`nix/boards/`).
+
+See #2312: the DNS-SD service file is `services.avahi` in `nix/modules/appliance.nix`.
 
 ### SQL goes through sqlc
 
