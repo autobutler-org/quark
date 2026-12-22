@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -25,10 +26,23 @@ final _salt = Uint8List.fromList(List.generate(16, (i) => i));
 class _FakeQuark {
   WrappedChatKeys? stored;
   int puts = 0;
+  int fetches = 0;
 
-  Future<WrappedChatKeys?> fetchMine({String? sessionToken}) async => stored;
+  /// When set, what every fetch of the stored keys waits on, as a Quark
+  /// that took the connection but hasn't answered.
+  Future<void>? stall;
+
+  /// When set, what every upload of the keys throws.
+  Object? putFails;
+
+  Future<WrappedChatKeys?> fetchMine({String? sessionToken}) async {
+    fetches++;
+    if (stall case final s?) await s;
+    return stored;
+  }
 
   Future<void> putMine(WrappedChatKeys keys, {String? sessionToken}) async {
+    if (putFails case final e?) throw e;
     puts++;
     stored = keys;
   }
@@ -60,7 +74,13 @@ void main() {
   late _FakeQuark quark;
   late ChatCrypto crypto;
 
-  ChatKeysController controller({bool persist = true}) => ChatKeysController(
+  ChatKeysController controller({
+    bool persist = true,
+    Duration publishTimeout = const Duration(seconds: 5),
+    String? Function()? activeHost,
+  }) => ChatKeysController(
+    publishTimeout: publishTimeout,
+    activeHost: activeHost,
     loadCrypto: () async => crypto,
     fetchMine: quark.fetchMine,
     putMine: quark.putMine,
@@ -122,6 +142,177 @@ void main() {
     final stored = quark.stored!;
     expect(stored.publicKeys.boxPublicKey, keys.identity!.box.publicKey);
     expect(keystore, hasLength(1));
+  });
+
+  /// Strips the KEM key from the stored keys, as a Quark holds keys stored
+  /// before #5244.
+  void dropStoredKem() {
+    final s = quark.stored!;
+    quark.stored = WrappedChatKeys(
+      publicKeys: ChatPublicKeys(
+        boxPublicKey: s.publicKeys.boxPublicKey,
+        signPublicKey: s.publicKeys.signPublicKey,
+      ),
+      byPassword: s.byPassword,
+      byPhrase: s.byPhrase,
+      kdfParams: s.kdfParams,
+    );
+  }
+
+  test('a sign-in publishes the KEM key keys stored before #5244 lack, '
+      'wraps unchanged', () async {
+    await controller().signedIn(password: 'first-password');
+    dropStoredKem();
+    final before = quark.stored!;
+    final puts = quark.puts;
+
+    final keys = controller();
+    await keys.signedIn(password: 'first-password');
+
+    expect(quark.puts, puts + 1);
+    expect(quark.stored!.publicKeys.kemPublicKey, keys.identity!.kem.publicKey);
+    expect(quark.stored!.byPassword.wrapped, before.byPassword.wrapped);
+    expect(quark.stored!.byPhrase?.wrapped, before.byPhrase?.wrapped);
+
+    // Published once.
+    await controller().signedIn(password: 'first-password');
+    expect(quark.puts, puts + 1);
+  });
+
+  test('a restart from the cache publishes a missing KEM key before it '
+      'shows the identity', () async {
+    await controller().signedIn(password: 'first-password');
+    dropStoredKem();
+
+    final restarted = controller();
+    Uint8List? kemWhenUnlocked;
+    restarted.addListener(() {
+      if (restarted.isUnlocked && kemWhenUnlocked == null) {
+        kemWhenUnlocked = quark.stored!.publicKeys.kemPublicKey;
+      }
+    });
+    await restarted.start();
+
+    expect(restarted.isUnlocked, isTrue);
+    // Listeners open chats as soon as they hear of the identity, and a
+    // channel key made then must already reach a Quark that has the key.
+    expect(kemWhenUnlocked, restarted.identity!.kem.publicKey);
+  });
+
+  test('a cached restart fetches the stored keys once', () async {
+    await controller().signedIn(password: 'first-password');
+    quark.fetches = 0;
+
+    final restarted = controller();
+    await restarted.start();
+    // Let refreshPhraseWrapStatus, if it ran, finish.
+    await pumpEventQueue();
+
+    expect(restarted.isUnlocked, isTrue);
+    expect(quark.fetches, 1);
+  });
+
+  test('a failed KEM publish on a cached restart still unlocks', () async {
+    await controller().signedIn(password: 'first-password');
+    dropStoredKem();
+    quark.putFails = Exception('refused');
+
+    final restarted = controller();
+    await restarted.start();
+
+    expect(restarted.isUnlocked, isTrue);
+    expect(quark.stored!.publicKeys.kemPublicKey, isNull);
+  });
+
+  test('a Quark that never answers on a cached restart unlocks after the '
+      'publish timeout', () async {
+    await controller().signedIn(password: 'first-password');
+    quark.stall = Completer<void>().future;
+
+    final restarted = controller(
+      publishTimeout: const Duration(milliseconds: 50),
+    );
+    await restarted.start();
+
+    expect(restarted.isUnlocked, isTrue);
+  });
+
+  test('stored keys of another identity are never overwritten with this '
+      "one's public keys", () async {
+    await controller().signedIn(password: 'first-password');
+    final other = crypto.generateIdentity();
+    addTearDown(other.dispose);
+    final s = quark.stored!;
+    quark.stored = WrappedChatKeys(
+      publicKeys: ChatPublicKeys(
+        boxPublicKey: other.box.publicKey,
+        signPublicKey: other.sign.publicKey,
+      ),
+      byPassword: s.byPassword,
+      byPhrase: s.byPhrase,
+      kdfParams: s.kdfParams,
+    );
+    final puts = quark.puts;
+
+    final restarted = controller();
+    await restarted.start();
+    await restarted.republishKeys();
+
+    expect(quark.puts, puts);
+    expect(quark.stored!.publicKeys.boxPublicKey, other.box.publicKey);
+  });
+
+  test('a host switch during the awaited publish neither writes nor sets '
+      'the identity', () async {
+    var host = 'http://a.local';
+    String? activeHost() => host;
+    await controller(
+      activeHost: activeHost,
+    ).signedIn(password: 'first-password');
+    dropStoredKem();
+    final puts = quark.puts;
+    final answer = Completer<void>();
+    quark.stall = answer.future;
+
+    final restarted = controller(activeHost: activeHost);
+    final started = restarted.start();
+    await pumpEventQueue();
+    expect(quark.fetches, greaterThan(0), reason: 'the publish is waiting');
+    host = 'http://c.local';
+    answer.complete();
+    await started;
+
+    expect(quark.puts, puts);
+    expect(restarted.isUnlocked, isFalse);
+  });
+
+  test('another account signing in on the same Quark during the publish '
+      'gets no write', () async {
+    final keys = controller();
+    await keys.signedIn(password: 'first-password');
+    dropStoredKem();
+    final puts = quark.puts;
+    final answer = Completer<void>();
+    quark.stall = answer.future;
+
+    final published = keys.republishKeys();
+    await pumpEventQueue();
+    await AppSettings.instance.setSessionToken('another-account');
+    answer.complete();
+    await published;
+
+    expect(quark.puts, puts);
+    expect(quark.stored!.publicKeys.kemPublicKey, isNull);
+  });
+
+  test('republishKeys publishes a missing KEM key once unlocked', () async {
+    final keys = controller();
+    await keys.signedIn(password: 'first-password');
+    dropStoredKem();
+
+    await keys.republishKeys();
+
+    expect(quark.stored!.publicKeys.kemPublicKey, keys.identity!.kem.publicKey);
   });
 
   test('a later sign-in unwraps the same identity', () async {

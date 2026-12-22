@@ -29,6 +29,7 @@ import 'package:quark/services/sharing_service.dart';
 import 'package:quark/utils/chat_branch_suggestion.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/chat_poll_export.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark/utils/search_fold.dart';
@@ -815,7 +816,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// Fetches [userId]'s published public keys, checks them against the local
   /// trust store, and computes the shared 60-digit safety number (#2748).
-  /// Returns null when [userId] has not published chat keys yet.
+  /// Returns null when [userId] has not published chat keys yet, and throws
+  /// a [MessageException] saying they need to update the app when their keys
+  /// lack the X-Wing key the safety number covers since #5244.
   Future<
     ({ChatPublicKeys keys, String safetyNumber, ChatMemberTrustStatus status})?
   >
@@ -828,6 +831,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     }
     final otherKeys = await _fetchUserKeys(userId);
     if (otherKeys == null) return null;
+    if (otherKeys.kemPublicKey == null) {
+      throw MessageException(Errors.chatMemberAppOutdated(nameOf(userId)));
+    }
     await _trustStore.observePublicKeys(userId, otherKeys);
     final number = crypto.safetyNumber(
       selfUserId: selfId,

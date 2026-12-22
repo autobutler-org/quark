@@ -17,6 +17,10 @@ abstract final class ChatConfig {
   static const int maxMessageLength =
       (maxCiphertextBytes - ciphertextOverheadBytes) ~/ 3;
 
+  /// How long a restart from the cached identity waits to publish the X-Wing
+  /// key keys stored before #5244 lack before it opens chat anyway (#5244).
+  static const Duration keyPublishTimeout = Duration(seconds: 5);
+
   /// How often, at most, typing tells the channel so (#2426).
   static const Duration typingInterval = Duration(seconds: 3);
 

@@ -132,6 +132,53 @@ void main() {
       },
     );
 
+    test(
+      'pins the KEM key grants are sealed to, and flags a swap (#5244)',
+      () async {
+        final store = makeStore();
+        await store.ensureLoaded();
+        final kem = Uint8List.fromList(List.filled(1216, 0x33));
+
+        expect(await store.observeKemKey(2, kem), ChatKeyObservation.trusted);
+        expect(store.pinFor(2)?.kemPublicKey, kem);
+        expect(
+          await store.observeKemKey(2, Uint8List.fromList(kem)..[0] ^= 1),
+          ChatKeyObservation.changed,
+        );
+        expect(store.pinFor(2)?.kemPublicKey, kem);
+
+        // A pin survives a reload with its KEM key.
+        final reloaded = makeStore();
+        await reloaded.ensureLoaded();
+        expect(reloaded.pinFor(2)?.kemPublicKey, kem);
+      },
+    );
+
+    test('a KEM key first seen for a verified pin drops the verification, '
+        'since the safety number compared never covered it', () async {
+      final store = makeStore();
+      await store.ensureLoaded();
+      await store.markVerified(3, _pair(0x11, 0x22));
+      expect(store.statusFor(3), ChatMemberTrustStatus.verified);
+
+      expect(
+        await store.observeKemKey(3, Uint8List.fromList(List.filled(1216, 7))),
+        ChatKeyObservation.trusted,
+      );
+      expect(store.statusFor(3), ChatMemberTrustStatus.unverified);
+
+      final withKem = ChatPublicKeys(
+        boxPublicKey: _key(0x11),
+        signPublicKey: _key(0x22),
+        kemPublicKey: Uint8List.fromList(List.filled(1216, 7)),
+      );
+      await store.markVerified(3, withKem);
+      expect(
+        await store.observePublicKeys(3, withKem),
+        ChatKeyObservation.verified,
+      );
+    });
+
     test('never pins anonymous channel pseudonyms (userId <= 0)', () async {
       final store = makeStore();
       await store.ensureLoaded();

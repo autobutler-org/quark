@@ -10,6 +10,7 @@ import 'package:quark/models/chat_keys.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 const _channel = 7;
@@ -40,6 +41,16 @@ class _FakeQuark {
 
   /// Grants handed back, as (version, account).
   final List<(int, int)> rejected = [];
+
+  /// How many more version creations answer 404 "no chat keys for that
+  /// account", as a Quark that lacks the caller's X-Wing key does (#5244).
+  int keysMissingFor = 0;
+
+  /// Every version creation the clients asked for, answered or not.
+  int creates = 0;
+
+  /// How many times a client republished its account keys.
+  int republishes = 0;
 
   Uint8List signKeyOf(int user) => published[user]!.signPublicKey;
 
@@ -115,7 +126,13 @@ class _FakeQuark {
         ],
         rotationNeeded: rotationNeeded,
       ),
+      republishKeys: () async => republishes++,
       createVersion: (channelId, version, sealedKey, signature) async {
+        creates++;
+        if (keysMissingFor > 0) {
+          keysMissingFor--;
+          throw ApiException(404, 'create key $version');
+        }
         // The ordinary route refuses a version nobody's departure asked for.
         if (current > 0 && !rotationNeeded) return null;
         return store(channelId, version, sealedKey, signature);
@@ -130,7 +147,7 @@ class _FakeQuark {
                   ChatPendingGrant(
                     version: v,
                     userId: entry.key,
-                    boxPublicKey: entry.value.boxPublicKey,
+                    kemPublicKey: entry.value.kemPublicKey!,
                   ),
         ],
         currentVersion: current,
@@ -195,6 +212,47 @@ void main() {
   /// anonymous channel only the keys its client publishes count.
   void enroll(int user) => quark.members[user] = crypto.generateIdentity();
 
+  test('a version refused for missing keys republishes them and retries '
+      'once', () async {
+    publish(1);
+    quark.keysMissingFor = 1;
+
+    await quark.client(1).ensureKeys(_channel);
+
+    expect(quark.republishes, 1);
+    expect(quark.creates, 2);
+    expect(quark.current, 1);
+  });
+
+  test('in an anonymous channel a refusal for missing keys re-puts the '
+      'channel keys, not the account keys', () async {
+    const pseudonym = -11;
+    enroll(pseudonym);
+    quark.keysMissingFor = 1;
+    final here = crypto.channelIdentity(quark.members[pseudonym]!, _channel);
+    addTearDown(here.dispose);
+
+    await quark.client(pseudonym, account: 1).ensureKeys(_channel);
+
+    expect(quark.republishes, 0);
+    expect(quark.puts[pseudonym], 2, reason: 'once to join, once to retry');
+    expect(quark.published[pseudonym]!.kemPublicKey, here.kem.publicKey);
+    expect(quark.creates, 2);
+    expect(quark.current, 1);
+  });
+
+  test('a second refusal for missing keys is not retried again', () async {
+    publish(1);
+    quark.keysMissingFor = 2;
+
+    await expectLater(
+      quark.client(1).ensureKeys(_channel),
+      throwsA(isA<ApiException>()),
+    );
+    expect(quark.republishes, 1);
+    expect(quark.creates, 2);
+  });
+
   /// Whether [a] and [b] opened the same key for [version].
   void sameKey(
     ChatChannelKeysController a,
@@ -248,7 +306,7 @@ void main() {
     // alice's but claiming to be hers.
     final forgedKey = crypto.seal(
       crypto.newChannelKey().extractBytes(),
-      quark.members[2]!.box.publicKey,
+      quark.members[2]!.kem.publicKey,
     );
     quark.grants[(1, 2)] = ChatKeyGrant(
       version: 1,
@@ -292,7 +350,7 @@ void main() {
     // to nobody's key.
     final garbage = crypto.seal(
       crypto.newChannelKey().extractBytes(),
-      crypto.generateIdentity().box.publicKey,
+      crypto.generateIdentity().kem.publicKey,
     );
     quark.grants[(1, 2)] = ChatKeyGrant(
       version: 1,
@@ -666,7 +724,7 @@ void main() {
 
     test(
       'refuses to seal or upload a grant when the Quark substitutes a '
-      'verified member\'s boxPublicKey, then grants after re-verification',
+      'verified member\'s kemPublicKey, then grants after re-verification',
       () async {
         publish(1);
         publish(2);
@@ -675,7 +733,7 @@ void main() {
         await aliceTrust.markVerified(2, quark.published[2]!);
         final alice = quark.client(1, trustStore: aliceTrust);
 
-        // The Quark substitutes Mallory's boxPublicKey in place of Bob's.
+        // The Quark substitutes Mallory's kemPublicKey in place of Bob's.
         final mallory = crypto.generateIdentity();
         quark.published[2] = mallory.publicKeys;
 
@@ -708,18 +766,18 @@ void main() {
     );
 
     test('refuses to grant on key rotation when a TOFU-pinned member\'s '
-        'boxPublicKey changes', () async {
+        'kemPublicKey changes', () async {
       publish(1);
       publish(2);
       final aliceTrust = memoryTrustStore(1);
       final alice = quark.client(1, trustStore: aliceTrust);
 
-      // First grant TOFU-pins Bob's original boxPublicKey.
+      // First grant TOFU-pins Bob's original kemPublicKey.
       await alice.ensureKeys(_channel);
       expect(quark.grants.containsKey((1, 2)), isTrue);
       expect(aliceTrust.statusFor(2), ChatMemberTrustStatus.unverified);
 
-      // Quark rotates key and substitutes Bob's boxPublicKey.
+      // Quark rotates key and substitutes Bob's kemPublicKey.
       final substituted = crypto.generateIdentity();
       quark.published[2] = substituted.publicKeys;
       quark.rotationNeeded = true;
@@ -746,7 +804,7 @@ void main() {
         final fakeChannelKey = crypto.newChannelKey();
         final sealedToBob = crypto.seal(
           fakeChannelKey.extractBytes(),
-          quark.members[2]!.box.publicKey,
+          quark.members[2]!.kem.publicKey,
         );
         quark.current = 1;
         quark.grants[(1, 2)] = ChatKeyGrant(

@@ -270,6 +270,13 @@ abstract final class Errors {
           'first.',
   };
 
+  /// [name]'s chat keys come from an app older than #5244, which has no
+  /// X-Wing key, so no safety number or channel key can reach them until
+  /// they update.
+  static String chatMemberAppOutdated(String name) =>
+      "Ask $name to update the Quark app. Until then you can't verify them "
+      'or share encrypted chats with them.';
+
   /// The fallback: what the app was doing, and that it didn't work.
   static String couldNot(String action) => "Couldn't $action.";
 
