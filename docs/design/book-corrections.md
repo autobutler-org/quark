@@ -1,8 +1,8 @@
 # Correcting a book's details
 
 **Status: Accepted** (#4899, part of #4824). The owner chose Option B, and the [answers](#the-owners-answers) are at the
-end. Correcting the title, authors and series is built (#5228). The cover (#5229) and renaming an author (#5230) are
-not yet.
+end. Correcting the title, authors and series (#5228) and choosing a cover (#5229) are built. Renaming an author (#5230)
+is not yet.
 
 ## The problem
 
@@ -103,7 +103,8 @@ CREATE TABLE book_edits (
     authors       TEXT,              -- a JSON array, as in book_library
     series        TEXT,              -- '' is "in no series"
     series_index  DOUBLE PRECISION,  -- 0 is "no number"
-    cover         BYTEA,             -- a JPEG the Quark encoded; added by #5229
+    cover         BYTEA,             -- a JPEG the Quark encoded
+    cover_version TEXT,              -- a hash of it, for the thumbnail address
     updated_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_by    BIGINT REFERENCES users (id) ON DELETE SET NULL,
     PRIMARY KEY (device_serial, rel_path)
@@ -153,7 +154,8 @@ they start.
 A person picks a picture from their device. The Quark decodes it within its usual limits and keeps its own JPEG, at
 most 1,600 pixels on the long side, so nothing from the upload is served as it came. The thumbnail cache serves it
 like any other cover. The listing has to send a cover version for the thumbnail address, or phones would go on
-showing the old cover from their own cache.
+showing the old cover from their own cache. That version is a hash of the picture, and is empty for a book that
+shows its own cover.
 
 Nothing is looked up on the internet. A cover or title search would tell a third party what the household reads.
 
@@ -197,7 +199,7 @@ and one more rename fixes it.
 | Ticket | What | Waits for |
 | --- | --- | --- |
 | #5228 | Correct a book's title, authors and series | built |
-| #5229 | Choose a cover for a book | #5228 |
+| #5229 | Choose a cover for a book | built |
 | #5230 | Rename an author, or merge two spellings, across books | #5228 |
 
 ## The owner's answers

@@ -2,7 +2,9 @@ package books
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +41,9 @@ type Correction struct {
 	Authors     *[]string
 	Series      *string
 	SeriesIndex *float64
+	// Cover is the version of the cover someone chose (#5229), empty when the
+	// book keeps its own.
+	Cover string
 }
 
 // IsEmpty reports whether nothing is corrected.
@@ -105,6 +110,7 @@ func GetCorrection(ctx context.Context, queries db.Querier, serial, relPath stri
 	if row.Series.Valid {
 		c.Series = &row.Series.String
 	}
+	c.Cover = row.CoverVersion.String
 	if row.SeriesIndex.Valid {
 		c.SeriesIndex = &row.SeriesIndex.Float64
 	}
@@ -112,7 +118,8 @@ func GetCorrection(ctx context.Context, queries db.Querier, serial, relPath stri
 }
 
 // putCorrection stores c as the book's whole correction, or drops the row
-// when nothing is corrected.
+// when nothing is corrected. The chosen picture itself is not in c: the caller
+// has stored or cleared it.
 func putCorrection(ctx context.Context, q db.Querier, serial, relPath string, userID int64, c Correction) error {
 	if c.IsEmpty() {
 		return q.DeleteBookEdit(ctx, db.DeleteBookEditParams{DeviceSerial: serial, RelPath: relPath})
@@ -165,6 +172,9 @@ func (m Metadata) corrected(c Correction) Metadata {
 		}
 	}
 	m.Series, m.SeriesIndex = d.Series, d.SeriesIndex
+	if c.Cover != "" {
+		m.Cover = Cover{Kind: CoverChosen, Path: c.Cover}
+	}
 	return m
 }
 
@@ -172,6 +182,8 @@ func (m Metadata) corrected(c Correction) Metadata {
 type BookEdit struct {
 	// Current has the correction applied; Own is what the book says.
 	Current, Own Details
+	// Cover is the cover shown: the one someone chose, or the book's own.
+	Cover Cover
 }
 
 // EditParams names one book to read or correct.
@@ -205,41 +217,84 @@ func GetEdit(ctx context.Context, params EditParams) (BookEdit, error) {
 	if err != nil {
 		return BookEdit{}, err
 	}
-	return BookEdit{Current: c.Apply(m.details()), Own: m.details()}, nil
+	return BookEdit{Current: c.Apply(m.details()), Own: m.details(), Cover: m.corrected(c).Cover}, nil
 }
 
 // SaveEdit stores what a person says about a book and updates its
 // book_library row in the same transaction, without changing the file. Only
-// the fields that differ from the book's own are kept. Details that cannot be
+// the fields that differ from the book's own are kept, and a chosen cover stays.
+// Details that cannot be
 // stored are [ErrInvalidDetails].
 func SaveEdit(ctx context.Context, params SaveEditParams) (BookEdit, error) {
 	want, err := cleanDetails(params.Details)
 	if err != nil {
 		return BookEdit{}, err
 	}
-	return writeEdit(ctx, params.EditParams, params.UserID, func(own Details) Correction { return correctionBetween(own, want) })
+	return writeEdit(ctx, params.EditParams, params.UserID, func(_ db.Querier, own Details, stored Correction) (Correction, error) {
+		c := correctionBetween(own, want)
+		c.Cover = stored.Cover
+		return c, nil
+	})
 }
 
-// DropEdit forgets every correction to a book, so it shows its own details
-// again.
+// DropEdit forgets every correction to a book, a chosen cover included, so it
+// shows its own details again.
 func DropEdit(ctx context.Context, params EditParams) (BookEdit, error) {
-	return writeEdit(ctx, params, 0, func(Details) Correction { return Correction{} })
+	return writeEdit(ctx, params, 0, func(db.Querier, Details, Correction) (Correction, error) { return Correction{}, nil })
 }
 
-func writeEdit(ctx context.Context, params EditParams, userID int64, correct func(own Details) Correction) (BookEdit, error) {
+// SaveCover makes jpeg, which the Quark encoded, the book's cover for everyone
+// (#5229), ahead of any the book has. The file is not changed.
+func SaveCover(ctx context.Context, params EditParams, userID int64, jpeg []byte) (BookEdit, error) {
+	sum := sha256.Sum256(jpeg)
+	return putCover(ctx, params, userID, jpeg, hex.EncodeToString(sum[:8]))
+}
+
+// DropCover forgets the cover someone chose, so the book shows its own. Its
+// other corrections stay.
+func DropCover(ctx context.Context, params EditParams, userID int64) (BookEdit, error) {
+	return putCover(ctx, params, userID, nil, "")
+}
+
+func putCover(ctx context.Context, params EditParams, userID int64, jpeg []byte, version string) (BookEdit, error) {
+	return writeEdit(ctx, params, userID, func(q db.Querier, _ Details, stored Correction) (Correction, error) {
+		stored.Cover = version
+		return stored, q.SaveBookEditCover(ctx, db.SaveBookEditCoverParams{
+			DeviceSerial: params.Serial,
+			RelPath:      accessutil.Canonical(params.RelPath),
+			Cover:        jpeg,
+			CoverVersion: sql.NullString{String: version, Valid: version != ""},
+			UpdatedBy:    sql.NullInt64{Int64: userID, Valid: userID != 0},
+		})
+	})
+}
+
+// writeEdit stores the correction correct makes of what the book says and what
+// was stored, and updates the book's row, in one transaction.
+func writeEdit(
+	ctx context.Context, params EditParams, userID int64,
+	correct func(q db.Querier, own Details, stored Correction) (Correction, error),
+) (BookEdit, error) {
 	relPath := accessutil.Canonical(params.RelPath)
 	fi, m, err := readBook(ctx, params.FS, relPath)
 	if err != nil {
 		return BookEdit{}, err
 	}
 	own := m.details()
-	c := correct(own)
+	var c Correction
 	err = db.InTx(ctx, params.DB, func(q db.Querier) error {
 		return writeRow(ctx, q, params.Serial, relPath, fi, m, func() (Correction, error) {
+			stored, err := GetCorrection(ctx, q, params.Serial, relPath)
+			if err != nil {
+				return Correction{}, err
+			}
+			if c, err = correct(q, own, stored); err != nil {
+				return Correction{}, err
+			}
 			return c, putCorrection(ctx, q, params.Serial, relPath, userID, c)
 		})
 	})
-	return BookEdit{Current: c.Apply(own), Own: own}, err
+	return BookEdit{Current: c.Apply(own), Own: own, Cover: m.corrected(c).Cover}, err
 }
 
 // readBook reads the details of the book at relPath, a file or an audiobook

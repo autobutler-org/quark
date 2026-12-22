@@ -189,7 +189,8 @@ LIMIT CAST(sqlc.arg('limit') AS BIGINT);
 -- books.ListSeries). "Le Guin" and "le guin" are one author; the name shown
 -- is the spelling on the lowest id, the first one indexed, so it does not
 -- flicker. The cover is the lowest-id book of the group with a cover, empty
--- when none has one. serials is a JSON array of the device serials to
+-- when none has one, and cover_version names the picture when it
+-- is a chosen one (#5229). serials is a JSON array of the device serials to
 -- count.
 
 -- name: ListBookAuthors :many
@@ -197,7 +198,8 @@ SELECT
     CAST((array_agg(author.name ORDER BY book_library.id))[1] AS TEXT) AS name,
     CAST(COUNT(*) AS BIGINT) AS book_count,
     CAST(COALESCE((array_agg(book_library.device_serial ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_device_serial,
-    CAST(COALESCE((array_agg(book_library.rel_path ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path
+    CAST(COALESCE((array_agg(book_library.rel_path ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path,
+    CAST(COALESCE((array_agg(CASE WHEN book_library.cover_kind = 'chosen' THEN book_library.cover_path ELSE '' END ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_version
 FROM book_library
 CROSS JOIN LATERAL jsonb_array_elements_text(CAST(book_library.authors AS JSONB)) AS author (name)
 WHERE book_library.device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
@@ -209,7 +211,8 @@ SELECT
     CAST((array_agg(series ORDER BY id))[1] AS TEXT) AS name,
     CAST(COUNT(*) AS BIGINT) AS book_count,
     CAST(COALESCE((array_agg(device_serial ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_device_serial,
-    CAST(COALESCE((array_agg(rel_path ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path
+    CAST(COALESCE((array_agg(rel_path ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path,
+    CAST(COALESCE((array_agg(CASE WHEN cover_kind = 'chosen' THEN cover_path ELSE '' END ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_version
 FROM book_library
 WHERE series <> ''
     AND device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
@@ -218,7 +221,8 @@ ORDER BY LOWER(series);
 
 -- GetBookCover is where the index found a book's cover (#4888): cover_kind
 -- is empty for none, 'package' for a part inside an EPUB, 'sidecar' for Calibre's
--- cover.jpg beside it.
+-- cover.jpg beside it, 'chosen' for one a person chose, whose cover_path is its
+-- version (#5229).
 -- name: GetBookCover :one
 SELECT cover_kind, cover_path
 FROM book_library
@@ -301,7 +305,8 @@ SELECT
     book_collection_items.collection_id,
     book_collection_items.device_serial,
     book_collection_items.rel_path,
-    book_library.cover_kind
+    book_library.cover_kind,
+    book_library.cover_path
 FROM book_collection_items
 JOIN book_collections ON book_collections.id = book_collection_items.collection_id
 JOIN book_library ON book_library.device_serial = book_collection_items.device_serial

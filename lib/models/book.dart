@@ -1,4 +1,4 @@
-import 'package:quark_widgets/quark_widgets.dart' show BookEditValue;
+import 'package:quark/models/book_edit.dart';
 
 /// One book from `GET /api/v0/books` (#4886): the file it is, what it says
 /// about itself, and how far the signed-in reader has got in it.
@@ -17,6 +17,7 @@ class Book {
     this.format = '',
     this.type = '',
     this.hasCover = false,
+    this.coverVersion = '',
     this.progress = 0,
     this.finished = false,
     this.lastRead,
@@ -41,6 +42,7 @@ class Book {
     format: json['format']?.toString() ?? '',
     type: json['type']?.toString() ?? '',
     hasCover: json['hasCover'] == true,
+    coverVersion: json['coverVersion']?.toString() ?? '',
     progress: ((json['progress'] as num?)?.toDouble() ?? 0).clamp(0.0, 1.0),
     finished: json['finished'] == true,
     lastRead: DateTime.tryParse(json['lastRead']?.toString() ?? ''),
@@ -84,6 +86,10 @@ class Book {
 
   /// Whether the book index found a cover for it.
   final bool hasCover;
+
+  /// Which picture the cover is when someone chose one (#5229); empty for the
+  /// book's own.
+  final String coverVersion;
 
   /// How far the signed-in reader has got, 0 to 1.
   final double progress;
@@ -150,20 +156,21 @@ class Book {
   /// `internal` for the internal drive.
   String get driveId => deviceSerial.isEmpty ? 'internal' : deviceSerial;
 
-  /// This book with its details as [value] says (#5228).
-  Book withDetails(BookEditValue value) => Book(
+  /// This book as [edit] says it reads (#5228) and looks (#5229).
+  Book withEdit(BookEdit edit) => Book(
     path: path,
     fileName: fileName,
     deviceSerial: deviceSerial,
     deviceName: deviceName,
-    title: value.title,
-    authors: value.authors,
-    series: value.series,
-    seriesIndex: value.seriesNumber,
+    title: edit.current.title,
+    authors: edit.current.authors,
+    series: edit.current.series,
+    seriesIndex: edit.current.seriesNumber,
     size: size,
     format: format,
     type: type,
-    hasCover: hasCover,
+    hasCover: edit.hasCover,
+    coverVersion: edit.coverVersion,
     progress: progress,
     finished: finished,
     lastRead: lastRead,
@@ -183,6 +190,7 @@ class Book {
     format: format,
     type: type,
     hasCover: hasCover,
+    coverVersion: coverVersion,
     progress: progress,
     finished: finished,
     lastRead: lastRead,

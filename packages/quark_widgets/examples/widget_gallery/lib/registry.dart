@@ -7142,6 +7142,8 @@ final List<GalleryEntry> registry = [
           own: const BookEditValue(title: 'Unknown', authors: ['Le Guin, U.']),
           knownAuthors: const ['Ursula K. Le Guin', 'Ursula Vernon'],
           knownSeries: const ['Earthsea', 'Hainish Cycle'],
+          onChangeCover: () => log('QuarkBookEditDialog.onChangeCover'),
+          onUseOwnCover: () => log('QuarkBookEditDialog.onUseOwnCover'),
           onSave: (value) => log('QuarkBookEditDialog.onSave(${value.title})'),
           onUseOwn: () => log('QuarkBookEditDialog.onUseOwn'),
           onCancel: () => log('QuarkBookEditDialog.onCancel'),

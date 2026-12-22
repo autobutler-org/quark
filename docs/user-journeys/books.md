@@ -2127,4 +2127,39 @@ book ([design](../design/book-corrections.md)), and beat a Calibre `metadata.opf
 folder audiobook included. The button is `book_details_edit`; the form's parts are `book_edit_title`,
 `book_edit_authors`, `book_edit_series`, `book_edit_number`, each with `_own` and `_suggestion_<index>`,
 `book_edit_use_own`, `book_edit_cancel` and `book_edit_save`; the question is `book_use_own_confirm` and
-`book_use_own_cancel`.
+`book_use_own_cancel`. **Use the book's own details** drops a chosen cover (JN-BK-075) as well.
+
+---
+
+### JN-BK-075: Choose a cover for a book
+
+**Preconditions:** JN-BK-074 passes. The book has a cover of its own, is in a collection, and has an author and a
+series. A second device is signed in to the same Quark with Books open. The user has a photo, a text file renamed to
+end in `.jpg`, and a picture over 10 MB on their device.
+
+**Steps:**
+
+1. Open **About this book** on the book, tap **Edit details**, then **Change cover**, and pick the photo.
+2. Tap **Save**.
+3. On the second device, look at the Library, the collection, the **Authors** and **Series** tabs, and the book's
+   pages under them.
+4. Open **Edit details** and try the renamed text file, then the picture over 10 MB.
+5. Rename the book in Files, then move it to another drive.
+6. Open **Edit details**, tap **Use the book's own cover**, and **Save**.
+
+**Expected result:**
+
+- In step 1 the form shows the photo at once, and nothing is sent until **Save**. **Cancel** leaves the old cover.
+- After step 2 the sheet and the Library show the new cover.
+- In step 3 the second device shows it everywhere, without clearing a cache.
+- In step 4 the form stays open and says that the file isn't a picture the Quark can read, or that the picture is too
+  large, and the cover stays as it was.
+- The cover follows the book through step 5.
+- In step 6 the form says the book's own cover comes back when it is saved. After that the own cover shows again. A
+  book without one shows a drawn cover. Corrections to the title, authors and series stay.
+
+**Notes:** The API is `PUT` and `DELETE /api/v0/books/cover`, and each needs write access to the book: 403 for someone
+who can only read it, 404 for someone who cannot see it, 413 for a picture that is too large, 415 for a file that is
+not one. The Quark keeps its own JPEG in `book_edits`, at most 1,600 pixels on the long side, and the book file is
+never changed. Nothing is looked up on the internet. The form's parts are `book_edit_cover`,
+`book_edit_change_cover`, `book_edit_use_own_cover` and `book_edit_own_cover_note`.

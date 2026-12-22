@@ -52,6 +52,9 @@ var (
 	ErrNoCover = errors.New("books: the book has no cover")
 	// ErrCoverTooLarge is a cover image past [MaxCoverBytes].
 	ErrCoverTooLarge = errors.New("books: the cover is too large")
+	// ErrCoverNotImage is a chosen cover that is not a picture the Quark can
+	// decode.
+	ErrCoverNotImage = errors.New("books: the cover is not a picture")
 )
 
 // Format is a book's file format.
@@ -124,12 +127,24 @@ const (
 	// CoverAudio is an embedded cover picture inside an audio file;
 	// [Cover.Path] is the audio file's path in the namespace.
 	CoverAudio CoverKind = "audio"
+	// CoverChosen is a picture a person chose (#5229), kept in book_edits;
+	// [Cover.Path] is its version.
+	CoverChosen CoverKind = "chosen"
 )
 
 // Cover is where a book's cover image is. [ReadCover] reads it.
 type Cover struct {
 	Kind CoverKind
 	Path string
+}
+
+// Version names a chosen cover's picture, for a thumbnail address that changes
+// when it does; empty for a book's own cover, which has none.
+func (c Cover) Version() string {
+	if c.Kind == CoverChosen {
+		return c.Path
+	}
+	return ""
 }
 
 // Author is one of a book's authors.

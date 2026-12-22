@@ -9,6 +9,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"image"
+	"image/draw"
+	"image/jpeg"
+	"io"
 	"path"
 	"path/filepath"
 	"strings"
@@ -68,8 +72,12 @@ type PrepareBookCoverResult struct {
 // GenerateBookCoverParams renders a book's cover into its cache entry.
 type GenerateBookCoverParams struct {
 	Ctx context.Context
-	// FS is the namespace of the device the book is on.
-	FS vfs.VFS
+	// Queries reads a cover someone chose (#5229).
+	Queries db.Querier
+	// FS is the namespace of the device the book is on, and Serial its
+	// serial.
+	FS     vfs.VFS
+	Serial string
 	// RelPath is the book's path in FS.
 	RelPath string
 	// Cover is from [PrepareBookCoverResult].
@@ -80,8 +88,8 @@ type GenerateBookCoverParams struct {
 }
 
 // PrepareBookCover resolves a book's cover thumbnail to its cache entry, from
-// where the library index found the cover (#4888): a part inside the EPUB or
-// Calibre's cover.jpg beside the book. The entry is keyed by the book's
+// where the library index found the cover (#4888): one a person chose (#5229), a
+// part inside the EPUB or Calibre's cover.jpg beside the book. The entry is keyed by the book's
 // version and, for a sidecar, the sidecar's, so a replaced file or cover gets
 // a new entry and one that exists is a hit. A book the index has no row for,
 // or whose row names no cover, is [ErrNoCover], as is a sidecar no longer
@@ -100,6 +108,7 @@ func PrepareBookCover(params PrepareBookCoverParams) (PrepareBookCoverResult, er
 
 	var coverModTime int64
 	var coverSize int64
+	// A chosen cover's path is its version, so the key below covers it.
 	if cover.Kind == books.CoverSidecar || cover.Kind == books.CoverAudio {
 		info, err := params.FS.Stat(params.Ctx, cover.Path)
 		if errors.Is(err, vfs.ErrNotFound) || (err == nil && info.IsDir) {
@@ -140,7 +149,7 @@ func PrepareBookCover(params PrepareBookCoverParams) (PrepareBookCoverResult, er
 // size bound is [ErrImageTooLarge]; one that will not read or decode (an SVG,
 // a damaged part) is [ErrUnsupportedSource].
 func GenerateBookCover(params GenerateBookCoverParams) (GenerateResult, error) {
-	data, err := books.ReadCover(params.Ctx, params.FS, params.RelPath, params.Cover)
+	data, err := readBookCover(params)
 	switch {
 	case errors.Is(err, books.ErrNoCover), errors.Is(err, vfs.ErrNotFound):
 		return GenerateResult{}, ErrNoCover
@@ -167,4 +176,62 @@ func GenerateBookCover(params GenerateBookCoverParams) (GenerateResult, error) {
 		return GenerateResult{}, err
 	}
 	return GenerateResult{CachedModTime: modTime}, nil
+}
+
+func readBookCover(params GenerateBookCoverParams) ([]byte, error) {
+	if params.Cover.Kind != books.CoverChosen {
+		return books.ReadCover(params.Ctx, params.FS, params.RelPath, params.Cover)
+	}
+	data, err := params.Queries.GetBookEditCover(params.Ctx, db.GetBookEditCoverParams{
+		DeviceSerial: params.Serial, RelPath: params.RelPath,
+	})
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && len(data) == 0) {
+		return nil, books.ErrNoCover
+	}
+	return data, err
+}
+
+const (
+	// maxBookCoverEdge is the longest side of a cover someone chose.
+	maxBookCoverEdge = 1600
+	bookCoverQuality = 85
+)
+
+// EncodeBookCover turns a picture someone chose as a book's cover (#5229) into
+// the JPEG the Quark keeps: upright, at most [maxBookCoverEdge] pixels on its
+// long side, and encoded from the pixels, so nothing else in the upload is
+// stored or served. A picture that claims too many pixels is
+// [books.ErrCoverTooLarge], and anything that is not one is
+// [books.ErrCoverNotImage].
+func EncodeBookCover(r io.ReadSeeker) ([]byte, error) {
+	img, err := DecodeImageUpright(r)
+	if errors.Is(err, ErrImageTooLarge) {
+		return nil, fmt.Errorf("%w: %w", books.ErrCoverTooLarge, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", books.ErrCoverNotImage, err)
+	}
+	size := img.Bounds().Size()
+	if size.X == 0 || size.Y == 0 {
+		return nil, books.ErrCoverNotImage
+	}
+	var out bytes.Buffer
+	img = fitLongEdge(img, uint(size.X), uint(size.Y), maxBookCoverEdge)
+	if err := jpeg.Encode(&out, flatten(img), &jpeg.Options{Quality: bookCoverQuality}); err != nil {
+		return nil, fmt.Errorf("encoding the cover: %w", err)
+	}
+	return out.Bytes(), nil
+}
+
+// flatten draws a picture that may be see-through onto white, since a JPEG
+// would show what is behind it as black.
+func flatten(img image.Image) image.Image {
+	if o, ok := img.(interface{ Opaque() bool }); ok && o.Opaque() {
+		return img
+	}
+	b := img.Bounds()
+	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	draw.Draw(out, out.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Draw(out, out.Bounds(), img, b.Min, draw.Over)
+	return out
 }

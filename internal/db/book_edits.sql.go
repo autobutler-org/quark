@@ -50,7 +50,8 @@ func (q *Queries) DeleteBookEditsUnder(ctx context.Context, arg DeleteBookEditsU
 
 const getBookEdit = `-- name: GetBookEdit :one
 
-SELECT device_serial, rel_path, title, authors, series, series_index, updated_at, updated_by FROM book_edits
+SELECT title, authors, series, series_index, cover_version
+FROM book_edits
 WHERE device_serial = $1 AND rel_path = $2
 `
 
@@ -59,23 +60,48 @@ type GetBookEditParams struct {
 	RelPath      string
 }
 
-// Corrections to a book's title, authors and series (#5228). internal/books
+type GetBookEditRow struct {
+	Title        sql.NullString
+	Authors      sql.NullString
+	Series       sql.NullString
+	SeriesIndex  sql.NullFloat64
+	CoverVersion sql.NullString
+}
+
+// Corrections to a book's title, authors, series (#5228) and cover (#5229). internal/books
 // lays them over what the book says when it writes a book_library row;
 // internal/reading moves them with the book, into the trash and out of it.
-func (q *Queries) GetBookEdit(ctx context.Context, arg GetBookEditParams) (BookEdit, error) {
+// GetBookEdit leaves out the picture itself, which is large.
+func (q *Queries) GetBookEdit(ctx context.Context, arg GetBookEditParams) (GetBookEditRow, error) {
 	row := q.db.QueryRowContext(ctx, getBookEdit, arg.DeviceSerial, arg.RelPath)
-	var i BookEdit
+	var i GetBookEditRow
 	err := row.Scan(
-		&i.DeviceSerial,
-		&i.RelPath,
 		&i.Title,
 		&i.Authors,
 		&i.Series,
 		&i.SeriesIndex,
-		&i.UpdatedAt,
-		&i.UpdatedBy,
+		&i.CoverVersion,
 	)
 	return i, err
+}
+
+const getBookEditCover = `-- name: GetBookEditCover :one
+SELECT cover
+FROM book_edits
+WHERE device_serial = $1 AND rel_path = $2
+`
+
+type GetBookEditCoverParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// GetBookEditCover is the picture someone chose, NULL when they chose none.
+func (q *Queries) GetBookEditCover(ctx context.Context, arg GetBookEditCoverParams) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, getBookEditCover, arg.DeviceSerial, arg.RelPath)
+	var cover []byte
+	err := row.Scan(&cover)
+	return cover, err
 }
 
 const moveBookEdits = `-- name: MoveBookEdits :exec
@@ -136,7 +162,7 @@ type SaveBookEditParams struct {
 	UpdatedBy    sql.NullInt64
 }
 
-// SaveBookEdit replaces a book's whole correction. authors is a JSON array, as
+// SaveBookEdit replaces a book's corrected text and leaves its cover. authors is a JSON array, as
 // in book_library; NULL in any column is a field left to the book.
 func (q *Queries) SaveBookEdit(ctx context.Context, arg SaveBookEditParams) error {
 	_, err := q.db.ExecContext(ctx, saveBookEdit,
@@ -146,6 +172,40 @@ func (q *Queries) SaveBookEdit(ctx context.Context, arg SaveBookEditParams) erro
 		arg.Authors,
 		arg.Series,
 		arg.SeriesIndex,
+		arg.UpdatedBy,
+	)
+	return err
+}
+
+const saveBookEditCover = `-- name: SaveBookEditCover :exec
+INSERT INTO book_edits (device_serial, rel_path, cover, cover_version, updated_at, updated_by)
+VALUES (
+    $1, $2, $3, $4,
+    CURRENT_TIMESTAMP, $5
+)
+ON CONFLICT (device_serial, rel_path) DO UPDATE SET
+    cover         = excluded.cover,
+    cover_version = excluded.cover_version,
+    updated_at    = excluded.updated_at,
+    updated_by    = excluded.updated_by
+`
+
+type SaveBookEditCoverParams struct {
+	DeviceSerial string
+	RelPath      string
+	Cover        []byte
+	CoverVersion sql.NullString
+	UpdatedBy    sql.NullInt64
+}
+
+// SaveBookEditCover sets or, with NULL, clears the chosen cover, and leaves
+// every other correction as it is.
+func (q *Queries) SaveBookEditCover(ctx context.Context, arg SaveBookEditCoverParams) error {
+	_, err := q.db.ExecContext(ctx, saveBookEditCover,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.Cover,
+		arg.CoverVersion,
 		arg.UpdatedBy,
 	)
 	return err

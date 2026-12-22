@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -131,7 +132,30 @@ class BooksService with AuthenticatedService {
         'correct a book\'s details',
       );
 
-  /// Drops every correction to [book], so it shows its own details.
+  /// Makes [picture] the cover of [book] for everyone who can see it
+  /// (#5229). The Quark keeps its own copy, scaled down.
+  ///
+  /// api: PUT /api/v0/books/cover
+  static Future<BookEdit> saveCover(Book book, Uint8List picture) async {
+    final request = http.MultipartRequest('PUT', _editUri(book, 'cover'))
+      ..files.add(
+        http.MultipartFile.fromBytes('cover', picture, filename: 'cover'),
+      );
+    return _edit(
+      await http.Response.fromStream(await instance.authenticatedSend(request)),
+      'change a book\'s cover',
+    );
+  }
+
+  /// Drops the cover someone chose for [book], so it shows its own.
+  ///
+  /// api: DELETE /api/v0/books/cover
+  static Future<BookEdit> dropCover(Book book) async => _edit(
+    await instance.authenticatedDelete(_editUri(book, 'cover')),
+    'use a book\'s own cover',
+  );
+
+  /// Drops every correction to [book], its cover included, so it shows its own details.
   ///
   /// api: DELETE /api/v0/books/edits
   static Future<BookEdit> dropEdit(Book book) async => _edit(
@@ -139,12 +163,12 @@ class BooksService with AuthenticatedService {
     'use a book\'s own details',
   );
 
-  /// Where [book]'s corrections are, for the callers that name it in the
-  /// address.
+  /// Where [book]'s corrections are, or with [what] its `cover`, for the
+  /// callers that name it in the address.
   ///
   /// api: none
-  static Uri _editUri(Book book) => apiBaseUri.replace(
-    path: '/api/v0/books/edits',
+  static Uri _editUri(Book book, [String what = 'edits']) => apiBaseUri.replace(
+    path: '/api/v0/books/$what',
     queryParameters: {
       'path': book.path,
       if (book.deviceSerial.isNotEmpty) 'serial': book.deviceSerial,

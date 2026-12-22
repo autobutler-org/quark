@@ -1,7 +1,9 @@
 // cspell:ignore Atuan Earthsea Tenar Tehanu
 
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -72,6 +74,9 @@ void main() {
   late BookEditValue ownDetails;
   late List<BookEditValue> savedDetails;
   late Object? editFailure;
+  late Object? coverFailure;
+  late Uint8List? pickedCover;
+  late List<Uint8List> savedCovers;
   // The reader's collections on the fake Quark: names, and each one's books.
   late Map<int, String> collectionNames;
   // The Quark's authors and series lists (#4893).
@@ -124,6 +129,9 @@ void main() {
     ownDetails = const BookEditValue();
     savedDetails = [];
     editFailure = null;
+    coverFailure = null;
+    pickedCover = null;
+    savedCovers = [];
   });
 
   BookCollection collectionAnswer(int id) => BookCollection(
@@ -234,22 +242,55 @@ void main() {
           seriesNumber: book.seriesIndex,
         ),
         own: ownDetails,
+        hasCover: book.hasCover,
+        coverVersion: book.coverVersion,
       ),
       saveEdit: (book, value) async {
         final f = editFailure;
         if (f != null) throw f;
         savedDetails.add(value);
         listing = [
-          for (final b in listing) b.key == book.key ? b.withDetails(value) : b,
+          for (final b in listing)
+            b.key == book.key
+                ? b.withEdit(BookEdit(current: value, own: ownDetails))
+                : b,
         ];
         return BookEdit(current: value, own: ownDetails);
       },
       dropEdit: (book) async {
         listing = [
           for (final b in listing)
-            b.key == book.key ? b.withDetails(ownDetails) : b,
+            b.key == book.key
+                ? b.withEdit(BookEdit(current: ownDetails, own: ownDetails))
+                : b,
         ];
         return BookEdit(current: ownDetails, own: ownDetails);
+      },
+      pickCover: () async => pickedCover,
+      saveCover: (book, picture) async {
+        final f = coverFailure;
+        if (f != null) throw f;
+        savedCovers.add(picture);
+        final edit = BookEdit(
+          current: BookEditValue(title: book.title, authors: book.authors),
+          own: ownDetails,
+          hasCover: true,
+          coverVersion: 'v${savedCovers.length}',
+        );
+        listing = [
+          for (final b in listing) b.key == book.key ? b.withEdit(edit) : b,
+        ];
+        return edit;
+      },
+      dropCover: (book) async {
+        final edit = BookEdit(
+          current: BookEditValue(title: book.title, authors: book.authors),
+          own: ownDetails,
+        );
+        listing = [
+          for (final b in listing) b.key == book.key ? b.withEdit(edit) : b,
+        ];
+        return edit;
       },
       pickBooks: () async => [
         for (final name in picked)
@@ -992,7 +1033,79 @@ void main() {
       await tapKey(tester, 'book_edit_save');
 
       expect(find.byKey(const ValueKey('book_edit_error')), findsOneWidget);
-      expect(find.text('Tehanu'), findsOneWidget);
+      expect(find.widgetWithText(TextField, 'Tehanu'), findsOneWidget);
+    });
+
+    testWidgets('sends a picked cover on Save, and can drop it (#5229)', (
+      tester,
+    ) async {
+      listing = [_node('tombs.epub', title: 'Unknown')];
+      ownDetails = const BookEditValue(title: 'Unknown');
+      details = const BookDetails(canEdit: true);
+      pickedCover = Uint8List.fromList([1, 2, 3]);
+      await visit(tester);
+      await openAbout(tester);
+      await tapKey(tester, 'book_details_edit');
+      expect(
+        find.byKey(const ValueKey('book_edit_use_own_cover')),
+        findsNothing,
+      );
+      await tapKey(tester, 'book_edit_change_cover');
+      expect(savedCovers, isEmpty);
+      await tapKey(tester, 'book_edit_save');
+
+      expect(savedCovers, [pickedCover]);
+      expect(savedDetails, isEmpty);
+      expect(listing.single.coverVersion, 'v1');
+      expect(
+        tester
+            .widgetList<BookCoverImage>(find.byType(BookCoverImage))
+            .map((c) => c.version)
+            .toSet(),
+        {'v1'},
+      );
+
+      await tapKey(tester, 'book_details_edit');
+      await tapKey(tester, 'book_edit_use_own_cover');
+      expect(
+        find.byKey(const ValueKey('book_edit_own_cover_note')),
+        findsOneWidget,
+      );
+      expect(listing.single.coverVersion, 'v1');
+      await tapKey(tester, 'book_edit_save');
+      expect(listing.single.coverVersion, '');
+      expect(find.byType(QuarkBookEditDialog), findsNothing);
+    });
+
+    testWidgets('a saved cover is not sent again when the rest is retried', (
+      tester,
+    ) async {
+      listing = [_node('tombs.epub', title: 'Unknown')];
+      ownDetails = const BookEditValue(title: 'Unknown');
+      details = const BookDetails(canEdit: true);
+      pickedCover = Uint8List.fromList([1, 2, 3]);
+      coverFailure = ApiException(415, 'cover');
+      await visit(tester);
+      await openAbout(tester);
+      await tapKey(tester, 'book_details_edit');
+      await tester.enterText(
+        find.byKey(const ValueKey('book_edit_title')),
+        'Tehanu',
+      );
+      await tapKey(tester, 'book_edit_change_cover');
+      await tapKey(tester, 'book_edit_save');
+      expect(find.text(Errors.avatarNotImage), findsOneWidget);
+      expect(savedDetails, isEmpty);
+
+      coverFailure = null;
+      editFailure = Exception('down');
+      await tapKey(tester, 'book_edit_save');
+      expect(find.byType(QuarkBookEditDialog), findsOneWidget);
+      editFailure = null;
+      await tapKey(tester, 'book_edit_save');
+
+      expect(savedCovers, hasLength(1));
+      expect(savedDetails.single.title, 'Tehanu');
     });
   });
 

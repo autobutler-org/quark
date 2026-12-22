@@ -730,6 +730,13 @@ type BookRef struct {
 	RelPath      string
 }
 
+// CoverRef names the book whose cover stands for a group or a collection.
+type CoverRef struct {
+	BookRef
+	// Version is the cover's [Cover.Version].
+	Version string
+}
+
 // Group is an author or a series and the caller's books in it.
 type Group struct {
 	// Name is the spelling on the first book indexed.
@@ -737,7 +744,7 @@ type Group struct {
 	BookCount int
 	// Cover is the first book indexed in the group that has a cover, nil
 	// when none has.
-	Cover *BookRef
+	Cover *CoverRef
 }
 
 // GroupsParams names the caller and the devices whose books are grouped.
@@ -754,7 +761,7 @@ func ListAuthors(ctx context.Context, params GroupsParams) ([]Group, error) {
 		rows, err := db.NewQueries(params.DB).ListBookAuthors(ctx, db.MarshalStringList(params.Serials))
 		groups := make([]Group, 0, len(rows))
 		for _, r := range rows {
-			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverDeviceSerial, r.CoverRelPath))
+			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverDeviceSerial, r.CoverRelPath, r.CoverVersion))
 		}
 		return groups, err
 	}
@@ -768,7 +775,7 @@ func ListSeries(ctx context.Context, params GroupsParams) ([]Group, error) {
 		rows, err := db.NewQueries(params.DB).ListBookSeries(ctx, db.MarshalStringList(params.Serials))
 		groups := make([]Group, 0, len(rows))
 		for _, r := range rows {
-			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverDeviceSerial, r.CoverRelPath))
+			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverDeviceSerial, r.CoverRelPath, r.CoverVersion))
 		}
 		return groups, err
 	}
@@ -780,10 +787,10 @@ func ListSeries(ctx context.Context, params GroupsParams) ([]Group, error) {
 	})
 }
 
-func newGroup(name string, count int64, coverSerial, coverPath string) Group {
+func newGroup(name string, count int64, coverSerial, coverPath, coverVersion string) Group {
 	g := Group{Name: name, BookCount: int(count)}
 	if coverPath != "" {
-		g.Cover = &BookRef{DeviceSerial: coverSerial, RelPath: coverPath}
+		g.Cover = &CoverRef{BookRef: BookRef{DeviceSerial: coverSerial, RelPath: coverPath}, Version: coverVersion}
 	}
 	return g
 }
@@ -814,7 +821,8 @@ func groupReadable(ctx context.Context, params GroupsParams, names func(Book) []
 				e.group.Name, e.firstID = name, b.ID
 			}
 			if b.Cover.Kind != CoverNone && (e.group.Cover == nil || b.ID < e.coverID) {
-				e.group.Cover, e.coverID = &BookRef{DeviceSerial: b.DeviceSerial, RelPath: b.RelPath}, b.ID
+				e.group.Cover = &CoverRef{BookRef: BookRef{DeviceSerial: b.DeviceSerial, RelPath: b.RelPath}, Version: b.Cover.Version()}
+				e.coverID = b.ID
 			}
 		}
 	}

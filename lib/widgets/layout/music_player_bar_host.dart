@@ -74,6 +74,7 @@ class MusicPlayerBarHost extends StatelessWidget {
                           ? (_) => BookCoverImage(
                               path: book.relPath,
                               serial: book.deviceSerial,
+                              version: book.coverVersion,
                             )
                           : null)
                     : track.hasCover

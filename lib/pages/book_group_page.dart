@@ -91,7 +91,11 @@ class _BookGroupPageState extends State<BookGroupPage>
     final book = _controller.bookFor(item);
     return book == null
         ? const SizedBox.shrink()
-        : BookCoverImage(path: book.path, serial: book.deviceSerial);
+        : BookCoverImage(
+            path: book.path,
+            serial: book.deviceSerial,
+            version: book.coverVersion,
+          );
   }
 
   @override

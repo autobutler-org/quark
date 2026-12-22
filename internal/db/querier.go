@@ -560,17 +560,21 @@ type Querier interface {
 	GetBookCollection(ctx context.Context, arg GetBookCollectionParams) (BookCollection, error)
 	// GetBookCover is where the index found a book's cover (#4888): cover_kind
 	// is empty for none, 'package' for a part inside an EPUB, 'sidecar' for Calibre's
-	// cover.jpg beside it.
+	// cover.jpg beside it, 'chosen' for one a person chose, whose cover_path is its
+	// version (#5229).
 	GetBookCover(ctx context.Context, arg GetBookCoverParams) (GetBookCoverRow, error)
 	// GetBookDetails is what the About this book sheet shows past the listing
 	// (#4896): what the index read from the book, and when the account started
 	// and finished it. started_at and finished_at are null for a book it has not
 	// opened, finished_at also for one it has not finished.
 	GetBookDetails(ctx context.Context, arg GetBookDetailsParams) (GetBookDetailsRow, error)
-	// Corrections to a book's title, authors and series (#5228). internal/books
+	// Corrections to a book's title, authors, series (#5228) and cover (#5229). internal/books
 	// lays them over what the book says when it writes a book_library row;
 	// internal/reading moves them with the book, into the trash and out of it.
-	GetBookEdit(ctx context.Context, arg GetBookEditParams) (BookEdit, error)
+	// GetBookEdit leaves out the picture itself, which is large.
+	GetBookEdit(ctx context.Context, arg GetBookEditParams) (GetBookEditRow, error)
+	// GetBookEditCover is the picture someone chose, NULL when they chose none.
+	GetBookEditCover(ctx context.Context, arg GetBookEditCoverParams) ([]byte, error)
 	// The unchanged-file check. A file whose size, mtime and scanner_version still
 	// match its row is not opened. Get is one path; List is every path on a
 	// device, one read for a whole backfill pass.
@@ -824,7 +828,8 @@ type Querier interface {
 	// books.ListSeries). "Le Guin" and "le guin" are one author; the name shown
 	// is the spelling on the lowest id, the first one indexed, so it does not
 	// flicker. The cover is the lowest-id book of the group with a cover, empty
-	// when none has one. serials is a JSON array of the device serials to
+	// when none has one, and cover_version names the picture when it
+	// is a chosen one (#5229). serials is a JSON array of the device serials to
 	// count.
 	ListBookAuthors(ctx context.Context, serials string) ([]ListBookAuthorsRow, error)
 	// ListBookCollectionBooks is a collection's books that are in the library,
@@ -1513,9 +1518,12 @@ type Querier interface {
 	// The id is made in Go (db.NewInstallID), so no engine needs a random-bytes
 	// function.
 	RotateInstallID(ctx context.Context, installID string) error
-	// SaveBookEdit replaces a book's whole correction. authors is a JSON array, as
+	// SaveBookEdit replaces a book's corrected text and leaves its cover. authors is a JSON array, as
 	// in book_library; NULL in any column is a field left to the book.
 	SaveBookEdit(ctx context.Context, arg SaveBookEditParams) error
+	// SaveBookEditCover sets or, with NULL, clears the chosen cover, and leaves
+	// every other correction as it is.
+	SaveBookEditCover(ctx context.Context, arg SaveBookEditCoverParams) error
 	// Chat saved messages (#3562): each account's private list. Every query is
 	// scoped to one account; none lists another's saves.
 	// SaveChatMessage adds a message to an account's list. Saving one already

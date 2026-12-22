@@ -511,7 +511,7 @@ func (r *router) getCoverThumbnail(c *gin.Context, fsys vfs.VFS, serial, relPath
 }
 
 // getBookCoverThumbnail serves a book's cover at the requested size (#4888):
-// the image the library index found in the EPUB or beside the book, decoded
+// the image someone chose, or the library index found in the EPUB or beside it, decoded
 // and re-encoded as a JPEG. A PDF with none has the first page a client
 // rendered and uploaded, and until then a 404 marked clientRender. Any other
 // book with no cover is a plain 404, and the client draws one. The caller
@@ -550,7 +550,9 @@ func (r *router) getBookCoverThumbnail(
 		var generated photos.GenerateResult
 		generated, err = photos.GenerateBookCover(photos.GenerateBookCoverParams{
 			Ctx:        c.Request.Context(),
+			Queries:    r.queries(),
 			FS:         fsys,
+			Serial:     serial,
 			RelPath:    relPath,
 			Cover:      prepared.Cover,
 			Width:      prepared.Width,
@@ -560,8 +562,9 @@ func (r *router) getBookCoverThumbnail(
 		prepared.CachedModTime = generated.CachedModTime
 	}
 	if err == nil {
-		// Always a JPEG the device encoded, never the book's own bytes.
-		return serveCachedThumbnail(c, prepared.CachedPath, prepared.CachedModTime, "image/jpeg", "")
+		// Always a JPEG the device encoded, never the book's own bytes. Only
+		// a cover someone chose has a version a client can name (#5229).
+		return serveCachedThumbnail(c, prepared.CachedPath, prepared.CachedModTime, "image/jpeg", prepared.Cover.Version())
 	}
 	if !errors.Is(err, photos.ErrNoCover) && !errors.Is(err, photos.ErrUnsupportedSource) &&
 		!errors.Is(err, photos.ErrImageTooLarge) {
