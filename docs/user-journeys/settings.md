@@ -411,35 +411,37 @@ nobody needs to type or paste it.
 
 ### JN-ST-024: Turn SSH access on and off
 
-**Preconditions:** Logged in as an admin (JN-AUTH-002). The Quark runs as its installed service (`sudo quark install`)
-with `openssh-server` installed, as on every Quark image. SSH access starts off.
+**Preconditions:** Logged in as an admin (JN-AUTH-002). The Quark runs the NixOS appliance image, where Quark runs as
+a systemd service and the image ships an SSH server. SSH access starts off.
 
 **Steps:**
 
 1. Navigate to `/settings/network` and find **SSH access**.
 2. Tap **Add key**, paste a public key (the contents of `~/.ssh/id_ed25519.pub`), and tap **Add key**.
-3. Optionally tap **Set password**, type a password of at least 12 characters twice, and tap **Set password**.
-4. Switch **SSH access** on and confirm **Turn on**.
-5. From a computer on the same network, run `ssh quark@quark.local`.
-6. Try `ssh root@quark.local`.
-7. Back in settings, remove the key with its delete button, tap **Clear password**, and switch **SSH access** off.
+3. Switch **SSH access** on and confirm **Turn on**.
+4. From a computer on the same network, run `ssh quark@quark.local`.
+5. Try `ssh root@quark.local`.
+6. Back in settings, remove the key with its delete button and switch **SSH access** off.
 
 **Expected result:**
 
 - The key appears under **Allowed keys** by its comment, with its SHA256 fingerprint.
-- Step 4 asks for confirmation first; cancelling leaves SSH off.
-- Step 5 signs in as `quark` with the key, or with the password when one is set.
-- Step 6 is refused: root can never sign in over SSH.
-- After step 7, port 22 is closed and nothing answers `ssh`. The switch stays where it was left across a reboot.
-- On a Quark that can't manage SSH (not the installed service, no SSH server, or an install from before this
-  feature), the section shows why and the command that fixes it, instead of the controls.
+- Step 3 asks for confirmation first; cancelling leaves SSH off.
+- Step 4 signs in as `quark` with the key. Sign-in is by key only: the SSH server accepts no password, and `quark`
+  is the only account it lets in.
+- Step 5 is refused: root can never sign in over SSH.
+- After step 6, port 22 is closed and nothing answers `ssh`. The switch stays where it was left across a reboot: the
+  SSH server only starts when the switch's flag file, `/var/lib/quark/ssh-enabled`, exists.
+- On a Quark that can't manage SSH, the section shows the reason instead of the controls: it isn't running Linux,
+  Quark isn't running as a systemd service, the `quark` account has no login shell, or the server runs in
+  multi-instance mode, where host access is managed by the infrastructure instead.
 
-Root's password is locked on every Quark: `quark install` locks it, and so does every service start, so Armbian's
-default root password never works. For a console login with a keyboard and monitor, sign in as `quark` with the
-password set under **SSH access** — set one there first, and clear it afterwards.
+Access takes both admin actions: a key with the switch off lets no one in, and the switch with no key lets no one
+in. There is no password login on the appliance, at the console or over SSH: the image sets no password for `quark`
+or `root`, so a keyboard and monitor give no way to sign in.
 
-**Notes:** Admin-only; other accounts don't see the section, and `/api/v0/ssh/*` answers them 403. Quark never
-stores the password. Keys live in `/var/lib/quark/.ssh/authorized_keys`.
+**Notes:** Admin-only; other accounts don't see the section, and `/api/v0/ssh/*` answers them 403. Keys live in
+`/var/lib/quark/.ssh/authorized_keys`.
 
 ### JN-ST-025: Repair the installation
 
