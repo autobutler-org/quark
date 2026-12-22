@@ -20,7 +20,7 @@ linux/AppImageBuilder.yml runs it as its after_runtime script.
   4. AppRun.env ends XDG_DATA_DIRS with /usr/local/share:/usr/share, the XDG
      default, so GIO finds the system MIME database when the session set none.
   5. lib/libtsnetbridge.so is present and is the Go tsnetbridge library
-     (exports quark_tsnet_start and includes .gopclntab), not the desktop stub.
+     (exports tailnet_start and includes .gopclntab), not the desktop stub.
 
 Exits 0 when clean, 1 with one line per violation otherwise.
 USAGE
@@ -67,8 +67,8 @@ if [[ ! -f "$tsnet_lib" ]]; then
     fail "libtsnetbridge.so is not in $APPDIR/lib"
 elif command -v readelf >/dev/null 2>&1; then
     dyn_syms="$(readelf --wide --dyn-syms "$tsnet_lib")"
-    if ! grep -Eq '[[:space:]]quark_tsnet_start($|@|[[:space:]])' <<<"$dyn_syms"; then
-        fail "$tsnet_lib does not export quark_tsnet_start"
+    if ! grep -Eq '[[:space:]]tailnet_start($|@|[[:space:]])' <<<"$dyn_syms"; then
+        fail "$tsnet_lib does not export tailnet_start"
     fi
     sections="$(readelf -SW "$tsnet_lib")"
     if ! grep -q '\.gopclntab' <<<"$sections"; then

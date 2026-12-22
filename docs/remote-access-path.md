@@ -55,7 +55,7 @@ The bridge (`packages/tailnet_flutter/cmd/tsnetbridge/diag.go`) keeps:
 `EmbeddedTunnel.peerStatus()` returns all of that. `EmbeddedTunnel.ping(count: n)` pings the Quark `n`
 times inside the tunnel, which reports min/avg RTT and whether the answer came direct or via a relay. It
 also opens `n` TCP connections to the Quark through the tunnel, the same dial the proxy makes. A **debug
-build** logs new path changes and request timings to the `quark.tunnel` log every 30 s
+build** logs new path changes and request timings to the `tailnet.tunnel` log every 30 s
 (`TunnelPathLog`), then pings the Quark three times and logs one summary line:
 
 ```text
@@ -71,9 +71,9 @@ For each network in the matrix:
 
 1. Fully close and reopen the app (a cold node, #3882). Open Photos and let the thumbnail grid load.
    Note the time from opening the page to a full grid.
-2. Open one full-size image and one large folder listing. In the `quark.tunnel` log, read the
+2. Open one full-size image and one large folder listing. In the `tailnet.tunnel` log, read the
    `request thumbnails …`, `request files …` lines for headers and body times.
-3. Read the newest `summary:` line in the `quark.tunnel` log (`flutter run` prints it, one every 30 s).
+3. Read the newest `summary:` line in the `tailnet.tunnel` log (`flutter run` prints it, one every 30 s).
    Record its `path`, the `tunnel ping` and `tcp ping` min/avg, and its `nat` values for the phone.
 4. Download a ~10 MB file and read its `bodyMs` and `bytes` from the request log. Throughput is
    bytes ÷ bodyMs.

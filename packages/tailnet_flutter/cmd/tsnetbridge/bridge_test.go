@@ -32,7 +32,7 @@ func TestStartStopStatus_ProxiesThroughInjectedDial(t *testing.T) {
 			t.Errorf("Range = %q", r.Header.Get("Range"))
 		}
 		if r.Header.Get(TokenHeader) != "" {
-			t.Error("the token reached the Quark")
+			t.Error("the token reached the upstream")
 		}
 		if r.Host != "100.64.0.1:80" {
 			t.Errorf("Host = %q", r.Host)
@@ -153,7 +153,7 @@ func TestStart_RejectsBadUpstream(t *testing.T) {
 // TestProxy_HTTPSUpstreamNegotiatesPostQuantumTLS verifies an https upstream
 // is reached with TLS 1.3 and the hybrid X25519MLKEM768 key exchange inside
 // the tunnel, so traffic recorded on a relay stays sealed against a future
-// quantum computer (#5245), and that a Quark offering only a classical
+// quantum computer (#5245), and that an upstream offering only a classical
 // exchange is refused rather than used.
 func TestProxy_HTTPSUpstreamNegotiatesPostQuantumTLS(t *testing.T) {
 	for _, tc := range []struct {
@@ -368,7 +368,7 @@ func TestProxy_RejectsMissingTokenWrongTokenAndForeignHost(t *testing.T) {
 		}
 	}
 	if dialed != 0 {
-		t.Fatalf("a rejected request dialed the Quark %d times", dialed)
+		t.Fatalf("a rejected request dialed the upstream %d times", dialed)
 	}
 
 	if err := Stop(); err != nil {
@@ -422,7 +422,7 @@ func proxyGet(t *testing.T, port int, token string) (*http.Response, time.Durati
 }
 
 // TestProxy_BoundsTunnelDial verifies a dial that never completes ends at the
-// dial bound with a 504 the app can tell from the Quark's own answers (#3884).
+// dial bound with a 504 the app can tell from the upstream's own answers (#3884).
 func TestProxy_BoundsTunnelDial(t *testing.T) {
 	shortTunnelTimeouts(t, 100*time.Millisecond, 5*time.Second)
 	hang := func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -449,7 +449,7 @@ func TestProxy_BoundsTunnelDial(t *testing.T) {
 }
 
 // TestProxy_RefusedDialIsUnreachable verifies a dial that fails at once is a
-// 502 marked unreachable, not a bare 502 that reads as the Quark's (#3884).
+// 502 marked unreachable, not a bare 502 that reads as the upstream's (#3884).
 func TestProxy_RefusedDialIsUnreachable(t *testing.T) {
 	refuse := func(context.Context, string, string) (net.Conn, error) {
 		return nil, errors.New("no route")
@@ -466,10 +466,10 @@ func TestProxy_RefusedDialIsUnreachable(t *testing.T) {
 	}
 }
 
-// TestProxy_BoundsResponseHeaderWaitNotBody verifies a Quark that accepts the
+// TestProxy_BoundsResponseHeaderWaitNotBody verifies an upstream that accepts the
 // connection and never answers is cut off at the header bound, while one that
 // answers at once and then streams a body for longer than that bound is not
-// (#3884). A Quark error keeps no unavailable header.
+// (#3884). An upstream error keeps no unavailable header.
 func TestProxy_BoundsResponseHeaderWaitNotBody(t *testing.T) {
 	const bound = 200 * time.Millisecond
 	shortTunnelTimeouts(t, 5*time.Second, bound)
@@ -505,7 +505,7 @@ func TestProxy_BoundsResponseHeaderWaitNotBody(t *testing.T) {
 
 	resp, took := proxyGet(t, port, token)
 	if took > 3*time.Second {
-		t.Fatalf("a silent Quark held the request %v", took)
+		t.Fatalf("a silent upstream held the request %v", took)
 	}
 	if resp.StatusCode != http.StatusGatewayTimeout || resp.Header.Get(UnavailableHeader) != "timeout" {
 		t.Fatalf("silent: status %d, %s = %q", resp.StatusCode, UnavailableHeader, resp.Header.Get(UnavailableHeader))
@@ -531,13 +531,13 @@ func TestProxy_BoundsResponseHeaderWaitNotBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set(TokenHeader, token)
-	quark, err := http.DefaultClient.Do(req)
+	upstream, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	quark.Body.Close()
-	if quark.StatusCode != http.StatusBadGateway || quark.Header.Get(UnavailableHeader) != "" {
-		t.Fatalf("the Quark's own 502 came back as %d with %q", quark.StatusCode, quark.Header.Get(UnavailableHeader))
+	upstream.Body.Close()
+	if upstream.StatusCode != http.StatusBadGateway || upstream.Header.Get(UnavailableHeader) != "" {
+		t.Fatalf("the upstream's own 502 came back as %d with %q", upstream.StatusCode, upstream.Header.Get(UnavailableHeader))
 	}
 }
 

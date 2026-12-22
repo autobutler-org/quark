@@ -10,7 +10,7 @@ void main() {
     List<Map<String, dynamic>> requests = const [],
   }) => {
     'state': 'Running',
-    'quark': {'path': 'relay', 'relayRegion': 'nyc'},
+    'upstream': {'path': 'relay', 'relayRegion': 'nyc'},
     'pathChanges': changes,
     'requests': requests,
   };
@@ -58,7 +58,7 @@ void main() {
 
   test('summarizes path, pings and the phone NAT in one line', () {
     final peerStatus = {
-      'quark': {'path': 'relay', 'relayRegion': 'nyc'},
+      'upstream': {'path': 'relay', 'relayRegion': 'nyc'},
       'network': {
         'udp': true,
         'mappingVariesByDestination': 'yes',
@@ -91,7 +91,7 @@ void main() {
   test('a summary never carries the bridge error text', () {
     final line = TunnelPathLog.summary(
       {
-        'quark': {'path': 'direct', 'network': 'internet'},
+        'upstream': {'path': 'direct', 'network': 'internet'},
         'network': null,
       },
       {
@@ -113,7 +113,7 @@ void main() {
   });
 
   test('the stub and a stopped bridge report no path', () async {
-    expect((await tunnelPeerStatusJson())['quark'], isNull);
+    expect((await tunnelPeerStatusJson())['upstream'], isNull);
     expect((await tunnelPingJson(3))['tunnel'], isNull);
     expect((await EmbeddedTunnel.peerStatus())['state'], 'Stopped');
     expect(((await EmbeddedTunnel.ping())['tcp'] as Map)['sent'], 0);
