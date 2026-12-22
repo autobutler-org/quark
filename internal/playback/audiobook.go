@@ -29,6 +29,9 @@ type AudiobookManifest struct {
 	IsFolder bool `json:"isFolder"`
 	// HasCover reports whether the book has embedded or folder cover art.
 	HasCover bool `json:"hasCover"`
+	// CoverVersion names a cover someone chose (#5229), for the v of its
+	// thumbnail's address; absent for the book's own cover.
+	CoverVersion string `json:"coverVersion,omitempty"`
 	// DurationMs is the total playing time across all tracks in milliseconds.
 	DurationMs int64 `json:"durationMs"`
 	// Tracks are the playable audio files in deterministic playback order.

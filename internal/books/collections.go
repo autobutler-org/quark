@@ -61,7 +61,7 @@ type Collection struct {
 	BookCount int
 	// Cover is the first book added, of those the owner can read, that has a
 	// cover; nil when none has.
-	Cover *BookRef
+	Cover *CoverRef
 }
 
 // ListCollectionsParams names the account whose collections to list.
@@ -420,8 +420,8 @@ func summarize(ctx context.Context, queries db.Querier, access accessutil.Access
 			continue
 		}
 		c.BookCount++
-		if c.Cover == nil && CoverKind(e.CoverKind) != CoverNone {
-			c.Cover = &BookRef{DeviceSerial: e.DeviceSerial, RelPath: e.RelPath}
+		if cover := (Cover{Kind: CoverKind(e.CoverKind), Path: e.CoverPath}); c.Cover == nil && cover.Kind != CoverNone {
+			c.Cover = &CoverRef{BookRef: BookRef{DeviceSerial: e.DeviceSerial, RelPath: e.RelPath}, Version: cover.Version()}
 		}
 	}
 	return out, nil

@@ -115,7 +115,7 @@ type CollectionJSON struct {
 	BookCount int `json:"bookCount"`
 	// Cover is the first of those added that has a cover; absent when none
 	// has.
-	Cover *BookRefJSON `json:"cover,omitempty"`
+	Cover *CoverRefJSON `json:"cover,omitempty"`
 }
 
 type collectionRequest struct {
@@ -128,9 +128,7 @@ type collectionBooksRequest struct {
 
 func collectionJSON(c Collection) CollectionJSON {
 	out := CollectionJSON{ID: c.ID, Name: c.Name, CreatedAt: c.CreatedAt.UTC().Format(time.RFC3339), BookCount: c.BookCount}
-	if c.Cover != nil {
-		out.Cover = &BookRefJSON{RelPath: c.Cover.RelPath, DeviceSerial: c.Cover.DeviceSerial}
-	}
+	out.Cover = coverRefJSON(c.Cover)
 	return out
 }
 

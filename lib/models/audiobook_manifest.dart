@@ -122,6 +122,7 @@ class AudiobookManifest {
     this.authors = const [],
     this.isFolder = false,
     this.hasCover = false,
+    this.coverVersion = '',
     this.duration = Duration.zero,
     this.tracks = const [],
     this.chapters = const [],
@@ -142,6 +143,7 @@ class AudiobookManifest {
         ],
         isFolder: json['isFolder'] == true,
         hasCover: json['hasCover'] == true,
+        coverVersion: json['coverVersion']?.toString() ?? '',
         duration: Duration(
           milliseconds: (json['durationMs'] as num?)?.toInt() ?? 0,
         ),
@@ -173,6 +175,10 @@ class AudiobookManifest {
 
   /// Whether the Quark can serve cover art for this book.
   final bool hasCover;
+
+  /// Which picture the cover is when someone chose one (#5229); empty for the
+  /// book's own.
+  final String coverVersion;
 
   /// Total book duration across all [tracks]; zero when unknown.
   final Duration duration;

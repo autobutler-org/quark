@@ -25,6 +25,9 @@ void main() {
     List<Object>? log,
     bool saving = false,
     String? error,
+    bool cover = false,
+    bool chosen = false,
+    bool returnsToOwn = false,
   }) => QuarkBookEditDialog(
     value: from,
     own: says,
@@ -32,6 +35,10 @@ void main() {
     knownSeries: const ['Earthsea', 'Hainish Cycle'],
     isSaving: saving,
     error: error,
+    coverBuilder: chosen ? (_) => const Text('chosen picture') : null,
+    onChangeCover: cover ? () => log?.add('change cover') : null,
+    onUseOwnCover: chosen ? () => log?.add('own cover') : null,
+    returnsToOwnCover: returnsToOwn,
     onSave: (v) => log?.add(v),
     onUseOwn: () => log?.add('own'),
     onCancel: () => log?.add('cancel'),
@@ -138,6 +145,44 @@ void main() {
     await pumpAt(tester, dialog(says: value));
     expect(key('use_own'), findsNothing);
     expect(find.textContaining('The book says'), findsNothing);
+  });
+
+  testBothViewports('shows the chosen cover, and asks for another', (
+    tester,
+    size,
+  ) async {
+    final log = <Object>[];
+    await pumpAt(
+      tester,
+      dialog(log: log, cover: true, chosen: true),
+      size: size,
+    );
+    expect(find.text('chosen picture'), findsOneWidget);
+    await tester.tap(key('change_cover'));
+    await tester.tap(key('use_own_cover'));
+    expect(log, ['change cover', 'own cover']);
+    expect(key('own_cover_note'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('says when the own cover comes back', (tester) async {
+    await pumpAt(tester, dialog(cover: true, returnsToOwn: true));
+    expect(key('own_cover_note'), findsOneWidget);
+    expect(key('use_own_cover'), findsNothing);
+  });
+
+  testWidgets('holds the cover still while saving, and leaves it out unasked', (
+    tester,
+  ) async {
+    await pumpAt(tester, dialog(cover: true, chosen: true, saving: true));
+    expect(
+      tester.widget<OutlinedButton>(key('change_cover')).onPressed,
+      isNull,
+    );
+    expect(key('use_own_cover'), findsNothing);
+
+    await pumpAt(tester, dialog());
+    expect(key('cover'), findsNothing);
   });
 
   testWidgets('waits for the details, then fills in', (tester) async {

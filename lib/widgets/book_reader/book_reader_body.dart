@@ -258,6 +258,7 @@ class BookReaderBody extends StatelessWidget {
                     coverBuilder: (context, _) => BookCoverImage(
                       path: next.path,
                       serial: next.deviceSerial,
+                      version: next.coverVersion,
                     ),
                   ),
           ),

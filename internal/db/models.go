@@ -66,6 +66,8 @@ type BookEdit struct {
 	SeriesIndex  sql.NullFloat64
 	UpdatedAt    time.Time
 	UpdatedBy    sql.NullInt64
+	Cover        []byte
+	CoverVersion sql.NullString
 }
 
 type BookLibrary struct {

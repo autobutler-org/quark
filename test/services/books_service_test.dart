@@ -1,6 +1,7 @@
 // cspell:ignore Atuan Earthsea Tehanu
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/book.dart';
@@ -35,6 +36,7 @@ void main() {
         'seriesIndex': 0,
         'format': 'epub',
         'hasCover': true,
+        'coverVersion': 'v1',
         'progress': 0.25,
         'finished': false,
         'lastRead': '2026-12-01T10:00:00Z',
@@ -54,6 +56,8 @@ void main() {
     expect(book.authors, ['Frank Herbert']);
     expect(book.isPdf, isFalse);
     expect(book.hasCover, isTrue);
+    expect(book.coverVersion, 'v1');
+    expect(book.onDrive('attic').coverVersion, 'v1');
     expect(book.progress, 0.25);
     expect(book.finished, isFalse);
     expect(book.lastRead, DateTime.utc(2026, 12, 1, 10));
@@ -323,6 +327,35 @@ void main() {
       });
     });
 
+    test('sends a picture as the cover, and drops it (#5229)', () async {
+      answer(200, {...corrected, 'hasCover': true, 'coverVersion': 'abc'});
+      final edit = await BooksService.saveCover(
+        book,
+        Uint8List.fromList(utf8.encode('picture bytes')),
+      );
+      expect(requests.single.method, 'PUT');
+      expect(requests.single.url.path, '/api/v0/books/cover');
+      expect(requests.single.url.queryParameters, {
+        'path': 'a/tombs.epub',
+        'serial': 'STICK',
+      });
+      expect(requests.single.body, contains('name="cover"'));
+      expect(requests.single.body, contains('picture bytes'));
+      expect((edit.hasCover, edit.coverVersion), (true, 'abc'));
+
+      requests.clear();
+      answer(200, corrected);
+      expect((await BooksService.dropCover(book)).coverVersion, '');
+      expect(requests.single.method, 'DELETE');
+      expect(requests.single.url.path, '/api/v0/books/cover');
+
+      answer(415, {'error': 'not a picture'});
+      await expectLater(
+        BooksService.saveCover(book, Uint8List(1)),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 415)),
+      );
+    });
+
     test('drops the corrections, and a refusal throws', () async {
       answer(200, corrected);
       await BooksService.dropEdit(book);
@@ -366,7 +399,11 @@ void main() {
       'name': 'Book club',
       'createdAt': '2026-12-01T10:00:00Z',
       'bookCount': 2,
-      'cover': {'relPath': 'Emma.epub', 'deviceSerial': 'STICK'},
+      'cover': {
+        'relPath': 'Emma.epub',
+        'deviceSerial': 'STICK',
+        'coverVersion': 'v2',
+      },
     };
 
     test('lists them, each with its count and cover', () async {
@@ -389,6 +426,7 @@ void main() {
       expect(list.first.bookCount, 2);
       expect(list.first.coverPath, 'Emma.epub');
       expect(list.first.coverSerial, 'STICK');
+      expect(list.first.coverVersion, 'v2');
       expect(list.first.hasCover, isTrue);
       expect(list.last.hasCover, isFalse);
     });
@@ -476,7 +514,11 @@ void main() {
         {
           'name': 'Jane Austen',
           'bookCount': 6,
-          'cover': {'relPath': 'Emma.epub', 'deviceSerial': 'STICK'},
+          'cover': {
+            'relPath': 'Emma.epub',
+            'deviceSerial': 'STICK',
+            'coverVersion': 'v2',
+          },
         },
         {'name': 'Anon', 'bookCount': 1},
       ]);
@@ -489,6 +531,7 @@ void main() {
       expect(list.first.bookCount, 6);
       expect(list.first.coverPath, 'Emma.epub');
       expect(list.first.coverSerial, 'STICK');
+      expect(list.first.coverVersion, 'v2');
       expect(list.last.hasCover, isFalse);
     });
 

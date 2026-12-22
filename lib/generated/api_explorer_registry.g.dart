@@ -3309,7 +3309,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"deviceSerial":{"type":"string"},"fileName":{"type":"string"},"finished":{"type":"boolean"},"format":{"type":"string"},"hasCover":{"type":"boolean"},"lastRead":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"size":{"format":"int64","type":"integer"},"title":{"type":"string"},"type":{"type":"string"}},"required":["relPath","fileName","size","type","mtime","deviceSerial","title","authors","series","seriesIndex","format","hasCover","progress","finished"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"fileName":{"type":"string"},"finished":{"type":"boolean"},"format":{"type":"string"},"hasCover":{"type":"boolean"},"lastRead":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"size":{"format":"int64","type":"integer"},"title":{"type":"string"},"type":{"type":"string"}},"required":["relPath","fileName","size","type","mtime","deviceSerial","title","authors","series","seriesIndex","format","hasCover","progress","finished"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '400',
@@ -3335,7 +3335,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"name":{"type":"string"}},"required":["name","bookCount"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"name":{"type":"string"}},"required":["name","bookCount"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '500',
@@ -3419,7 +3419,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '500',
@@ -3450,7 +3450,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '201',
         description: 'Created',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -3498,7 +3498,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -3577,7 +3577,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"deviceSerial":{"type":"string"},"fileName":{"type":"string"},"finished":{"type":"boolean"},"format":{"type":"string"},"hasCover":{"type":"boolean"},"lastRead":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"size":{"format":"int64","type":"integer"},"title":{"type":"string"},"type":{"type":"string"}},"required":["relPath","fileName","size","type","mtime","deviceSerial","title","authors","series","seriesIndex","format","hasCover","progress","finished"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"fileName":{"type":"string"},"finished":{"type":"boolean"},"format":{"type":"string"},"hasCover":{"type":"boolean"},"lastRead":{"type":"string"},"mtime":{"format":"int64","type":"integer"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"size":{"format":"int64","type":"integer"},"title":{"type":"string"},"type":{"type":"string"}},"required":["relPath","fileName","size","type","mtime","deviceSerial","title","authors","series","seriesIndex","format","hasCover","progress","finished"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '404',
@@ -3620,7 +3620,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -3673,7 +3673,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_CollectionJSON.json"],"format":"uri","readOnly":true,"type":"string"},"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"createdAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"}},"required":["id","name","createdAt","bookCount"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -3813,6 +3813,135 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['ComicReaderService.pageBytes'],
   ),
   ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/books/cover',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Choose a book\'s cover',
+    description: 'Makes a picture the book\'s cover for every account that can see it, ahead of any cover the book has (#5229); the file is never changed. The picture goes in a part named cover, at most 10 MiB. The Quark decodes it and keeps its own JPEG of it, at most 1,600 pixels on the long side. A file that is not a picture is a 415, and one over the size or pixel limit a 413. The thumbnail route serves it, and coverVersion names it there. Publishes book_library_changed. Needs write access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The book\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+      ApiParameter(
+        name: 'cover',
+        location: ApiParameterLocation.formData,
+        required: true,
+        type: 'file',
+        description: 'The picture',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"coverVersion":{"type":"string"},"hasCover":{"type":"boolean"},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","hasCover","title","authors","series","seriesIndex"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '415',
+        description: 'Unsupported Media Type',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BooksService.saveCover'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/books/cover',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Use a book\'s own cover',
+    description: 'Drops the cover someone chose for a book and keeps its other corrections. A book with none answers the same. Publishes book_library_changed. Needs write access on the book.',
+    parameters: [
+      ApiParameter(
+        name: 'path',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The book\'s files-relative path',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The drive\'s serial; empty for the internal drive',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"coverVersion":{"type":"string"},"hasCover":{"type":"boolean"},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","hasCover","title","authors","series","seriesIndex"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BooksService.dropCover'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/books/details',
     inSwagger: true,
@@ -3884,7 +4013,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","title","authors","series","seriesIndex"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"coverVersion":{"type":"string"},"hasCover":{"type":"boolean"},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","hasCover","title","authors","series","seriesIndex"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -3935,7 +4064,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","title","authors","series","seriesIndex"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"coverVersion":{"type":"string"},"hasCover":{"type":"boolean"},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","hasCover","title","authors","series","seriesIndex"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -3971,7 +4100,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['books'],
     summary: 'Use a book\'s own details',
-    description: 'Drops every correction to a book, so it shows what the book itself says. A book with no correction answers the same. Publishes book_library_changed. Needs write access on the book.',
+    description: 'Drops every correction to a book, a chosen cover included, so it shows what the book itself says. A book with no correction answers the same. Publishes book_library_changed. Needs write access on the book.',
     parameters: [
       ApiParameter(
         name: 'path',
@@ -3991,7 +4120,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","title","authors","series","seriesIndex"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookEditJSON.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"coverVersion":{"type":"string"},"hasCover":{"type":"boolean"},"own":{"additionalProperties":false,"properties":{"authors":{"items":{"type":"string"},"type":["array","null"]},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["title","authors","series","seriesIndex"],"type":"object"},"series":{"type":"string"},"seriesIndex":{"format":"double","type":"number"},"title":{"type":"string"}},"required":["own","hasCover","title","authors","series","seriesIndex"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -4225,7 +4354,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"name":{"type":"string"}},"required":["name","bookCount"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"bookCount":{"format":"int64","type":"integer"},"cover":{"additionalProperties":false,"properties":{"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial"],"type":"object"},"name":{"type":"string"}},"required":["name","bookCount"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '500',
@@ -15530,7 +15659,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_AudiobookManifest.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"chapters":{"items":{"additionalProperties":false,"properties":{"bookMs":{"format":"int64","type":"integer"},"durationMs":{"format":"int64","type":"integer"},"startMs":{"format":"int64","type":"integer"},"title":{"type":"string"},"trackIndex":{"format":"int64","type":"integer"}},"required":["title","trackIndex","startMs","bookMs","durationMs"],"type":"object"},"type":["array","null"]},"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"hasCover":{"type":"boolean"},"isFolder":{"type":"boolean"},"relPath":{"type":"string"},"title":{"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"startMs":{"format":"int64","type":"integer"},"title":{"type":"string"}},"required":["relPath","title","startMs","durationMs"],"type":"object"},"type":["array","null"]}},"required":["relPath","deviceSerial","title","authors","isFolder","hasCover","durationMs","tracks","chapters"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/playback_AudiobookManifest.json"],"format":"uri","readOnly":true,"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"chapters":{"items":{"additionalProperties":false,"properties":{"bookMs":{"format":"int64","type":"integer"},"durationMs":{"format":"int64","type":"integer"},"startMs":{"format":"int64","type":"integer"},"title":{"type":"string"},"trackIndex":{"format":"int64","type":"integer"}},"required":["title","trackIndex","startMs","bookMs","durationMs"],"type":"object"},"type":["array","null"]},"coverVersion":{"type":"string"},"deviceSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"hasCover":{"type":"boolean"},"isFolder":{"type":"boolean"},"relPath":{"type":"string"},"title":{"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"durationMs":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"startMs":{"format":"int64","type":"integer"},"title":{"type":"string"}},"required":["relPath","title","startMs","durationMs"],"type":"object"},"type":["array","null"]}},"required":["relPath","deviceSerial","title","authors","isFolder","hasCover","durationMs","tracks","chapters"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

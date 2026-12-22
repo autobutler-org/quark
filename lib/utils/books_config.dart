@@ -7,6 +7,9 @@ class BooksConfig {
   /// word typed quickly is one request rather than one per letter.
   static const Duration searchDebounce = Duration(milliseconds: 300);
 
+  /// The largest picture the Quark takes as a book's cover (#5229).
+  static const int maxCoverBytes = 10 * 1024 * 1024;
+
   /// The folder that books added from the Books page go into: at the top of
   /// a drive for an admin, and in the account's home, `users/<name>`, for
   /// anyone else, who may write nowhere above it (#5130). Made the first time

@@ -68,7 +68,11 @@ class BookDetailsSheet extends StatelessWidget {
       return QuarkBookDetails(
         book: details,
         coverBuilder: book.hasCover
-            ? (_) => BookCoverImage(path: book.path, serial: book.deviceSerial)
+            ? (_) => BookCoverImage(
+                path: book.path,
+                serial: book.deviceSerial,
+                version: book.coverVersion,
+              )
             : null,
         loading: controller.aboutLoading,
         error: error == null

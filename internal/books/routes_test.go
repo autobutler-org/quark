@@ -239,16 +239,16 @@ func TestListBookGroups(t *testing.T) {
 	var authors []books.GroupJSON
 	l.get("/api/v0/books/authors", &authors)
 	want := []books.GroupJSON{
-		{Name: "J. R. R. Tolkien", BookCount: 1, Cover: &books.BookRefJSON{RelPath: "hobbit.epub"}},
+		{Name: "J. R. R. Tolkien", BookCount: 1, Cover: &books.CoverRefJSON{BookRefJSON: books.BookRefJSON{RelPath: "hobbit.epub"}}},
 		{Name: "Octavia E. Butler", BookCount: 1},
-		{Name: "Ursula K. Le Guin", BookCount: 2, Cover: &books.BookRefJSON{RelPath: "earthsea/tombs.epub"}},
+		{Name: "Ursula K. Le Guin", BookCount: 2, Cover: &books.CoverRefJSON{BookRefJSON: books.BookRefJSON{RelPath: "earthsea/tombs.epub"}}},
 	}
 	if !groupsEqual(authors, want) {
 		t.Errorf("authors = %s", groupsString(authors))
 	}
 	var series []books.GroupJSON
 	l.get("/api/v0/books/series", &series)
-	if !groupsEqual(series, []books.GroupJSON{{Name: "Earthsea", BookCount: 2, Cover: &books.BookRefJSON{RelPath: "earthsea/tombs.epub"}}}) {
+	if !groupsEqual(series, []books.GroupJSON{{Name: "Earthsea", BookCount: 2, Cover: &books.CoverRefJSON{BookRefJSON: books.BookRefJSON{RelPath: "earthsea/tombs.epub"}}}}) {
 		t.Errorf("series = %s", groupsString(series))
 	}
 }

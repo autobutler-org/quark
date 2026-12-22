@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/quark_loader.dart';
 import '../models/book_edit_value.dart';
 import '../theme/quark_tokens.dart';
+import 'quark_book_edit_dialog/book_edit_cover.dart';
 import 'quark_book_edit_dialog/book_edit_field.dart';
 
 /// Edit details (#5228): a form that corrects a book's title, authors, one
@@ -22,12 +23,20 @@ import 'quark_book_edit_dialog/book_edit_field.dart';
 /// hold what is being typed, at most [maxSuggestions], so a second spelling
 /// of a name the library has is not made by accident.
 ///
+/// With [onChangeCover] the form has the cover too (#5229), drawn by
+/// [coverBuilder] as it will look: the caller asks for the picture, holds it
+/// until **Save**, and passes [onUseOwnCover] when there is a chosen one to
+/// drop. The caller sets [returnsToOwnCover] once it is to be dropped, and the
+/// form says the book's own comes back.
+///
 /// **Use the book's own details** is there when [value] differs from [own].
 /// It does not close itself, and asks nothing: the caller does both.
 ///
 /// Key prefixes: `book_edit_title`, `book_edit_authors`,
 /// `book_edit_series` and `book_edit_number` on the fields, each with
-/// `_own` for what the book says; `book_edit_<field>_suggestion_<index>`;
+/// `_own` for what the book says; `book_edit_cover`,
+/// `book_edit_change_cover`, `book_edit_use_own_cover` and
+/// `book_edit_own_cover_note`; `book_edit_<field>_suggestion_<index>`;
 /// `book_edit_loading`, `book_edit_error`, `book_edit_use_own`,
 /// `book_edit_cancel` and `book_edit_save`.
 ///
@@ -52,6 +61,10 @@ class QuarkBookEditDialog extends StatefulWidget {
     this.knownSeries = const [],
     this.isSaving = false,
     this.error,
+    this.coverBuilder,
+    this.onChangeCover,
+    this.onUseOwnCover,
+    this.returnsToOwnCover = false,
     super.key,
   });
 
@@ -85,6 +98,19 @@ class QuarkBookEditDialog extends StatefulWidget {
 
   /// Called by **Cancel**.
   final VoidCallback onCancel;
+
+  /// Builds the cover as it will look; null draws the placeholder.
+  final WidgetBuilder? coverBuilder;
+
+  /// Called by **Change cover**; null leaves the cover out of the form.
+  final VoidCallback? onChangeCover;
+
+  /// Called by **Use the book's own cover**; null when there is no chosen
+  /// cover to drop.
+  final VoidCallback? onUseOwnCover;
+
+  /// Whether saving drops the chosen cover.
+  final bool returnsToOwnCover;
 
   @override
   State<QuarkBookEditDialog> createState() => _QuarkBookEditDialogState();
@@ -228,6 +254,15 @@ class _QuarkBookEditDialogState extends State<QuarkBookEditDialog> {
                   'see it. The file stays as it is.',
                   style: TextStyle(color: tokens.secondaryForeground),
                 ),
+                if (widget.onChangeCover case final change?)
+                  BookEditCover(
+                    title: typed.title,
+                    author: typed.authors.join(', '),
+                    coverBuilder: widget.coverBuilder,
+                    returnsToOwn: widget.returnsToOwnCover,
+                    onChange: idle ? change : null,
+                    onUseOwn: idle ? widget.onUseOwnCover : null,
+                  ),
                 BookEditField(
                   name: 'title',
                   label: 'Title',

@@ -1679,6 +1679,19 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// A picture chosen as a book's cover (#5229) that the Quark refuses with a
+  /// 413 for its size in bytes or in pixels.
+  static const String bookCoverTooLarge =
+      'That picture is too large for a cover. Pick a smaller one.';
+
+  /// A failed cover change: [bookCoverTooLarge] for a 413 and [avatarNotImage]
+  /// for a 415, else [message].
+  static String bookCover(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 413) => bookCoverTooLarge,
+    ApiException(statusCode: 415) => avatarNotImage,
+    _ => message(error, action),
+  };
+
   /// An admin restarted the Quark from Settings, and it never answered again
   /// before the section stopped waiting (#4019).
   static const String restartDidNotFinish =

@@ -109,7 +109,7 @@ erDiagram
     file_content { string serial  string rel_path  string extracted }
     music_tracks { string serial  string rel_path  string title  string album_key }
     book_library { string device_serial  string rel_path  string title  string authors  string series }
-    book_edits { string device_serial  string rel_path  string title  string authors  string series  real series_index  int updated_by }
+    book_edits { string device_serial  string rel_path  string title  string authors  string series  real series_index  bytes cover  string cover_version  int updated_by }
     reading_state { int user_id  string device_serial  string rel_path  string locator  real progress  bool finished }
     reading_days { int id  int user_id  string day  string device_serial  string rel_path  string title  int seconds  bool deleted }
     book_annotations { string id  int user_id  string device_serial  string rel_path  string kind  string note }
@@ -167,6 +167,7 @@ group's current name. `internal/sharedlibrary` sets it and moves photos in and o
 | `103_calendar_private` | `private` on `calendar_events`: events visible only to their owner (#4840) |
 | `106_published_folders` | `published_folders`: folders served as websites at `/sites/<slug>/` (#1754) |
 | `108_book_edits`       | `book_edits`: a book's title, authors and series corrected by hand (#5228) |
+| `109_book_edit_covers` | `book_edits.cover` and `cover_version`: a cover chosen for a book (#5229) |
 
 `published_folders` (#1754) holds one row per folder `internal/sites` serves without a sign-in. The rows follow a moved
 folder and go with a deleted one in the same transaction as `path_access` (`accessutil.MoveRows` and `DeleteRows`).
@@ -193,7 +194,10 @@ book's own details as `internal/books` writes the `book_library` row, in the sam
 that moment cannot put the old title back, and `book_library` can still be dropped and rebuilt. Rows follow a renamed
 or moved book, between drives too, and stay when a drive is unplugged. A trashed book keeps its row under
 `.trash/<trash name>`: restoring moves it back, and deleting from the trash, emptying it, or the 30-day purge drops
-it. A row is deleted once no correction is left in it.
+it. A row is deleted once no correction is left in it. `cover` (#5229) is a picture someone chose, as a JPEG the Quark
+encoded, at most 1,600 px on its long side. `cover_version` is a hash of it: `book_library.cover_path` holds the same
+value while the chosen cover is the one shown, and the app puts it in the thumbnail address, so a new cover is never
+hidden by an old one in a cache.
 
 `reading_state` (#4847) is a record, not a cache: one row per account and book, keyed by
 `(user_id, device_serial, rel_path)` so it joins `book_library` on the file. No row is an unread book, a row with

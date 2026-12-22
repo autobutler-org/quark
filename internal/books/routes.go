@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"path"
@@ -36,6 +37,10 @@ type Deps struct {
 	// corrected; nil skips it.
 	EventBus  *eventbus.Bus
 	FileIndex *indexutil.FileIndex
+	// EncodeCover decodes a picture someone chose as a cover and encodes it
+	// as the JPEG to keep (photos.EncodeBookCover, which this package cannot
+	// import). It answers [ErrCoverTooLarge] and [ErrCoverNotImage].
+	EncodeCover func(io.ReadSeeker) ([]byte, error)
 	// IOSemaphore bounds reading a book's package document and chapters;
 	// they take the Decode class, as document previews do.
 	IOSemaphore *iosemutil.Semaphore
@@ -264,6 +269,9 @@ type BookJSON struct {
 	// Format is epub, fb2, pdf, cbz, cbr, cb7, cbt, mobi, azw3, or audiobook.
 	Format   string `json:"format"`
 	HasCover bool   `json:"hasCover"`
+	// CoverVersion names a cover someone chose (#5229), for the v of its
+	// thumbnail's address; absent for the book's own cover.
+	CoverVersion string `json:"coverVersion,omitempty"`
 	// Progress is the caller's, 0 to 1.
 	Progress float64 `json:"progress"`
 	Finished bool    `json:"finished"`
@@ -300,12 +308,26 @@ type BookRefJSON struct {
 	DeviceSerial string `json:"deviceSerial"`
 }
 
+// CoverRefJSON names the book whose cover stands for a group or a collection.
+type CoverRefJSON struct {
+	BookRefJSON
+	// CoverVersion is the book's, as in GET /books.
+	CoverVersion string `json:"coverVersion,omitempty"`
+}
+
+func coverRefJSON(ref *CoverRef) *CoverRefJSON {
+	if ref == nil {
+		return nil
+	}
+	return &CoverRefJSON{BookRefJSON: BookRefJSON{RelPath: ref.RelPath, DeviceSerial: ref.DeviceSerial}, CoverVersion: ref.Version}
+}
+
 // GroupJSON is one author or series.
 type GroupJSON struct {
 	Name      string `json:"name"`
 	BookCount int    `json:"bookCount"`
 	// Cover is a book of the group that has a cover; absent when none has.
-	Cover *BookRefJSON `json:"cover,omitempty"`
+	Cover *CoverRefJSON `json:"cover,omitempty"`
 }
 
 func (r *router) listBooks(c *gin.Context) *serverutil.Response {
@@ -459,6 +481,7 @@ func bookJSON(b LibraryBook) BookJSON {
 		SeriesIndex:  b.SeriesIndex,
 		Format:       string(b.Format),
 		HasCover:     b.Cover.Kind != CoverNone,
+		CoverVersion: b.Cover.Version(),
 		Progress:     b.Progress,
 		Finished:     b.Finished,
 	}
@@ -546,11 +569,7 @@ func (r *router) listGroups(c *gin.Context, list func(context.Context, GroupsPar
 		return serverutil.InternalServerError(err)
 	}
 	for _, g := range groups {
-		j := GroupJSON{Name: g.Name, BookCount: g.BookCount}
-		if g.Cover != nil {
-			j.Cover = &BookRefJSON{RelPath: g.Cover.RelPath, DeviceSerial: g.Cover.DeviceSerial}
-		}
-		out = append(out, j)
+		out = append(out, GroupJSON{Name: g.Name, BookCount: g.BookCount, Cover: coverRefJSON(g.Cover)})
 	}
 	return serverutil.Ok().WithData(out)
 }

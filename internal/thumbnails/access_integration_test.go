@@ -12,9 +12,11 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/internal/thumbnails"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -83,6 +85,8 @@ func newThumbnailHarness(t *testing.T) thumbnailHarness {
 			NowPlaying:  nowPlaying,
 			Storage:     svc,
 			VFSRegistry: registry,
+		}), books.NewRouter(books.Deps{
+			Database: database, EncodeCover: photos.EncodeBookCover, Storage: svc, VFSRegistry: registry,
 		})),
 	)
 	return thumbnailHarness{

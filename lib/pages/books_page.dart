@@ -427,7 +427,11 @@ class _BooksPageState extends State<BooksPage>
     final group = _controller.groupFor(kind, item);
     return group == null
         ? const SizedBox.shrink()
-        : BookCoverImage(path: group.coverPath, serial: group.coverSerial);
+        : BookCoverImage(
+            path: group.coverPath,
+            serial: group.coverSerial,
+            version: group.coverVersion,
+          );
   }
 
   Future<void> _editReadingGoals() async {
@@ -483,7 +487,11 @@ class _BooksPageState extends State<BooksPage>
   Widget _cover(BuildContext context, BookItem item) {
     final book = _controller.bookFor(item);
     if (book != null) {
-      return BookCoverImage(path: book.path, serial: book.deviceSerial);
+      return BookCoverImage(
+        path: book.path,
+        serial: book.deviceSerial,
+        version: book.coverVersion,
+      );
     }
     final finished = _insights.finishedEntryFor(item);
     return finished == null
@@ -498,6 +506,7 @@ class _BooksPageState extends State<BooksPage>
         : BookCoverImage(
             path: collection.coverPath,
             serial: collection.coverSerial,
+            version: collection.coverVersion,
           );
   }
 

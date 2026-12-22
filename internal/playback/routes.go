@@ -675,6 +675,8 @@ func (r *router) getAudiobook(c *gin.Context) *serverutil.Response {
 	}
 	details := correction.Apply(books.Details{Title: manifest.Title, Authors: manifest.Authors})
 	manifest.Title, manifest.Authors = details.Title, details.Authors
+	manifest.HasCover = manifest.HasCover || correction.Cover != ""
+	manifest.CoverVersion = correction.Cover
 	return serverutil.Ok().WithData(manifest)
 }
 

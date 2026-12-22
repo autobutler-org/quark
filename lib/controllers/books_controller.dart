@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/book.dart';
@@ -62,6 +63,13 @@ typedef BookEditFn = Future<BookEdit> Function(Book book);
 /// Corrects a book's details for everyone who can see it.
 typedef SaveBookEditFn =
     Future<BookEdit> Function(Book book, BookEditValue value);
+
+/// Makes a picture a book's cover for everyone who can see it.
+typedef SaveBookCoverFn =
+    Future<BookEdit> Function(Book book, Uint8List picture);
+
+/// Asks for a picture on this device; null when the person picked none.
+typedef PickCoverFn = Future<Uint8List?> Function();
 
 /// Fetches the library's authors or its series.
 typedef ListBookGroupsFn = Future<List<BookGroup>> Function();
@@ -148,7 +156,8 @@ Future<List<RecentReading>> _noRecent() async => const [];
 /// going. A refresh, or marking the book, brings the sheet up to date.
 /// Someone who can change the book, [canEditAbout], corrects its title,
 /// authors and series with [saveAboutEdit] and goes back to the book's own
-/// with [dropAboutEdit] (#5228).
+/// with [dropAboutEdit] (#5228), and its cover with [saveAboutCover] and
+/// [dropAboutCover] (#5229).
 ///
 /// The Authors and Series tabs (#4893) list [authors] and [series], which
 /// [refreshGroups] fetches from the Quark apart from the books, so typing a
@@ -182,6 +191,9 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     this.getEdit = BooksService.getEdit,
     this.saveEdit = BooksService.saveEdit,
     this.dropEdit = BooksService.dropEdit,
+    this.saveCover = BooksService.saveCover,
+    this.dropCover = BooksService.dropCover,
+    this.pickCover = _pickCoverFile,
     this.listAuthors = BooksService.listAuthors,
     this.listSeries = BooksService.listSeries,
     this.searchDebounce = BooksConfig.searchDebounce,
@@ -212,6 +224,12 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   final BookEditFn getEdit;
   final SaveBookEditFn saveEdit;
   final BookEditFn dropEdit;
+  final SaveBookCoverFn saveCover;
+  final BookEditFn dropCover;
+
+  /// Opens the picture picker for Change cover. Throws a 413 [ApiException]
+  /// for one the Quark would refuse for its size, before reading it.
+  final PickCoverFn pickCover;
   final ListBookGroupsFn listAuthors;
   final ListBookGroupsFn listSeries;
 
@@ -371,6 +389,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
         bookCount: _noAuthor.length,
         coverPath: cover?.path ?? '',
         coverSerial: cover?.deviceSerial ?? '',
+        coverVersion: cover?.coverVersion ?? '',
       );
     }
     final groups = kind == BookGroupKind.author ? _authors : _series;
@@ -831,12 +850,37 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   Future<void> dropAboutEdit(Book book) async =>
       _edited(book, await dropEdit(book));
 
+  /// Makes [picture] the cover of [book] for everyone, and fetches the
+  /// library again. Throws when the Quark refuses.
+  Future<BookEdit> saveAboutCover(Book book, Uint8List picture) async {
+    final edit = await saveCover(book, picture);
+    await _edited(book, edit);
+    return edit;
+  }
+
+  /// Puts [book]'s own cover back, and fetches the library again. Throws when
+  /// the Quark refuses.
+  Future<BookEdit> dropAboutCover(Book book) async {
+    final edit = await dropCover(book);
+    await _edited(book, edit);
+    return edit;
+  }
+
+  static Future<Uint8List?> _pickCoverFile() async {
+    final file = await FilePicker.pickFile(type: FileType.image);
+    if (file == null) return null;
+    if ((await file.length() ?? 0) > BooksConfig.maxCoverBytes) {
+      throw ApiException(413, 'pick a cover');
+    }
+    return file.readAsBytes();
+  }
+
   /// Shows [edit] in About at once, which a refresh would not do for a book
   /// whose new title the search no longer finds.
   Future<void> _edited(Book book, BookEdit edit) async {
     final about = _about;
     if (about != null && about.key == book.key) {
-      _about = about.withDetails(edit.current);
+      _about = about.withEdit(edit);
       notifyListeners();
     }
     await Future.wait([refresh(), refreshGroups()]);

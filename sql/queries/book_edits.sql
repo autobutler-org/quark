@@ -1,12 +1,34 @@
--- Corrections to a book's title, authors and series (#5228). internal/books
+-- Corrections to a book's title, authors, series (#5228) and cover (#5229). internal/books
 -- lays them over what the book says when it writes a book_library row;
 -- internal/reading moves them with the book, into the trash and out of it.
 
+-- GetBookEdit leaves out the picture itself, which is large.
 -- name: GetBookEdit :one
-SELECT * FROM book_edits
+SELECT title, authors, series, series_index, cover_version
+FROM book_edits
 WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
 
--- SaveBookEdit replaces a book's whole correction. authors is a JSON array, as
+-- GetBookEditCover is the picture someone chose, NULL when they chose none.
+-- name: GetBookEditCover :one
+SELECT cover
+FROM book_edits
+WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
+
+-- SaveBookEditCover sets or, with NULL, clears the chosen cover, and leaves
+-- every other correction as it is.
+-- name: SaveBookEditCover :exec
+INSERT INTO book_edits (device_serial, rel_path, cover, cover_version, updated_at, updated_by)
+VALUES (
+    sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(cover), sqlc.narg(cover_version),
+    CURRENT_TIMESTAMP, sqlc.narg(updated_by)
+)
+ON CONFLICT (device_serial, rel_path) DO UPDATE SET
+    cover         = excluded.cover,
+    cover_version = excluded.cover_version,
+    updated_at    = excluded.updated_at,
+    updated_by    = excluded.updated_by;
+
+-- SaveBookEdit replaces a book's corrected text and leaves its cover. authors is a JSON array, as
 -- in book_library; NULL in any column is a field left to the book.
 -- name: SaveBookEdit :exec
 INSERT INTO book_edits (device_serial, rel_path, title, authors, series, series_index, updated_at, updated_by)

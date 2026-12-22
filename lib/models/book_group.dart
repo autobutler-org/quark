@@ -11,6 +11,7 @@ class BookGroup {
     this.bookCount = 0,
     this.coverPath = '',
     this.coverSerial = '',
+    this.coverVersion = '',
   });
 
   /// Reads one entry of either listing.
@@ -21,6 +22,7 @@ class BookGroup {
       bookCount: (json['bookCount'] as num?)?.toInt() ?? 0,
       coverPath: cover is Map ? cover['relPath']?.toString() ?? '' : '',
       coverSerial: cover is Map ? cover['deviceSerial']?.toString() ?? '' : '',
+      coverVersion: cover is Map ? cover['coverVersion']?.toString() ?? '' : '',
     );
   }
 
@@ -37,6 +39,10 @@ class BookGroup {
 
   /// The drive [coverPath] is on; empty for the internal drive.
   final String coverSerial;
+
+  /// Which picture the cover is when someone chose one (#5229); empty for the
+  /// book's own.
+  final String coverVersion;
 
   /// Whether one of its books has a cover to show.
   bool get hasCover => coverPath.isNotEmpty;
