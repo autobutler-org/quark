@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 )
 
@@ -78,8 +79,8 @@ func TestConnectionFromStatus(t *testing.T) {
 		{"needs login, awaiting network map", &localStatus{BackendState: stateNeedsLogin, TailscaleIPs: ip}, StatusResult{}},
 		{"needs interactive login", &localStatus{BackendState: stateNeedsLogin, AuthURL: "https://control/register/x", TailscaleIPs: ip}, StatusResult{Error: errKeyRejected}},
 		{"running without an IP yet", &localStatus{BackendState: stateRunning}, StatusResult{Connected: true}},
-		{"running", &localStatus{BackendState: stateRunning, TailscaleIPs: ip}, StatusResult{Connected: true, RemoteURL: "http://100.64.0.7:80"}},
-		{"running with MagicDNS name", &localStatus{BackendState: stateRunning, TailscaleIPs: ip, Self: &localPeerStatus{DNSName: "Quark-Abcd1234.Tailnet.TS.NET."}}, StatusResult{Connected: true, RemoteURL: "http://100.64.0.7:80", DNSName: "quark-abcd1234.tailnet.ts.net"}},
+		{"running", &localStatus{BackendState: stateRunning, TailscaleIPs: ip}, StatusResult{Connected: true, RemoteURL: "https://100.64.0.7:443"}},
+		{"running with MagicDNS name", &localStatus{BackendState: stateRunning, TailscaleIPs: ip, Self: &localPeerStatus{DNSName: "Quark-Abcd1234.Tailnet.TS.NET."}}, StatusResult{Connected: true, RemoteURL: "https://100.64.0.7:443", DNSName: "quark-abcd1234.tailnet.ts.net"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -87,6 +88,30 @@ func TestConnectionFromStatus(t *testing.T) {
 				t.Errorf("connectionFromStatus() = %+v; want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestConnectionFromStatus_ReportsTheServingListener verifies the remote URL
+// names the port and scheme the Quark actually serves (#5245): nothing listens
+// on port 80 at the tailnet address, and HTTPS keeps the hybrid post-quantum
+// TLS 1.3 key exchange inside the WireGuard tunnel.
+func TestConnectionFromStatus_ReportsTheServingListener(t *testing.T) {
+	t.Cleanup(func() { serverutil.SetServingAddr(443, true) })
+	running := &localStatus{BackendState: stateRunning, TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.7")}}
+	cases := []struct {
+		port int
+		tls  bool
+		want string
+	}{
+		{443, true, "https://100.64.0.7:443"},
+		{8443, true, "https://100.64.0.7:8443"},
+		{8080, false, "http://100.64.0.7:8080"},
+	}
+	for _, tc := range cases {
+		serverutil.SetServingAddr(tc.port, tc.tls)
+		if got := connectionFromStatus(running).RemoteURL; got != tc.want {
+			t.Errorf("port %d tls %v: RemoteURL = %q; want %q", tc.port, tc.tls, got, tc.want)
+		}
 	}
 }
 
@@ -254,8 +279,8 @@ func TestEnsureStarted_ReusesRunningTailscaled(t *testing.T) {
 		t.Errorf("start calls = %d; want 0 when tailscaled is already Running", starts)
 	}
 	got := mgr.Status()
-	if !got.Connected || got.RemoteURL != "http://100.64.0.7:80" || got.Error != "" {
-		t.Errorf("Status() = %+v; want connected at http://100.64.0.7:80", got)
+	if !got.Connected || got.RemoteURL != "https://100.64.0.7:443" || got.Error != "" {
+		t.Errorf("Status() = %+v; want connected at https://100.64.0.7:443", got)
 	}
 }
 
@@ -356,8 +381,8 @@ func TestEnable_ConfiguresHeadscaleAndAuthKey(t *testing.T) {
 	}
 
 	got := mgr.Status()
-	if !got.Connected || got.RemoteURL != "http://100.64.0.9:80" || got.Error != "" {
-		t.Errorf("Status() = %+v; want connected at http://100.64.0.9:80", got)
+	if !got.Connected || got.RemoteURL != "https://100.64.0.9:443" || got.Error != "" {
+		t.Errorf("Status() = %+v; want connected at https://100.64.0.9:443", got)
 	}
 }
 
@@ -504,7 +529,7 @@ func TestSuperviseLogin_ReEnrollsWhenSavedKeyRejected(t *testing.T) {
 
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {
-		if st := mgr.Status(); st.Connected && st.RemoteURL == "http://100.64.0.10:80" {
+		if st := mgr.Status(); st.Connected && st.RemoteURL == "https://100.64.0.10:443" {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -512,7 +537,7 @@ func TestSuperviseLogin_ReEnrollsWhenSavedKeyRejected(t *testing.T) {
 	if provisioned.Load() != 1 {
 		t.Errorf("provisioned = %d; want 1 fresh key on re-enroll", provisioned.Load())
 	}
-	if st := mgr.Status(); !st.Connected || st.RemoteURL != "http://100.64.0.10:80" {
+	if st := mgr.Status(); !st.Connected || st.RemoteURL != "https://100.64.0.10:443" {
 		t.Errorf("Status() = %+v; want connected after re-enroll", st)
 	}
 }
