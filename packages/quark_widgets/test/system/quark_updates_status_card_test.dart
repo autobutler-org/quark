@@ -23,8 +23,8 @@ void main() {
     state: QuarkUpdateState.updateReady,
     headline: 'Update ready',
     message:
-        'Version v0.43.0 is ready and will finish installing the next time '
-        'Quark restarts.',
+        'Version v0.43.0 is ready and will finish installing when '
+        'the device restarts.',
     installedVersion: 'v0.42.0',
     availableVersion: 'v0.43.0',
     rollbackNote: rollbackNote,
@@ -188,6 +188,30 @@ void main() {
     expect(deferBtn.onPressed, isNull);
   });
 
+  testWidgets('offers a device restart only when the caller says so', (
+    tester,
+  ) async {
+    const key = ValueKey('updates_restart_device_button');
+    var restarts = 0;
+    QuarkUpdatesStatusCard card({required bool canRestartDevice}) =>
+        QuarkUpdatesStatusCard(
+          state: QuarkUpdateState.updateReady,
+          headline: 'Update ready',
+          message: '',
+          installedVersion: 'v0.42.0',
+          availableVersion: 'v0.43.0',
+          canRestartDevice: canRestartDevice,
+          onRestartDevice: () => restarts++,
+        );
+
+    await pumpAt(tester, card(canRestartDevice: false));
+    expect(find.byKey(key), findsNothing);
+
+    await pumpAt(tester, card(canRestartDevice: true));
+    await tester.tap(find.byKey(key));
+    expect(restarts, 1);
+  });
+
   for (final state in QuarkUpdateState.values) {
     testBothViewports('renders ${state.name} cleanly', (tester, size) async {
       await pumpAt(
@@ -202,6 +226,8 @@ void main() {
                 ? 'v0.43.0'
                 : null,
             canCheckNow: state != QuarkUpdateState.installing,
+            canRestartDevice: state == QuarkUpdateState.updateReady,
+            onRestartDevice: () {},
             canDefer:
                 state == QuarkUpdateState.installing ||
                 state == QuarkUpdateState.deferred,

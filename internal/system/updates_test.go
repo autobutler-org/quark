@@ -33,6 +33,8 @@ type fakeOTA struct {
 	startErr    error
 	starts      int
 	stops       int
+	rebootErr   error
+	reboots     int
 	onStart     func()
 	statusHook  func() (system.OTAUnitStatus, error)
 	stateDir    string
@@ -85,8 +87,20 @@ func (f *fakeOTA) system() system.OTASystem {
 			f.mu.Unlock()
 			return nil
 		},
+		RebootDevice: func(context.Context) error {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			f.reboots++
+			return f.rebootErr
+		},
 		StateDir: f.stateDir,
 	}
+}
+
+func (f *fakeOTA) rebootCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reboots
 }
 
 func (f *fakeOTA) startCount() int {
@@ -673,6 +687,77 @@ func TestUpdatesHTTP_RoutesAndPlainWording(t *testing.T) {
 	}
 	if w := testkit.DoJSON(h.engine, http.MethodPost, "/api/v0/updates/check", nil); w.Code != http.StatusConflict {
 		t.Errorf("unavailable POST /updates/check = %d; want 409", w.Code)
+	}
+}
+
+// TestUpdatesHTTP_RestartDevice pins when POST /updates/restart-device may
+// reboot the device: only with an update staged, and never mid-update (#5276).
+func TestUpdatesHTTP_RestartDevice(t *testing.T) {
+	const path = "/api/v0/updates/restart-device"
+	stage := func(t *testing.T, h *updateHarness) {
+		t.Helper()
+		pending := []byte(`{"previous_toplevel":"/nix/store/old","target_toplevel":"/nix/store/new","target_version":"0.43.0"}`)
+		if err := os.WriteFile(filepath.Join(h.ota.stateDir, "pending.json"), pending, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		name        string
+		setup       func(t *testing.T, h *updateHarness)
+		wantCode    int
+		wantReboots int
+	}{
+		{"staged update", stage, http.StatusAccepted, 1},
+		{"nothing staged", func(*testing.T, *updateHarness) {}, http.StatusConflict, 0},
+		{"updates unavailable", func(t *testing.T, h *updateHarness) {
+			stage(t, h)
+			h.ota.unavailable = system.ReasonOTANotConfigured
+		}, http.StatusConflict, 0},
+		{"update service running", func(t *testing.T, h *updateHarness) {
+			stage(t, h)
+			h.ota.unitStatus.Active = true
+		}, http.StatusConflict, 0},
+		{"update check queued", func(t *testing.T, h *updateHarness) {
+			stage(t, h)
+			if _, err := h.updater.TriggerCheck(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}, http.StatusConflict, 0},
+		{"device refuses", func(t *testing.T, h *updateHarness) {
+			stage(t, h)
+			h.ota.rebootErr = errors.New("access denied")
+		}, http.StatusInternalServerError, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newUpdateHarness(t)
+			tt.setup(t, h)
+			w := testkit.DoJSON(h.engine, http.MethodPost, path, nil)
+			if w.Code != tt.wantCode {
+				t.Errorf("POST %s = %d: %s; want %d", path, w.Code, w.Body.String(), tt.wantCode)
+			}
+			if got := h.ota.rebootCount(); got != tt.wantReboots {
+				t.Errorf("reboots = %d; want %d", got, tt.wantReboots)
+			}
+		})
+	}
+}
+
+// TestUpdatesStatus_StagedSaysTheDeviceRestarts pins that a staged update
+// names the device, since restarting Quark alone does not finish it (#5276).
+func TestUpdatesStatus_StagedSaysTheDeviceRestarts(t *testing.T) {
+	for _, version := range []string{"", "0.43.0"} {
+		h := newUpdateHarness(t)
+		pending := []byte(`{"target_version":"` + version + `"}`)
+		if err := os.WriteFile(filepath.Join(h.ota.stateDir, "pending.json"), pending, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		msg := h.updater.Status(t.Context()).Message
+		if !strings.Contains(msg, "when the device restarts") {
+			t.Errorf("staged message for version %q = %q; want it to name the device restart", version, msg)
+		}
+		assertNoJargon(t, "staged", msg)
 	}
 }
 

@@ -68,7 +68,7 @@ const (
 	msgUpdatesOff         = "Automatic updates are turned off."
 	msgCheckingUpdates    = "Checking for updates..."
 	msgUpToDate           = "Quark is up to date."
-	msgUpdateReadyGeneric = "A new update is ready and will finish installing the next time Quark restarts."
+	msgUpdateReadyGeneric = "A new update is ready and will finish installing when the device restarts."
 	msgRolledBack         = "The last update didn't start properly, so Quark went back to the previous version and kept your files safe."
 	msgUpdateFailed       = "Couldn't install the update right now. Your files are safe, and Quark will try again later."
 	msgUpdateTimedOut     = "The update took too long to finish. Your files are safe, and Quark will try again later."
@@ -82,6 +82,9 @@ var (
 	// ErrUpdateAlreadyRunning is returned when an update check is already queued
 	// or running.
 	ErrUpdateAlreadyRunning error = serverutil.NewHttpError(http.StatusConflict, "Quark is already checking for updates.")
+	// ErrNoUpdateToFinish is returned when a device restart is requested with no
+	// downloaded update waiting for one.
+	ErrNoUpdateToFinish error = serverutil.NewHttpError(http.StatusConflict, "There's no update waiting for a restart.")
 	// ErrInvalidQuietHour is returned when quietHour is outside 0..23.
 	ErrInvalidQuietHour error = serverutil.NewHttpError(http.StatusBadRequest, "Quiet hour must be between 0 and 23.")
 )
@@ -109,6 +112,8 @@ type OTASystem struct {
 	StartUpdate func(ctx context.Context) error
 	// StopUpdate stops quark-ota-update.service over systemd D-Bus when canceled.
 	StopUpdate func(ctx context.Context) error
+	// RebootDevice reboots the whole device over systemd-logind D-Bus.
+	RebootDevice func(ctx context.Context) error
 	// StateDir holds pending.json, last-good.json, and failed-toplevel.
 	StateDir string
 }
@@ -116,11 +121,12 @@ type OTASystem struct {
 // DefaultOTASystem is the real NixOS host.
 func DefaultOTASystem() OTASystem {
 	return OTASystem{
-		Unavailable: otaUnavailableReason,
-		UnitStatus:  dbusOTAUnitStatus,
-		StartUpdate: dbusOTAStartUnit,
-		StopUpdate:  dbusOTAStopUnit,
-		StateDir:    DefaultOTAStateDir,
+		Unavailable:  otaUnavailableReason,
+		UnitStatus:   dbusOTAUnitStatus,
+		StartUpdate:  dbusOTAStartUnit,
+		StopUpdate:   dbusOTAStopUnit,
+		RebootDevice: dbusRebootDevice,
+		StateDir:     DefaultOTAStateDir,
 	}
 }
 
@@ -251,6 +257,9 @@ func NewAutoUpdater(params AutoUpdaterParams) *AutoUpdater {
 	}
 	if ota.StopUpdate == nil {
 		ota.StopUpdate = DefaultOTASystem().StopUpdate
+	}
+	if ota.RebootDevice == nil {
+		ota.RebootDevice = DefaultOTASystem().RebootDevice
 	}
 	now := params.Now
 	if now == nil {
@@ -444,6 +453,30 @@ func (u *AutoUpdater) TriggerCheck(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return res.Job.ID, nil
+}
+
+// RestartDevice reboots the device so a staged update finishes installing. An
+// update is staged as the next boot entry, so restarting Quark alone leaves the
+// old version running (#5276). It refuses when nothing is staged, and while an
+// update check runs, since that may be rewriting the boot entry.
+func (u *AutoUpdater) RestartDevice(ctx context.Context) error {
+	if reason := u.ota.Unavailable(ctx); reason != ReasonNone {
+		return ErrUpdatesUnavailable
+	}
+	u.enqueueMu.Lock()
+	defer u.enqueueMu.Unlock()
+
+	if inFlight, err := u.isUpdateInFlight(ctx); err != nil {
+		return err
+	} else if inFlight {
+		return ErrUpdateAlreadyRunning
+	}
+	pending := readOTAStateFiles(u.ota.StateDir).Pending
+	if pending == nil {
+		return ErrNoUpdateToFinish
+	}
+	log.Printf("[updates] restarting the device to finish installing %s", pending.TargetVersion)
+	return u.ota.RebootDevice(ctx)
 }
 
 // Tick evaluates whether a scheduled automatic update should start right now
@@ -815,7 +848,7 @@ func stagedUpdateMessage(version string) string {
 	if version == "" {
 		return msgUpdateReadyGeneric
 	}
-	return fmt.Sprintf("Version %s is ready and will finish installing the next time Quark restarts.", version)
+	return fmt.Sprintf("Version %s is ready and will finish installing when the device restarts.", version)
 }
 
 func idleMessage(cfg settingsutil.AutoUpdateSettings) string {
@@ -965,6 +998,13 @@ var updatesRouteOps = map[string]serverutil.OperationSpec{
 		Response:       checkUpdateResponse{},
 		Errors:         []int{401, 403, 409, 500},
 	},
+	"POST /updates/restart-device": {
+		Summary:        "Restart the device to finish an update",
+		Description:    "Reboots the whole device through systemd-logind so a staged update finishes installing. Everything on the device stops, and it is unreachable for a few minutes. Afterwards GET /updates/status no longer reports staged: it reports up_to_date, or rolled_back when the new version did not start properly. Answers 409 when automatic updates are unavailable, no update is staged, or an update check is running. Admin-only.",
+		Tags:           []string{"updates"},
+		ResponseStatus: http.StatusAccepted,
+		Errors:         []int{401, 403, 409, 500},
+	},
 }
 
 func (r *updatesRouter) Routes() []*serverutil.Route {
@@ -972,6 +1012,7 @@ func (r *updatesRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute(http.MethodGet, "/updates/status", r.getStatus),
 		serverutil.ApiRoute(http.MethodPut, "/updates/settings", r.updateSettings),
 		serverutil.ApiRoute(http.MethodPost, "/updates/check", r.checkNow),
+		serverutil.ApiRoute(http.MethodPost, "/updates/restart-device", r.restartDevice),
 	}, updatesRouteOps)
 }
 
@@ -1006,4 +1047,14 @@ func (r *updatesRouter) checkNow(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 	return serverutil.Accepted().WithData(checkUpdateResponse{JobID: jobID})
+}
+
+func (r *updatesRouter) restartDevice(c *gin.Context) *serverutil.Response {
+	if r.deps.Updater == nil {
+		return serverutil.InternalServerError(errors.New("automatic updater is not configured"))
+	}
+	if err := r.deps.Updater.RestartDevice(c.Request.Context()); err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	return serverutil.Accepted()
 }

@@ -187,6 +187,8 @@ assert builtins.elem "nix-command" otaCfg.nix.settings.experimental-features;
 assert otaCfg.nix.settings.require-sigs;
 assert builtins.elem "d /var/lib/quark/ota 0750 root quark -" otaCfg.systemd.tmpfiles.rules;
 assert nixpkgs.lib.hasInfix "\"quark-ota-update.service\"" otaCfg.security.polkit.extraConfig;
+assert nixpkgs.lib.hasInfix "\"org.freedesktop.login1.reboot\"" otaCfg.security.polkit.extraConfig;
+assert !(nixpkgs.lib.hasInfix "org.freedesktop.login1" cfg.security.polkit.extraConfig);
 assert otaCfg.services.quark-appliance.enforcePatentFreeClosure;
 assert
   otaCfg.system.forbiddenDependenciesRegexes == [

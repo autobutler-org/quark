@@ -1712,6 +1712,12 @@ abstract final class Errors {
       "Quark didn't come back after restarting. Check that it's running on "
       'the device, then reload this page.';
 
+  /// An admin restarted the device to finish an update, and the update was
+  /// still not finished when the page stopped waiting (#5276).
+  static const String deviceRestartDidNotFinish =
+      "The device hasn't finished restarting. Check that it's plugged in and "
+      'turned on, then reload this page.';
+
   /// The Quark answered, and what it said maps to copy worth the difference.
   /// Anything unmapped falls back to [couldNot] — a vague-but-true sentence
   /// beats a guess about a status the backend may not even return.

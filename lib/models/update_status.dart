@@ -14,7 +14,7 @@ enum UpdatePhase {
   /// An update waited or deferred because uploads or other tasks were running.
   deferred,
 
-  /// A newer version is downloaded and ready to finish on the next restart.
+  /// A newer version is downloaded and ready to finish when the device restarts.
   staged,
 
   /// Quark checked and confirmed it is already running the latest version.
@@ -92,7 +92,8 @@ class UpdateStatus {
   /// Currently running Quark version label.
   final String installedVersion;
 
-  /// Newer version staged and ready to finish on the next restart, or null.
+  /// Newer version staged and ready to finish when the device restarts, or
+  /// null.
   final String? stagedVersion;
 
   /// Last version verified healthy after an update, or null.

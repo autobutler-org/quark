@@ -139,6 +139,7 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		{http.MethodPut, "/api/v0/updates/settings"},
 		// OTASystem reports unavailable, so the admin stops at a 409.
 		{http.MethodPost, "/api/v0/updates/check"},
+		{http.MethodPost, "/api/v0/updates/restart-device"},
 		// The graph has no job queue, so the admin's scan is never queued.
 		{http.MethodPost, "/api/v0/music/rescan"},
 		// The photo index status names failed files on every device, and
