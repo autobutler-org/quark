@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_saved_controller.dart';
@@ -25,6 +26,7 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/folder_picker.dart';
 import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
+import 'package:quark/widgets/chat/ask_for_chat_alerts.dart';
 import 'package:quark/widgets/chat/chat_attachment_preview.dart';
 import 'package:quark/widgets/chat/chat_branch_list_sheet.dart';
 import 'package:quark/widgets/chat/chat_saved_list_sheet.dart';
@@ -130,6 +132,7 @@ class ChatPage extends StatefulWidget {
     required this.channelId,
     this.branchId,
     this.controller,
+    this.alerts,
     super.key,
   });
 
@@ -148,6 +151,10 @@ class ChatPage extends StatefulWidget {
   /// A controller to use instead of the real one; the page disposes it.
   @visibleForTesting
   final ChatController? controller;
+
+  /// The chat alerts to use instead of the app's own.
+  @visibleForTesting
+  final ChatAlertsController? alerts;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -172,6 +179,10 @@ class _ChatPageState extends State<ChatPage>
     'chat_branch',
     defaultWidth: QuarkChatLayout.branchWidth,
   );
+
+  /// Alerts for new messages, and which channels are muted (#2427).
+  late final ChatAlertsController _alerts =
+      widget.alerts ?? ChatAlertsController.instance;
 
   /// This account's saved messages (#3562), made when the list first opens
   /// and read afresh each time.
@@ -203,6 +214,9 @@ class _ChatPageState extends State<ChatPage>
         lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _controller.addListener(_followController);
     _syncViewing();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(askForChatAlerts(context, _alerts));
+    });
   }
 
   @override
@@ -623,6 +637,22 @@ class _ChatPageState extends State<ChatPage>
     final added = await AddRecoveryPhraseWrapDialog.show(context);
     if (added && mounted) {
       showMessage(context, 'Recovery phrase backup added');
+    }
+  }
+
+  /// Mutes channel [id]'s alerts, or unmutes them (#2427).
+  Future<void> _toggleMute(int id) async {
+    final mute = !_alerts.isMuted(id);
+    try {
+      await _alerts.setMuted(id, mute);
+      if (!mounted) return;
+      showMessage(context, mute ? 'Alerts muted' : 'Alerts back on');
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(
+        context,
+        Errors.message(e, mute ? 'mute alerts' : 'unmute alerts'),
+      );
     }
   }
 
@@ -1106,6 +1136,7 @@ class _ChatPageState extends State<ChatPage>
     return ListenableBuilder(
       listenable: Listenable.merge([
         _controller,
+        _alerts,
         _channelPane,
         _memberPane,
         _branchPane,
@@ -1229,6 +1260,11 @@ class _ChatPageState extends State<ChatPage>
                                     : null,
                                 onAddPeople: channel.isDirect
                                     ? _addPeople
+                                    : null,
+                                isMuted: _alerts.isMuted(channel.id),
+                                onToggleMute:
+                                    _alerts.hasLoaded && channel.isMember
+                                    ? () => _toggleMute(channel.id)
                                     : null,
                                 onDelete:
                                     c.canManageSelected && !channel.isDefault

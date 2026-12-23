@@ -524,6 +524,7 @@ export 'src/settings/look_back_setting.dart';
 export 'src/settings/morning_summary_setting.dart';
 export 'src/settings/new_event_reminder_setting.dart';
 export 'src/settings/calendar_alerts_setting.dart';
+export 'src/settings/chat_alerts_setting.dart';
 export 'src/settings/feature_flag_tile.dart';
 export 'src/settings/music_equalizer_setting.dart';
 export 'src/settings/photo_map_setting.dart';

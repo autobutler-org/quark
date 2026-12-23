@@ -11,6 +11,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
+import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
@@ -138,6 +139,9 @@ Future<void> _startServices() async {
   // with the calendar. Does nothing off iOS and Android. Not awaited: the
   // first sync loads events.
   unawaited(CalendarAlertsController.instance.start());
+  // Alerts for new chat messages while the app is open (#2427). Does nothing
+  // off iOS and Android. Not awaited: it reads the account's settings.
+  unawaited(ChatAlertsController.instance.start());
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();
   // Locally pins member chat identity keys per Quark and account (#2748).
