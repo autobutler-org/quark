@@ -16,9 +16,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// request leaves the household.
 ///
 /// Key prefixes: `offline_map_status` on the installed-map line,
-/// `offline_map_region` on the region list, `offline_map_install` and
-/// `offline_map_remove` on the buttons, `offline_map_progress` on the
-/// download's progress bar, and `offline_map_error` on the error line.
+/// `offline_map_region` on the region list, `offline_map_install`,
+/// `offline_map_remove` and `offline_map_retry` on the buttons,
+/// `offline_map_progress` on the download's progress bar, `offline_map_empty`
+/// when the catalog lists no regions, and `offline_map_error` on the error
+/// line.
 class OfflineMapSection extends StatefulWidget {
   /// Creates the card, with the real services unless [controller] is given.
   const OfflineMapSection({this.controller, super.key});
@@ -71,6 +73,7 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
         final progress = c.installProgress;
         final error = c.error;
         final busy = c.isWorking || progress != null;
+        final showRetry = c.hasNoRegions || (error != null && !c.hasLoaded);
         final status = switch (installed) {
           null =>
             'No map is downloaded yet, so Locations shows your photos on a '
@@ -95,62 +98,90 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
               if (c.isLoading)
                 const QuarkLoader(size: 20)
               else ...[
-                Text(status, key: const ValueKey('offline_map_status')),
-                if (c.packs.isNotEmpty) ...[
-                  SizedBox(height: tokens.spacingSm),
-                  QuarkDropdownField<String>(
-                    key: const ValueKey('offline_map_region'),
-                    labelText: 'Region',
-                    initialValue: selected?.id,
-                    items: [
-                      for (final pack in c.packs)
-                        DropdownMenuItem(
-                          value: pack.id,
-                          child: Text(
-                            '${pack.name} (${StorageDevice.formatBytes(pack.bytes)})',
-                            overflow: TextOverflow.ellipsis,
+                if (c.hasLoaded) ...[
+                  Text(status, key: const ValueKey('offline_map_status')),
+                  if (c.packs.isNotEmpty) ...[
+                    SizedBox(height: tokens.spacingSm),
+                    QuarkDropdownField<String>(
+                      key: const ValueKey('offline_map_region'),
+                      labelText: 'Region',
+                      initialValue: selected?.id,
+                      items: [
+                        for (final pack in c.packs)
+                          DropdownMenuItem(
+                            value: pack.id,
+                            child: Text(
+                              '${pack.name} (${StorageDevice.formatBytes(pack.bytes)})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        ),
+                      ],
+                      onChanged: busy ? null : c.select,
+                    ),
+                    if (selected != null &&
+                        selected.description.isNotEmpty) ...[
+                      SizedBox(height: tokens.spacingSm),
+                      Text(
+                        selected.description,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     ],
-                    onChanged: busy ? null : c.select,
-                  ),
-                  if (selected != null && selected.description.isNotEmpty) ...[
+                  ] else if (c.hasNoRegions) ...[
                     SizedBox(height: tokens.spacingSm),
                     Text(
-                      selected.description,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      Errors.mapCatalogEmpty,
+                      key: const ValueKey('offline_map_empty'),
+                      style: TextStyle(color: tokens.mutedForeground),
                     ),
                   ],
                 ],
-                SizedBox(height: tokens.spacingSm),
-                Wrap(
-                  spacing: tokens.spacingSm,
-                  runSpacing: tokens.spacingSm,
-                  children: [
-                    if (c.packs.isNotEmpty)
-                      FilledButton.icon(
-                        key: const ValueKey('offline_map_install'),
-                        onPressed: busy || c.selectedIsCurrent
-                            ? null
-                            : c.install,
-                        icon: const Icon(QuarkIcons.download_outlined),
-                        label: Text(
-                          c.selectedIsCurrent
-                              ? 'Up to date'
-                              : selected?.id == installed?.id
-                              ? 'Update map'
-                              : 'Download map',
+                if (error != null) ...[
+                  if (c.hasLoaded) SizedBox(height: tokens.spacingSm),
+                  Text(
+                    Errors.message(error, c.errorAction),
+                    key: const ValueKey('offline_map_error'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ],
+                if (c.packs.isNotEmpty || installed != null || showRetry) ...[
+                  SizedBox(height: tokens.spacingSm),
+                  Wrap(
+                    spacing: tokens.spacingSm,
+                    runSpacing: tokens.spacingSm,
+                    children: [
+                      if (c.packs.isNotEmpty)
+                        FilledButton.icon(
+                          key: const ValueKey('offline_map_install'),
+                          onPressed: busy || c.selectedIsCurrent
+                              ? null
+                              : c.install,
+                          icon: const Icon(QuarkIcons.download_outlined),
+                          label: Text(
+                            c.selectedIsCurrent
+                                ? 'Up to date'
+                                : selected?.id == installed?.id
+                                ? 'Update map'
+                                : 'Download map',
+                          ),
                         ),
-                      ),
-                    if (installed != null)
-                      OutlinedButton.icon(
-                        key: const ValueKey('offline_map_remove'),
-                        onPressed: busy ? null : _remove,
-                        icon: const Icon(QuarkIcons.delete_outline),
-                        label: const Text('Remove map'),
-                      ),
-                  ],
-                ),
+                      if (installed != null)
+                        OutlinedButton.icon(
+                          key: const ValueKey('offline_map_remove'),
+                          onPressed: busy ? null : _remove,
+                          icon: const Icon(QuarkIcons.delete_outline),
+                          label: const Text('Remove map'),
+                        ),
+                      if (showRetry)
+                        OutlinedButton(
+                          key: const ValueKey('offline_map_retry'),
+                          onPressed: busy ? null : c.load,
+                          child: const Text('Try again'),
+                        ),
+                    ],
+                  ),
+                ],
                 if (progress != null) ...[
                   SizedBox(height: tokens.spacingSm),
                   LinearProgressIndicator(
@@ -165,14 +196,6 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
                         : 'Downloading.',
                   ),
                 ],
-              ],
-              if (error != null) ...[
-                SizedBox(height: tokens.spacingSm),
-                Text(
-                  Errors.message(error, c.errorAction),
-                  key: const ValueKey('offline_map_error'),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
               ],
             ],
           ),

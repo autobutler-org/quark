@@ -5,6 +5,7 @@ import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_locations.dart';
 import 'package:quark/services/album_service.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/map_pack_service.dart';
 import 'package:quark/services/photo_locations_service.dart';
 import 'package:quark/utils/location_clusters.dart';
 import 'package:quark/utils/photo_map_config.dart';
@@ -21,9 +22,10 @@ enum LocationsView {
   list,
 }
 
-/// Everything the Locations view shows and does (#3557): where the account's
-/// photos were taken, clustered for the map's zoom, the cluster whose photos
-/// are open, and adding some of them to an album.
+/// Everything the Locations view shows and does (#3557, #5265): where the
+/// account's photos were taken, clustered for the map's zoom, whether the
+/// Quark has an offline map pack installed, the cluster whose photos are
+/// open, and adding some of them to an album.
 ///
 /// A view of the library and nothing more: it reads positions the Quark
 /// already stored from each photo's EXIF, and adding to an album goes
@@ -37,6 +39,8 @@ class PhotoLocationsController extends ChangeNotifier with SafeNotifier {
   PhotoLocationsController({
     Future<PhotoLocations> Function() fetchLocations =
         PhotoLocationsService.fetch,
+    Future<InstalledMapPack?> Function() fetchInstalledMapPack =
+        MapPackService.fetchInstalled,
     Future<List<PhotoAlbum>> Function({bool tree}) listAlbums =
         AlbumService.listAlbums,
     Future<bool> Function(
@@ -49,11 +53,13 @@ class PhotoLocationsController extends ChangeNotifier with SafeNotifier {
     Uri Function(String filePath, {String? serial, String? size}) thumbnailUrl =
         FilesService.constructThumbnailUrl,
   }) : _fetch = fetchLocations,
+       _fetchInstalledMapPack = fetchInstalledMapPack,
        _listAlbums = listAlbums,
        _addPhotoToAlbum = addPhotoToAlbum,
        _thumbnailUrl = thumbnailUrl;
 
   final Future<PhotoLocations> Function() _fetch;
+  final Future<InstalledMapPack?> Function() _fetchInstalledMapPack;
   final Future<List<PhotoAlbum>> Function({bool tree}) _listAlbums;
   final Future<bool> Function(
     int albumId, {
@@ -65,6 +71,8 @@ class PhotoLocationsController extends ChangeNotifier with SafeNotifier {
   _thumbnailUrl;
 
   PhotoLocations _locations = PhotoLocations.empty;
+  InstalledMapPack? _installedMapPack;
+  bool _mapPackChecked = false;
   bool _loaded = false;
   bool _isLoading = false;
   Object? _error;
@@ -76,6 +84,15 @@ class PhotoLocationsController extends ChangeNotifier with SafeNotifier {
 
   /// What the Quark last reported.
   PhotoLocations get locations => _locations;
+
+  /// The offline map pack installed on the Quark, or null when none is
+  /// installed or before the status check has succeeded.
+  InstalledMapPack? get installedMapPack => _installedMapPack;
+
+  /// Whether the Quark reported an installed offline map pack: `true` when
+  /// installed, `false` when none is installed, and `null` before the check
+  /// succeeds or when it fails.
+  bool? get hasMapPack => _mapPackChecked ? _installedMapPack != null : null;
 
   /// Whether a first load has finished, failed or not.
   bool get loaded => _loaded;
@@ -117,10 +134,13 @@ class PhotoLocationsController extends ChangeNotifier with SafeNotifier {
   /// The ids of the photos picked in the open cluster.
   Set<String> get selectedIds => Set.unmodifiable(_selectedIds);
 
-  /// Loads the positions. A failure keeps what was shown before.
+  /// Loads the positions and checks whether an offline map pack is installed.
+  /// A failure loading positions keeps what was shown before; a failure
+  /// checking the map pack leaves [hasMapPack] unknown so markers still show.
   Future<void> load() async {
     _isLoading = true;
     notifyListeners();
+    final mapPackCheck = _loadMapPackStatus();
     try {
       _locations = await _fetch();
       _error = null;
@@ -129,9 +149,20 @@ class PhotoLocationsController extends ChangeNotifier with SafeNotifier {
     } catch (e) {
       _error = e;
     } finally {
+      await mapPackCheck;
       _isLoading = false;
       _loaded = true;
       notifyListeners();
+    }
+  }
+
+  Future<void> _loadMapPackStatus() async {
+    try {
+      _installedMapPack = await _fetchInstalledMapPack();
+      _mapPackChecked = true;
+    } catch (_) {
+      _installedMapPack = null;
+      _mapPackChecked = false;
     }
   }
 

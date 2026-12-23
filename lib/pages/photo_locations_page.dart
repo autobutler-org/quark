@@ -32,7 +32,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// on a phone. They open in the usual viewer, and a selection goes into an
 /// album through the usual album flow. Nothing is copied or created by
 /// looking. With the photo map turned off in Settings only the list shows,
-/// and no map tile is fetched.
+/// and no map tile is fetched. When the account uses the Quark's own offline
+/// tiles and no map pack is installed yet, [PhotoMapMissingNotice] says so
+/// above the map while keeping markers and the summary footer visible (#5265).
 ///
 /// [focus] opens the map zoomed in there, as the viewer's map preview does.
 /// It travels as the route's `extra`, never in the URL, so no position ends
@@ -112,6 +114,7 @@ class _PhotoLocationsPageState extends State<PhotoLocationsPage>
     return ListenableBuilder(
       listenable: Listenable.merge([
         _controller,
+        _settings.isAdmin,
         _settings.photoMapEnabled,
         _settings.photoMapTiles,
         _settings.photoMapCustomTileUrl,
@@ -119,7 +122,14 @@ class _PhotoLocationsPageState extends State<PhotoLocationsPage>
       builder: (context, _) {
         final c = _controller;
         final mapEnabled = _settings.photoMapEnabled.value;
+        final tiles = _settings.photoMapTiles.value;
         final showMap = mapEnabled && c.view == LocationsView.map;
+        final showMissingMapNotice =
+            showMap &&
+            c.loaded &&
+            c.locations.points.isNotEmpty &&
+            tiles == PhotoMapTileSource.quark &&
+            c.hasMapPack == false;
         final selected = c.selected;
         final error = c.error;
         Widget thumbnail(BuildContext context, PhotoLocationPoint point) =>
@@ -156,6 +166,14 @@ class _PhotoLocationsPageState extends State<PhotoLocationsPage>
           ),
           body: Column(
             children: [
+              if (showMissingMapNotice)
+                PhotoMapMissingNotice(
+                  onOpenSettings: _settings.isAdmin.value
+                      ? () => context.go(
+                          AppRoutes.settingsTab(SettingsTab.maintenance),
+                        )
+                      : null,
+                ),
               Expanded(
                 child: !c.loaded
                     ? const Center(child: QuarkLoader())
@@ -184,7 +202,7 @@ class _PhotoLocationsPageState extends State<PhotoLocationsPage>
                         map: showMap
                             ? PhotoLocationsMap(
                                 clusters: c.clusters,
-                                tiles: _settings.photoMapTiles.value,
+                                tiles: tiles,
                                 customTileUrl:
                                     _settings.photoMapCustomTileUrl.value,
                                 thumbnailBuilder: thumbnail,

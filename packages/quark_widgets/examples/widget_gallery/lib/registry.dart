@@ -6152,6 +6152,20 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoMapMissingNotice',
+    group: 'Photos',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PhotoMapMissingNotice(
+          onOpenSettings: () => log('PhotoMapMissingNotice.onOpenSettings'),
+        ),
+        const SizedBox(height: 12),
+        const PhotoMapMissingNotice(),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoColumnsSlider',
     group: 'Photos',
     build: (context, log) => SizedBox(
