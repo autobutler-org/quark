@@ -772,7 +772,7 @@ class _StorageTabState extends State<StorageTab>
           onRefresh: refresh,
           onRetry: manualRefresh,
           onManageHosts: () =>
-              context.go(AppRoutes.settingsTab(SettingsTab.general)),
+              context.go(AppRoutes.settingsTab(SettingsTab.device)),
           onMount: canManageHardware ? _mountDevice : null,
           onSetRole: canManageHardware ? _showRoleDialog : null,
           onBackup: canManageHardware ? _startBackup : null,

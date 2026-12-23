@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"embed"
 	"io"
 	"io/fs"
@@ -71,6 +72,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		VFSRegistry:   deps.VFSRegistry,
 		MultiInstance: deps.MultiInstance,
 	}
+	autoUpdater := deps.ensureAutoUpdater()
 	settingsDeps := settings.Deps{
 		Database:              deps.Database,
 		EventBus:              deps.EventBus,
@@ -78,6 +80,39 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		Remote:                deps.Remote,
 		Settings:              deps.Settings,
 		MultiInstance:         deps.MultiInstance,
+		SummaryHealth: func(ctx context.Context) *settings.SummaryHealth {
+			if systemCollector == nil {
+				return nil
+			}
+			status := systemCollector.CurrentHealth()
+			if deps.Database != nil {
+				system.CheckDatabase(ctx, deps.Database.Db, &status)
+			}
+			var free uint64
+			if status.DiskTotalBytes > status.DiskUsedBytes {
+				free = status.DiskTotalBytes - status.DiskUsedBytes
+			}
+			return &settings.SummaryHealth{
+				Healthy:        status.Healthy,
+				Alerts:         status.Alerts,
+				DiskFreeBytes:  free,
+				DiskTotalBytes: status.DiskTotalBytes,
+			}
+		},
+		SummaryProtection: func(ctx context.Context) (string, error) {
+			return storage.ProtectionLevel(ctx, storageDeps)
+		},
+		SummaryUpdates: func(ctx context.Context) *settings.SummaryUpdates {
+			if autoUpdater == nil {
+				return nil
+			}
+			st := autoUpdater.Status(ctx)
+			return &settings.SummaryUpdates{
+				Available:     st.Available,
+				State:         st.State,
+				StagedVersion: st.StagedVersion,
+			}
+		},
 	}
 	sharedLibraryDeps := sharedlibrary.Deps{
 		Database:     deps.Database,
@@ -426,7 +461,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			SSHSystem: deps.SSHSystem,
 		}),
 		system.NewUpdatesRouter(system.UpdatesDeps{
-			Updater: deps.ensureAutoUpdater(),
+			Updater: autoUpdater,
 		}),
 		storage.NewAdminRouter(storageDeps),
 		camera.NewAdminRouter(camera.Deps{

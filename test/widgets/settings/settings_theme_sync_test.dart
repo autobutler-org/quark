@@ -3,9 +3,10 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/pages/settings_page.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/layout/theme_toggle_button.dart';
-import 'package:quark/widgets/settings/settings_general_tab.dart';
+import 'package:quark/widgets/settings/settings_device_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/tap_target_guidelines.dart' show setViewport;
@@ -33,7 +34,11 @@ void main() {
     await settings.setThemeMode(ThemeMode.system);
   });
 
-  Future<void> pumpSettings(WidgetTester tester, Size size) async {
+  Future<void> pumpSettings(
+    WidgetTester tester,
+    Size size, {
+    SettingsTab tab = SettingsTab.appearance,
+  }) async {
     setViewport(tester, size);
 
     // Settings overflows its own app bar at any viewport; ignore only that.
@@ -51,7 +56,7 @@ void main() {
           actions: const [AppThemeToggle()],
           child: child!,
         ),
-        home: const SettingsPage(),
+        home: SettingsPage(tab: tab),
       ),
     );
     for (var i = 0; i < 5; i++) {
@@ -114,7 +119,7 @@ void main() {
   // #1914: signing in brings the account's interval, and the control shows it.
   testWidgets('the interval control follows the setting', (tester) async {
     addTearDown(() => settings.refreshInterval.value = 15);
-    await pumpSettings(tester, const Size(1280, 800));
+    await pumpSettings(tester, const Size(1280, 800), tab: SettingsTab.device);
     // Not the only int dropdown on the tab, and lazily built below the fold.
     final section = find.byKey(
       ValueKey('section_${QuarkSection.slug('Auto-refresh interval')}'),
@@ -124,7 +129,7 @@ void main() {
       200,
       scrollable: find
           .descendant(
-            of: find.byType(SettingsGeneralTab),
+            of: find.byType(SettingsDeviceTab),
             matching: find.byType(Scrollable),
           )
           .first,

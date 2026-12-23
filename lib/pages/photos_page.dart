@@ -2079,7 +2079,7 @@ class PhotosPageState extends State<PhotosPage>
                     hostAddress: c.activeHost,
                     onRetry: manualRefresh,
                     onManageHosts: () =>
-                        context.go(AppRoutes.settingsTab(SettingsTab.general)),
+                        context.go(AppRoutes.settingsTab(SettingsTab.device)),
                     onUploadPhotos: c.isUploading ? null : _uploadPhotos,
                     // Same action as the app bar's Add Photos, and
                     // absent for the same albums (#992).
@@ -2303,9 +2303,8 @@ class PhotosPageState extends State<PhotosPage>
                   if (!_demo) const PhoneBackupPendingLine(),
                   if (c.isFolderFiltered)
                     PhotoFoldersNote(
-                      onOpenSettings: () => context.go(
-                        AppRoutes.settingsTab(SettingsTab.general),
-                      ),
+                      onOpenSettings: () =>
+                          context.go(AppRoutes.settingsTab(SettingsTab.device)),
                     ),
                   // Only on the whole library, so an album, a filter, a media
                   // type or a search shows exactly what it asks for (#3497).

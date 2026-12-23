@@ -2,16 +2,21 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/change_password_controller.dart';
+import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/controllers/jobs_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/new_recovery_phrase_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/settings_hub_controller.dart';
 import 'package:quark/controllers/totp_controller.dart';
+import 'package:quark/controllers/upload_sessions_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/services/app_settings.dart';
@@ -55,8 +60,10 @@ import 'package:quark/widgets/settings/photo_cache_setting.dart';
 import 'package:quark/widgets/settings/settings_about_tab.dart';
 import 'package:quark/widgets/settings/sessions_section.dart';
 import 'package:quark/widgets/settings/settings_account_tab.dart';
+import 'package:quark/widgets/settings/settings_appearance_tab.dart';
+import 'package:quark/widgets/settings/settings_apps_tab.dart';
+import 'package:quark/widgets/settings/settings_device_tab.dart';
 import 'package:quark/widgets/photo_locations/photo_map_settings.dart';
-import 'package:quark/widgets/settings/settings_general_tab.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
 import 'package:quark/widgets/settings/this_phone_diagnostics_card.dart';
 import 'package:quark/widgets/settings/settings_profile_card.dart';
@@ -64,6 +71,7 @@ import 'package:quark/widgets/settings/shared_library_setting.dart';
 import 'package:quark/widgets/settings/totp/totp_disable_dialog.dart';
 import 'package:quark/widgets/settings/totp/totp_password_prompt_dialog.dart';
 import 'package:quark/widgets/settings/totp/totp_section.dart';
+import 'package:quark/widgets/users/user_avatar.dart';
 
 /// The commit a `make serve/...` or `make watch/frontend` run was built from.
 ///
@@ -155,33 +163,38 @@ String shortGitSha(String commit) => (commit.isEmpty || commit == 'NOCOMMIT')
     ? ''
     : commit.substring(0, commit.length.clamp(0, 7));
 
-/// The Settings page (#5166): one list of sections, each with its own URL
-/// (#2350). On a phone the list is the page and a section opens from it; on
-/// a wide window the list is a sidebar beside the open section.
+/// The Settings page (#5166, #5170): one list of sections, each with its own
+/// URL (#2350), topped by a summary card and search field. On a phone the list
+/// is the page and a section opens from it; on a wide window the list is a
+/// sidebar beside the open section.
 ///
-/// **For you** is this device and this account: General (backend hosts,
-/// theme, auto-refresh, demo mode, and this device's own remote access) and
-/// Account (sign out, then deleting the account). **This Quark** is the
-/// whole Quark, a page of its own called Quark admin until #5166: People
-/// (accounts, groups and requests), Storage (the drives it can see), Health
-/// (its live metrics), Jobs (the work on its queue), Network (remote access,
-/// connected devices, its name and SSH) and Maintenance (its version,
-/// upkeep, beta features and reset). **Help** is About (the app's version,
-/// help and terms, the software bill of materials).
+/// **For you** is this device and this account: Appearance (theme, high
+/// contrast, left-handed mode, theme color), This device (backend hosts,
+/// auto-refresh, phone backup, photo cache, demo mode, and this device's own
+/// remote access), Apps and notifications (notifications, Calendar, Photos,
+/// Music, and cloud import), and Account (profile, opening app, pinned apps,
+/// two-factor, password, recovery phrase, sign out, and deleting the account).
+/// **This Quark** is the whole Quark, a page of its own called Quark admin
+/// until #5166: People (accounts, groups and requests), Storage (the drives it
+/// can see), Health (its live metrics), Jobs (the work on its queue), Network
+/// (remote access, connected devices, its name and SSH) and Maintenance (its
+/// version, upkeep, beta features and reset). **Help** is About (the app's
+/// version, help and terms, the software bill of materials).
 ///
 /// Every **This Quark** section but Jobs is an admin's (#4151, #4152): the
 /// router keeps a member out of them, and the list shows a member only Jobs.
 ///
 /// The router passes the [tab] to show and [onTabSelected] to move to
-/// another. The page loads General, Account and About up front, so one
-/// unreachable Quark raises one banner whichever is showing. Each **This
-/// Quark** section loads and refreshes itself, and only the one on screen is
-/// built, so Health stops polling once the user moves on. The app bar's
-/// refresh slot drives the section on screen.
+/// another. The page loads one lightweight summary overview up front for the
+/// hub's summary card and live status lines rather than fetching every
+/// section's data. Each **This Quark** section loads and refreshes itself, and
+/// only the one on screen is built, so Health stops polling once the user
+/// moves on. The app bar's refresh slot drives the section on screen.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
-    this.tab = SettingsTab.general,
+    this.tab = SettingsTab.device,
     this.onTabSelected,
+    this.hubController,
     super.key,
   });
 
@@ -196,6 +209,10 @@ class SettingsPage extends StatefulWidget {
   /// Called with the section the user picked, or null for back to the list.
   /// Null keeps the page where it is.
   final ValueChanged<SettingsTab?>? onTabSelected;
+
+  /// Optional controller driving the hub's summary and search state. Null
+  /// creates one owned by this page; tests may inject a fake.
+  final SettingsHubController? hubController;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -244,6 +261,9 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _pinnedAppsError;
 
   final _totpController = TotpController();
+  late final SettingsHubController _hubController =
+      widget.hubController ?? SettingsHubController();
+  bool get _ownsHubController => widget.hubController == null;
 
   /// Whether the last section load failed to reach the Quark at all (#1637).
   ///
@@ -266,15 +286,10 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _disconnected = disconnected);
   }
 
-  /// Everything the theme controls show: the mode the app bar toggle also
-  /// changes (#2053), and the theme color pickers' state (#2740). The
-  /// left-handed switch (#1812), music volume leveling (#4765), the view
-  /// Calendar opens on (#2521) and the
-  /// auto-refresh interval, what a HEIC photo downloads as (#4188) and what a
-  /// downloaded photo loses (#4496), which follow the account (#1914), ride
-  /// along.
-  final Listenable _themeColors = Listenable.merge([
+  late final Listenable _hubState = Listenable.merge([
+    AppSettings.instance.isAdmin,
     AppSettings.instance.themeMode,
+    AppSettings.instance.highContrast,
     AppSettings.instance.leftHanded,
     AppSettings.instance.replayGainMode,
     AppSettings.instance.musicEqualizer,
@@ -287,20 +302,36 @@ class _SettingsPageState extends State<SettingsPage> {
     AppSettings.instance.quarkThemeColor,
     AppSettings.instance.userThemeColor,
     AppSettings.instance.sessionTokenNotifier,
+    AppSettings.instance.activeHostNotifier,
+    AppSettings.instance.userId,
+    AppSettings.instance.avatarUpdatedAt,
+    AppSettings.instance.shortRecoveryPhrase,
+    AppSettings.instance.demoMode,
+    _totpController,
+    _hubController,
+    JobsController.instance,
+    UploadSessionsController.instance,
+    ConnectionController.instance,
+    NotificationsController.instance,
   ]);
 
   @override
   void initState() {
     super.initState();
-    // Admin-only actions appear and disappear as the Quark reports the role.
-    AppSettings.instance.isAdmin.addListener(_onAdminChanged);
-    // The theme controls follow the theme as it is fetched, saved and toggled.
-    _themeColors.addListener(_onAdminChanged);
+    _hubState.addListener(_onHubStateChanged);
     _load();
   }
 
-  void _onAdminChanged() {
-    if (mounted) setState(() {});
+  void _onHubStateChanged() {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      return;
+    }
+    setState(() {});
   }
 
   void _load() {
@@ -314,6 +345,9 @@ class _SettingsPageState extends State<SettingsPage> {
     if (AppSettings.instance.activeHost != null &&
         AppSettings.instance.sessionToken != null) {
       unawaited(_totpController.loadStatus());
+      unawaited(_hubController.load());
+    } else {
+      _hubController.clear();
     }
   }
 
@@ -365,10 +399,12 @@ class _SettingsPageState extends State<SettingsPage> {
     final settings = AppSettings.instance;
     final hasHost = settings.activeHost != null;
     final isAdmin = settings.isAdmin.value;
+    final signedIn = settings.sessionToken != null;
+    final disconnected = _disconnected || _hubController.disconnected;
     // Heads every tab, since it explains every "Not connected" row and the
-    // address it points at is on General (#1637). It scrolls with the tab's
-    // content: pinned above the tabs, it left a phone almost no room.
-    final banner = _disconnected
+    // address it points at is on This device (#1637). It scrolls with the
+    // tab's content: pinned above the tabs, it left a phone almost no room.
+    final banner = disconnected
         ? QuarkDisconnectedBanner(onRetry: _load)
         : null;
     final tab = widget.tab;
@@ -377,6 +413,44 @@ class _SettingsPageState extends State<SettingsPage> {
     // Any other one on screen got past the router's own ask of the Quark,
     // which settles it before [AppSettings.isAdmin] does on a cold start.
     final showQuark = isAdmin || adminRoutes.contains(_routeOf(tab));
+    final hostName = settings.activeHostEntry?.name;
+    final username = settings.username ?? '';
+    final healthSummary = settingsHealthSummary(
+      hasHost: hasHost,
+      disconnected: disconnected,
+      summary: _hubController.summary,
+    );
+    final userId = settings.userId.value;
+    final roleLabel = signedIn ? (isAdmin ? 'Admin' : 'Member') : null;
+    final summarySubtitle = [
+      ?roleLabel,
+      if (hostName != null && hostName.isNotEmpty) hostName,
+    ].join(' · ');
+    final summaryCard = signedIn && username.isNotEmpty
+        ? QuarkSettingsSummaryCard(
+            username: username,
+            subtitle: summarySubtitle.isEmpty ? null : summarySubtitle,
+            avatar: userId == null
+                ? null
+                : UserAvatar(
+                    userId: userId,
+                    name: username,
+                    version: settings.avatarUpdatedAt.value,
+                    size: 40,
+                  ),
+            healthLabel: healthSummary.label,
+            healthTone: healthSummary.tone,
+            onTapProfile: widget.onTabSelected == null
+                ? null
+                : () => widget.onTabSelected!(SettingsTab.account),
+            onTapHealth: showQuark && widget.onTabSelected != null
+                ? () => widget.onTabSelected!(SettingsTab.health)
+                : null,
+          )
+        : null;
+    final activeJobs =
+        JobsController.instance.runningCount +
+        UploadSessionsController.instance.activeCount;
     return PopScope(
       // The system back button on a section returns to the list.
       canPop: tab == null || widget.onTabSelected == null,
@@ -393,8 +467,28 @@ class _SettingsPageState extends State<SettingsPage> {
         drawer: const AppDrawer(activeSection: QuarkDrawerSection.settings),
         body: QuarkSettingsHub(
           title: 'Settings',
-          groups: settingsHubGroups(showQuark: showQuark),
-          header: banner,
+          groups: settingsHubGroups(
+            showQuark: showQuark,
+            summary: _hubController.summary,
+            themeMode: settings.themeMode.value,
+            themeColor: settings.themeColor.value,
+            highContrast: _highContrast,
+            activeHostName: hostName,
+            demoMode: _demoMode,
+            quietHoursEnabled:
+                NotificationsController.instance.quietHours.enabled,
+            username: username,
+            signedIn: signedIn,
+            shortRecoveryPhrase: settings.shortRecoveryPhrase.value,
+            totpEnabled: _totpController.enabled,
+            activeJobs: activeJobs,
+            connectionMode: ConnectionController.instance.mode,
+            appVersion: appBuildName,
+          ),
+          banner: banner,
+          header: summaryCard,
+          searchQuery: _hubController.searchQuery,
+          onSearchChanged: _hubController.setSearchQuery,
           selectedId: tab?.slug,
           onSelect: (id) => widget.onTabSelected?.call(
             SettingsTab.values.firstWhere((tab) => tab.slug == id),
@@ -432,7 +526,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onRefreshingChanged: (r) =>
                   _onRefreshingChanged(SettingsTab.maintenance, r),
             ),
-            SettingsTab.general => SettingsGeneralTab(
+            SettingsTab.appearance => SettingsAppearanceTab(
               header: banner,
               theme: settings.themeMode.value,
               onThemeChanged: _setThemeMode,
@@ -446,58 +540,25 @@ class _SettingsPageState extends State<SettingsPage> {
               quarkThemeColor: QuarkThemeColor.parse(
                 settings.quarkThemeColor.value,
               ),
-              onThemeColorChanged: hasHost && settings.sessionToken != null
-                  ? _setThemeColor
-                  : null,
+              onThemeColorChanged: hasHost && signedIn ? _setThemeColor : null,
               onQuarkThemeColorChanged: hasHost && isAdmin
                   ? _setQuarkThemeColor
                   : null,
-              // The photo map follows the account (#4277), so it is not
-              // offered signed out.
-              photoMap: hasHost && settings.sessionToken != null
-                  ? const PhotoMapSettings()
-                  : null,
-              defaultCalendarView: settings.defaultCalendarView.value,
-              onDefaultCalendarViewChanged: settings.setDefaultCalendarView,
-              // A new event's reminder belongs to the account (#4850).
-              newEventReminders: hasHost && settings.sessionToken != null
-                  ? const NewEventReminderSettingSection()
-                  : null,
-              // An alert this phone shows (#4852), so iOS and Android only.
-              morningSummary:
-                  MorningSummaryController.instance.isSupported &&
+            ),
+            SettingsTab.device => SettingsDeviceTab(
+              header: banner,
+              onHostsChanged: _load,
+              refreshIntervalSeconds: settings.refreshIntervalSeconds,
+              onRefreshIntervalChanged: _setRefreshInterval,
+              demoMode: _demoMode,
+              onDemoModeChanged: _setDemoMode,
+              // Settings are kept per Quark and account, so there is
+              // nothing to show signed out (#4162).
+              phoneBackup:
+                  PhoneBackupController.instance.isSupported &&
                       hasHost &&
-                      settings.sessionToken != null
-                  ? const MorningSummarySection()
-                  : null,
-              // The calendar color belongs to the account (#4838).
-              calendarColor: hasHost && settings.sessionToken != null
-                  ? const CalendarColorSetting()
-                  : null,
-              // The phone's own calendar alerts belong to this device, and
-              // there is nothing to alert about signed out (#4845).
-              calendarAlerts:
-                  CalendarAlertsController.instance.isSupported &&
-                      hasHost &&
-                      settings.sessionToken != null
-                  ? const CalendarAlertsSettingSection()
-                  : null,
-              // Chat alerts show on phones (#2427), so iOS and Android only,
-              // and only for an account that has Chat.
-              chatAlerts:
-                  ChatAlertsController.instance.isSupported &&
-                      hasHost &&
-                      settings.sessionToken != null &&
-                      settings.hasApp(AppId.chat)
-                  ? const ChatAlertsSettingSection()
-                  : null,
-              // Every signed-in account can configure feed notifications and quiet
-              // hours; admin-only backup reminders stay hidden for non-admins (#3717).
-              notifications: hasHost && settings.sessionToken != null
-                  ? NotificationPreferencesCard(
-                      controller: NotificationsController.instance,
-                      isAdmin: isAdmin,
-                    )
+                      signedIn
+                  ? const PhoneBackupSection()
                   : null,
               photoCache: kIsWeb
                   ? null
@@ -509,72 +570,6 @@ class _SettingsPageState extends State<SettingsPage> {
                         KeptAlbumsSetting(),
                       ],
                     ),
-              photoDownloadFormat: settings.photoDownloadFormat.value,
-              // Only a device that can convert HEIC acts on the choice.
-              onPhotoDownloadFormatChanged: canConvertImageToJpeg
-                  ? _setPhotoDownloadFormat
-                  : null,
-              downloadPrivacy: DownloadPrivacySetting(
-                removeLocation: settings.removeDownloadLocation.value,
-                removeCamera: settings.removeDownloadCamera.value,
-                onRemoveLocationChanged: (on) => _savePersonalSetting(
-                  SettingsService.setMyRemoveDownloadLocation(on),
-                ),
-                onRemoveCameraChanged: (on) => _savePersonalSetting(
-                  SettingsService.setMyRemoveDownloadCamera(on),
-                ),
-              ),
-              // Leveling belongs to this device, signed in or not (#4765).
-              musicLeveling: ReplayGainSetting(
-                mode: settings.replayGainMode.value,
-                onChanged: settings.setReplayGainMode,
-              ),
-              // The equalizer belongs to the account on this device (#4766).
-              // The web's engine has a limiter; native libmpv has none yet.
-              musicEqualizer: hasHost && settings.sessionToken != null
-                  ? MusicEqualizerSetting(
-                      settings: settings.musicEqualizer.value,
-                      hasLimiter: kIsWeb,
-                      onChanged: settings.setMusicEqualizer,
-                    )
-                  : null,
-              // Photo folders belong to the account (#4172).
-              photoFolders: hasHost && settings.sessionToken != null
-                  ? const PhotoFoldersSetting()
-                  : null,
-              // The look-back belongs to the account (#3497).
-              lookBack: hasHost && settings.sessionToken != null
-                  ? const LookBackSettingSection()
-                  : null,
-              // The shared library is the Quark's, so an admin's (#4181).
-              sharedLibrary: hasHost && settings.sessionToken != null && isAdmin
-                  ? SharedLibrarySetting(
-                      onChanged:
-                          PhoneBackupController.instance.refreshSharedLibrary,
-                    )
-                  : null,
-              // Settings are kept per Quark and account, so there is
-              // nothing to show signed out (#4162).
-              phoneBackup:
-                  PhoneBackupController.instance.isSupported &&
-                      hasHost &&
-                      settings.sessionToken != null
-                  ? const PhoneBackupSection()
-                  : null,
-              refreshIntervalSeconds: settings.refreshIntervalSeconds,
-              onRefreshIntervalChanged: _setRefreshInterval,
-              demoMode: _demoMode,
-              onDemoModeChanged: _setDemoMode,
-              onHostsChanged: _load,
-              onImportCloud: hasHost && settings.sessionToken != null
-                  ? () => context.push(AppRoutes.cloudImport)
-                  : null,
-              onOpenStorage: hasHost
-                  ? () => context.go(AppRoutes.settingsTab(SettingsTab.storage))
-                  : null,
-              onOpenGoogleDriveImport: hasHost && settings.sessionToken != null
-                  ? () => context.push(AppRoutes.googleDriveImport)
-                  : null,
               // This device's own remote access (#4152), signed in or not:
               // it is the phone's, not the account's.
               thisPhone: hasHost
@@ -593,6 +588,108 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ],
                     )
+                  : null,
+            ),
+            SettingsTab.apps => SettingsAppsTab(
+              header: banner,
+              // Every signed-in account can configure feed notifications and
+              // quiet hours; admin-only backup reminders stay hidden for
+              // non-admins (#3717).
+              notifications: hasHost && signedIn
+                  ? NotificationPreferencesCard(
+                      controller: NotificationsController.instance,
+                      isAdmin: isAdmin,
+                    )
+                  : null,
+              defaultCalendarView: settings.defaultCalendarView.value,
+              onDefaultCalendarViewChanged: settings.setDefaultCalendarView,
+              // A new event's reminder belongs to the account (#4850).
+              newEventReminders: hasHost && signedIn
+                  ? const NewEventReminderSettingSection()
+                  : null,
+              // An alert this phone shows (#4852), so iOS and Android only.
+              morningSummary:
+                  MorningSummaryController.instance.isSupported &&
+                      hasHost &&
+                      signedIn
+                  ? const MorningSummarySection()
+                  : null,
+              // The calendar color belongs to the account (#4838).
+              calendarColor: hasHost && signedIn
+                  ? const CalendarColorSetting()
+                  : null,
+              // The phone's own calendar alerts belong to this device, and
+              // there is nothing to alert about signed out (#4845).
+              calendarAlerts:
+                  CalendarAlertsController.instance.isSupported &&
+                      hasHost &&
+                      signedIn
+                  ? const CalendarAlertsSettingSection()
+                  : null,
+              // Chat alerts show on phones (#2427), so iOS and Android only,
+              // and only for an account that has Chat.
+              chatAlerts:
+                  ChatAlertsController.instance.isSupported &&
+                      hasHost &&
+                      signedIn &&
+                      settings.hasApp(AppId.chat)
+                  ? const ChatAlertsSettingSection()
+                  : null,
+              photoDownloadFormat: settings.photoDownloadFormat.value,
+              // Only a device that can convert HEIC acts on the choice.
+              onPhotoDownloadFormatChanged: canConvertImageToJpeg
+                  ? _setPhotoDownloadFormat
+                  : null,
+              downloadPrivacy: DownloadPrivacySetting(
+                removeLocation: settings.removeDownloadLocation.value,
+                removeCamera: settings.removeDownloadCamera.value,
+                onRemoveLocationChanged: (on) => _savePersonalSetting(
+                  SettingsService.setMyRemoveDownloadLocation(on),
+                ),
+                onRemoveCameraChanged: (on) => _savePersonalSetting(
+                  SettingsService.setMyRemoveDownloadCamera(on),
+                ),
+              ),
+              // Photo folders belong to the account (#4172).
+              photoFolders: hasHost && signedIn
+                  ? const PhotoFoldersSetting()
+                  : null,
+              // The look-back belongs to the account (#3497).
+              lookBack: hasHost && signedIn
+                  ? const LookBackSettingSection()
+                  : null,
+              // The shared library is the Quark's, so an admin's (#4181).
+              sharedLibrary: hasHost && signedIn && isAdmin
+                  ? SharedLibrarySetting(
+                      onChanged:
+                          PhoneBackupController.instance.refreshSharedLibrary,
+                    )
+                  : null,
+              // The photo map follows the account (#4277), so it is not
+              // offered signed out.
+              photoMap: hasHost && signedIn ? const PhotoMapSettings() : null,
+              // Leveling belongs to this device, signed in or not (#4765).
+              musicLeveling: ReplayGainSetting(
+                mode: settings.replayGainMode.value,
+                onChanged: settings.setReplayGainMode,
+              ),
+              // The equalizer belongs to the account on this device (#4766).
+              // The web's engine has a limiter; native libmpv has none yet.
+              musicEqualizer: hasHost && signedIn
+                  ? MusicEqualizerSetting(
+                      settings: settings.musicEqualizer.value,
+                      hasLimiter: kIsWeb,
+                      onChanged: settings.setMusicEqualizer,
+                    )
+                  : null,
+              onImportCloud: hasHost && signedIn
+                  ? () => context.push(AppRoutes.cloudImport)
+                  : null,
+              onOpenStorage: hasHost
+                  ? () => context.go(AppRoutes.settingsTab(SettingsTab.storage))
+                  : null,
+              onOpenGoogleDriveImport: hasHost && signedIn
+                  ? () => context.push(AppRoutes.googleDriveImport)
                   : null,
             ),
             SettingsTab.account => ValueListenableBuilder<bool>(
@@ -1033,8 +1130,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
-    AppSettings.instance.isAdmin.removeListener(_onAdminChanged);
-    _themeColors.removeListener(_onAdminChanged);
+    _hubState.removeListener(_onHubStateChanged);
+    if (_ownsHubController) _hubController.dispose();
     _totpController.dispose();
     super.dispose();
   }

@@ -20,12 +20,24 @@ import 'quark_settings_hub/settings_hub_list.dart';
 /// [contentBuilder] builds the section with the given id. Only the section on
 /// screen is built. It fills the height it is given and scrolls itself.
 ///
+/// [header] sits above the first group in both layouts (for example a
+/// [QuarkSettingsSummaryCard]). [banner] sits above [header] on the narrow
+/// list alone, so a wide window whose open section already carries its own
+/// scrolling banner does not show the banner twice. When [onSearchChanged] is
+/// supplied, a search field over the list finds settings by name across both
+/// layouts.
+///
 /// It fills the height it is given, so it goes where the height is bounded,
 /// such as a page scaffold's body. Nothing here animates.
 ///
 /// Key prefixes:
 /// - `settings_hub_row_<id>` on each section's row, in either layout
+/// - `settings_hub_badge_<id>` on a row's count badge when non-zero
 /// - `settings_hub_group_<index>` on each group's heading
+/// - `settings_hub_search` on the search field when [onSearchChanged] is set
+/// - `settings_hub_search_clear` on the search field's clear button
+/// - `settings_hub_search_result_<keyId>` on each search result row
+/// - `settings_hub_search_empty` on the empty search message
 /// - `settings_hub_back` on the narrow layout's back button
 /// - `settings_hub_content_<id>` on the open section
 ///
@@ -41,11 +53,14 @@ import 'quark_settings_hub/settings_hub_list.dart';
 ///           icon: QuarkIcons.person_outline,
 ///           title: 'Account',
 ///           description: 'Password and sign-in',
+///           settings: ['Change password', 'Recovery phrase'],
 ///         ),
 ///       ],
 ///     ),
 ///   ],
 ///   selectedId: section,
+///   searchQuery: query,
+///   onSearchChanged: setQuery,
 ///   onSelect: (id) => context.go('/settings/$id'),
 ///   onBack: () => context.go('/settings'),
 ///   contentBuilder: (context, id) => AccountSettings(),
@@ -60,7 +75,11 @@ class QuarkSettingsHub extends StatelessWidget {
     required this.onSelect,
     required this.onBack,
     required this.contentBuilder,
+    this.banner,
     this.header,
+    this.searchQuery,
+    this.onSearchChanged,
+    this.searchHint = 'Find a setting…',
     super.key,
   });
 
@@ -82,9 +101,22 @@ class QuarkSettingsHub extends StatelessWidget {
   /// Builds the section with the given id.
   final Widget Function(BuildContext context, String id) contentBuilder;
 
-  /// Shown above the first group of the narrow list, such as a banner about
-  /// the connection.
+  /// Shown at the very top of the narrow list alone, such as a disconnected
+  /// banner that open sections already render on their own.
+  final Widget? banner;
+
+  /// Shown above the search field and first group of the list (both the
+  /// narrow list and the wide sidebar), such as a [QuarkSettingsSummaryCard].
   final Widget? header;
+
+  /// The current search text, when search is enabled.
+  final String? searchQuery;
+
+  /// Called as the user edits or clears the search field. Null hides search.
+  final ValueChanged<String>? onSearchChanged;
+
+  /// Placeholder inside the search field.
+  final String searchHint;
 
   @override
   Widget build(BuildContext context) {
@@ -100,7 +132,11 @@ class QuarkSettingsHub extends StatelessWidget {
           return SettingsHubList(
             groups: groups,
             onSelect: onSelect,
+            banner: banner,
             header: header,
+            searchQuery: searchQuery,
+            onSearchChanged: onSearchChanged,
+            searchHint: searchHint,
           );
         }
         final content = KeyedSubtree(
@@ -130,6 +166,10 @@ class QuarkSettingsHub extends StatelessWidget {
                 onSelect: onSelect,
                 selectedId: open.id,
                 dense: true,
+                header: header,
+                searchQuery: searchQuery,
+                onSearchChanged: onSearchChanged,
+                searchHint: searchHint,
               ),
             ),
             VerticalDivider(width: 1, color: tokens.border),

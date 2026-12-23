@@ -88,7 +88,7 @@ void main() {
         GoRoute(path: path, builder: (context, _) => page(context)),
         if (path != AppRoutes.settings)
           GoRoute(
-            path: AppRoutes.settingsTab(SettingsTab.general),
+            path: AppRoutes.settingsTab(SettingsTab.device),
             builder: (_, _) => const Scaffold(body: Text('settings')),
           ),
       ],

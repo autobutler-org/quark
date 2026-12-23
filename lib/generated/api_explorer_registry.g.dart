@@ -17580,6 +17580,27 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['SettingsService.setSharedScreens'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/settings/summary',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Get a lightweight overview for the Settings hub',
+    description: 'Returns a single cheap overview for the Settings hub\'s summary card and live row status lines (#5170). Every signed-in account receives the Quark\'s cached health status, active alerts, and disk space. Admins additionally receive pending account request counts, active account counts, overall storage protection level, and automatic update status.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_SettingsSummaryResponse.json"],"format":"uri","readOnly":true,"type":"string"},"activeUsers":{"format":"int64","type":"integer"},"alerts":{"items":{"type":"string"},"type":["array","null"]},"diskFreeBytes":{"format":"int64","minimum":0,"type":"integer"},"diskTotalBytes":{"format":"int64","minimum":0,"type":"integer"},"healthy":{"type":"boolean"},"pendingRequests":{"format":"int64","type":"integer"},"protectionLevel":{"type":"string"},"stagedVersion":{"type":"string"},"updateState":{"type":"string"}},"required":["healthy","alerts","diskFreeBytes","diskTotalBytes"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SettingsService.getSummary'],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/settings/theme-color',
     inSwagger: true,

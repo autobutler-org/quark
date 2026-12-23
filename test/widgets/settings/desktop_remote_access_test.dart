@@ -17,7 +17,7 @@ import 'package:quark/widgets/layout/app_bar_trailing_host.dart';
 import 'package:quark/widgets/layout/account_sheet/app_account_button.dart';
 import 'package:quark/widgets/layout/connection_sheet_button.dart';
 import 'package:quark/widgets/layout/remote_access_pause_banner.dart';
-import 'package:quark/widgets/settings/settings_general_tab.dart';
+import 'package:quark/widgets/settings/settings_device_tab.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
 import 'package:quark/widgets/settings/this_phone_diagnostics_card.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -124,12 +124,7 @@ void main() {
           home: const QuarkPageScaffold(
             title: 'Settings',
             icon: QuarkIcons.settings_outlined,
-            body: SettingsGeneralTab(
-              theme: ThemeMode.system,
-              onThemeChanged: _ignore,
-              themeColor: QuarkThemeColor.classic,
-              followsQuarkThemeColor: true,
-              quarkThemeColor: QuarkThemeColor.classic,
+            body: SettingsDeviceTab(
               refreshIntervalSeconds: 15,
               onRefreshIntervalChanged: _ignore,
               demoMode: false,
@@ -145,13 +140,13 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.byType(SettingsGeneralTab), findsOneWidget);
+      expect(find.byType(SettingsDeviceTab), findsOneWidget);
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('settings_this_device')),
         300,
         scrollable: find
             .descendant(
-              of: find.byType(SettingsGeneralTab),
+              of: find.byType(SettingsDeviceTab),
               matching: find.byType(Scrollable),
             )
             .first,
@@ -260,12 +255,7 @@ void main() {
             home: QuarkPageScaffold(
               title: 'Settings',
               icon: QuarkIcons.settings_outlined,
-              body: SettingsGeneralTab(
-                theme: ThemeMode.system,
-                onThemeChanged: _ignore,
-                themeColor: QuarkThemeColor.classic,
-                followsQuarkThemeColor: true,
-                quarkThemeColor: QuarkThemeColor.classic,
+              body: SettingsDeviceTab(
                 refreshIntervalSeconds: 15,
                 onRefreshIntervalChanged: _ignore,
                 demoMode: false,
@@ -296,16 +286,16 @@ void main() {
           findsOneWidget,
         );
 
-        final generalScrollable = find
+        final deviceScrollable = find
             .descendant(
-              of: find.byType(SettingsGeneralTab),
+              of: find.byType(SettingsDeviceTab),
               matching: find.byType(Scrollable),
             )
             .first;
         await tester.scrollUntilVisible(
           find.byKey(const ValueKey('settings_this_device')),
           300,
-          scrollable: generalScrollable,
+          scrollable: deviceScrollable,
         );
         expect(
           find.byKey(const ValueKey('remote_access_on_this_phone')),
@@ -316,7 +306,7 @@ void main() {
         await tester.scrollUntilVisible(
           find.byKey(const ValueKey('this_phone_remote_access_details')),
           300,
-          scrollable: generalScrollable,
+          scrollable: deviceScrollable,
         );
         await tester.pumpAndSettle();
         await tester.tap(
@@ -329,7 +319,7 @@ void main() {
         await tester.scrollUntilVisible(
           nodeDiagnostic,
           200,
-          scrollable: generalScrollable,
+          scrollable: deviceScrollable,
         );
         expect(find.text('Set up on this computer'), findsOneWidget);
         expect(

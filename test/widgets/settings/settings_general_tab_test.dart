@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/services/app_settings.dart';
-import 'package:quark/widgets/settings/settings_general_tab.dart';
+import 'package:quark/widgets/settings/settings_appearance_tab.dart';
+import 'package:quark/widgets/settings/settings_apps_tab.dart';
+import 'package:quark/widgets/settings/settings_device_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,13 +13,14 @@ import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart'
     show expectTapTargetGuidelines, narrowViewport, setViewport, wideViewport;
 
-/// #2740: the General tab offers every signed-in user an theme color of their own
-/// and an admin the Quark's default.
+/// #2740, #5170: the Appearance section offers every signed-in user a theme
+/// color of their own and an admin the Quark's default, and the split sections
+/// render flat with hairlines and 48dp touch targets.
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     mockSecureStorage();
-    // The tab's host manager reads the saved hosts.
+    // The device section's host manager reads the saved hosts.
     SharedPreferences.setMockInitialValues({
       'hosts': jsonEncode([
         {'name': 'One', 'hostAddress': 'http://one.local'},
@@ -29,21 +32,20 @@ void main() {
   const userPicker = ValueKey('settings_theme_color');
   const quarkPicker = ValueKey('settings_quark_theme_color');
 
-  Future<void> pumpTab(
+  Future<void> pumpAppearance(
     WidgetTester tester, {
     QuarkThemeColor themeColor = QuarkThemeColor.blue,
     bool followsQuarkThemeColor = true,
     QuarkThemeColor quarkThemeColor = QuarkThemeColor.blue,
     ValueChanged<String>? onThemeColorChanged,
     ValueChanged<String>? onQuarkThemeColorChanged,
-    Widget? notifications,
   }) async {
     setViewport(tester, const Size(800, 2400));
     await tester.pumpWidget(
       MaterialApp(
         theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
         home: Scaffold(
-          body: SettingsGeneralTab(
+          body: SettingsAppearanceTab(
             theme: ThemeMode.system,
             onThemeChanged: (_) {},
             themeColor: themeColor,
@@ -51,12 +53,6 @@ void main() {
             quarkThemeColor: quarkThemeColor,
             onThemeColorChanged: onThemeColorChanged,
             onQuarkThemeColorChanged: onQuarkThemeColorChanged,
-            notifications: notifications,
-            refreshIntervalSeconds: 15,
-            onRefreshIntervalChanged: (_) {},
-            demoMode: false,
-            onDemoModeChanged: (_) {},
-            onHostsChanged: () {},
           ),
         ),
       ),
@@ -68,7 +64,7 @@ void main() {
       find.descendant(of: find.byKey(picker), matching: find.byKey(Key(key)));
 
   testWidgets('signed out, there is no theme color to pick', (tester) async {
-    await pumpTab(tester);
+    await pumpAppearance(tester);
 
     expect(find.byType(QuarkThemeColorPicker), findsNothing);
     expect(find.text('Theme color'), findsNothing);
@@ -77,7 +73,7 @@ void main() {
   testWidgets('a member gets their own picker and no Quark default', (
     tester,
   ) async {
-    await pumpTab(tester, onThemeColorChanged: (_) {});
+    await pumpAppearance(tester, onThemeColorChanged: (_) {});
 
     expect(find.text('Theme color'), findsOneWidget);
     expect(find.byKey(userPicker), findsOneWidget);
@@ -86,7 +82,7 @@ void main() {
   });
 
   testWidgets('an admin gets both pickers', (tester) async {
-    await pumpTab(
+    await pumpAppearance(
       tester,
       themeColor: QuarkThemeColor.violet,
       followsQuarkThemeColor: false,
@@ -112,7 +108,7 @@ void main() {
   ) async {
     final mine = <String>[];
     final quarks = <String>[];
-    await pumpTab(
+    await pumpAppearance(
       tester,
       onThemeColorChanged: mine.add,
       onQuarkThemeColorChanged: quarks.add,
@@ -131,7 +127,7 @@ void main() {
   });
 
   testWidgets('following the Quark marks the default choice', (tester) async {
-    await pumpTab(
+    await pumpAppearance(
       tester,
       themeColor: QuarkThemeColor.lime,
       quarkThemeColor: QuarkThemeColor.lime,
@@ -143,29 +139,42 @@ void main() {
     expect(picker.value, QuarkThemeColor.lime);
   });
 
-  // #2493: the page passes the notification switches for an admin only.
-  testWidgets('shows the notifications control it is given, or nothing', (
+  // #2493: the page passes the notification switches to Apps.
+  testWidgets('Apps shows the notifications control it is given, or nothing', (
     tester,
   ) async {
     const slot = ValueKey('notifications_slot');
-    await pumpTab(tester);
+    setViewport(tester, const Size(800, 1200));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+        home: const Scaffold(body: SettingsAppsTab()),
+      ),
+    );
     expect(find.byKey(slot), findsNothing);
 
-    await pumpTab(tester, notifications: const Text('Switches', key: slot));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+        home: const Scaffold(
+          body: SettingsAppsTab(notifications: Text('Switches', key: slot)),
+        ),
+      ),
+    );
     expect(find.byKey(slot), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   for (final size in [narrowViewport, wideViewport]) {
     testWidgets(
-      'settings rows render flat with hairlines and 48dp touch targets at $size',
+      'Appearance, Device and Apps rows render flat with hairlines and 48dp touch targets at $size',
       (tester) async {
         setViewport(tester, size);
         await tester.pumpWidget(
           MaterialApp(
             theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
             home: Scaffold(
-              body: SettingsGeneralTab(
+              body: SettingsAppearanceTab(
                 theme: ThemeMode.system,
                 onThemeChanged: (_) {},
                 highContrast: false,
@@ -175,25 +184,15 @@ void main() {
                 themeColor: QuarkThemeColor.classic,
                 followsQuarkThemeColor: true,
                 quarkThemeColor: QuarkThemeColor.classic,
-                refreshIntervalSeconds: 15,
-                onRefreshIntervalChanged: (_) {},
-                demoMode: false,
-                onDemoModeChanged: (_) {},
-                onHostsChanged: () {},
-                onOpenStorage: () {},
               ),
             ),
           ),
         );
         await tester.pump();
-
         expect(tester.takeException(), isNull);
         for (final target in [
-          find.byKey(const ValueKey('host_row_0')),
           find.byKey(const ValueKey('settings_high_contrast')),
           find.byKey(const ValueKey('settings_left_handed')),
-          find.text('Demo mode'),
-          find.byKey(const ValueKey('settings_open_storage')),
         ]) {
           expect(
             find.ancestor(of: target, matching: find.byType(Card)),
@@ -201,6 +200,50 @@ void main() {
           );
         }
         expect(find.byType(Divider), findsWidgets);
+        await expectTapTargetGuidelines(tester);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+            home: Scaffold(
+              body: SettingsDeviceTab(
+                refreshIntervalSeconds: 15,
+                onRefreshIntervalChanged: (_) {},
+                demoMode: false,
+                onDemoModeChanged: (_) {},
+                onHostsChanged: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        for (final target in [
+          find.byKey(const ValueKey('host_row_0')),
+          find.text('Demo mode'),
+        ]) {
+          expect(
+            find.ancestor(of: target, matching: find.byType(Card)),
+            findsNothing,
+          );
+        }
+        await expectTapTargetGuidelines(tester);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+            home: Scaffold(body: SettingsAppsTab(onOpenStorage: () {})),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.ancestor(
+            of: find.byKey(const ValueKey('settings_open_storage')),
+            matching: find.byType(Card),
+          ),
+          findsNothing,
+        );
         await expectTapTargetGuidelines(tester);
       },
     );

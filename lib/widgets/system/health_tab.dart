@@ -117,7 +117,7 @@ class _HealthTabState extends State<HealthTab>
       isInitialLoad: isInitialLoad,
       onRetry: manualRefresh,
       onManageHosts: () =>
-          context.go(AppRoutes.settingsTab(SettingsTab.general)),
+          context.go(AppRoutes.settingsTab(SettingsTab.device)),
       doctorReport: _doctorReport,
       isRecheckingFeatures: _isRecheckingFeatures,
       workingFeaturesExpanded: _workingFeaturesExpanded,

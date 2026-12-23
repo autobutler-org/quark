@@ -3,14 +3,17 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/settings_hub_item.dart';
 import '../../theme/quark_tokens.dart';
+import 'settings_hub_badge.dart';
 
 /// One row of a [SettingsHubList]: the section's glyph on a tile, its name,
-/// and, unless [dense], the line saying what it holds and a chevron.
+/// an optional count badge, and, unless [dense], the status line and a chevron.
 ///
 /// [selected] fills the row with the accent, which is how the wide layout's
 /// sidebar marks the section on screen.
 ///
-/// Key prefixes: `settings_hub_row_<id>` on the row.
+/// Key prefixes: `settings_hub_row_<id>` on the row, and
+/// `settings_hub_badge_<id>` on the badge when [SettingsHubItem.badgeCount] is
+/// greater than zero.
 class SettingsHubRow extends StatelessWidget {
   /// Creates the row for [item].
   const SettingsHubRow({
@@ -37,6 +40,25 @@ class SettingsHubRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final description = dense ? null : item.description;
+    final badge = item.badgeCount > 0
+        ? SettingsHubBadge(
+            itemId: item.id,
+            count: item.badgeCount,
+            tone: item.badgeTone,
+            selected: selected,
+            semanticLabel: item.badgeLabel,
+          )
+        : null;
+    final Widget? trailing = dense
+        ? badge
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (badge != null) ...[badge, SizedBox(width: tokens.spacingXs)],
+              Icon(QuarkIcons.chevron_right, color: tokens.mutedForeground),
+            ],
+          );
+
     return ListTile(
       key: ValueKey('settings_hub_row_${item.id}'),
       selected: selected,
@@ -61,9 +83,7 @@ class SettingsHubRow extends StatelessWidget {
             ),
       title: Text(item.title),
       subtitle: description == null ? null : Text(description),
-      trailing: dense
-          ? null
-          : Icon(QuarkIcons.chevron_right, color: tokens.mutedForeground),
+      trailing: trailing,
       onTap: onTap,
     );
   }

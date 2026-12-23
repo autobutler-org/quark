@@ -7,21 +7,26 @@ remote access, and sign out), and what an admin looks after for the whole Quark 
 devices, SSH, version, upkeep and beta features). The whole Quark's sections were a page of their own, Quark admin,
 from #4152 until #5166 brought them back into Settings; their journeys keep their IDs here.
 
-Settings is one list of sections, each with its own URL (#2350, #5166). On a phone `/settings` is the list, and
-tapping a row opens that section with a back button to the list. On a wide window the list is a sidebar beside the
-open section, and `/settings` shows General. An unknown section lands on the list. Old links still work:
-`/settings/updates` and `/settings/features` open `/settings/maintenance`, and `/admin/<tab>` opens
-`/settings/<tab>`.
+Settings is one list of sections, each with its own URL (#2350, #5166, #5170). The list opens with a summary card
+(signed-in person and a one-line Quark health status) and a search field that finds a setting by name. On a phone
+`/settings` is the list, and tapping a row opens that section with a back button to the list. On a wide window the
+list is a sidebar beside the open section, and `/settings` opens Appearance. An unknown section lands on the list.
+Old links still work: `/settings/general` opens `/settings/device` (where backend hosts live), `/settings/updates`
+and `/settings/features` open `/settings/maintenance`, and `/admin/<tab>` opens `/settings/<tab>`.
 
-The list has three groups. **For you**: General and Account. **This Quark**, under the line "Changes here apply to the
-whole household.": People ([users.md](users.md)), Storage and backups ([storage-devices.md](storage-devices.md)),
-Health ([health.md](health.md)), Jobs ([jobs.md](jobs.md)), Network and remote access, and Updates and maintenance.
-**Help**: About. Every **This Quark** section but Jobs is admin-only, and a member's list shows Jobs alone there.
+The list has three groups, with live status lines and count badges drawn from local state and one lightweight summary
+call (`GET /api/v0/settings/summary`). **For you**: Appearance, This device, Apps and notifications, and Account.
+**This Quark**, under the line "Changes here apply to the whole household.": People ([users.md](users.md)), Storage
+and backups ([storage-devices.md](storage-devices.md)), Health ([health.md](health.md)), Jobs ([jobs.md](jobs.md)),
+Network and remote access, and Updates and maintenance. **Help**: About. Every **This Quark** section but Jobs is
+admin-only, and a member's list shows Jobs alone there.
 
 | Section | URL | Holds |
 | --- | --- | --- |
-| **General** | `/settings/general` | Backend hosts, theme, left-handed mode, theme color, the view Calendar opens on ([JN-CA-011](calendar.md)), each person's calendar color ([JN-CA-023](calendar.md)), auto-refresh interval, demo mode, **Import from cloud provider** ([JN-ST-048](#jn-st-048-import-data-from-google-takeout-via-the-cloud-import-wizard)), a link to the drives, and last **This device**: this device's own remote access |
-| **Account** | `/settings/account` | Profile picture, **Quark opens on**, Sign out, your sessions, then an **Account and data** row at the bottom that leads to **Import from cloud provider** and Delete account |
+| **Appearance** | `/settings/appearance` | Theme (System, Light, Dark), high contrast, left-handed mode, personal theme color, and (for admins) this Quark's default theme color |
+| **This device** | `/settings/device` | Backend hosts, phone backup, photo cache and kept albums, auto-refresh interval, demo mode, and **This device**: this device's own remote access |
+| **Apps and notifications** | `/settings/apps` | Notification switches and quiet hours, Calendar defaults ([JN-CA-011](calendar.md), [JN-CA-023](calendar.md)), Photos defaults (download format, download privacy, photo folders, look-back, shared library, photo map), Music defaults (volume leveling, equalizer), **Import from cloud provider** ([JN-ST-048](#jn-st-048-import-data-from-google-takeout-via-the-cloud-import-wizard)), **Import from Google Drive**, and a shortcut to Storage devices |
+| **Account** | `/settings/account` | Profile picture, **Quark opens on**, pinned apps, two-factor authentication, Sign out, your sessions, then an **Account and data** row at the bottom that leads to **Import from cloud provider** and Delete account |
 | **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, Privacy Policy, API Explorer, data attributions, and the software bill of materials |
 
 The admin-only sections under **This Quark** that this file covers:

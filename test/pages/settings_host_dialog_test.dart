@@ -130,12 +130,14 @@ void main() {
     await settle(tester);
   }
 
+  Finder dialogFields() => find.descendant(
+    of: find.byType(AlertDialog),
+    matching: find.byType(TextField),
+  );
+
   Future<void> fillIn(WidgetTester tester) async {
-    await tester.enterText(find.byType(TextField).first, 'My Quark');
-    await tester.enterText(
-      find.byType(TextField).last,
-      'http://new-quark.local',
-    );
+    await tester.enterText(dialogFields().first, 'My Quark');
+    await tester.enterText(dialogFields().last, 'http://new-quark.local');
     await tester.pump();
   }
 
@@ -198,13 +200,13 @@ void main() {
     await pumpSettings(tester);
     await openDialog(tester);
 
-    await tester.enterText(find.byType(TextField).first, 'My Quark');
+    await tester.enterText(dialogFields().first, 'My Quark');
     await tester.pump();
     await tester.tap(find.text('Save'));
     await settle(tester);
     stopWatchingErrors();
 
     expect(settings.hosts.single.hostAddress, seedAddress);
-    expect(find.byType(TextField), findsNWidgets(2));
+    expect(dialogFields(), findsNWidgets(2));
   });
 }

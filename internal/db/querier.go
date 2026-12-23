@@ -122,6 +122,8 @@ type Querier interface {
 	CountActiveJobsExcludingKind(ctx context.Context, excludeKind string) (int64, error)
 	// CountActiveUploadSessions counts in-flight sessions overall and for user_id.
 	CountActiveUploadSessions(ctx context.Context, userID int64) (CountActiveUploadSessionsRow, error)
+	// CountActiveUsers counts active accounts on this Quark (#5170).
+	CountActiveUsers(ctx context.Context) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
 	// CountAuthPendingCodes counts active pending codes of one kind.
 	CountAuthPendingCodes(ctx context.Context, kind string) (int64, error)
@@ -171,6 +173,9 @@ type Querier interface {
 	// CountOtherActiveAdmins counts the active admins other than one account, so a
 	// change to that account can tell whether it would leave the Quark with none.
 	CountOtherActiveAdmins(ctx context.Context, id int64) (int64, error)
+	// CountPendingUsers counts account requests waiting for an admin to approve
+	// or deny (#5170).
+	CountPendingUsers(ctx context.Context) (int64, error)
 	CountPhotoBackupUploads(ctx context.Context, backupDeviceID int64) (int64, error)
 	// CountPlaybackBookmarks is how many bookmarks an account has in one file,
 	// which is capped.

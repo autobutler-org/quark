@@ -89,25 +89,25 @@ void main() {
 
     expect(find.byType(CloudImportPage), findsOneWidget);
 
-    testRouter.go(AppRoutes.settingsTab(SettingsTab.general));
+    testRouter.go(AppRoutes.settingsTab(SettingsTab.apps));
     await tester.pumpAndSettle();
-    expect(find.text('settings general'), findsOneWidget);
+    expect(find.text('settings apps'), findsOneWidget);
 
     testRouter.go(AppRoutes.settingsTab(SettingsTab.account));
     await tester.pumpAndSettle();
     expect(find.text('settings account'), findsOneWidget);
   });
 
-  testWidgets('Settings General tab drills down into CloudImportPage', (
+  testWidgets('Settings Apps tab drills down into CloudImportPage', (
     tester,
   ) async {
     setViewport(tester, const Size(1280, 1600));
     final testRouter = GoRouter(
-      initialLocation: AppRoutes.settingsTab(SettingsTab.general),
+      initialLocation: AppRoutes.settingsTab(SettingsTab.apps),
       routes: [
         GoRoute(
-          path: AppRoutes.settingsTab(SettingsTab.general),
-          builder: (_, _) => const SettingsPage(tab: SettingsTab.general),
+          path: AppRoutes.settingsTab(SettingsTab.apps),
+          builder: (_, _) => const SettingsPage(tab: SettingsTab.apps),
         ),
         GoRoute(
           path: AppRoutes.cloudImport,
@@ -130,7 +130,7 @@ void main() {
     final importRow = find.byKey(const ValueKey('settings_import_cloud'));
     final list = find
         .descendant(
-          of: find.byKey(const ValueKey('settings_hub_content_general')),
+          of: find.byKey(const ValueKey('settings_hub_content_apps')),
           matching: find.byType(Scrollable),
         )
         .first;

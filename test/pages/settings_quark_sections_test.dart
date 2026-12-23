@@ -8,10 +8,12 @@ import 'package:http/testing.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/events_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/widgets/system/health_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/secure_storage.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 import '../support/text_scale.dart';
 
@@ -21,6 +23,8 @@ import '../support/text_scale.dart';
 /// Jobs.
 void main() {
   final settings = AppSettings.instance;
+
+  setUpAll(mockSecureStorage);
 
   /// The paths the page asked the Quark for, in order.
   final requests = <String>[];
@@ -54,6 +58,7 @@ void main() {
   });
 
   tearDown(() async {
+    EventsService.instance.stop();
     settings.isAdmin.value = false;
     resetSharedHttpClient();
     sharedHttpClientFactory = buildLocalTrustHttpClient;
@@ -100,7 +105,7 @@ void main() {
     final r = await pumpSettings(
       tester,
       AppRoutes.settings,
-      const Size(360, 1400),
+      const Size(360, 1800),
     );
 
     expect(at(r), '/settings');
@@ -125,7 +130,7 @@ void main() {
     final r = await pumpSettings(
       tester,
       AppRoutes.settings,
-      const Size(360, 1400),
+      const Size(360, 1800),
     );
 
     await tester.tap(row(SettingsTab.health));
@@ -296,7 +301,9 @@ void main() {
       expect(row(tab), findsNothing, reason: tab.slug);
     }
     for (final tab in [
-      SettingsTab.general,
+      SettingsTab.appearance,
+      SettingsTab.device,
+      SettingsTab.apps,
       SettingsTab.account,
       SettingsTab.about,
     ]) {
@@ -394,6 +401,69 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  // #5170: live status lines, count badges, summary card, and search on the
+  // Settings hub, all backed by the single cheap /api/v0/settings/summary call.
+  testWidgets('hub renders summary card, live statuses, badges, and search '
+      'from one cheap summary call', (tester) async {
+    await settings.setSessionToken('a-session');
+    await settings.setUsername('ada');
+    addTearDown(() async {
+      await settings.setSessionToken(null);
+      await settings.setUsername(null);
+    });
+    responses['/api/v0/settings/summary'] = {
+      'healthy': true,
+      'alerts': <String>[],
+      'diskFreeBytes': 1200000000000,
+      'diskTotalBytes': 2000000000000,
+      'pendingRequests': 1,
+      'activeUsers': 3,
+      'protectionLevel': 'protected',
+      'updateState': 'up_to_date',
+    };
+
+    final r = await pumpSettings(
+      tester,
+      AppRoutes.settings,
+      const Size(390, 1800),
+    );
+
+    expect(requests, contains('/api/v0/settings/summary'));
+    expect(healthCalls(), 0);
+    expect(requests, isNot(contains('/api/v0/jobs')));
+    expect(requests, isNot(contains('/api/v0/storage/devices/status')));
+
+    // Summary card at the top of the list.
+    expect(find.byKey(const ValueKey('settings_summary_card')), findsOneWidget);
+    expect(find.text('ada'), findsOneWidget);
+    expect(find.text('Your Quark is working well'), findsOneWidget);
+
+    // Live status lines and badge on People.
+    expect(find.text('1 request waiting'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings_hub_badge_people')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('protected'), findsOneWidget);
+    expect(find.text('Up to date'), findsOneWidget);
+
+    // Search finds a setting by name and opens its section.
+    await tester.enterText(
+      find.byKey(const ValueKey('settings_hub_search')),
+      'contrast',
+    );
+    await tester.pump();
+    expect(find.text('High contrast'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('settings_hub_search_result_appearance_0')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(at(r), '/settings/appearance');
+
+    await tester.pumpWidget(const SizedBox());
+  });
 
   for (final tab in quarkTabs) {
     for (final (state, served) in [
