@@ -2354,8 +2354,15 @@ class FilesService with AuthenticatedService {
 
   /// The download endpoint's URL for [filePath], with no credential in it:
   /// for a reader that sends [authHeaders] itself, as the PDF viewer does.
-  static Uri downloadUrl(String filePath, {String? serial}) =>
-      _buildDownloadUri(filePath, serial: serial);
+  ///
+  /// Always a full address: with the web build's host, `/`, it is resolved
+  /// against [page] (the page's own address, [Uri.base] by default). The PDF
+  /// engine fetches from a `blob:` worker, which cannot resolve a relative
+  /// one (#5277).
+  static Uri downloadUrl(String filePath, {String? serial, Uri? page}) {
+    final uri = _buildDownloadUri(filePath, serial: serial);
+    return uri.hasAuthority ? uri : (page ?? Uri.base).resolveUri(uri);
+  }
 
   /// [endpoint] with the file and device query every per-file GET takes,
   /// and [query] after them.
