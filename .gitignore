@@ -139,3 +139,6 @@ ios/ExportOptions.ci.plist
 # home is ~/.config/quark/play-service-account.json, outside the repo.
 *service-account*.json
 quark-[0-9]*-*.json
+
+# RAW camera samples, about 286 MB, downloaded by `make setup/raw-samples`
+internal/photos/testdata/formats/raw/

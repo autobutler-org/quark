@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -73,7 +74,9 @@ func readFormatCorpus(t *testing.T) []formatCorpusFile {
 
 // TestFormatCorpus holds the corpus to its SOURCE.md: every listed file is
 // present with the recorded size and SHA-256, every row names a source and a
-// license, and no file sits in the directory without a row.
+// license, and no file sits in the directory without a row. The RAW samples
+// under raw/ are downloaded rather than committed, and one that was not fetched
+// fails too.
 func TestFormatCorpus(t *testing.T) {
 	files := readFormatCorpus(t)
 	if len(files) == 0 {
@@ -92,6 +95,9 @@ func TestFormatCorpus(t *testing.T) {
 			}
 
 			f, err := os.Open(filepath.Join(formatCorpusDir, filepath.FromSlash(file.Path)))
+			if errors.Is(err, fs.ErrNotExist) && strings.HasPrefix(file.Path, "raw/") {
+				t.Fatal("RAW sample not fetched: run `make setup/raw-samples`")
+			}
 			if err != nil {
 				t.Fatalf("listed in SOURCE.md but not readable: %v", err)
 			}

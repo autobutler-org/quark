@@ -25,6 +25,7 @@ backend: &backend
   # External lensfun XML lens database read beside the binary (#4510).
   - data/lensfun/**
   - scripts/apply-coverage-ignore.bash
+  - scripts/fetch-raw-samples.bash
   - scripts/coverage-excluded-packages.txt
   # test/chaos/powercut builds its image from these.
   - test/chaos/powercut/**
@@ -41,6 +42,7 @@ postgres:
   - internal/**
   # External lensfun XML lens database read beside the binary (#4510).
   - data/lensfun/**
+  - scripts/fetch-raw-samples.bash
 # performance.yml: the server under load, and the harness that loads it.
 performance:
   - *backend
