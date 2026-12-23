@@ -53,7 +53,7 @@ class PinnedAppsSetting extends StatelessWidget {
     final effectiveLanding = chosen != null && availableApps.contains(chosen)
         ? chosen
         : LandingAppPicker.automaticAppFor(availableApps);
-    if (effectiveLanding == null) {
+    if (effectiveLanding == null || pinnedApps.contains(effectiveLanding)) {
       return 'Pinned apps appear at the top of the drawer in this order.';
     }
     return 'Pinned apps appear at the top of the drawer in this order, after '

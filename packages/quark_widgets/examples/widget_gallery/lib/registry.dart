@@ -1154,14 +1154,14 @@ final List<GalleryEntry> registry = [
     name: 'QuarkDrawer',
     group: 'Layout',
     // Three apps put first, the rest under "More apps", and an admin's Manage
-    // rows. The open and pinned states live here, as they live in the app.
+    // rows. The open, pinned and order states live here, as they live in the app.
     build: (context, log) {
       var showMore = false;
       var pinned = <QuarkDrawerSection>[
         QuarkDrawerSection.files,
         QuarkDrawerSection.calendar,
       ];
-      const allSections = [
+      var allSections = const [
         QuarkDrawerSection.files,
         QuarkDrawerSection.photos,
         QuarkDrawerSection.music,
@@ -1192,9 +1192,9 @@ final List<GalleryEntry> registry = [
           final apps = pinned.isEmpty
               ? allSections
               : [
-                  QuarkDrawerSection.photos,
-                  for (final section in pinned)
-                    if (section != QuarkDrawerSection.photos) section,
+                  if (!pinned.contains(QuarkDrawerSection.photos))
+                    QuarkDrawerSection.photos,
+                  ...pinned,
                 ];
           final moreApps = pinned.isEmpty
               ? const <QuarkDrawerSection>[]
@@ -1244,6 +1244,20 @@ final List<GalleryEntry> registry = [
                     ];
                   }
                 });
+              },
+              onAppsReordered: (next) {
+                log('QuarkDrawer.onAppsReordered(${next.first.name}, ...)');
+                setState(() {
+                  if (pinned.isEmpty) {
+                    allSections = next;
+                  } else {
+                    pinned = [...next];
+                  }
+                });
+              },
+              onMoreAppsReordered: (next) {
+                log('QuarkDrawer.onMoreAppsReordered(${next.first.name}, ...)');
+                setState(() => allSections = [...apps, ...next]);
               },
               onSelect: (section) =>
                   log('QuarkDrawer.onSelect(${section.name})'),

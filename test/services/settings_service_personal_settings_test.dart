@@ -125,6 +125,35 @@ void main() {
       expect(prefs.getString('photoDownloadFormat'), 'original');
     });
 
+    test("applies the account's drawer order but never uploads one", () async {
+      await load();
+      await settings.setDrawerOrder(const ['photos']);
+      final stored = <String, dynamic>{};
+      serve(stored);
+
+      await SettingsService.refreshPersonalSettings();
+      expect(stored, isNot(contains('drawerOrder')));
+      expect(settings.drawerOrder.value, ['photos']);
+
+      stored['drawerOrder'] = ['music', 'files'];
+      await SettingsService.refreshPersonalSettings();
+      expect(settings.drawerOrder.value, ['music', 'files']);
+    });
+
+    test('setMyDrawerOrder saves the order and keeps the rest', () async {
+      await load();
+      final stored = <String, dynamic>{'themeColor': 'violet'};
+      serve(stored);
+
+      await SettingsService.setMyDrawerOrder(const ['music', 'files']);
+
+      expect(stored, {
+        'themeColor': 'violet',
+        'drawerOrder': ['music', 'files'],
+      });
+      expect(settings.drawerOrder.value, ['music', 'files']);
+    });
+
     test('drops an answer that arrives after the session changed', () async {
       await load();
       answerWith((request) async {

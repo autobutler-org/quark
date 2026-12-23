@@ -7,6 +7,7 @@ import '../models/host_item.dart';
 import '../models/quark_menu_entry.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_chrome.dart';
+import 'quark_drawer/quark_drawer_app_rows.dart';
 import 'quark_drawer/quark_drawer_group_label.dart';
 import 'quark_drawer/quark_drawer_header.dart';
 import 'quark_drawer/quark_drawer_more_row.dart';
@@ -100,14 +101,20 @@ enum QuarkDrawerSection {
 /// is unread is the caller's to know; without a Chat row there is no dot.
 ///
 /// When [onPinChanged] is provided, eligible app rows in [apps] and [moreApps]
-/// (all of them unless narrowed by [pinnableApps]) offer a menu button, long
-/// press, and right-click with `"Put first in the menu"` or
-/// `"Remove from the top"` depending on membership in [pinnedApps]. Rows in
-/// [manage] are never pinnable.
+/// (all of them unless narrowed by [pinnableApps]) offer a right-click menu
+/// with `"Put first in the menu"` or `"Remove from the top"` depending on
+/// membership in [pinnedApps]. Rows in [manage] are never pinnable.
+///
+/// Holding an app row for 800 ms lifts it, and dragging moves it (#5264). The
+/// hold is longer than the platform's long press so nobody moves an app by
+/// accident. [apps] and [moreApps] are reordered separately, through
+/// [onAppsReordered] and [onMoreAppsReordered], and a row cannot be dragged
+/// from one to the other. The drawer keeps no order of its own: it shows the
+/// lists it is passed. Rows in [manage] never move.
 ///
 /// Key prefixes: `drawer_<section>` on each row, for example `drawer_photos`
-/// and `drawer_settings`; `drawer_menu_<section>`, `drawer_pin_<section>`, and
-/// `drawer_unpin_<section>` on pinnable app rows and their menu items;
+/// and `drawer_settings`; `drawer_pin_<section>` and `drawer_unpin_<section>`
+/// on a pinnable app row's menu items;
 /// `drawer_chat_unread` on the Chat row's unread dot; `drawer_more_apps` on
 /// the "More apps" row and `drawer_more_apps_unread` on its dot;
 /// `drawer_group_apps` and `drawer_group_manage` on the headings;
@@ -128,6 +135,7 @@ enum QuarkDrawerSection {
 ///   moreApps: const [QuarkDrawerSection.calendar, QuarkDrawerSection.chat],
 ///   moreAppsExpanded: showMore,
 ///   onMoreAppsChanged: (open) => setState(() => showMore = open),
+///   onAppsReordered: (apps) => controller.saveOrder(apps),
 ///   manage: const [QuarkDrawerSection.settings],
 ///   onSelect: (section) => context.go(routeFor(section)),
 /// );
@@ -147,6 +155,8 @@ class QuarkDrawer extends StatelessWidget {
     this.pinnedApps = const {},
     this.pinnableApps,
     this.onPinChanged,
+    this.onAppsReordered,
+    this.onMoreAppsReordered,
     this.onSelect,
     this.hasUnreadChat = false,
     super.key,
@@ -200,9 +210,17 @@ class QuarkDrawer extends StatelessWidget {
   final Set<QuarkDrawerSection>? pinnableApps;
 
   /// Called when the user chooses to pin (`true`) or unpin (`false`) an app
-  /// row from its menu or long press. Null omits pin controls.
+  /// row from its right-click menu. Null omits the menu.
   final FutureOr<void> Function(QuarkDrawerSection section, bool pinned)?
   onPinChanged;
+
+  /// Called with all of [apps] in their new order when one is dragged to
+  /// another place among them. Null keeps them where they are.
+  final ValueChanged<List<QuarkDrawerSection>>? onAppsReordered;
+
+  /// Called with all of [moreApps] in their new order when one is dragged to
+  /// another place among them. Null keeps them where they are.
+  final ValueChanged<List<QuarkDrawerSection>>? onMoreAppsReordered;
 
   /// Called with the section of the row that was tapped. Null draws every row
   /// disabled.
@@ -222,7 +240,11 @@ class QuarkDrawer extends StatelessWidget {
     final onPinChanged = this.onPinChanged;
     final pinnableApps = this.pinnableApps;
 
-    Widget row(QuarkDrawerSection section, {bool allowPin = false}) {
+    Widget row(
+      QuarkDrawerSection section, {
+      bool allowPin = false,
+      int? dragIndex,
+    }) {
       final unread = section == QuarkDrawerSection.chat && hasUnreadChat;
       final canPin =
           allowPin &&
@@ -250,11 +272,13 @@ class QuarkDrawer extends StatelessWidget {
         unread: unread,
         unreadKey: unread ? const ValueKey('drawer_chat_unread') : null,
         menuEntries: menuEntries,
-        menuKey: canPin ? ValueKey('drawer_menu_${section.name}') : null,
-        menuTooltip: canPin ? 'Options for ${section.label}' : null,
+        dragIndex: dragIndex,
         onTap: onSelect == null ? null : () => onSelect(section),
       );
     }
+
+    Widget appRow(QuarkDrawerSection section, int? dragIndex) =>
+        row(section, allowPin: true, dragIndex: dragIndex);
 
     final moreUnread =
         !moreAppsExpanded &&
@@ -272,43 +296,60 @@ class QuarkDrawer extends StatelessWidget {
         contentPadding: EdgeInsets.symmetric(horizontal: tokens.spacingMd),
         titleTextStyle: Theme.of(context).textTheme.bodyMedium,
         child: Drawer(
-          child: ListView(
-            padding: EdgeInsets.zero,
-            children: [
-              QuarkDrawerHeader(
-                hosts: hosts,
-                activeHostIndex: activeHostIndex,
-                onSelectHost: onSelectHost,
+          child: CustomScrollView(
+            slivers: [
+              SliverList.list(
+                children: [
+                  QuarkDrawerHeader(
+                    hosts: hosts,
+                    activeHostIndex: activeHostIndex,
+                    onSelectHost: onSelectHost,
+                  ),
+                  if (apps.isNotEmpty || moreApps.isNotEmpty)
+                    const QuarkDrawerGroupLabel(
+                      key: ValueKey('drawer_group_apps'),
+                      label: 'Apps',
+                      divider: false,
+                    ),
+                ],
               ),
-              if (apps.isNotEmpty || moreApps.isNotEmpty)
-                const QuarkDrawerGroupLabel(
-                  key: ValueKey('drawer_group_apps'),
-                  label: 'Apps',
-                  divider: false,
-                ),
-              for (final section in apps) row(section, allowPin: true),
+              QuarkDrawerAppRows(
+                sections: apps,
+                rowBuilder: appRow,
+                onReorder: onAppsReordered,
+              ),
               if (moreApps.isNotEmpty) ...[
-                QuarkDrawerMoreRow(
-                  key: const ValueKey('drawer_more_apps'),
-                  expanded: moreAppsExpanded,
-                  unread: moreUnread,
-                  unreadKey: moreUnread
-                      ? const ValueKey('drawer_more_apps_unread')
-                      : null,
-                  onTap: onMoreAppsChanged == null
-                      ? null
-                      : () => onMoreAppsChanged(!moreAppsExpanded),
+                SliverToBoxAdapter(
+                  child: QuarkDrawerMoreRow(
+                    key: const ValueKey('drawer_more_apps'),
+                    expanded: moreAppsExpanded,
+                    unread: moreUnread,
+                    unreadKey: moreUnread
+                        ? const ValueKey('drawer_more_apps_unread')
+                        : null,
+                    onTap: onMoreAppsChanged == null
+                        ? null
+                        : () => onMoreAppsChanged(!moreAppsExpanded),
+                  ),
                 ),
                 if (moreAppsExpanded)
-                  for (final section in moreApps) row(section, allowPin: true),
+                  QuarkDrawerAppRows(
+                    sections: moreApps,
+                    rowBuilder: appRow,
+                    onReorder: onMoreAppsReordered,
+                  ),
               ],
-              if (manage.isNotEmpty)
-                QuarkDrawerGroupLabel(
-                  key: const ValueKey('drawer_group_manage'),
-                  label: 'Manage',
-                  divider: apps.isNotEmpty || moreApps.isNotEmpty,
-                ),
-              for (final section in manage) row(section),
+              SliverList.list(
+                children: [
+                  if (manage.isNotEmpty)
+                    QuarkDrawerGroupLabel(
+                      key: const ValueKey('drawer_group_manage'),
+                      label: 'Manage',
+                      divider: apps.isNotEmpty || moreApps.isNotEmpty,
+                    ),
+                  for (final section in manage) row(section),
+                ],
+              ),
             ],
           ),
         ),

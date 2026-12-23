@@ -84,7 +84,7 @@ func (t NotificationType) Valid() bool {
 // look-back keys of a few bytes each, up to MaxTripOverrides trip
 // overrides with a name of up to MaxTripNameBytes each, and up to
 // MaxReaderStyles saved reading styles with a name of up to
-// MaxReaderStyleNameBytes each.
+// MaxReaderStyleNameBytes each, and up to MaxDrawerOrder short app names.
 const MaxRequestBytes int64 = 256 << 10
 
 // ErrInvalid reports settings that are not well-formed: a body that is not
@@ -212,6 +212,11 @@ type Settings struct {
 	// alerts from (#2427), at most MaxMutedChatChannels of them. Unread
 	// counts are not affected. It is the account's own: Copy leaves it out.
 	MutedChatChannels []int64 `json:"mutedChatChannels,omitempty"`
+	// DrawerOrder is the order this account gave the apps in the drawer
+	// (#5264), by drawer row name such as "photos" or "music". The app adds
+	// one it leaves out at the end. Empty keeps the app's own order. Pinned
+	// apps have their own order on the account.
+	DrawerOrder []string `json:"drawerOrder,omitempty"`
 }
 
 // MaxReadingDailyGoalMinutes is the longest ReadingDailyGoalMinutes accepts:
@@ -303,8 +308,9 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // reminders NewEventReminders.validate refuses, a calendar color outside
 // 0 through CalendarColorCount-1, reading styles validateReaderStyles refuses,
 // a daily reading goal outside 1 through MaxReadingDailyGoalMinutes, or a
-// yearly reading goal outside 1 through MaxReadingYearlyGoalBooks, or muted
-// chat channels validateMutedChatChannels refuses.
+// yearly reading goal outside 1 through MaxReadingYearlyGoalBooks, muted
+// chat channels validateMutedChatChannels refuses, or a drawer order
+// validateDrawerOrder refuses.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -334,6 +340,9 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := validateMutedChatChannels(s.MutedChatChannels); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := validateDrawerOrder(s.DrawerOrder); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := s.NewEventReminders.validate(); err != nil {
