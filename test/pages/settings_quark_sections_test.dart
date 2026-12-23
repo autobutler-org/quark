@@ -318,6 +318,27 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'a member does not see Print household sheet in Settings (#5224)',
+    (tester) async {
+      settings.isAdmin.value = false;
+      await pumpSettings(tester, AppRoutes.settings, const Size(390, 1400));
+
+      expect(row(SettingsTab.people), findsNothing);
+      expect(find.byKey(const ValueKey('household_sheet_tile')), findsNothing);
+      expect(find.text('Print household sheet'), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('settings_hub_search')),
+        'household sheet',
+      );
+      await tester.pump();
+      expect(find.text('Print household sheet'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('a member opens Jobs', (tester) async {
     settings.isAdmin.value = false;
     await pumpSettings(

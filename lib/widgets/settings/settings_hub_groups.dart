@@ -284,6 +284,7 @@ SettingsHubItem _peopleItem(SettingsSummary? summary) {
       'People',
       'Accounts',
       'Default apps',
+      'Print household sheet',
       'Groups',
       'Recent decisions',
     ],

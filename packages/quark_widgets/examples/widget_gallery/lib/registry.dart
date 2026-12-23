@@ -10020,6 +10020,27 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'HouseholdSheetTile',
+    group: 'Users',
+    build: (context, log) =>
+        HouseholdSheetTile(onPrint: () => log('HouseholdSheetTile.onPrint')),
+  ),
+  GalleryEntry(
+    name: 'HouseholdSheetDialog',
+    group: 'Users',
+    build: (context, log) => HouseholdSheetDialog(
+      quarkName: 'Our Quark',
+      homeAddress: 'https://quark.local',
+      quarkId: 'ABCD-EFGH-IJKL-MNOP',
+      adminUsernames: const ['ada'],
+      hasOnlyOneAdmin: true,
+      onNameSecondAdult: () => log('HouseholdSheetDialog.onNameSecondAdult'),
+      onPrint: (fields) =>
+          log('HouseholdSheetDialog.onPrint(${fields.quarkLocation})'),
+      onCancel: () => log('HouseholdSheetDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
     name: 'CreateUserDialog',
     group: 'Users',
     build: (context, log) => CreateUserDialog(

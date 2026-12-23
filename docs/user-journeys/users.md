@@ -538,3 +538,45 @@ changes there apply to the whole household (#5166). Folder access is still set f
 
 - **Use default apps** is offered only on an account with apps of its own, including the admin's own row.
 - `bob`'s opening app and pinned apps are kept through both changes.
+
+---
+
+### JN-USR-025: Print a household sheet
+
+**Preconditions:** User is signed in as an admin.
+
+**Steps:**
+
+1. Navigate to `/settings/people`.
+2. In **People**, tap **Print household sheet**.
+3. If there is only one active admin, read the notice and optionally tap **Name a second adult** to return to the
+   **People** list.
+4. Fill in any of the optional notes (where this Quark sits, where the backup drives are kept, where the sealed
+   recovery phrase is kept and whose it is, and whose name the internet contract, internet box login, and any custom
+   domain are in) or leave them blank to fill in by hand.
+5. Tap **Print**.
+
+**Expected result:**
+
+- The dialog shows the Quark's name, home address, Quark ID, and active admins, has no field for passwords or secrets,
+  and reminds the admin to write their recovery phrase by hand on separate paper in a sealed envelope kept apart from
+  the sheet.
+- When only one active admin exists, the dialog says so and offers **Name a second adult**.
+- Tapping **Print** builds a one-page A4 or Letter PDF on the device and opens the platform print dialog, then closes
+  the sheet dialog once printing finishes.
+- The printed page holds: what the Quark is, its name, home address, Quark ID, a QR code of the `/connect?id=` home
+  link (JN-ST-045), who can look after it (the active admins), the filled-in notes or blank lines to write by hand,
+  the six steps to follow, and the date it was printed.
+- Nothing typed in the dialog is saved on the Quark or on the device, and no password, recovery phrase, vault data,
+  two-factor secret or code, one-time sign-in link (`quark://app/add-quark`), remote-access address or household token,
+  or backup key is ever printed.
+- A non-admin member never sees **Print household sheet**, in Settings or in Settings search (JN-USR-002).
+
+**Notes:**
+
+- No new backend endpoint is used: the Quark's home address, ID, and `/connect?id=` link come from
+  `GET /api/v0/identity/connect`, and its name comes from `GET /api/v0/hostname` when available.
+- Keys: `household_sheet_tile`, `household_sheet_one_admin_notice`, `household_sheet_name_second_adult`,
+  `household_sheet_quark_location`, `household_sheet_backup_drives`, `household_sheet_recovery_phrase`,
+  `household_sheet_internet_contract`, `household_sheet_internet_box`, `household_sheet_custom_domain`,
+  `household_sheet_cancel`, `household_sheet_print`, `household_sheet_retry`.
