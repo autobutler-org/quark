@@ -17,8 +17,16 @@ func TestNearestNamesTheCityAPhotoWasTakenIn(t *testing.T) {
 	}{
 		{"Notre-Dame, Paris", 48.8530, 2.3499, "Paris, France"},
 		{"central Tokyo", 35.6595, 139.7005, "Tokyo, Japan"},
-		{"Sydney Opera House", -33.8568, 151.2153, "Sydney, Australia"},
-		{"Downtown Anchorage", 61.2176, -149.8997, "Anchorage, United States of America"},
+		{"Sydney Opera House", -33.8568, 151.2153, "Sydney, New South Wales, Australia"},
+		{"Downtown Anchorage", 61.2176, -149.8997, "Anchorage, Alaska, United States of America"},
+		{"Portland, Oregon", 45.5152, -122.6784, "Portland, Oregon, United States of America"},
+		{"Portland, Maine", 43.6591, -70.2568, "Portland, Maine, United States of America"},
+		{"Vancouver, British Columbia", 49.2827, -123.1207, "Vancouver, British Columbia, Canada"},
+		{"Vancouver, Washington", 45.6387, -122.6615, "Vancouver, Washington, United States of America"},
+		{"the National Mall", 38.8895, -77.0230, "Washington, D.C., United States of America"},
+		// The table holds a region for London, but only a borough's.
+		{"Westminster", 51.5007, -0.1246, "London, United Kingdom"},
+		{"Singapore", 1.2868, 103.8545, "Singapore, Singapore"},
 		// Across the antimeridian: Suva sits at 178.4°E, the photo is still nearest it.
 		{"Suva harbor", -18.1416, 178.4419, "Suva, Fiji"},
 	}
@@ -32,6 +40,47 @@ func TestNearestNamesTheCityAPhotoWasTakenIn(t *testing.T) {
 				t.Errorf("Nearest(%v, %v) = %q, want %q", tc.lat, tc.lon, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestLabelNamesTheRegionOnlyWherePeopleDo(t *testing.T) {
+	cases := []struct {
+		name  string
+		place Place
+		want  string
+	}{
+		{"a country on the list", Place{Name: "Toronto", Region: "Ontario", Country: "Canada"}, "Toronto, Ontario, Canada"},
+		{"a country on the list, no region", Place{Name: "Toronto", Country: "Canada"}, "Toronto, Canada"},
+		{"a country off the list", Place{Name: "Munich", Region: "Bayern", Country: "Germany"}, "Munich, Germany"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.place.Label(); got != tc.want {
+				t.Errorf("Label() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEveryPlaceInACountryNamedByRegionHasOne(t *testing.T) {
+	places, err := table()
+	if err != nil {
+		t.Fatalf("table: %v", err)
+	}
+	found := map[string]int{}
+	for _, p := range places {
+		if !regionCountries[p.Country] {
+			continue
+		}
+		found[p.Country]++
+		if p.Region == "" && p.Name != "Washington, D.C." {
+			t.Errorf("%s, %s has no region", p.Name, p.Country)
+		}
+	}
+	for country := range regionCountries {
+		if found[country] == 0 {
+			t.Errorf("no place in the table is in %q", country)
+		}
 	}
 }
 
@@ -69,9 +118,9 @@ func TestEmbeddedTableLoads(t *testing.T) {
 
 func TestParseRejectsAMalformedTable(t *testing.T) {
 	for name, body := range map[string]string{
-		"too few fields": "48.87\t2.33\tParis\n",
-		"bad latitude":   "north\t2.33\tParis\tFrance\n",
-		"off the globe":  "95\t2.33\tParis\tFrance\n",
+		"too few fields": "48.87\t2.33\tParis\tFrance\n",
+		"bad latitude":   "north\t2.33\tParis\tÎle-de-France\tFrance\n",
+		"off the globe":  "95\t2.33\tParis\tÎle-de-France\tFrance\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			var buf bytes.Buffer

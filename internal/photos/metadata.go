@@ -51,7 +51,8 @@ type ExifSummary struct {
 	FocalLength  *float64 `json:"focalLength,omitempty"`
 	Latitude     *float64 `json:"latitude,omitempty"`
 	Longitude    *float64 `json:"longitude,omitempty"`
-	// Place names where the photo was taken, "Paris, France": the nearest
+	// Place names where the photo was taken, "Paris, France" or
+	// "Portland, Oregon, United States of America": the nearest
 	// city or town to its GPS position, resolved on the Quark with no network
 	// call (#4334). Absent without a position or with none within reach.
 	Place *string `json:"place,omitempty"`

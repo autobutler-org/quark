@@ -350,6 +350,9 @@ func OpenMapTile(params OpenMapTileParams) (OpenMapTileResult, error) {
 type Place struct {
 	// Name is the place's own name, such as "Paris".
 	Name string
+	// Region is the state, province or the like it is in, such as "Oregon".
+	// Empty when the table has none.
+	Region string
 	// Country is the name of the country it is in, such as "France".
 	Country string
 	// Latitude and Longitude are where the place is, to two decimals.
@@ -357,8 +360,22 @@ type Place struct {
 	Longitude float64
 }
 
-// Label is how a person reads the place: "Paris, France".
+// regionCountries are the countries whose places are named with their region,
+// spelled as in the table. It is a list and not every country because the
+// table's regions elsewhere can be boroughs (London is in "Westminster"), cut
+// short (as some in Brazil are) or out of date ("Orissa").
+var regionCountries = map[string]bool{
+	"United States of America": true,
+	"Canada":                   true,
+	"Australia":                true,
+}
+
+// Label is how a person reads the place: "Paris, France", or
+// "Portland, Oregon, United States of America" in one of regionCountries.
 func (p Place) Label() string {
+	if p.Region != "" && regionCountries[p.Country] {
+		return p.Name + ", " + p.Region + ", " + p.Country
+	}
 	return p.Name + ", " + p.Country
 }
 
@@ -403,8 +420,8 @@ const earthRadiusKm = 6371.0
 // kmPerDegree is the length of one degree of latitude on that sphere.
 const kmPerDegree = earthRadiusKm * math.Pi / 180
 
-// placesGz is the place table: one place per line, latitude, longitude, name
-// and country separated by tabs, gzip-compressed.
+// placesGz is the place table: one place per line, latitude, longitude, name,
+// region and country separated by tabs, gzip-compressed.
 //
 //go:embed places.tsv.gz
 var placesGz []byte
@@ -437,15 +454,15 @@ func parse(gz []byte) ([]Place, error) {
 	scanner := bufio.NewScanner(zr)
 	for line := 1; scanner.Scan(); line++ {
 		fields := strings.Split(scanner.Text(), "\t")
-		if len(fields) != 4 {
-			return nil, fmt.Errorf("place table line %d: %d fields, want 4", line, len(fields))
+		if len(fields) != 5 {
+			return nil, fmt.Errorf("place table line %d: %d fields, want 5", line, len(fields))
 		}
 		lat, latErr := strconv.ParseFloat(fields[0], 64)
 		lon, lonErr := strconv.ParseFloat(fields[1], 64)
 		if latErr != nil || lonErr != nil || !onGlobe(lat, lon) {
 			return nil, fmt.Errorf("place table line %d: bad position %q, %q", line, fields[0], fields[1])
 		}
-		places = append(places, Place{Name: fields[2], Country: fields[3], Latitude: lat, Longitude: lon})
+		places = append(places, Place{Name: fields[2], Region: fields[3], Country: fields[4], Latitude: lat, Longitude: lon})
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("read place table: %w", err)

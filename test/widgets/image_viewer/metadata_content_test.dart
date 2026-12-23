@@ -115,6 +115,17 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a place with its state shows whole ($label)', (tester) async {
+      const place = 'Portland, Oregon, United States of America';
+      await pumpContent(
+        tester,
+        const PhotoExif(latitude: 45.5152, longitude: -122.6784, place: place),
+        size: size,
+      );
+      expect(find.text(place), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('no place falls back to coordinates and maps ($label)', (
       tester,
     ) async {
