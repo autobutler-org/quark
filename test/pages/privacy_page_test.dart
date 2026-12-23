@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/pages/privacy_page.dart';
@@ -169,6 +171,48 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('says how device updates reach a CDN and are off by default', (
+    tester,
+  ) async {
+    await pumpPrivacy(tester);
+
+    final copy = _pageCopy(tester);
+    expect(copy, contains('quark.releases.autobutler.org'));
+    expect(copy, contains('off by default'));
+    expect(copy, contains('content delivery network (CDN)'));
+    expect(copy, isNot(contains('managed by NixOS')));
+  });
+
+  testWidgets('describes the chat keys and safety numbers that shipped', (
+    tester,
+  ) async {
+    await pumpPrivacy(tester);
+
+    final copy = _pageCopy(tester);
+    expect(copy, contains('ML-KEM-768'));
+    expect(copy, contains('safety number'));
+    expect(copy, isNot(contains('without out-of-band verification')));
+  });
+
+  testWidgets('agrees with docs/privacy-policy.md and names no vendor', (
+    tester,
+  ) async {
+    await pumpPrivacy(tester);
+
+    final page = _pageCopy(tester);
+    final document = File('docs/privacy-policy.md').readAsStringSync();
+    final updated = RegExp(r'Last updated: \w+ \d+, \d{4}');
+    expect(updated.stringMatch(page), isNotNull);
+    expect(updated.stringMatch(page), updated.stringMatch(document));
+
+    for (final copy in [page, document]) {
+      final lower = copy.toLowerCase();
+      for (final vendor in ['tailscale', 'headscale', 'tsnet', 'wireguard']) {
+        expect(lower, isNot(contains(vendor)));
+      }
+    }
+  });
+
   testLargeText('PrivacyPage lays out and keeps accessible tap targets', (
     tester,
     _,
@@ -185,3 +229,8 @@ void main() {
     await expectTapTargetGuidelines(tester);
   });
 }
+
+String _pageCopy(WidgetTester tester) => tester
+    .widgetList<Text>(find.byType(Text))
+    .map((text) => text.data ?? text.textSpan?.toPlainText() ?? '')
+    .join('\n');
