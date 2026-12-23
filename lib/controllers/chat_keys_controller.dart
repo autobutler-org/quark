@@ -11,6 +11,7 @@ import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_key_service.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/chat_identity_cache.dart';
+import 'package:quark/utils/chat_search_storage.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/recovery_phrase.dart';
 import 'package:sodium/sodium_sumo.dart';
@@ -57,6 +58,7 @@ class ChatKeysController extends ChangeNotifier {
     Future<String?> Function(String key)? readCache,
     Future<void> Function(String key, String value)? writeCache,
     Future<void> Function(String key)? deleteCache,
+    Future<void> Function(String host)? forgetSearch,
     String? Function()? activeHost,
     bool persist = true,
     this.kdfParams = KdfParams.standard,
@@ -70,6 +72,7 @@ class ChatKeysController extends ChangeNotifier {
        _readCache = readCache ?? readChatIdentityCache,
        _writeCache = writeCache ?? writeChatIdentityCache,
        _deleteCache = deleteCache ?? deleteChatIdentityCache,
+       _forgetSearch = forgetSearch ?? chatSearchStorage?.forget,
        _activeHost = activeHost ?? (() => AppSettings.instance.activeHost),
        _persist = persist;
 
@@ -89,6 +92,7 @@ class ChatKeysController extends ChangeNotifier {
   final Future<String?> Function(String key) _readCache;
   final Future<void> Function(String key, String value) _writeCache;
   final Future<void> Function(String key) _deleteCache;
+  final Future<void> Function(String host)? _forgetSearch;
   final String? Function() _activeHost;
   final bool _persist;
   final Duration _publishTimeout;
@@ -103,6 +107,9 @@ class ChatKeysController extends ChangeNotifier {
 
   /// The unlocked identity, or null while locked.
   ChatIdentity? get identity => _identity;
+
+  /// The Quark [identity] belongs to, or null while locked.
+  String? get identityHost => _identityHost;
 
   /// Whether chat can read and write: false without a cached identity until
   /// [unlock].
@@ -445,12 +452,17 @@ class ChatKeysController extends ChangeNotifier {
     }
   }
 
-  /// Forgets the unlocked identity and, when [forget], the cache for the
-  /// active Quark.
+  /// Forgets the unlocked identity and, when [forget], the cache and the
+  /// saved search index (#2429) for the active Quark.
   Future<void> lock({bool forget = false}) async {
     final host = _identityHost ?? _activeHost();
     _setIdentity(null, null);
-    if (forget && _persist && host != null) await _deleteCache(_cacheKey(host));
+    if (forget && _persist && host != null) {
+      await Future.wait([
+        _deleteCache(_cacheKey(host)),
+        ?_forgetSearch?.call(host),
+      ]);
+    }
   }
 
   /// [identity] wrapped under [password] and, when there is one, a phrase:

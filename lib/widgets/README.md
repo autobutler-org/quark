@@ -142,6 +142,9 @@ lib/widgets/
                                 messages (#2429); data in, callbacks out, but
                                 app-side because only ChatPage uses it and its
                                 copy is chat's on-device-search wording
+    chat_search_results.dart    the saved messages a chat search matched
+                                (#2429); data in, callbacks out, but app-side
+                                because only ChatPage uses it
     chat_unlock_prompt.dart     the password prompt in place of chat while it
                                 is locked (web after a reload)
     chat_failed_send_bar.dart   Retry and Discard for a message that didn't

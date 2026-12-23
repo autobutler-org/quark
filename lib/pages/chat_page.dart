@@ -34,6 +34,7 @@ import 'package:quark/widgets/chat/chat_channel_not_found.dart';
 import 'package:quark/widgets/chat/chat_create_sheet.dart';
 import 'package:quark/widgets/chat/chat_failed_send_bar.dart';
 import 'package:quark/widgets/chat/chat_search_bar.dart';
+import 'package:quark/widgets/chat/chat_search_results.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
 import 'package:quark/widgets/chat/show_chat_poll_editor.dart';
 import 'package:quark/widgets/chat/show_chat_poll_export.dart';
@@ -112,11 +113,12 @@ import 'package:url_launcher/url_launcher.dart';
 /// mention is the text `@name` inside the encrypted message, found on this
 /// device; the Quark is never told who was mentioned.
 ///
-/// The header's search (#2429) opens a bar above the messages and narrows
-/// them to the ones containing what is typed. Chat is end-to-end encrypted,
-/// so it runs on this device over the messages already loaded and decrypted;
-/// the bar says so, counts the matches, and loads older messages to reach
-/// further back. Nothing typed there goes to the Quark.
+/// The header's search (#2429) opens a bar above the messages. Chat is
+/// end-to-end encrypted, so it runs on this device, and nothing typed there
+/// goes to the Quark. On native it lists the matches among the messages saved
+/// on the device in place of the channel's, and choosing one goes to it; the
+/// bar's button saves the older ones. On the web it narrows the channel to the
+/// loaded messages that match, and the button loads older ones.
 ///
 /// A side conversation (#4348) opens beside the channel, or over it as a
 /// sheet on a phone, from "Start side conversation" on a message or the
@@ -1124,7 +1126,8 @@ class _ChatPageState extends State<ChatPage>
             ? c.channelsError
             : c.messagesError;
         final encryption = c.encryptionStatus;
-        final matches = c.searchMatchCount;
+        final saved = c.searchResults;
+        final matches = saved?.length ?? c.searchMatchCount;
         final openId = _windowFocused && channel != null
             ? '${channel.id}'
             : null;
@@ -1270,10 +1273,24 @@ class _ChatPageState extends State<ChatPage>
                             if (c.isSearching)
                               ChatSearchBar(
                                 matchCount: matches,
-                                hasOlder: c.hasOlderMessages,
-                                isLoadingOlder: c.isLoadingMessages,
+                                searchesSaved: c.searchesSaved,
+                                hasOlder: c.searchesSaved
+                                    ? c.canSaveOlderMessages
+                                    : c.hasOlderMessages,
+                                isLoadingOlder: c.searchesSaved
+                                    ? c.isReadingHistory
+                                    : c.isLoadingMessages,
+                                isChecking: c.isReadingHistory,
+                                error: c.saveOlderError == null
+                                    ? null
+                                    : Errors.message(
+                                        c.saveOlderError,
+                                        'save the older messages',
+                                      ),
                                 onChanged: c.search,
-                                onLoadOlder: c.loadOlder,
+                                onLoadOlder: c.searchesSaved
+                                    ? c.saveOlderMessages
+                                    : c.loadOlder,
                                 onClose: c.toggleSearch,
                               ),
                             Expanded(
@@ -1284,12 +1301,21 @@ class _ChatPageState extends State<ChatPage>
                                       ),
                                     )
                                   : matches == 0
-                                  ? const EmptyStateWidget(
+                                  ? EmptyStateWidget(
                                       icon: QuarkIcons.search,
-                                      headline: 'No loaded message matches',
+                                      headline: c.searchesSaved
+                                          ? 'No saved message matches'
+                                          : 'No loaded message matches',
                                       subtext:
-                                          'Only the messages loaded on this device '
-                                          'are searched.',
+                                          'Only the messages '
+                                          '${c.searchesSaved ? 'saved' : 'loaded'} '
+                                          'on this device are searched.',
+                                    )
+                                  : saved != null
+                                  ? ChatSearchResults(
+                                      results: saved,
+                                      nameOf: c.nameOf,
+                                      onOpen: c.openSearchResult,
                                     )
                                   : QuarkMessageList(
                                       key: ValueKey(

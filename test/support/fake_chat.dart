@@ -6,6 +6,7 @@ import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
+import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/models/chat_channel.dart';
@@ -16,6 +17,7 @@ import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
+import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -107,6 +109,31 @@ class FakeChatMessages extends ChatMessagesController {
       .whereType<ChatTimelineMessage>()
       .map((m) => m.message.id)
       .fold<int?>(null, (max, id) => max == null || id > max ? id : max);
+
+  @override
+  int? get oldestMessageId => fakeEntries
+      .whereType<ChatTimelineMessage>()
+      .map((m) => m.message.id)
+      .fold<int?>(null, (min, id) => min == null || id < min ? id : min);
+
+  /// The channel's messages before the loaded ones, oldest first, which
+  /// [readHistory] pages.
+  List<ChatTimelineMessage> fakeHistory = const [];
+
+  /// The `before` of every [readHistory].
+  final List<int> historyReads = [];
+
+  /// Runs on every [readHistory]; throw from it to fail the read.
+  Future<void> Function()? onReadHistory;
+
+  @override
+  Future<List<ChatTimelineMessage>> readHistory({required int before}) async {
+    historyReads.add(before);
+    await onReadHistory?.call();
+    final older = fakeHistory.where((m) => m.message.id < before).toList();
+    final skip = older.length - ChatMessagesService.maxPage;
+    return older.sublist(skip < 0 ? 0 : skip);
+  }
 
   /// Replaces [fakeEntries] and notifies, as a message arriving does.
   void setEntries(List<ChatTimelineEntry> entries) {
@@ -253,6 +280,7 @@ class FakeChat {
     this.needsPhraseWrap = false,
     Future<ChatLinkPreview?> Function(Uri url)? fetchLinkPreview,
     ChatIdentityTrustStore? trustStore,
+    ChatSearchIndexController? searchIndex,
     Future<ChatPublicKeys?> Function(int userId)? fetchUserKeys,
     ChatPublicKeys? Function()? selfPublicKeys,
     ChatCrypto? Function()? crypto,
@@ -455,6 +483,7 @@ class FakeChat {
       fetchLinkPreview: fetchLinkPreview,
       canFetchLinkPreviews: fetchLinkPreview != null,
       trustStore: this.trustStore,
+      searchIndex: searchIndex,
       keyMismatchesIn: (channelId) =>
           Set.unmodifiable(channelKeyMismatches[channelId] ?? const <int>{}),
       fetchUserKeys: fetchUserKeys ?? ((id) async => userKeys[id]),

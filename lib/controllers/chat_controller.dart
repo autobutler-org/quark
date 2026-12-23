@@ -8,6 +8,7 @@ import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
+import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
@@ -16,12 +17,14 @@ import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/models/chat_search_entry.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_channels_service.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/chat_key_service.dart';
+import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/link_preview_fetch.dart' as link_preview;
@@ -196,12 +199,15 @@ class ChatPendingSend {
 ///   messages are listed apart, as [directMessageItems], named for their
 ///   people, and nothing about them is managed: not by an admin either.
 /// - [toggleSearch] and [search] search the open channel on the device
-///   (#2429): while a query is set, [messageItems] is only the loaded
-///   messages whose decrypted text contains it, whatever the case, and
-///   [searchMatchCount] counts them. It reads what the timeline already
-///   holds in memory, so nothing is asked of the Quark and nothing is
-///   stored. Changing or leaving the channel, and locking, drop the search
-///   and its query.
+///   (#2429), and [searchMatchCount] counts what matches. On native every
+///   message this controller opens is saved in the
+///   [ChatSearchIndexController], and [searchResults] are its matches,
+///   loaded or not; [openSearchResult] goes to one. [saveOlderMessages] reads
+///   the rest of the channel into it. On the web, and where the index can't be
+///   kept, [searchResults] is null and [messageItems] is only the loaded
+///   messages that match. The query never leaves the device, and nothing
+///   requested depends on it. Changing or leaving the channel, and locking,
+///   drop the search and its query.
 /// - Each of [channelItems] carries its unread count, kept by the
 ///   [ChatUnreadController] every page shares (#2424). The page reports
 ///   whether the newest message is in view with [setAtBottom]; while it is,
@@ -282,6 +288,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     DateTime Function()? now,
     ChatUnreadController? unread,
     ChatUnreadMentionsController? unreadMentions,
+    ChatSearchIndexController? searchIndex,
     ChatChannelPreviewsController? previews,
     String Function()? deviceKey,
     Future<String?> Function(Uint8List bytes, String fileName) saveBytes =
@@ -351,6 +358,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
            currentUserId ?? (() => AppSettings.instance.userId.value),
        _now = now ?? DateTime.now,
        _unread = unread ?? ChatUnreadController.instance,
+       _searchIndex = searchIndex ?? ChatSearchIndexController.instance,
        _deviceKey = deviceKey ?? (() => AppSettings.instance.activeHost ?? ''),
        _saveBytes = saveBytes,
        _uploadBytes = uploadBytes,
@@ -375,6 +383,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unread.addListener(notifyListeners);
     _unreadMentions.addListener(notifyListeners);
     _previews.addListener(notifyListeners);
+    _searchIndex.addListener(_onSearchIndexChanged);
     _events = (events ?? EventsService.instance.events).listen(_onEvent);
   }
 
@@ -520,6 +529,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   final int? Function() _currentUserId;
   final DateTime Function() _now;
   final ChatUnreadController _unread;
+  final ChatSearchIndexController _searchIndex;
 
   /// The Quark these drafts belong to. The active host, unless a test
   /// names one, so two Quarks on this device do not share a channel's text.
@@ -556,6 +566,19 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   bool _isAtBottom = false;
   bool _isSearching = false;
   String _searchQuery = '';
+
+  /// The text of each message of the open channel already handed to
+  /// [_searchIndex], null for a deleted one, so only a change is saved.
+  final Map<int, String?> _savedTexts = {};
+
+  /// Whether [_readHistory] is running, the lowest id it has compared, and
+  /// why the last [saveOlderMessages] failed.
+  bool _isReadingHistory = false;
+  int? _checkedFrom;
+  Object? _saveOlderError;
+
+  /// Whether this search already compared the saved messages, or tried to.
+  bool _checkTried = false;
   List<ChatMember> _members = const [];
   bool _isLoadingMembers = false;
   Object? _membersError;
@@ -903,9 +926,49 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// Whether the open channel's search bar is showing (#2429).
   bool get isSearching => _isSearching;
 
-  /// How many loaded messages match the [search] query. Null while not searching
-  /// or while the query is blank, when [messageItems] is the whole timeline.
-  int? get searchMatchCount => _searchMatches?.length;
+  /// How many messages match the [search] query: [searchResults], or the
+  /// loaded ones without them. Null while not searching or while the query is
+  /// blank, when [messageItems] is the whole timeline.
+  int? get searchMatchCount => searchResults?.length ?? _searchMatches?.length;
+
+  /// Whether search covers the messages saved on this device, rather than
+  /// only the ones loaded.
+  bool get searchesSaved => _searchIndex.isOpen;
+
+  /// The open channel's saved messages that match the [search] query, newest
+  /// first; null without a query, or without [searchesSaved]. While the saved
+  /// messages are being compared with the Quark's ([isReadingHistory]), only
+  /// the ones already compared, so a message deleted while this device was
+  /// away doesn't show.
+  List<ChatSearchEntry>? get searchResults {
+    final channel = _selected;
+    if (!_isSearching ||
+        !searchesSaved ||
+        channel == null ||
+        _searchQuery.trim().isEmpty) {
+      return null;
+    }
+    final results = _searchIndex.search(channel.id, _searchQuery);
+    final from = _checkedFrom;
+    return from == null ? results : results.where((r) => r.id >= from).toList();
+  }
+
+  /// Whether the open channel has older messages search doesn't cover yet,
+  /// which [saveOlderMessages] would save.
+  bool get canSaveOlderMessages {
+    final messages = _messages;
+    return messages != null &&
+        messages.hasOlder &&
+        searchesSaved &&
+        !_searchIndex.isFull &&
+        !_searchIndex.isComplete(messages.channelId);
+  }
+
+  /// Whether the open channel's older messages are being read for search.
+  bool get isReadingHistory => _isReadingHistory;
+
+  /// Why [saveOlderMessages] stopped, for `Errors.message`.
+  Object? get saveOlderError => _saveOlderError;
 
   /// The loaded messages whose decrypted text contains the [search] query,
   /// whatever the case or accent, oldest first, matched against the text as
@@ -914,8 +977,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// (#4410), so `cat` finds the waving cat. A message
   /// waiting for its key, one that won't open, a deleted one and a system
   /// line have no text to match.
-  // ponytail: scans the loaded window on each read; keep an index if a long
-  // channel stutters, and for history that isn't loaded (#2429).
+  // ponytail: scans the loaded window on each read; cache it if a long channel
+  // stutters.
   List<ChatTimelineMessage>? get _searchMatches {
     final needle = foldForSearch(_searchQuery.trim());
     if (!_isSearching || needle.isEmpty) return null;
@@ -1306,13 +1369,152 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// Does nothing without [canSearch].
   void toggleSearch() {
     if (!_isSearching && !canSearch) return;
-    _isSearching = !_isSearching;
-    _searchQuery = '';
+    final opening = !_isSearching;
+    _closeSearch();
+    _isSearching = opening;
+    notifyListeners();
+    _checkSaved();
+  }
+
+  /// Closes the search and goes to message [messageId], one of
+  /// [searchResults], loading back to it when it isn't loaded.
+  void openSearchResult(int messageId) {
+    final channel = _selected;
+    if (channel == null) return;
+    _closeSearch();
+    jumpTo(channel.id, messageId);
+  }
+
+  /// Reads the open channel back to its first message and saves it for
+  /// search. It stops when the channel closes or chat locks, and a failure
+  /// lands in [saveOlderError]; what was read by then stays saved.
+  Future<void> saveOlderMessages() => _readHistory(toStart: true);
+
+  /// Compares the saved messages older than the loaded ones with the Quark's,
+  /// once per search and connection, so deletions and edits this device
+  /// missed land. It starts when the search opens, never from the query.
+  void _checkSaved() {
+    final messages = _messages;
+    if (!_isSearching ||
+        _checkTried ||
+        messages == null ||
+        messages.isLoading ||
+        _searchIndex.isChecked(messages.channelId)) {
+      return;
+    }
+    unawaited(_readHistory(toStart: false));
+  }
+
+  /// Reads history back from the oldest loaded message into [_searchIndex]:
+  /// to the channel's beginning with [toStart], else to the oldest one saved.
+  Future<void> _readHistory({required bool toStart}) async {
+    final messages = _messages;
+    final index = _searchIndex;
+    if (messages == null || _isReadingHistory || !index.isOpen || isLocked) {
+      return;
+    }
+    final channelId = messages.channelId;
+    // With none loaded, a channel that has none at all keeps none saved.
+    var before =
+        messages.oldestMessageId ??
+        (messages.hasOlder ? null : (index.newestIn(channelId) ?? 0) + 1);
+    if (before == null) return;
+    _checkTried = true;
+    _isReadingHistory = true;
+    _saveOlderError = null;
+    _checkedFrom = before;
+    notifyListeners();
+    try {
+      while (toStart
+          ? !index.isFull && before! > 0
+          : before! > (index.oldestIn(channelId) ?? before)) {
+        final page = messages.hasOlder
+            ? await messages.readHistory(before: before)
+            : const <ChatTimelineMessage>[];
+        if (isDisposed || _messages != messages || !index.isOpen || isLocked) {
+          return;
+        }
+        final from = page.length < ChatMessagesService.maxPage
+            ? 0
+            : page.first.message.id;
+        index.replaceRange(
+          channelId,
+          page.map(_searchEntryOf).nonNulls,
+          from: from,
+          before: before,
+        );
+        before = from;
+        _checkedFrom = from;
+        notifyListeners();
+      }
+      index.markChecked(channelId);
+    } catch (e) {
+      debugPrint('chat: history of channel $channelId not read: $e');
+      if (toStart && _messages == messages) _saveOlderError = e;
+    } finally {
+      if (_messages == messages) {
+        _isReadingHistory = false;
+        _checkedFrom = null;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// What the index keeps of [entry], or null when it has no text to match.
+  static ChatSearchEntry? _searchEntryOf(ChatTimelineMessage entry) {
+    if (entry.state != ChatMessageState.ready) return null;
+    final text = _searchTextOf(entry).trim();
+    return text.isEmpty
+        ? null
+        : ChatSearchEntry(
+            id: entry.message.id,
+            authorId: entry.message.authorId,
+            sentAt: entry.message.createdAt,
+            text: text,
+          );
+  }
+
+  /// Hands the open channel's messages that opened, changed or were deleted
+  /// since the last call to [_searchIndex].
+  void _saveForSearch() {
+    final messages = _messages;
+    if (messages == null || isLocked || !_searchIndex.isOpen) {
+      _savedTexts.clear();
+      return;
+    }
+    final opened = <ChatSearchEntry>[];
+    final removed = <int>[];
+    for (final entry in messages.entries.whereType<ChatTimelineMessage>()) {
+      final id = entry.message.id;
+      final isDeleted = entry.state == ChatMessageState.deleted;
+      if (!isDeleted && entry.state != ChatMessageState.ready) continue;
+      final text = isDeleted ? null : entry.text;
+      // The same string, not an equal one: an edit's event drops the message
+      // from the index, so even an unchanged text has to be saved again.
+      if (_savedTexts.containsKey(id) && identical(_savedTexts[id], text)) {
+        continue;
+      }
+      _savedTexts[id] = text;
+      final saved = _searchEntryOf(entry);
+      if (saved == null) {
+        removed.add(id);
+      } else {
+        opened.add(saved);
+      }
+    }
+    if (opened.isEmpty && removed.isEmpty) return;
+    _searchIndex.putAll(messages.channelId, opened, removed: removed);
+  }
+
+  void _onSearchIndexChanged() {
+    _saveForSearch();
+    _checkSaved();
     notifyListeners();
   }
 
-  /// Searches the open channel's loaded messages for [query], on the device:
-  /// [messageItems] becomes the matches. A blank one shows everything again.
+  /// Searches the open channel for [query], on the device: [searchResults],
+  /// or [messageItems] without them, become the matches. A blank one shows
+  /// everything again.
   void search(String query) {
     if (!_isSearching) return;
     _searchQuery = query;
@@ -2640,6 +2842,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unread.removeListener(notifyListeners);
     _unreadMentions.dispose();
     _previews.dispose();
+    _searchIndex.removeListener(_onSearchIndexChanged);
     _closeMessages();
     _resetLinkPreview();
     super.dispose();
@@ -2703,6 +2906,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       _rememberChannels(channels);
       _unread.setChannels(channels);
       _previews.setChannels(channels);
+      _searchIndex.keepChannels(channels);
       _channelsLoaded = true;
       _channelsError = null;
       _applySelection();
@@ -2877,14 +3081,21 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _branchDraftRootId = null;
     _resetLinkPreview();
     _closeSearch();
+    _savedTexts.clear();
+    _isReadingHistory = false;
+    _checkedFrom = null;
   }
 
   void _closeSearch() {
     _isSearching = false;
     _searchQuery = '';
+    _saveOlderError = null;
+    _checkTried = false;
   }
 
   void _onMessagesChanged() {
+    _saveForSearch();
+    _checkSaved();
     _markRead();
     notifyListeners();
   }
@@ -3005,7 +3216,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       case 'resync':
         // The socket dropped events, so anything may have changed: the
         // channels, the members, and messages the open timeline missed
-        // (#2763).
+        // (#2763), and saved ones (#2429).
+        _checkTried = false;
         unawaited(refresh());
         return;
       default:

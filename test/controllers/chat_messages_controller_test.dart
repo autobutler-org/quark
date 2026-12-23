@@ -583,6 +583,29 @@ void main() {
     expect(texts(reader), ['hello there']);
   });
 
+  // #2429: what search saves is read past the timeline, not into it.
+  test('readHistory opens a page without loading it', () async {
+    final key = crypto.newChannelKey();
+    final sender = quark.client(_FakeKeys()..grant(1, key), crypto);
+    await sender.open();
+    await sender.send('first');
+    await sender.send('second');
+    await sender.send('third');
+    final ids = quark.messages.map((m) => m.id).toList();
+    expect(sender.oldestMessageId, ids.first);
+
+    final reader = quark.client(
+      _FakeKeys()..grant(1, crypto.channelKeyFromBytes(key.extractBytes())),
+      crypto,
+    );
+    final page = await reader.readHistory(before: ids.last);
+    expect(page.map((e) => e.text), ['first', 'second']);
+    expect(page.map((e) => e.message.id), ids.take(2));
+    expect(texts(reader), isEmpty);
+    sender.dispose();
+    reader.dispose();
+  });
+
   test('an attachment posts with an empty caption and opens as text', () async {
     final key = crypto.newChannelKey();
     final alice = _FakeKeys()..grant(1, key);
