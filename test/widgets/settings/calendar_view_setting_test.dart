@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/services/app_settings.dart';
-import 'package:quark/widgets/settings/settings_general_tab.dart';
+import 'package:quark/widgets/settings/settings_apps_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,19 +40,9 @@ void main() {
       MaterialApp(
         theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
         home: Scaffold(
-          body: SettingsGeneralTab(
-            theme: ThemeMode.system,
-            onThemeChanged: (_) {},
-            themeColor: QuarkThemeColor.classic,
-            followsQuarkThemeColor: true,
-            quarkThemeColor: QuarkThemeColor.classic,
+          body: SettingsAppsTab(
             defaultCalendarView: view,
             onDefaultCalendarViewChanged: onChanged,
-            refreshIntervalSeconds: 15,
-            onRefreshIntervalChanged: (_) {},
-            demoMode: false,
-            onDemoModeChanged: (_) {},
-            onHostsChanged: () {},
           ),
         ),
       ),

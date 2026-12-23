@@ -81,51 +81,50 @@ void main() {
 
   /// The open section's list. Found under the section, since the list of
   /// sections beside it scrolls too.
-  Finder tabList() => find
+  Finder tabList(SettingsTab tab) => find
       .descendant(
-        of: find.byKey(const ValueKey('settings_hub_content_general')),
+        of: find.byKey(ValueKey('settings_hub_content_${tab.slug}')),
         matching: find.byType(Scrollable),
       )
       .first;
 
-  testWidgets('keeps the destructive entries off General', (tester) async {
-    await pumpAt(tester, SettingsTab.general, const Size(1280, 800));
+  testWidgets('keeps the destructive entries off This device', (tester) async {
+    await pumpAt(tester, SettingsTab.device, const Size(1280, 800));
 
     expect(find.byKey(const ValueKey('settings_delete_account')), findsNothing);
     expect(find.byKey(const ValueKey('settings_reset_quark')), findsNothing);
   });
 
-  // #4152: remote access on this phone moved from Network to General, under
-  // This device, and a member reaches it too.
-  testWidgets('General ends with This device, for a member too', (
+  // #4152, #5170: remote access on this phone lives at the end of This device,
+  // and a member reaches it too.
+  testWidgets(
+    'This device ends with This device remote access, for a member too',
+    (tester) async {
+      settings.isAdmin.value = false;
+      await pumpAt(tester, SettingsTab.device, const Size(1280, 800));
+      final section = find.byKey(const ValueKey('settings_this_device'));
+      await tester.scrollUntilVisible(
+        section,
+        200,
+        scrollable: tabList(SettingsTab.device),
+      );
+
+      expect(section, findsOneWidget);
+      expect(
+        find.descendant(of: section, matching: find.text('This device')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Apps links to the drives instead of listing them', (
     tester,
   ) async {
-    settings.isAdmin.value = false;
-    await pumpAt(tester, SettingsTab.general, const Size(1280, 800));
-    final section = find.byKey(const ValueKey('settings_this_device'));
-    await tester.scrollUntilVisible(section, 200, scrollable: tabList());
-
-    expect(section, findsOneWidget);
-    expect(
-      find.descendant(of: section, matching: find.text('This device')),
-      findsOneWidget,
-    );
-    expect(
-      tester.getTopLeft(section).dy,
-      greaterThan(
-        tester
-            .getTopLeft(find.byKey(const ValueKey('settings_open_storage')))
-            .dy,
-      ),
-    );
-  });
-
-  testWidgets('links to the drives instead of listing them', (tester) async {
-    await pumpAt(tester, SettingsTab.general, const Size(1280, 800));
+    await pumpAt(tester, SettingsTab.apps, const Size(1280, 800));
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('settings_open_storage')),
       200,
-      scrollable: tabList(),
+      scrollable: tabList(SettingsTab.apps),
     );
 
     expect(find.byKey(const ValueKey('settings_open_storage')), findsOneWidget);
@@ -134,8 +133,8 @@ void main() {
   testWidgets('reports the section the user picks', (tester) async {
     final selected = await pumpAt(
       tester,
-      SettingsTab.general,
-      const Size(1280, 800),
+      SettingsTab.appearance,
+      const Size(1280, 1400),
     );
 
     await tester.tap(find.byKey(const ValueKey('settings_hub_row_about')));

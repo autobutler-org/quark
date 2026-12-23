@@ -43,6 +43,15 @@ LIMIT 1;
 -- name: CountOtherAccounts :one
 SELECT COUNT(*) FROM users WHERE id != sqlc.arg(id) AND status != 'pending';
 
+-- CountPendingUsers counts account requests waiting for an admin to approve
+-- or deny (#5170).
+-- name: CountPendingUsers :one
+SELECT COUNT(*) FROM users WHERE status = 'pending';
+
+-- CountActiveUsers counts active accounts on this Quark (#5170).
+-- name: CountActiveUsers :one
+SELECT COUNT(*) FROM users WHERE status = 'active';
+
 -- DeletePendingUsers drops every account request, when the last admin deletes
 -- themselves and the Quark returns to setup.
 -- name: DeletePendingUsers :exec

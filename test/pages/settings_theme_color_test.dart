@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:quark/pages/settings_page.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -58,6 +59,7 @@ void main() {
     WidgetTester tester, {
     bool isAdmin = false,
     int saveStatus = 200,
+    SettingsTab tab = SettingsTab.appearance,
   }) async {
     sharedHttpClientFactory = () => MockClient((request) async {
       // A save of the user's own color reads their settings first, so it
@@ -89,7 +91,7 @@ void main() {
       priorOnError?.call(details);
     };
 
-    await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
+    await tester.pumpWidget(MaterialApp(home: SettingsPage(tab: tab)));
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
@@ -211,7 +213,7 @@ void main() {
     tester,
   ) async {
     const dueToggle = ValueKey('notification_toggle_backup_due');
-    await pumpSettings(tester, isAdmin: true);
+    await pumpSettings(tester, isAdmin: true, tab: SettingsTab.apps);
     expect(tester.widget<SettingsRow>(find.byKey(dueToggle)).value, isTrue);
 
     await tester.tap(find.byKey(dueToggle));
@@ -221,6 +223,7 @@ void main() {
     });
     expect(tester.widget<SettingsRow>(find.byKey(dueToggle)).value, isFalse);
 
+    await pumpSettings(tester, isAdmin: true, tab: SettingsTab.appearance);
     await tester.tap(within(userPicker, 'theme_color_swatch_violet'));
     await tester.pump(const Duration(milliseconds: 200));
     expect(saves.last.url.path, '/api/v0/settings/me');
@@ -233,7 +236,7 @@ void main() {
   testWidgets(
     'a member sees feed notifications and quiet hours without admin backup switches',
     (tester) async {
-      await pumpSettings(tester);
+      await pumpSettings(tester, tab: SettingsTab.apps);
       expect(find.byType(SwitchListTile), findsWidgets);
       expect(
         find.byKey(const ValueKey('notification_toggle_backup_due')),

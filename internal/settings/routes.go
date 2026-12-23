@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"context"
+
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
@@ -18,6 +20,12 @@ type Deps struct {
 	Remote                *Manager
 	Settings              *settingsutil.Store
 	MultiInstance         bool
+	// SummaryHealth reads the cached host health snapshot for GET /settings/summary.
+	SummaryHealth func(ctx context.Context) *SummaryHealth
+	// SummaryProtection computes the overall backup protection level for admins.
+	SummaryProtection func(ctx context.Context) (string, error)
+	// SummaryUpdates reads the automatic-update state for admins.
+	SummaryUpdates func(ctx context.Context) *SummaryUpdates
 }
 
 func NewRouter(deps Deps) serverutil.Router {
@@ -185,6 +193,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: PathReportResult{},
 		Errors:   []int{409, 500},
 	},
+	"GET /settings/summary": {
+		Summary:     "Get a lightweight overview for the Settings hub",
+		Description: "Returns a single cheap overview for the Settings hub's summary card and live row status lines (#5170). Every signed-in account receives the Quark's cached health status, active alerts, and disk space. Admins additionally receive pending account request counts, active account counts, overall storage protection level, and automatic update status.",
+		Tags:        []string{"settings"},
+		Response:    SettingsSummaryResponse{},
+		Errors:      []int{401},
+	},
 	"PUT /settings/theme-color": {
 		Summary:         "Set the Quark's theme color",
 		Description:     "Sets the theme color for everyone on the Quark who has not chosen their own, and publishes public_settings_changed. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string clears it. Only the shape is checked: the Quark keeps no list of preset names. Admin-only.",
@@ -282,6 +297,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/settings/me", r.getMySettings),
 		serverutil.ApiRoute("PUT", "/settings/me", r.updateMySettings),
 		serverutil.ApiRoute("GET", "/settings/photo-map", r.getPhotoMap),
+		serverutil.ApiRoute("GET", "/settings/summary", r.getSummary),
 	}, routeOps)
 }
 

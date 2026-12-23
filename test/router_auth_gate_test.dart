@@ -558,7 +558,9 @@ void main() {
     tearDown(() => settings.setSessionToken(null));
 
     for (final tab in const [
-      SettingsTab.general,
+      SettingsTab.appearance,
+      SettingsTab.device,
+      SettingsTab.apps,
       SettingsTab.account,
       SettingsTab.about,
     ]) {

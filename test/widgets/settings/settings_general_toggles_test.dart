@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/services/app_settings.dart';
-import 'package:quark/widgets/settings/settings_general_tab.dart';
+import 'package:quark/widgets/settings/settings_appearance_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -11,19 +11,20 @@ import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart'
     show narrowViewport, setViewport, wideViewport;
 
-typedef _GeneralToggleSpec = ({
+typedef _AppearanceToggleSpec = ({
   String name,
   ValueKey<String> key,
   String label,
-  SettingsGeneralTab Function({bool value, ValueChanged<bool>? onChanged})
+  SettingsAppearanceTab Function({bool value, ValueChanged<bool>? onChanged})
   buildTab,
   ValueNotifier<bool> Function() notifier,
   Future<void> Function(bool) save,
 });
 
-/// #1812, #2601: the General tab's boolean toggles and the settings they save.
+/// #1812, #2601, #5170: the Appearance section's boolean toggles and the
+/// settings they save.
 void main() {
-  final specs = <_GeneralToggleSpec>[
+  final specs = <_AppearanceToggleSpec>[
     (
       name: 'left-handed mode',
       key: const ValueKey('settings_left_handed'),
@@ -47,7 +48,6 @@ void main() {
   setUp(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     mockSecureStorage();
-    // The tab's host manager reads the saved hosts.
     SharedPreferences.setMockInitialValues({
       'hosts': jsonEncode([
         {'name': 'One', 'hostAddress': 'http://one.local'},
@@ -58,7 +58,7 @@ void main() {
 
   Future<void> pumpTab(
     WidgetTester tester,
-    SettingsGeneralTab tab, {
+    SettingsAppearanceTab tab, {
     Size size = wideViewport,
   }) async {
     setViewport(tester, size);
@@ -127,12 +127,12 @@ void main() {
   }
 }
 
-SettingsGeneralTab _baseTab({
+SettingsAppearanceTab _baseTab({
   bool leftHanded = false,
   ValueChanged<bool>? onLeftHandedChanged,
   bool highContrast = false,
   ValueChanged<bool>? onHighContrastChanged,
-}) => SettingsGeneralTab(
+}) => SettingsAppearanceTab(
   theme: ThemeMode.system,
   onThemeChanged: (_) {},
   leftHanded: leftHanded,
@@ -142,9 +142,4 @@ SettingsGeneralTab _baseTab({
   themeColor: QuarkThemeColor.classic,
   followsQuarkThemeColor: true,
   quarkThemeColor: QuarkThemeColor.classic,
-  refreshIntervalSeconds: 15,
-  onRefreshIntervalChanged: (_) {},
-  demoMode: false,
-  onDemoModeChanged: (_) {},
-  onHostsChanged: () {},
 );

@@ -1,30 +1,141 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/settings_summary.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/storage_service.dart' show StorageDevice;
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Settings page's sections as its list shows them (#5166): what is this
-/// account's and this device's, what is the whole Quark's, and help. A
+/// Builds the one-line Quark health summary and tone for the top of Settings
+/// (#5170).
+({String label, SettingsHealthTone tone}) settingsHealthSummary({
+  required bool hasHost,
+  required bool disconnected,
+  required SettingsSummary? summary,
+}) {
+  if (!hasHost) {
+    return (label: 'No Quark connected', tone: SettingsHealthTone.neutral);
+  }
+  if (disconnected) {
+    return (label: "Can't reach your Quark", tone: SettingsHealthTone.error);
+  }
+  if (summary == null) {
+    return (label: 'Checking your Quark…', tone: SettingsHealthTone.neutral);
+  }
+  if (summary.healthy && summary.alerts.isEmpty) {
+    return (label: 'Your Quark is working well', tone: SettingsHealthTone.good);
+  }
+  if (summary.alerts.isNotEmpty) {
+    final count = summary.alerts.length;
+    return (
+      label: count == 1 ? '1 health alert' : '$count health alerts',
+      tone: SettingsHealthTone.warning,
+    );
+  }
+  return (
+    label: 'Your Quark needs attention',
+    tone: SettingsHealthTone.warning,
+  );
+}
+
+/// The Settings page's sections as its list shows them (#5166, #5170): what is
+/// this account's and this device's, what is the whole Quark's, and help. A
 /// section's id is its [SettingsTab.slug].
 ///
 /// [showQuark] is whether the account sees the sections that look after the
 /// whole Quark. Without it, the group holds Jobs alone, where every account
 /// watches its own uploads.
-List<SettingsHubGroup> settingsHubGroups({required bool showQuark}) => [
+///
+/// Live status lines and count badges are derived from data already in memory
+/// plus the single lightweight [summary] response, falling back to plain static
+/// descriptions when a value has not loaded.
+List<SettingsHubGroup> settingsHubGroups({
+  required bool showQuark,
+  SettingsSummary? summary,
+  ThemeMode themeMode = ThemeMode.system,
+  QuarkThemeColor themeColor = QuarkThemeColor.classic,
+  bool highContrast = false,
+  String? activeHostName,
+  bool demoMode = false,
+  bool quietHoursEnabled = false,
+  String? username,
+  bool signedIn = false,
+  bool shortRecoveryPhrase = false,
+  bool? totpEnabled,
+  int activeJobs = 0,
+  ConnectionMode? connectionMode,
+  String appVersion = '',
+}) => [
   SettingsHubGroup(
     title: 'For you',
     items: [
       _item(
-        SettingsTab.general,
-        QuarkIcons.tune,
-        'General',
-        'Theme, this device and how your apps behave',
+        SettingsTab.appearance,
+        QuarkIcons.palette_outlined,
+        'Appearance',
+        _appearanceStatus(
+          themeMode: themeMode,
+          themeColor: themeColor,
+          highContrast: highContrast,
+        ),
+        settings: const [
+          'Theme',
+          'Light and dark mode',
+          'High contrast',
+          'Left-handed mode',
+          'Theme color',
+          "This Quark's default theme color",
+        ],
       ),
       _item(
-        SettingsTab.account,
-        QuarkIcons.person_outline,
-        'Account',
-        'Password, recovery phrase and where you are signed in',
+        SettingsTab.device,
+        QuarkIcons.devices,
+        'This device',
+        _deviceStatus(activeHostName: activeHostName, demoMode: demoMode),
+        settings: const [
+          'Backend hosts',
+          'Manage hosts',
+          'Phone backup',
+          'Photo cache',
+          'Kept albums',
+          'Auto-refresh interval',
+          'Demo mode',
+          'Remote access on this device',
+        ],
+      ),
+      _item(
+        SettingsTab.apps,
+        QuarkIcons.apps,
+        'Apps and notifications',
+        quietHoursEnabled
+            ? 'Quiet hours on · Calendar, photos and music'
+            : 'Calendar, photos, music and notifications',
+        settings: const [
+          'Notifications',
+          'Quiet hours',
+          'Calendar opens on',
+          'New event reminders',
+          'Morning summary',
+          'Calendar color',
+          'Calendar alerts',
+          'Chat alerts',
+          'Photo downloads',
+          'Download privacy',
+          'Photo folders',
+          'Look back',
+          'Shared library',
+          'Photo map',
+          'Music volume leveling',
+          'Music equalizer',
+          'Import from cloud provider',
+          'Import from Google Drive',
+          'Storage devices',
+        ],
+      ),
+      _accountItem(
+        signedIn: signedIn,
+        username: username,
+        shortRecoveryPhrase: shortRecoveryPhrase,
+        totpEnabled: totpEnabled,
       ),
     ],
   ),
@@ -33,44 +144,26 @@ List<SettingsHubGroup> settingsHubGroups({required bool showQuark}) => [
     note: showQuark ? 'Changes here apply to the whole household.' : null,
     items: [
       if (showQuark) ...[
-        _item(
-          SettingsTab.people,
-          QuarkIcons.group_outlined,
-          'People',
-          'Accounts, groups and requests to join',
-        ),
-        _item(
-          SettingsTab.storage,
-          QuarkIcons.storage,
-          'Storage and backups',
-          'Drives and how your files are protected',
-        ),
-        _item(
-          SettingsTab.health,
-          QuarkIcons.monitor_heart_outlined,
-          'Health',
-          'How the Quark is doing right now',
-        ),
+        _peopleItem(summary),
+        _storageItem(summary),
+        _healthItem(summary),
       ],
-      _item(
-        SettingsTab.jobs,
-        QuarkIcons.pending_actions_outlined,
-        'Jobs',
-        'Uploads and other work in progress',
-      ),
+      _jobsItem(activeJobs),
       if (showQuark) ...[
         _item(
           SettingsTab.network,
           QuarkIcons.lan_outlined,
           'Network and remote access',
-          'Reaching the Quark away from home, and connected devices',
+          _networkStatus(connectionMode),
+          settings: const [
+            'Remote access',
+            'Connected devices',
+            'Hostname',
+            'SSH access',
+            'Custom domain',
+          ],
         ),
-        _item(
-          SettingsTab.maintenance,
-          QuarkIcons.build_outlined,
-          'Updates and maintenance',
-          'Version, restart, repair and reset',
-        ),
+        _maintenanceItem(summary),
       ],
     ],
   ),
@@ -81,20 +174,266 @@ List<SettingsHubGroup> settingsHubGroups({required bool showQuark}) => [
         SettingsTab.about,
         QuarkIcons.info_outline,
         'About',
-        'Version, help, terms and licenses',
+        appVersion.isNotEmpty
+            ? 'Version $appVersion'
+            : 'Version, help, terms and licenses',
+        settings: const [
+          'App version',
+          'Help and support',
+          'Terms of Service',
+          'Privacy Policy',
+          'API Explorer',
+          'Software Bill of Materials',
+        ],
       ),
     ],
   ),
 ];
 
+String _appearanceStatus({
+  required ThemeMode themeMode,
+  required QuarkThemeColor themeColor,
+  required bool highContrast,
+}) {
+  final mode = switch (themeMode) {
+    ThemeMode.system => 'System',
+    ThemeMode.light => 'Light',
+    ThemeMode.dark => 'Dark',
+  };
+  final color = themeColor.isCustom ? 'Custom color' : themeColor.label;
+  return highContrast ? '$mode · $color · High contrast' : '$mode · $color';
+}
+
+String _deviceStatus({
+  required String? activeHostName,
+  required bool demoMode,
+}) {
+  final host = (activeHostName ?? '').trim();
+  if (host.isEmpty) {
+    return demoMode
+        ? 'Demo mode · No Quark connected'
+        : 'Hosts, phone backup, photo cache and demo mode';
+  }
+  return demoMode ? '$host · Demo mode' : host;
+}
+
+SettingsHubItem _accountItem({
+  required bool signedIn,
+  required String? username,
+  required bool shortRecoveryPhrase,
+  required bool? totpEnabled,
+}) {
+  String description;
+  if (!signedIn || username == null || username.isEmpty) {
+    description = 'Password, recovery phrase and where you are signed in';
+  } else if (shortRecoveryPhrase) {
+    description = 'Make a new recovery phrase';
+  } else if (totpEnabled == true) {
+    description = 'Signed in as $username · Two-factor on';
+  } else {
+    description = 'Signed in as $username';
+  }
+  return _item(
+    SettingsTab.account,
+    QuarkIcons.person_outline,
+    'Account',
+    description,
+    badgeCount: signedIn && shortRecoveryPhrase ? 1 : 0,
+    badgeLabel: signedIn && shortRecoveryPhrase
+        ? 'Short recovery phrase'
+        : null,
+    badgeTone: SettingsHubBadgeTone.warning,
+    settings: const [
+      'Profile picture',
+      'Quark opens on',
+      'Pinned apps',
+      'Connect a phone',
+      'Two-factor authentication',
+      'Change password',
+      'Recovery phrase',
+      'Sign out',
+      'Sessions',
+      'Account and data',
+      'Delete account',
+    ],
+  );
+}
+
+SettingsHubItem _peopleItem(SettingsSummary? summary) {
+  final pending = summary?.pendingRequests ?? 0;
+  final active = summary?.activeUsers ?? 0;
+  final String description;
+  if (pending > 0) {
+    description = pending == 1
+        ? '1 request waiting'
+        : '$pending requests waiting';
+  } else if (active > 0) {
+    description = active == 1 ? '1 person' : '$active people';
+  } else {
+    description = 'Accounts, groups and requests to join';
+  }
+  return _item(
+    SettingsTab.people,
+    QuarkIcons.group_outlined,
+    'People',
+    description,
+    badgeCount: pending,
+    badgeLabel: pending > 0 ? description : null,
+    settings: const [
+      'Requests to join',
+      'People',
+      'Accounts',
+      'Default apps',
+      'Groups',
+      'Recent decisions',
+    ],
+  );
+}
+
+SettingsHubItem _storageItem(SettingsSummary? summary) {
+  String description = 'Drives and how your files are protected';
+  if (summary != null && summary.diskTotalBytes > 0) {
+    final free = '${StorageDevice.formatBytes(summary.diskFreeBytes)} free';
+    description = switch (summary.protectionLevel) {
+      'protected' => '$free, protected',
+      'basic' => '$free, basic protection',
+      'unprotected' => '$free, not backed up',
+      _ => free,
+    };
+  }
+  return _item(
+    SettingsTab.storage,
+    QuarkIcons.storage,
+    'Storage and backups',
+    description,
+    settings: const [
+      'Storage devices',
+      'Drives',
+      'Data protection',
+      'Backups',
+      'Backup schedule',
+    ],
+  );
+}
+
+SettingsHubItem _healthItem(SettingsSummary? summary) {
+  var description = 'How the Quark is doing right now';
+  var badgeCount = 0;
+  if (summary != null) {
+    if (summary.healthy && summary.alerts.isEmpty) {
+      description = 'Working well';
+    } else if (summary.alerts.isNotEmpty) {
+      badgeCount = summary.alerts.length;
+      description = badgeCount == 1 ? '1 alert' : '$badgeCount alerts';
+    } else {
+      description = 'Needs attention';
+    }
+  }
+  return _item(
+    SettingsTab.health,
+    QuarkIcons.monitor_heart_outlined,
+    'Health',
+    description,
+    badgeCount: badgeCount,
+    badgeLabel: badgeCount > 0 ? '$description on Health' : null,
+    badgeTone: SettingsHubBadgeTone.warning,
+    settings: const ['CPU', 'Memory', 'Disk', 'Temperature', 'System check'],
+  );
+}
+
+SettingsHubItem _jobsItem(int activeJobs) {
+  final description = activeJobs > 0
+      ? '$activeJobs running'
+      : 'Uploads and other work in progress';
+  return _item(
+    SettingsTab.jobs,
+    QuarkIcons.pending_actions_outlined,
+    'Jobs',
+    description,
+    badgeCount: activeJobs,
+    badgeLabel: activeJobs > 0 ? '$activeJobs running' : null,
+    settings: const ['Uploads', 'Conversions', 'Background jobs'],
+  );
+}
+
+String _networkStatus(ConnectionMode? mode) => switch (mode) {
+  ConnectionMode.local => 'Connected on your home network',
+  ConnectionMode.remote => 'Connected through remote access',
+  ConnectionMode.offline => 'Not reachable',
+  null => 'Reaching the Quark away from home, and connected devices',
+};
+
+SettingsHubItem _maintenanceItem(SettingsSummary? summary) {
+  var description = 'Version, restart, repair and reset';
+  var badgeCount = 0;
+  var badgeTone = SettingsHubBadgeTone.accent;
+  String? badgeLabel;
+
+  switch (summary?.updateState) {
+    case 'up_to_date':
+      description = 'Up to date';
+    case 'staged':
+      final version = summary?.stagedVersion ?? '';
+      description = version.isNotEmpty
+          ? 'Update $version ready'
+          : 'Update ready';
+      badgeCount = 1;
+      badgeLabel = '1 update ready';
+    case 'checking':
+      description = 'Checking for updates';
+    case 'disabled':
+      description = 'Automatic updates off';
+    case 'rolled_back':
+      description = 'Last update rolled back';
+      badgeCount = 1;
+      badgeTone = SettingsHubBadgeTone.warning;
+      badgeLabel = 'Last update rolled back';
+    case 'failed':
+      description = 'Last update could not install';
+      badgeCount = 1;
+      badgeTone = SettingsHubBadgeTone.warning;
+      badgeLabel = 'Last update could not install';
+    case 'deferred':
+      description = 'Update waiting for quiet time';
+  }
+
+  return _item(
+    SettingsTab.maintenance,
+    QuarkIcons.build_outlined,
+    'Updates and maintenance',
+    description,
+    badgeCount: badgeCount,
+    badgeLabel: badgeLabel,
+    badgeTone: badgeTone,
+    settings: const [
+      'Automatic updates',
+      'Updates',
+      'Version',
+      'Keep it running',
+      'Restart this Quark',
+      'Rescan music',
+      'Beta features',
+      'Reset this Quark',
+    ],
+  );
+}
+
 SettingsHubItem _item(
   SettingsTab tab,
   IconData icon,
   String title,
-  String description,
-) => SettingsHubItem(
+  String description, {
+  int badgeCount = 0,
+  String? badgeLabel,
+  SettingsHubBadgeTone badgeTone = SettingsHubBadgeTone.accent,
+  List<String> settings = const [],
+}) => SettingsHubItem(
   id: tab.slug,
   icon: icon,
   title: title,
   description: description,
+  badgeCount: badgeCount,
+  badgeLabel: badgeLabel,
+  badgeTone: badgeTone,
+  settings: settings,
 );

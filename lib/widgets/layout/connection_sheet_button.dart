@@ -101,7 +101,7 @@ class ConnectionSheetButton extends StatelessWidget {
         onNavigate(
           AppSettings.instance.isAdmin.value
               ? AppRoutes.settingsTab(SettingsTab.network)
-              : AppRoutes.settingsTab(SettingsTab.general),
+              : AppRoutes.settingsTab(SettingsTab.device),
         );
       },
     );

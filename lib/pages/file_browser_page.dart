@@ -2780,7 +2780,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                     isUnauthorized: routeFailure.isUnauthorized,
                     onRetry: () => _retryRouteFailure(routeFailure),
                     onManageHosts: () =>
-                        context.go(AppRoutes.settingsTab(SettingsTab.general)),
+                        context.go(AppRoutes.settingsTab(SettingsTab.device)),
                     onOpenPath: _setPath,
                     onGoHome: _goHome,
                   )
@@ -2877,9 +2877,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                                     currentPath: _currentPath,
                                     onRetry: _refreshFileState,
                                     onManageHosts: () => context.go(
-                                      AppRoutes.settingsTab(
-                                        SettingsTab.general,
-                                      ),
+                                      AppRoutes.settingsTab(SettingsTab.device),
                                     ),
                                     onOpenPath: _setPath,
                                     onGoHome: _goHome,
@@ -2966,7 +2964,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                                       onRetry: _refreshFileState,
                                       onManageHosts: () => context.go(
                                         AppRoutes.settingsTab(
-                                          SettingsTab.general,
+                                          SettingsTab.device,
                                         ),
                                       ),
                                       onOpenPath: _setPath,

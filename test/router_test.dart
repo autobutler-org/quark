@@ -647,24 +647,25 @@ void main() {
       await tester.pumpWidget(MaterialApp.router(routerConfig: r));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('settings general'));
+      await tester.tap(find.text('settings appearance'));
       await tester.pumpAndSettle();
       expect(location(r), AppRoutes.settingsTab(SettingsTab.account));
 
       await browserBack(tester);
 
-      expect(find.text('settings general'), findsOneWidget);
-      expect(location(r), AppRoutes.settingsTab(SettingsTab.general));
+      expect(find.text('settings appearance'), findsOneWidget);
+      expect(location(r), AppRoutes.settingsTab(SettingsTab.appearance));
     });
   });
 
-  // #5166: Quark admin's tabs are sections of Settings. Old links and
-  // bookmarks (#4152, #4213) land on the section that took them in, in one
-  // hop.
+  // #5166, #5170: Quark admin's tabs are sections of Settings, and General is
+  // split into Appearance, This device, and Apps and notifications.
   group('the Settings sections', () {
-    test('keep the slugs their tabs had', () {
+    test('declare the expected slugs', () {
       expect(SettingsTab.values.map(AppRoutes.settingsTab), [
-        '/settings/general',
+        '/settings/appearance',
+        '/settings/device',
+        '/settings/apps',
         '/settings/account',
         '/settings/people',
         '/settings/storage',
@@ -827,8 +828,8 @@ void main() {
     testWidgets('the base path redirects to the first tab', (tester) async {
       final r = await pumpTabbed(tester, AppRoutes.settings);
 
-      expect(at(r), '/settings/general');
-      expect(find.text('tab general'), findsOneWidget);
+      expect(at(r), '/settings/appearance');
+      expect(find.text('tab appearance'), findsOneWidget);
     });
 
     testWidgets('a tab URL opens on that tab', (tester) async {
@@ -841,17 +842,17 @@ void main() {
     testWidgets('an unknown tab redirects to the first tab', (tester) async {
       final r = await pumpTabbed(tester, '/settings/bogus');
 
-      expect(at(r), '/settings/general');
-      expect(find.text('tab general'), findsOneWidget);
+      expect(at(r), '/settings/appearance');
+      expect(find.text('tab appearance'), findsOneWidget);
     });
 
     testWidgets('the query string survives the redirect', (tester) async {
       final base = await pumpTabbed(tester, '/settings?serial=abc');
-      expect(at(base), '/settings/general?serial=abc');
+      expect(at(base), '/settings/appearance?serial=abc');
 
       base.go('/settings/bogus?serial=abc');
       await tester.pumpAndSettle();
-      expect(at(base), '/settings/general?serial=abc');
+      expect(at(base), '/settings/appearance?serial=abc');
     });
 
     testWidgets('switching tabs keeps the same page State', (tester) async {
@@ -866,10 +867,10 @@ void main() {
       expect(tester.state(find.byType(_TabbedPage)), same(before));
 
       // The browser's back button lands as a go to the earlier URL.
-      r.go('/settings/general');
+      r.go('/settings/appearance');
       await tester.pumpAndSettle();
 
-      expect(find.text('tab general'), findsOneWidget);
+      expect(find.text('tab appearance'), findsOneWidget);
       expect(tester.state(find.byType(_TabbedPage)), same(before));
       expect(_TabbedPageState.created, 1);
     });
@@ -892,21 +893,21 @@ void main() {
       expect(at(r), '/settings/account?serial=abc');
 
       // Read on every redirect, so a changed setting needs no restart.
-      initial = SettingsTab.general;
+      initial = SettingsTab.appearance;
       r.go(AppRoutes.settings);
       await tester.pumpAndSettle();
-      expect(at(r), '/settings/general');
+      expect(at(r), '/settings/appearance');
     });
 
     testWidgets('a tab URL wins over initialTab', (tester) async {
       final r = await pumpTabbed(
         tester,
-        '/settings/general',
+        '/settings/appearance',
         initialTab: (_) => SettingsTab.account,
       );
 
-      expect(at(r), '/settings/general');
-      expect(find.text('tab general'), findsOneWidget);
+      expect(at(r), '/settings/appearance');
+      expect(find.text('tab appearance'), findsOneWidget);
     });
 
     testWidgets('the app opens /calendar on the view chosen in Settings', (
@@ -1299,26 +1300,32 @@ void main() {
       );
     });
 
-    /// The app's own section route and its redirect, under stand-ins for the
+    /// The app's own section routes and redirects, under stand-ins for the
     /// page.
     Future<GoRouter> pumpSettings(WidgetTester tester, String location) async {
-      final sections = settingsRoutes.last;
       final r = GoRouter(
         initialLocation: location,
         routes: [
-          GoRoute(
-            path: AppRoutes.settings,
-            builder: (_, _) =>
-                const Text('settings list', textDirection: TextDirection.ltr),
-          ),
-          GoRoute(
-            path: sections.path,
-            redirect: sections.redirect,
-            builder: (_, state) => Text(
-              'settings ${state.pathParameters['tab']}',
-              textDirection: TextDirection.ltr,
-            ),
-          ),
+          for (final route in settingsRoutes)
+            if (route.path == AppRoutes.settings)
+              GoRoute(
+                path: route.path,
+                builder: (_, _) => const Text(
+                  'settings list',
+                  textDirection: TextDirection.ltr,
+                ),
+              )
+            else if (route.path == '${AppRoutes.settings}/:tab')
+              GoRoute(
+                path: route.path,
+                redirect: route.redirect,
+                builder: (_, state) => Text(
+                  'settings ${state.pathParameters['tab']}',
+                  textDirection: TextDirection.ltr,
+                ),
+              )
+            else
+              route,
         ],
       );
       addTearDown(r.dispose);
@@ -1354,6 +1361,17 @@ void main() {
 
       expect(at(r), '/settings?x=1');
       expect(find.text('settings list'), findsOneWidget);
+    });
+
+    // #5170: General was split; /settings/general redirects to /settings/device
+    // where backend hosts live, keeping any query parameters.
+    testWidgets('/settings/general redirects to /settings/device', (
+      tester,
+    ) async {
+      final r = await pumpSettings(tester, '/settings/general?x=1');
+
+      expect(at(r), '/settings/device?x=1');
+      expect(find.text('settings device'), findsOneWidget);
     });
   });
 
@@ -2209,7 +2227,7 @@ void main() {
         AppId.slides,
       });
       expect(requiredAppsForRoute('/view/notes.txt'), {AppId.files});
-      expect(requiredAppsForRoute('/settings/general'), isNull);
+      expect(requiredAppsForRoute('/settings/device'), isNull);
       expect(requiredAppsForRoute('/settings/people'), isNull);
     });
 

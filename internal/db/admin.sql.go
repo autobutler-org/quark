@@ -23,6 +23,18 @@ func (q *Queries) CountActiveAdmins(ctx context.Context) (int64, error) {
 	return count, err
 }
 
+const countActiveUsers = `-- name: CountActiveUsers :one
+SELECT COUNT(*) FROM users WHERE status = 'active'
+`
+
+// CountActiveUsers counts active accounts on this Quark (#5170).
+func (q *Queries) CountActiveUsers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveUsers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countOtherAccounts = `-- name: CountOtherAccounts :one
 SELECT COUNT(*) FROM users WHERE id != $1 AND status != 'pending'
 `
@@ -44,6 +56,19 @@ SELECT COUNT(*) FROM users WHERE is_admin = 1 AND status = 'active' AND id != $1
 // change to that account can tell whether it would leave the Quark with none.
 func (q *Queries) CountOtherActiveAdmins(ctx context.Context, id int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, countOtherActiveAdmins, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPendingUsers = `-- name: CountPendingUsers :one
+SELECT COUNT(*) FROM users WHERE status = 'pending'
+`
+
+// CountPendingUsers counts account requests waiting for an admin to approve
+// or deny (#5170).
+func (q *Queries) CountPendingUsers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPendingUsers)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

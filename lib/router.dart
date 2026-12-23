@@ -393,7 +393,7 @@ class AppRoutes {
   static const googleDriveImport = '/settings/google-drive-import';
 
   /// One section of the Settings page, e.g.
-  /// settingsTab(SettingsTab.general) → '/settings/general', where the
+  /// settingsTab(SettingsTab.device) → '/settings/device', where the
   /// backend hosts are managed.
   static String settingsTab(SettingsTab tab) => '$settings/${tab.slug}';
   static const setup = '/setup';
@@ -822,15 +822,17 @@ enum VideosTab implements RouteTab {
   final String slug;
 }
 
-/// The Settings page's sections (#2350, #5166), each with its own URL.
-/// General comes first: it holds the backend hosts every "manage hosts" link
-/// in the app points at, and it is the section a wide window opens on.
+/// The Settings page's sections (#2350, #5166, #5170), each with its own URL.
 ///
-/// General, Account and About are this device and this account. The rest
+/// Appearance, This device, Apps and notifications, Account and About are this
+/// device and this account. This device holds the backend hosts every "manage
+/// hosts" link points at (and `/settings/general` redirects there). The rest
 /// are the whole Quark's, a page of their own called Quark admin until
 /// #5166: every one of them but Jobs is an admin's, see [adminRoutes].
 enum SettingsTab implements RouteTab {
-  general('general'),
+  appearance('appearance'),
+  device('device'),
+  apps('apps'),
   account('account'),
   people('people'),
   storage('storage'),
@@ -1026,9 +1028,17 @@ Page<void> _settingsPage(BuildContext context, GoRouterState state) {
   );
 }
 
-/// The Settings page's routes (#5166): the bare path, and one per section.
+/// The Settings page's routes (#5166, #5170): the bare path, the legacy
+/// `/settings/general` redirect to `/settings/device` (where backend hosts
+/// live), and one route per section.
 final settingsRoutes = [
   GoRoute(path: AppRoutes.settings, pageBuilder: _settingsPage),
+  GoRoute(
+    path: '${AppRoutes.settings}/general',
+    redirect: (_, state) => state.uri
+        .replace(path: AppRoutes.settingsTab(SettingsTab.device))
+        .toString(),
+  ),
   GoRoute(
     path: '${AppRoutes.settings}/:tab',
     // A section that is gone or mistyped lands on the list with the query

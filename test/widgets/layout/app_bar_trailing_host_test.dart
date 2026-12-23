@@ -141,6 +141,6 @@ void main() {
       await tester.tap(find.byKey(ValueKey(key)));
       await tester.pumpAndSettle();
     }
-    expect(routes, ['/settings/jobs', '/settings/general']);
+    expect(routes, ['/settings/jobs', '/settings/device']);
   });
 }

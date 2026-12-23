@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/pages/settings_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
-import 'package:quark/widgets/settings/settings_general_tab.dart';
+import 'package:quark/widgets/settings/settings_apps_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show EqualizerPreset, EqualizerSettings;
 
@@ -52,7 +52,7 @@ void main() {
     };
     await tester.pumpWidget(
       MaterialApp(
-        home: SettingsPage(tab: SettingsTab.general, onTabSelected: (_) {}),
+        home: SettingsPage(tab: SettingsTab.apps, onTabSelected: (_) {}),
       ),
     );
     for (var i = 0; i < 5; i++) {
@@ -60,10 +60,10 @@ void main() {
     }
   }
 
-  /// The General tab's own list, not the scroll views inside it.
+  /// The Apps tab's own list, not the scroll views inside it.
   final list = find
       .descendant(
-        of: find.byType(SettingsGeneralTab),
+        of: find.byType(SettingsAppsTab),
         matching: find.byType(Scrollable),
       )
       .first;

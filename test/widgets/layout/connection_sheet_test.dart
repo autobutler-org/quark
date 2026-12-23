@@ -44,7 +44,7 @@ void main() {
   // #4152: an admin lands on the Quark's remote access in System, anyone
   // else on this device's own in Settings.
   for (final (isAdmin, route) in [
-    (false, '/settings/general'),
+    (false, '/settings/device'),
     (true, '/settings/network'),
   ]) {
     for (final size in [const Size(360, 640), const Size(1280, 800)]) {

@@ -312,6 +312,21 @@ const maxRestoreRequestBytes = 1 << 10
 // volume is named.
 const builtInStorageName = "Built-in storage"
 
+// ProtectionLevel returns the weakest data-protection level across this
+// Quark's data drives ("protected", "basic", or "unprotected") for the
+// Settings hub summary (#5170). Returns an empty string when storage or the
+// database is unavailable.
+func ProtectionLevel(ctx context.Context, deps Deps) (string, error) {
+	if deps.Database == nil || deps.Storage == nil {
+		return "", nil
+	}
+	result, err := (&router{deps: deps}).protectionStatus(ctx)
+	if err != nil {
+		return "", err
+	}
+	return string(result.Level), nil
+}
+
 // protectionStatus loads the roles, the connected devices, the copies each
 // backup drive's snapshots hold (from its last scan when it is away), and
 // the backup drives a snapshot is pending or running onto, and derives the

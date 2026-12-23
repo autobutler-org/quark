@@ -96,7 +96,7 @@ class AppAccountButton extends StatelessWidget {
               SettingsService.logFailure(SettingsService.setMyThemeMode(mode)),
           quarkName: settings.activeHostEntry?.name ?? 'No Quark',
           onSwitchQuark: () =>
-              go(sheetContext, AppRoutes.settingsTab(SettingsTab.general)),
+              go(sheetContext, AppRoutes.settingsTab(SettingsTab.device)),
         ),
       ),
     );

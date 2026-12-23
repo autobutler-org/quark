@@ -325,7 +325,7 @@ class _VaultPageState extends State<VaultPage>
                 hostAddress: AppSettings.instance.activeHost,
                 onRetry: manualRefresh,
                 onManageHosts: () =>
-                    context.go(AppRoutes.settingsTab(SettingsTab.general)),
+                    context.go(AppRoutes.settingsTab(SettingsTab.device)),
               ),
             VaultStatus.error => VaultErrorView(
               message: Errors.message(error, 'load your vault'),

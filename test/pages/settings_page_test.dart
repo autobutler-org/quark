@@ -114,7 +114,9 @@ void main() {
   }
 
   const tabMarkers = {
-    SettingsTab.general: 'Backend hosts',
+    SettingsTab.appearance: 'High contrast',
+    SettingsTab.device: 'Backend hosts',
+    SettingsTab.apps: 'Calendar opens on',
     SettingsTab.account: 'Sign out',
     SettingsTab.about: 'Software Bill of Materials',
   };

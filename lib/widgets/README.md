@@ -827,10 +827,11 @@ the same reason, and its progress row is the package `QuarkProgressRow`.
 (#4209): it composes the package `PhotoExportForm` over `PhotoExportController`
 and reuses the export dialog's folder picker.
 
-Settings is split into tabs (#2350), one widget each under `settings/`:
-`settings_general_tab.dart` (which also carries the left-handed switch, #1812,
-and This device, #4152), `settings_account_tab.dart` and
-`settings_about_tab.dart`. `settings_network_tab.dart` and
+Settings is split into sections (#2350, #5166, #5170), one widget each under `settings/`:
+`settings_appearance_tab.dart` (theme, high contrast, left-handed mode, theme color),
+`settings_device_tab.dart` (backend hosts, auto-refresh interval, phone backup, photo cache, demo mode, and This device remote access, #4152),
+`settings_apps_tab.dart` (notifications, Calendar, Photos, Music, and cloud import/storage shortcuts),
+`settings_account_tab.dart` and `settings_about_tab.dart`. `settings_network_tab.dart` and
 `settings_updates_tab.dart` are now the content of Settings' Network and
 Maintenance sections (#4152, #5166), which load their data in `system/`, with the Network
 tab's `remote_access_card.dart` (which

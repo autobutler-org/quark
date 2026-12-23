@@ -107,7 +107,7 @@ class DocSheetBody extends StatelessWidget {
               hostAddress: AppSettings.instance.activeHost,
               onRetry: onRetry,
               onManageHosts: () =>
-                  context.go(AppRoutes.settingsTab(SettingsTab.general)),
+                  context.go(AppRoutes.settingsTab(SettingsTab.device)),
             );
           }
           return EmptyStateWidget(

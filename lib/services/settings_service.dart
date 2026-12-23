@@ -7,6 +7,7 @@ import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/photo_map.dart';
 import 'package:quark/models/reader_style.dart';
 import 'package:quark/models/reading_goals.dart';
+import 'package:quark/models/settings_summary.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -19,6 +20,24 @@ class SettingsService with AuthenticatedService {
   static final SettingsService _instance = SettingsService._();
   SettingsService._();
   static SettingsService get instance => _instance;
+
+  /// Fetches the lightweight Settings hub summary: cached Quark health for
+  /// every signed-in account, plus admin-only pending request count, active
+  /// account count, storage protection level, and update state (#5170).
+  ///
+  /// Returns null when the Quark answers 404 (such as an older Quark that does
+  /// not serve this endpoint yet).
+  ///
+  /// api: GET /api/v0/settings/summary
+  static Future<SettingsSummary?> getSummary() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve('/api/v0/settings/summary'),
+    );
+    if (response.statusCode == 404) return null;
+    return SettingsSummary.fromJson(
+      _readSettings(response, 'Failed to fetch settings summary'),
+    );
+  }
 
   /// The Quark's default theme color as its storage string, empty when its admin
   /// has not chosen one. `GET /settings/public` needs no session, so the

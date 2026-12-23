@@ -8724,24 +8724,43 @@ final List<GalleryEntry> registry = [
     name: 'QuarkSettingsHub',
     group: 'Settings',
     build: (context, log) => SizedBox(
-      height: 480,
+      height: 520,
       child: QuarkSettingsHub(
         title: 'Settings',
+        header: QuarkSettingsSummaryCard(
+          username: 'ada',
+          subtitle: 'Admin · Home',
+          healthLabel: 'Your Quark is working well',
+          healthTone: SettingsHealthTone.good,
+          onTapProfile: () => log('QuarkSettingsSummaryCard.onTapProfile'),
+          onTapHealth: () => log('QuarkSettingsSummaryCard.onTapHealth'),
+        ),
+        searchQuery: '',
+        onSearchChanged: (q) => log('QuarkSettingsHub.onSearchChanged($q)'),
         groups: const [
           SettingsHubGroup(
             title: 'For you',
             items: [
               SettingsHubItem(
-                id: 'general',
-                icon: QuarkIcons.tune,
-                title: 'General',
-                description: 'Theme, this device and your apps',
+                id: 'appearance',
+                icon: QuarkIcons.palette_outlined,
+                title: 'Appearance',
+                description: 'Dark · Classic',
+                settings: ['Theme', 'High contrast', 'Left-handed mode'],
+              ),
+              SettingsHubItem(
+                id: 'device',
+                icon: QuarkIcons.devices,
+                title: 'This device',
+                description: 'Home',
+                settings: ['Backend hosts', 'Phone backup', 'Demo mode'],
               ),
               SettingsHubItem(
                 id: 'account',
                 icon: QuarkIcons.person_outline,
                 title: 'Account',
-                description: 'Password, recovery phrase and sign-in',
+                description: 'Signed in as ada',
+                settings: ['Change password', 'Recovery phrase'],
               ),
             ],
           ),
@@ -8750,10 +8769,20 @@ final List<GalleryEntry> registry = [
             note: 'Changes here apply to the whole household.',
             items: [
               SettingsHubItem(
+                id: 'people',
+                icon: QuarkIcons.group_outlined,
+                title: 'People',
+                description: '1 request waiting',
+                badgeCount: 1,
+                badgeLabel: '1 request waiting',
+                settings: ['Requests', 'People', 'Groups'],
+              ),
+              SettingsHubItem(
                 id: 'health',
                 icon: QuarkIcons.monitor_heart_outlined,
                 title: 'Health',
-                description: 'How the Quark is doing right now',
+                description: 'Working well',
+                settings: ['CPU', 'Memory', 'Disk'],
               ),
             ],
           ),
@@ -8763,6 +8792,38 @@ final List<GalleryEntry> registry = [
         onBack: () => log('QuarkSettingsHub.onBack'),
         contentBuilder: (context, id) => Center(child: Text('The $id section')),
       ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkSettingsSummaryCard',
+    group: 'Settings',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        QuarkSettingsSummaryCard(
+          username: 'ada',
+          subtitle: 'Admin · Home',
+          healthLabel: 'Your Quark is working well',
+          healthTone: SettingsHealthTone.good,
+          onTapProfile: () => log('QuarkSettingsSummaryCard.onTapProfile'),
+          onTapHealth: () => log('QuarkSettingsSummaryCard.onTapHealth'),
+        ),
+        const SizedBox(height: 16),
+        QuarkSettingsSummaryCard(
+          username: 'bob',
+          subtitle: 'Member · Home',
+          healthLabel: '1 health alert',
+          healthTone: SettingsHealthTone.warning,
+          onTapProfile: () => log('QuarkSettingsSummaryCard(bob).onTapProfile'),
+        ),
+        const SizedBox(height: 16),
+        const QuarkSettingsSummaryCard(
+          username: 'ada',
+          subtitle: 'Home',
+          healthLabel: "Can't reach your Quark",
+          healthTone: SettingsHealthTone.error,
+        ),
+      ],
     ),
   ),
   GalleryEntry(
