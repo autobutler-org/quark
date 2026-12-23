@@ -22,6 +22,7 @@ import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_chat.dart';
+import '../support/fake_chat_alerts.dart';
 import '../support/fake_search_index.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -36,6 +37,7 @@ void main() {
     Size size, {
     String location = '/chat/general',
     FakeChat? chat,
+    FakeChatAlerts? alerts,
   }) async {
     ChatController.clearSessionDrafts();
     addTearDown(() {
@@ -52,6 +54,7 @@ void main() {
             channelId: state.pathParameters['channelId'],
             branchId: state.uri.queryParameters[AppRoutes.chatBranchParam],
             controller: fake.controller,
+            alerts: alerts?.controller,
           ),
         );
     final r = GoRouter(
@@ -2764,6 +2767,41 @@ void main() {
         expect(find.textContaining("hasn't set up chat"), findsNothing);
       },
     );
+  });
+
+  // #2427: a channel's settings mute its alerts for the account, and say so
+  // when that can't be saved.
+  testWidgets('mutes a channel from its settings, and unmutes it', (
+    tester,
+  ) async {
+    final alerts = FakeChatAlerts();
+    addTearDown(alerts.dispose);
+    await alerts.controller.start();
+    final (_, chat) = await pumpChat(tester, wide, alerts: alerts);
+    final id = chat.controller.selectedChannel!.id;
+    alerts.channels = chat.channels;
+
+    Future<void> choose(String label) async {
+      await tester.tap(find.byKey(const ValueKey('chat_channel_settings')));
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat_channel_mute')));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('Mute alerts');
+    expect(alerts.settings['mutedChatChannels'], [id]);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    alerts.settingsError = Exception('offline');
+    await choose('Unmute alerts');
+    expect(find.textContaining("Couldn't unmute alerts"), findsOneWidget);
+    expect(alerts.controller.isMuted(id), isTrue);
+
+    alerts.settingsError = null;
+    await choose('Unmute alerts');
+    expect(alerts.settings.containsKey('mutedChatChannels'), isFalse);
   });
 }
 

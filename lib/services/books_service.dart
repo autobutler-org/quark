@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'package:quark/models/author_rename.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_collection.dart';
 import 'package:quark/models/book_details.dart';
@@ -218,6 +219,48 @@ class BooksService with AuthenticatedService {
   ///
   /// api: GET /api/v0/books/authors
   static Future<List<BookGroup>> listAuthors() => _listGroups('authors');
+
+  /// Corrects every book by [from] that the reader can change so it is by [to]
+  /// (#5230), joining the two when [to] is already an author. All of them
+  /// change or none does.
+  ///
+  /// api: POST /api/v0/books/authors/rename
+  static Future<AuthorRename> renameAuthor(String from, String to) async =>
+      _renamed(
+        await instance.authenticatedPost(
+          apiBaseUri.replace(path: '/api/v0/books/authors/rename'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'from': from, 'to': to}),
+        ),
+        'rename an author',
+      );
+
+  /// Puts back what [rename] changed.
+  ///
+  /// api: POST /api/v0/books/authors/rename/undo
+  static Future<AuthorRename> undoRenameAuthor(AuthorRename rename) async =>
+      _renamed(
+        await instance.authenticatedPost(
+          apiBaseUri.replace(path: '/api/v0/books/authors/rename/undo'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'before': rename.before}),
+        ),
+        'undo renaming an author',
+      );
+
+  static AuthorRename _renamed(http.Response response, String context) {
+    if (response.statusCode != 200) {
+      throwApiError(
+        response.statusCode,
+        serverErrorText(response.body),
+        context,
+      );
+    }
+    final decoded = jsonDecode(response.body);
+    return AuthorRename.fromJson(
+      decoded is Map<String, dynamic> ? decoded : const {},
+    );
+  }
 
   /// Lists every series with a book the signed-in reader can read, by name
   /// without case (#4886).

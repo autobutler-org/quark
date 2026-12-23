@@ -1253,6 +1253,10 @@ type Querier interface {
 	// LockAuthPendingCodes serializes creation per kind so the pending cap holds
 	// across concurrent instances.
 	LockAuthPendingCodes(ctx context.Context, kind string) error
+	// LockBooksByAuthor is every book by an author, matched without case as
+	// ListBookAuthors groups them, locked for a rename (#5230) so a scan of the
+	// same book waits. The order keeps two renames from locking each other out.
+	LockBooksByAuthor(ctx context.Context, arg LockBooksByAuthorParams) ([]LockBooksByAuthorRow, error)
 	// LockChatChannel changes nothing: it is a no-op UPDATE run for the row lock it
 	// takes, as the first statement of a transaction that changes a channel's
 	// members (#3171). PostgreSQL makes a second such transaction on the channel
@@ -1555,6 +1559,9 @@ type Querier interface {
 	// ordinary one and is left alone, so no hand-picked album turns into a
 	// collection here.
 	SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (PhotoAlbum, error)
+	// SetBookAuthors changes only who a book is by, for a rename and its undo
+	// (#5230). It changes no row when the book has left the library.
+	SetBookAuthors(ctx context.Context, arg SetBookAuthorsParams) (int64, error)
 	// A followed calendar's events take its color, so a recolor repaints them.
 	SetCalendarEventsColor(ctx context.Context, arg SetCalendarEventsColorParams) error
 	// Makes or replaces the account's key; the old one stops at once.

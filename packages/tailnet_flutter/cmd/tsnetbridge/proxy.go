@@ -17,15 +17,15 @@ import (
 )
 
 // TokenHeader carries the per-start token. The proxy answers 403 to a
-// request without it and never forwards it to the Quark.
-const TokenHeader = "X-Quark-Tunnel-Token"
+// request without it and never forwards it to the upstream.
+const TokenHeader = "X-Tailnet-Proxy-Token"
 
 // UnavailableHeader marks an answer the proxy wrote itself because it got no
-// answer from the Quark over the tunnel: the dial failed or timed out, or the
-// Quark sent no response headers in time (#3884). Its value is "timeout" or
+// answer from the upstream over the tunnel: the dial failed or timed out, or the
+// upstream sent no response headers in time (#3884). Its value is "timeout" or
 // "unreachable". The app reads it as "remote access path unavailable", not as
-// an error from the Quark, which never sets it.
-const UnavailableHeader = "X-Quark-Tunnel-Unavailable"
+// an error from the upstream, which never sets it.
+const UnavailableHeader = "X-Tailnet-Proxy-Unavailable"
 
 // Bounds on the tunnel's network leg. The app's own connect timeout covers
 // only its connect to 127.0.0.1, which never waits, so without these a
@@ -34,21 +34,21 @@ const UnavailableHeader = "X-Quark-Tunnel-Unavailable"
 // header wait ends at the first response line, and a 101 is that line.
 // Variables so a test can shorten them.
 var (
-	// tunnelDialTimeout bounds opening a connection to the Quark.
+	// tunnelDialTimeout bounds opening a connection to the upstream.
 	tunnelDialTimeout = 10 * time.Second
 	// responseHeaderTimeout bounds the wait, after the request is written,
-	// for the Quark's response headers.
+	// for the upstream's response headers.
 	responseHeaderTimeout = 15 * time.Second
 )
 
 // tunnelTLS is the TLS an https upstream is reached with: TLS 1.3 and only the
-// hybrid X25519MLKEM768 key exchange, so a Quark that cannot negotiate it is
+// hybrid X25519MLKEM768 key exchange, so an upstream that cannot negotiate it is
 // refused rather than reached over a classical one (#5245). The WireGuard
 // handshake is X25519 alone, and the relays a session crosses are public and
 // shared, so without this layer a recording of today's traffic could be
 // decrypted once a large quantum computer exists.
 //
-// The certificate is not verified. The Quark's is self-signed for its LAN
+// The certificate is not verified. The upstream's is self-signed for its LAN
 // name, and the dial already reaches it through WireGuard to the tailnet
 // address control vouches for, which is what authenticates the peer. This
 // layer's job is the post-quantum key exchange; a passive recorder cannot
@@ -125,7 +125,7 @@ type forwarder struct {
 }
 
 func (p *forwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// 403 rather than 401: the app reads a 401 as an expired Quark session.
+	// 403 rather than 401: the app reads a 401 as an expired session.
 	if r.Host != p.host || subtle.ConstantTimeCompare([]byte(r.Header.Get(TokenHeader)), []byte(p.token)) != 1 {
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -174,7 +174,7 @@ func (p *forwarder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // unavailable answers a request the tunnel could not carry: 504 with reason
 // "timeout" when the dial or the header wait ran out, 502 with "unreachable"
-// for any other failure to reach the Quark. It returns the status it wrote.
+// for any other failure to reach the upstream. It returns the status it wrote.
 func unavailable(w http.ResponseWriter, err error) int {
 	status, reason := http.StatusBadGateway, "unreachable"
 	var ne net.Error
@@ -302,7 +302,7 @@ func parseUpstream(s string) (*url.URL, error) {
 	}
 	defaultPort := map[string]string{"http": "80", "https": "443"}[u.Scheme]
 	if defaultPort == "" {
-		return nil, errors.New("upstream scheme is not supported; use the Quark's https:// or http:// address")
+		return nil, errors.New("upstream scheme is not supported; use an https:// or http:// address")
 	}
 	if u.Port() == "" {
 		u.Host = net.JoinHostPort(u.Hostname(), defaultPort)

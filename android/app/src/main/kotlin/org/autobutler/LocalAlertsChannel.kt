@@ -16,6 +16,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 
@@ -24,6 +25,7 @@ import org.json.JSONObject
  * `org.autobutler.quark/local_alerts` channel: `schedule`, `cancel`,
  * `areAllowed` and `requestPermission`. No cloud service and no plugin: an
  * alarm per alert, and [LocalAlertReceiver] shows it when the alarm goes off.
+ * `showChat` shows a chat alert at once instead (#2427), with no alarm.
  *
  * Android forgets alarms on a restart, so each alert is also kept in shared
  * preferences until it shows, and [LocalAlertRestoreReceiver] sets them
@@ -39,6 +41,7 @@ object LocalAlertsChannel {
     private const val CHANNEL = "org.autobutler.quark/local_alerts"
     private const val PREFS = "org.autobutler.quark.local_alerts"
     private const val NOTIFICATION_CHANNEL = "calendar"
+    private const val CHAT_NOTIFICATION_CHANNEL = "chat"
     private const val PERMISSION_REQUEST = 4852
     private const val STALE_MS = 12 * 60 * 60 * 1000L
     internal const val EXTRA_ID = "id"
@@ -51,14 +54,21 @@ object LocalAlertsChannel {
             when (call.method) {
                 "areAllowed" -> result.success(areAllowed(context))
                 "requestPermission" -> requestPermission(activity, result)
+                "showChat" -> {
+                    post(
+                        context,
+                        call.argument<Number>("id")!!.toInt(),
+                        alertOf(call),
+                        CHAT_NOTIFICATION_CHANNEL,
+                        "Chat",
+                        NotificationCompat.CATEGORY_MESSAGE,
+                    )
+                    result.success(null)
+                }
                 "schedule" -> {
                     val id = call.argument<Number>("id")!!.toInt()
                     val at = call.argument<Number>("at")!!.toLong()
-                    val alert = JSONObject()
-                        .put("at", at)
-                        .put("title", call.argument<String>("title") ?: "")
-                        .put("body", call.argument<String>("body") ?: "")
-                        .put("link", call.argument<String>("link") ?: "")
+                    val alert = alertOf(call).put("at", at)
                     prefs(context).edit().putString(id.toString(), alert.toString()).apply()
                     arm(context, id, at)
                     result.success(null)
@@ -73,6 +83,11 @@ object LocalAlertsChannel {
             }
         }
     }
+
+    private fun alertOf(call: MethodCall) = JSONObject()
+        .put("title", call.argument<String>("title") ?: "")
+        .put("body", call.argument<String>("body") ?: "")
+        .put("link", call.argument<String>("link") ?: "")
 
     /** Answers a [requestPermission] with what the person chose. */
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
@@ -139,11 +154,23 @@ object LocalAlertsChannel {
         val store = prefs(context)
         val alert = store.getString(id.toString(), null)?.let { JSONObject(it) } ?: return
         store.edit().remove(id.toString()).apply()
+        post(context, id, alert, NOTIFICATION_CHANNEL, "Calendar", NotificationCompat.CATEGORY_REMINDER)
+    }
+
+    /** Puts [alert] in the notification shade now, in place of any with its [id]. */
+    private fun post(
+        context: Context,
+        id: Int,
+        alert: JSONObject,
+        channel: String,
+        channelName: String,
+        category: String,
+    ) {
         if (!areAllowed(context)) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(NOTIFICATION_CHANNEL, "Calendar", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(channel, channelName, NotificationManager.IMPORTANCE_DEFAULT),
             )
         }
         val open = Intent(context, MainActivity::class.java)
@@ -151,12 +178,12 @@ object LocalAlertsChannel {
             .setData(Uri.parse(alert.optString("link")))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val body = alert.optString("body")
-        val notification = NotificationCompat.Builder(context, NOTIFICATION_CHANNEL)
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(alert.optString("title"))
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setCategory(category)
             .setAutoCancel(true)
             .setContentIntent(
                 PendingIntent.getActivity(

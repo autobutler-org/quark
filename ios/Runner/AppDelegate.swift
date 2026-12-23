@@ -205,7 +205,8 @@ enum BackupExclusion {
 /// `areAllowed` and `requestPermission`. No cloud service and no plugin: iOS
 /// keeps each pending alert itself, across a restart, and shows it on time.
 /// A tap opens the alert's `quark://app/...` link, which go_router routes by
-/// its path, as it does the connect QR code (#2345).
+/// its path, as it does the connect QR code (#2345). `showChat` shows a chat
+/// alert at once instead (#2427).
 final class LocalAlerts: NSObject, UNUserNotificationCenterDelegate {
   static let shared = LocalAlerts()
 
@@ -238,11 +239,6 @@ final class LocalAlerts: NSObject, UNUserNotificationCenterDelegate {
           result(FlutterError(code: "bad_args", message: "id and at", details: nil))
           return
         }
-        let content = UNMutableNotificationContent()
-        content.title = args["title"] as? String ?? ""
-        content.body = args["body"] as? String ?? ""
-        content.sound = .default
-        content.userInfo = ["link": args["link"] as? String ?? ""]
         // A date on the phone's calendar rather than a delay, so a change of
         // clock or zone before then still shows it at that time.
         let date = Date(timeIntervalSince1970: Double(at) / 1000)
@@ -250,19 +246,13 @@ final class LocalAlerts: NSObject, UNUserNotificationCenterDelegate {
           dateMatching: Calendar.current.dateComponents(
             [.year, .month, .day, .hour, .minute, .second], from: date),
           repeats: false)
-        center.add(
-          UNNotificationRequest(identifier: String(id), content: content, trigger: trigger)
-        ) { error in
-          DispatchQueue.main.async {
-            if let error = error {
-              result(
-                FlutterError(
-                  code: "schedule_failed", message: error.localizedDescription, details: nil))
-            } else {
-              result(nil)
-            }
-          }
+        LocalAlerts.add(id: id, args: args, trigger: trigger, result: result)
+      case "showChat":
+        guard let id = args["id"] as? Int else {
+          result(FlutterError(code: "bad_args", message: "id", details: nil))
+          return
         }
+        LocalAlerts.add(id: id, args: args, trigger: nil, result: result)
       case "cancel":
         guard let id = args["id"] as? Int else {
           result(FlutterError(code: "bad_args", message: "id", details: nil))
@@ -272,6 +262,32 @@ final class LocalAlerts: NSObject, UNUserNotificationCenterDelegate {
         result(nil)
       default:
         result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// Hands iOS the alert in [args] to show when [trigger] says, or at once
+  /// without one.
+  private static func add(
+    id: Int, args: [String: Any], trigger: UNNotificationTrigger?,
+    result: @escaping FlutterResult
+  ) {
+    let content = UNMutableNotificationContent()
+    content.title = args["title"] as? String ?? ""
+    content.body = args["body"] as? String ?? ""
+    content.sound = .default
+    content.userInfo = ["link": args["link"] as? String ?? ""]
+    UNUserNotificationCenter.current().add(
+      UNNotificationRequest(identifier: String(id), content: content, trigger: trigger)
+    ) { error in
+      DispatchQueue.main.async {
+        if let error = error {
+          result(
+            FlutterError(
+              code: "schedule_failed", message: error.localizedDescription, details: nil))
+        } else {
+          result(nil)
+        }
       }
     }
   }

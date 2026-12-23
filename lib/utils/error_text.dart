@@ -1679,6 +1679,14 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// Books a rename of an author (#5230) left because the reader can only read
+  /// them, all of the author's when [all].
+  static String booksNotRenamed(int count, {bool all = false}) => switch (all) {
+    true => "These books are in folders you can't change.",
+    false when count == 1 => "1 book is in a folder you can't change.",
+    false => "$count books are in folders you can't change.",
+  };
+
   /// A picture chosen as a book's cover (#5229) that the Quark refuses with a
   /// 413 for its size in bytes or in pixels.
   static const String bookCoverTooLarge =

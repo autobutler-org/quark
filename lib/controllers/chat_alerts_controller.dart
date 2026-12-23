@@ -1,0 +1,377 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:quark/controllers/chat_unread_controller.dart';
+import 'package:quark/controllers/followed_calendars_controller.dart'
+    show LoadMySettingsFn, UpdateMySettingsFn;
+import 'package:quark/models/chat_channel.dart';
+import 'package:quark/router.dart' show AppRoutes;
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/chat_alerts_prefs.dart';
+import 'package:quark/services/chat_channels_service.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark/services/local_alerts.dart';
+import 'package:quark/services/settings_service.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/safe_set_state_mixin.dart';
+
+/// The phone's own alerts for new chat messages, for the whole app session
+/// (#2427).
+///
+/// It listens to the events socket the app already holds open, so an alert
+/// arrives only while the app is running: a closed app gets none, and nothing
+/// goes through a push service. An alert names the channel, or the people in
+/// a direct message, and never the message, which stays encrypted: nothing
+/// here opens one.
+///
+/// A `chat_message_created` event alerts unless
+///
+/// - the account wrote it, under its pseudonym in an anonymous channel;
+/// - its channel is on screen, or the account has read past it elsewhere;
+/// - its channel is muted, or Do Not Disturb is on;
+/// - it is a reply in a side conversation the account is not involved in,
+///   which the channel's unread count leaves out too (#4349).
+///
+/// Messages missed while the socket was down raise none: the unread counts
+/// cover those.
+///
+/// Mutes and Do Not Disturb are in the account's own settings, so they hold
+/// on every phone it is signed in on. They are read again for each message,
+/// since a change made on another device sends no event, and when they can't
+/// be read there is no alert rather than one the person had turned off.
+///
+/// Service calls arrive as function parameters defaulting to the real static
+/// methods, so a test passes fakes without a mocking library.
+class ChatAlertsController extends ChangeNotifier with SafeNotifier {
+  /// Creates a controller talking to the real services unless overridden.
+  ChatAlertsController({
+    bool Function()? isSupported,
+    LoadMySettingsFn loadMySettings = SettingsService.getMySettings,
+    UpdateMySettingsFn updateMySettings = SettingsService.updateMySettings,
+    Future<List<ChatChannel>> Function() listChannels =
+        ChatChannelsService.listChannels,
+    Future<void> Function(LocalAlert alert) showAlert = LocalAlerts.showChat,
+    Future<bool> Function() areAllowed = LocalAlerts.areAllowed,
+    Future<bool> Function() askPermission = LocalAlerts.requestPermission,
+    Future<bool> Function() loadAsked = ChatAlertsPrefs.asked,
+    Future<void> Function() saveAsked = ChatAlertsPrefs.setAsked,
+    ChatUnreadController? unread,
+    Stream<FileEvent> Function() events = _appEvents,
+    ValueListenable<String?> Function() session = _appSession,
+    int? Function() userId = _appUserId,
+    DateTime Function() clock = DateTime.now,
+  }) : _isSupported = isSupported ?? (() => LocalAlerts.isSupported),
+       _loadMySettings = loadMySettings,
+       _updateMySettings = updateMySettings,
+       _listChannels = listChannels,
+       _showAlert = showAlert,
+       _areAllowed = areAllowed,
+       _askPermission = askPermission,
+       _loadAsked = loadAsked,
+       _saveAsked = saveAsked,
+       _unread = unread ?? ChatUnreadController.instance,
+       _events = events,
+       _session = session,
+       _userId = userId,
+       _clock = clock;
+
+  /// The app's one controller.
+  static final ChatAlertsController instance = ChatAlertsController();
+
+  /// The key in the account's settings of [doNotDisturb].
+  static const String doNotDisturbKey = 'chatDoNotDisturb';
+
+  /// The key in the account's settings of the muted channels' ids.
+  static const String mutedChannelsKey = 'mutedChatChannels';
+
+  /// The first alert id chat uses, above the calendar's and the morning
+  /// summary's. Each channel has one, so its newest message replaces the
+  /// alert for the one before.
+  static const int idBase = 1100000000;
+
+  /// How many ids chat uses, which keeps them within Android's 32 bits.
+  static const int _idCount = 1000000000;
+
+  final bool Function() _isSupported;
+  final LoadMySettingsFn _loadMySettings;
+  final UpdateMySettingsFn _updateMySettings;
+  final Future<List<ChatChannel>> Function() _listChannels;
+  final Future<void> Function(LocalAlert alert) _showAlert;
+  final Future<bool> Function() _areAllowed;
+  final Future<bool> Function() _askPermission;
+  final Future<bool> Function() _loadAsked;
+  final Future<void> Function() _saveAsked;
+  final ChatUnreadController _unread;
+  final Stream<FileEvent> Function() _events;
+  final ValueListenable<String?> Function() _session;
+  final int? Function() _userId;
+  final DateTime Function() _clock;
+
+  StreamSubscription<FileEvent>? _subscription;
+  ValueListenable<String?>? _sessionToken;
+  AppLifecycleListener? _lifecycle;
+  bool _started = false;
+  bool _permissionKnown = false;
+  bool _allowed = false;
+  bool _asked = false;
+  bool _refused = false;
+  bool _doNotDisturb = false;
+  Set<int> _muted = const {};
+  bool _hasLoaded = false;
+  bool _isSaving = false;
+  String? _error;
+
+  /// Whether this device alerts at all: iOS and Android.
+  bool get isSupported => _isSupported();
+
+  /// Whether the phone lets the app show alerts.
+  bool get isAllowed => _allowed;
+
+  /// Whether the phone refused to let the app show alerts when it was last
+  /// asked, so only its own settings can allow them.
+  bool get isBlocked => _refused && !_allowed;
+
+  /// Whether opening Chat should ask the person about alerts: this phone
+  /// does not allow them yet, and the app has not asked about chat's.
+  bool get shouldAsk =>
+      isSupported && _permissionKnown && _signedIn && !_allowed && !_asked;
+
+  /// Whether the account stopped every chat alert.
+  bool get doNotDisturb => _doNotDisturb;
+
+  /// Whether the account muted channel [channelId]'s alerts.
+  bool isMuted(int channelId) => _muted.contains(channelId);
+
+  /// Whether the account's choices have been read.
+  bool get hasLoaded => _hasLoaded;
+
+  /// Whether a choice is saving.
+  bool get isSaving => _isSaving;
+
+  /// The last failure to load or save Do Not Disturb, worded for the user,
+  /// or null.
+  String? get error => _error;
+
+  bool get _signedIn => _sessionToken?.value != null;
+
+  /// Reads whether the phone allows alerts and what the account chose, and
+  /// follows the events stream, the session and the app's lifecycle. Does
+  /// nothing off iOS and Android. Safe to call more than once.
+  Future<void> start() async {
+    if (_started || !isSupported) return;
+    _started = true;
+    _sessionToken = _session()..addListener(_onSessionChanged);
+    _subscription = _events().listen((event) => unawaited(_onEvent(event)));
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
+    try {
+      _asked = await _loadAsked();
+      _allowed = await _areAllowed();
+      _permissionKnown = true;
+    } catch (e) {
+      debugPrint('[chat_alerts_controller.dart] Failed to read state: $e');
+    }
+    notifyListeners();
+    if (_signedIn) await load();
+  }
+
+  /// Reads the account's choices.
+  Future<void> load() async {
+    final token = _sessionToken?.value;
+    try {
+      final settings = await _loadMySettings();
+      if (token != _sessionToken?.value) return;
+      _take(settings);
+      _error = null;
+    } catch (e) {
+      if (token != _sessionToken?.value) return;
+      _error = Errors.message(e, 'load your settings');
+    }
+    notifyListeners();
+  }
+
+  void _take(Map<String, dynamic> settings) {
+    _doNotDisturb = settings[doNotDisturbKey] == true;
+    _muted = _mutedIn(settings);
+    _hasLoaded = true;
+  }
+
+  static Set<int> _mutedIn(Map<String, dynamic> settings) {
+    final ids = settings[mutedChannelsKey];
+    return ids is List
+        ? {for (final id in ids.whereType<num>()) id.toInt()}
+        : {};
+  }
+
+  /// Back in the foreground the person may have changed the phone's
+  /// notification setting, or the account's choices on another device.
+  Future<void> _onResume() async {
+    try {
+      _allowed = await _areAllowed();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[chat_alerts_controller.dart] Failed to read: $e');
+    }
+    if (_signedIn) await load();
+  }
+
+  /// Another account, or none: its choices are not this one's.
+  void _onSessionChanged() {
+    _doNotDisturb = false;
+    _muted = const {};
+    _hasLoaded = false;
+    _error = null;
+    notifyListeners();
+    if (_signedIn) unawaited(load());
+  }
+
+  // ponytail: every message that may alert reads the account's settings and
+  // the channel list. Publish a settings event and keep both here if a busy
+  // Quark makes that heavy.
+  Future<void> _onEvent(FileEvent event) async {
+    final data = event.data;
+    if (event.kind != 'chat_message_created' || data is! Map) return;
+    final channelId = (data['channelId'] as num?)?.toInt();
+    if (channelId == null || !_signedIn || !_allowed) return;
+    if (_unread.isViewing(channelId)) return;
+    final message = data['message'];
+    final messageId =
+        (data['messageId'] as num?)?.toInt() ??
+        (message is Map ? (message['id'] as num?)?.toInt() : null);
+    final authorId = message is Map
+        ? (message['authorId'] as num?)?.toInt()
+        : null;
+    final isReply = data['rootId'] != null;
+    final branchesBefore = _unread.splits[channelId]?.branches ?? 0;
+    final token = _sessionToken?.value;
+    try {
+      final (settings, channels) = await (
+        _loadMySettings(),
+        _listChannels(),
+      ).wait;
+      if (isDisposed || token != _sessionToken?.value) return;
+      _take(settings);
+      notifyListeners();
+      final channel = channels.where((c) => c.id == channelId).firstOrNull;
+      if (channel == null || _doNotDisturb || isMuted(channelId)) return;
+      final me = channel.anonymous ? channel.selfId ?? _userId() : _userId();
+      if (authorId == me || _unread.isViewing(channelId)) return;
+      final unread = isReply
+          ? channel.branchUnreadCount > branchesBefore
+          : messageId == null || messageId > channel.lastReadMessageId;
+      if (!unread) return;
+      await _showAlert(alertFor(channel, me: _userId(), at: _clock()));
+    } catch (e) {
+      debugPrint('[chat_alerts_controller.dart] No alert: $e');
+    }
+  }
+
+  /// The alert for a new message in [channel]: its name, or for a direct
+  /// message the other people's as [me] sees them, and nothing of the
+  /// message.
+  static LocalAlert alertFor(
+    ChatChannel channel, {
+    required int? me,
+    required DateTime at,
+  }) => LocalAlert(
+    id: idBase + channel.id % _idCount,
+    at: at,
+    title: 'New message',
+    body: channel.isDirect ? channel.directName(me) : '#${channel.name}',
+    link: 'quark://app${AppRoutes.chatChannel('${channel.id}')}',
+  );
+
+  /// Asks the phone to let the app show alerts. True once they are allowed.
+  Future<bool> requestPermission() async {
+    _asked = true;
+    try {
+      await _saveAsked();
+      await _askPermission();
+      _allowed = await _areAllowed();
+      _refused = !_allowed;
+    } catch (e) {
+      debugPrint('[chat_alerts_controller.dart] Failed to ask: $e');
+    }
+    notifyListeners();
+    return _allowed;
+  }
+
+  /// Remembers that the person said not now, so Chat does not ask again.
+  Future<void> declinePermission() async {
+    _asked = true;
+    try {
+      await _saveAsked();
+    } catch (e) {
+      debugPrint('[chat_alerts_controller.dart] Failed to save: $e');
+    }
+  }
+
+  /// Stops every chat alert for the account, or lets them through again. The
+  /// switch moves at once; a failed save puts it back and sets [error].
+  Future<void> setDoNotDisturb(bool on) async {
+    final before = _doNotDisturb;
+    _doNotDisturb = on;
+    _isSaving = true;
+    _error = null;
+    notifyListeners();
+    try {
+      _take(
+        await _updateMySettings(
+          (current) => _with(current, doNotDisturbKey, on ? true : null),
+        ),
+      );
+    } catch (e) {
+      _doNotDisturb = before;
+      _error = Errors.message(e, 'save your settings');
+    }
+    _isSaving = false;
+    notifyListeners();
+  }
+
+  /// Mutes channel [channelId]'s alerts for the account, or unmutes them.
+  /// Throws when the Quark can't save it. Ids of channels the account is no
+  /// longer in are dropped along the way, so the list stays short.
+  Future<void> setMuted(int channelId, bool muted) async {
+    final channels = {for (final c in await _listChannels()) c.id};
+    _take(
+      await _updateMySettings((current) {
+        final ids = _mutedIn(current).intersection(channels);
+        muted ? ids.add(channelId) : ids.remove(channelId);
+        return _with(
+          current,
+          mutedChannelsKey,
+          ids.isEmpty ? null : ids.toList(),
+        );
+      }),
+    );
+    notifyListeners();
+  }
+
+  /// [settings] with [key] set to [value], or without it when null, which is
+  /// how the Quark spells a choice at its default.
+  static Map<String, dynamic> _with(
+    Map<String, dynamic> settings,
+    String key,
+    Object? value,
+  ) =>
+      {...settings, key: ?value}
+        ..removeWhere((k, _) => k == key && value == null);
+
+  static ValueListenable<String?> _appSession() =>
+      AppSettings.instance.sessionTokenNotifier;
+
+  static int? _appUserId() => AppSettings.instance.userId.value;
+
+  static Stream<FileEvent> _appEvents() {
+    EventsService.instance.start();
+    return EventsService.instance.events;
+  }
+
+  @override
+  void dispose() {
+    unawaited(_subscription?.cancel());
+    _lifecycle?.dispose();
+    _sessionToken?.removeListener(_onSessionChanged);
+    super.dispose();
+  }
+}

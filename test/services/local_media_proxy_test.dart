@@ -47,7 +47,7 @@ class _FakeUpstream {
           'range',
           'x-test',
           'accept-encoding',
-          'x-quark-tunnel-token',
+          'x-tailnet-proxy-token',
         ])
           if (request.headers.value(name) != null)
             name: request.headers.value(name)!,
@@ -394,7 +394,7 @@ void main() {
         expect(response.statusCode, 200);
         expect(received, equals(body));
         expect(
-          upstream.receivedHeaders.single['x-quark-tunnel-token'],
+          upstream.receivedHeaders.single['x-tailnet-proxy-token'],
           'tunnel-secret',
         );
         expect(

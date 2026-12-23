@@ -7,9 +7,13 @@ Windows, and web builds link a stub and report the node unavailable.
 Quark depends on this package by path. The Go library is `cmd/tsnetbridge`,
 built by `hook/build.dart` when the app is built for iOS, Android, or Linux. It
 has its own `go.mod` (`tailscale.com` pinned to the same version as the repo
-root). The C symbols are still `quark_tsnet_*` and the proxy header is still
-`X-Quark-Tunnel-Token`. Renaming those, and moving the package to its own
-repository, is the rest of #3637.
+root). Moving the package to its own repository and publishing it is the rest
+of #3637.
+
+The C symbols are `tailnet_*`. The proxy asks for its per-start token in
+`X-Tailnet-Proxy-Token` and marks an answer it wrote itself with
+`X-Tailnet-Proxy-Unavailable`. Go, C, and Dart each name these, and
+`test/bridge_contract_test.dart` fails when they disagree.
 
 ```dart
 import 'package:tailnet_flutter/tailnet_flutter.dart';

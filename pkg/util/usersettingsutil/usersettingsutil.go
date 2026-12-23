@@ -191,6 +191,14 @@ type Settings struct {
 	// goal is set. It is the account's own: Copy leaves it out, so a new
 	// account starts with goals off.
 	ReadingYearlyGoalBooks *int `json:"readingYearlyGoalBooks,omitempty"`
+	// ChatDoNotDisturb stops chat alerts for every channel on all of this
+	// account's phones (#2427). The app checks it: the Quark sends the same
+	// chat events either way. It is the account's own: Copy leaves it out.
+	ChatDoNotDisturb bool `json:"chatDoNotDisturb,omitempty"`
+	// MutedChatChannels is the chat channels, by id, this account gets no
+	// alerts from (#2427), at most MaxMutedChatChannels of them. Unread
+	// counts are not affected. It is the account's own: Copy leaves it out.
+	MutedChatChannels []int64 `json:"mutedChatChannels,omitempty"`
 }
 
 // MaxReadingDailyGoalMinutes is the longest ReadingDailyGoalMinutes accepts:
@@ -282,7 +290,8 @@ var PhotoDownloadFormats = []string{"original", "compatible"}
 // reminders NewEventReminders.validate refuses, a calendar color outside
 // 0 through CalendarColorCount-1, reading styles validateReaderStyles refuses,
 // a daily reading goal outside 1 through MaxReadingDailyGoalMinutes, or a
-// yearly reading goal outside 1 through MaxReadingYearlyGoalBooks.
+// yearly reading goal outside 1 through MaxReadingYearlyGoalBooks, or muted
+// chat channels validateMutedChatChannels refuses.
 func (s Settings) Validate() error {
 	if err := s.PhotoFolders.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
@@ -309,6 +318,9 @@ func (s Settings) Validate() error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := validateHiddenCalendars(s.HiddenCalendars); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if err := validateMutedChatChannels(s.MutedChatChannels); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 	if err := s.NewEventReminders.validate(); err != nil {
@@ -473,8 +485,9 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 // new account takes its own from the order accounts were made (#4838),
 // CalendarRemindEveryone, which nobody gets unless they turn it on (#4857),
 // ReadingHistoryEnabled, which is the account's own privacy choice (#4917),
-// and ReadingDailyGoalMinutes and ReadingYearlyGoalBooks, which start off for
-// each new account (#4919).
+// ReadingDailyGoalMinutes and ReadingYearlyGoalBooks, which start off for each
+// new account (#4919), and ChatDoNotDisturb and MutedChatChannels, so no
+// account starts out silenced (#2427).
 func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	stored, err := params.Queries.GetUserSettings(ctx, params.FromUserID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -497,6 +510,8 @@ func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	delete(fields, "readingHistoryEnabled")
 	delete(fields, "readingDailyGoalMinutes")
 	delete(fields, "readingYearlyGoalBooks")
+	delete(fields, "chatDoNotDisturb")
+	delete(fields, "mutedChatChannels")
 	copied, err := json.Marshal(fields)
 	if err != nil {
 		return CopyResult{}, fmt.Errorf("marshal user settings: %w", err)

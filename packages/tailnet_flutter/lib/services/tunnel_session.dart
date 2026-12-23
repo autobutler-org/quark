@@ -1,11 +1,11 @@
-/// Per-Quark persistence and lifecycle state for the embedded tailnet node
+/// Per-host persistence and lifecycle state for the embedded tailnet node
 /// (#3784).
 ///
-/// Pairing credentials ([DevicePairingStore]) are already keyed by Quark
-/// hostAddress. Without matching isolation here, every Quark on the phone shared
-/// one tsnet state directory and one `tunnel.json`, so switching Quarks or
-/// enrolling a second one either overwrote the first Quark's node identity or
-/// kept dialing the first Quark's tailnet IP.
+/// Pairing credentials ([DevicePairingStore]) are already keyed by hostAddress.
+/// Without matching isolation here, every host on the phone shared one tsnet
+/// state directory and one `tunnel.json`, so switching hosts or enrolling a
+/// second one either overwrote the first host's node identity or kept dialing
+/// the first host's tailnet IP.
 library;
 
 import 'dart:async';
@@ -15,7 +15,7 @@ import 'dart:math';
 
 import 'package:tailnet_flutter/services/tunnel_resume.dart';
 
-/// Saved enrollment for one Quark's tailnet node.
+/// Saved enrollment for one host's tailnet node.
 ///
 /// The auth key is not stored here: it is single-use, and the node state on
 /// disk is what a later start rejoins with.
@@ -48,7 +48,7 @@ typedef StartNativeTunnel =
       required bool allowAlreadyRunning,
     });
 
-/// Coordinates serialized access to per-Quark node directories and the single
+/// Coordinates serialized access to per-host node directories and the single
 /// process-wide Go tsnet bridge.
 class TunnelSessionManager {
   TunnelSessionManager({
@@ -293,7 +293,7 @@ class TunnelSessionManager {
   }
 
   /// Keeps the running node if its proxy still answers, or restarts it inside
-  /// the active Quark's state directory.
+  /// the active host's state directory.
   Future<void> resume() => _serialized(() async {
     final cfg = _config;
     final host = _activeHost;

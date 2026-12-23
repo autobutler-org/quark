@@ -3,8 +3,8 @@
 // Command tsnetbridge is the C library the iOS, Android, and Linux app loads
 // (#1881, #4097).
 //
-// quark_tsnet_start joins a userspace tailnet node and serves a plain HTTP
-// reverse proxy on 127.0.0.1. The proxy dials the Quark with tsnet.Server.Dial.
+// tailnet_start joins a userspace tailnet node and serves a plain HTTP
+// reverse proxy on 127.0.0.1. The proxy dials the upstream with tsnet.Server.Dial.
 // The app points its remote address at that proxy. The node never calls
 // Listen, so nothing on the tailnet can reach into the device, and it does not
 // use Server.Loopback, which speaks SOCKS5 only.
@@ -34,7 +34,7 @@ import (
 // upTimeout bounds how long Start waits for the node to reach Running.
 const upTimeout = 60 * time.Second
 
-// DialFunc dials the Quark. Tests inject one so they never join a tailnet.
+// DialFunc dials the upstream. Tests inject one so they never join a tailnet.
 // Production uses tsnet.Server.Dial.
 type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
@@ -49,7 +49,7 @@ type Config struct {
 	Dial       DialFunc
 }
 
-// NodeStatus is the JSON quark_tsnet_status returns.
+// NodeStatus is the JSON tailnet_status returns.
 type NodeStatus struct {
 	// State is "Stopped", "Starting", "Running", or another backend state.
 	State string `json:"state"`
@@ -57,7 +57,7 @@ type NodeStatus struct {
 	// proxy is running on an injected dial, which has no node.
 	TailnetIPs []string `json:"tailnetIPs"`
 	// Port is the loopback proxy port, 0 when it is not listening. The token
-	// the proxy asks for is not here; quark_tsnet_token returns it.
+	// the proxy asks for is not here; tailnet_token returns it.
 	Port int `json:"port"`
 	// Error is the last start failure, empty after a successful start.
 	Error string `json:"error"`

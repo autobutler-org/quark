@@ -8825,6 +8825,32 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ChatAlertsSetting',
+    group: 'Settings',
+    build: (context, log) => Column(
+      children: [
+        ChatAlertsSetting(
+          doNotDisturb: false,
+          onDoNotDisturbChanged: (on) =>
+              log('ChatAlertsSetting.onDoNotDisturbChanged($on)'),
+        ),
+        ChatAlertsSetting(
+          doNotDisturb: false,
+          onAllow: () => log('ChatAlertsSetting.onAllow'),
+          onDoNotDisturbChanged: (on) =>
+              log('ChatAlertsSetting.onDoNotDisturbChanged($on)'),
+        ),
+        ChatAlertsSetting(
+          doNotDisturb: true,
+          blocked: true,
+          error: "Couldn't save your settings.",
+          onDoNotDisturbChanged: (on) =>
+              log('ChatAlertsSetting.onDoNotDisturbChanged($on)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'RemindEveryoneSetting',
     group: 'Settings',
     build: (context, log) => RemindEveryoneSetting(
@@ -10039,6 +10065,9 @@ final List<GalleryEntry> registry = [
       maxLength: 64,
       validator: (name) =>
           name.contains('/') ? 'Group names cannot contain a slash.' : null,
+      notice: (name) => name == 'Friends'
+          ? 'Friends is already a group. This joins the two.'
+          : null,
       onSubmit: (name) => log('QuarkNameDialog.onSubmit($name)'),
       onCancel: () => log('QuarkNameDialog.onCancel'),
     ),

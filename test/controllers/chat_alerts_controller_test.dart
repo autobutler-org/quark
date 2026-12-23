@@ -1,0 +1,290 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/chat_alerts_controller.dart';
+import 'package:quark/controllers/calendar_alerts_controller.dart';
+import 'package:quark/controllers/morning_summary_controller.dart';
+import 'package:quark/models/chat_channel.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark_widgets/quark_widgets.dart' show ChatPermission;
+
+import '../support/fake_chat_alerts.dart';
+
+const _member = {ChatPermission.readMessages};
+
+/// Alerts for new chat messages while the app is open (#2427).
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late FakeChatAlerts fake;
+  late ChatAlertsController alerts;
+
+  setUp(() {
+    fake = FakeChatAlerts();
+    alerts = fake.controller;
+  });
+
+  tearDown(() => fake.dispose());
+
+  Future<void> receive(
+    int channelId, {
+    int author = 8,
+    int id = 99,
+    int? rootId,
+  }) async {
+    await fake.receive(channelId, author: author, id: id, rootId: rootId);
+    await pumpEventQueue();
+  }
+
+  test('names the channel, links to it, and carries nothing of the '
+      'message', () async {
+    await alerts.start();
+    await receive(2);
+
+    final alert = fake.shown.single;
+    expect(alert.title, 'New message');
+    expect(alert.body, '#family');
+    expect(alert.link, 'quark://app/chat/2');
+  });
+
+  test('a direct message names the other person', () async {
+    fake.channels = const [
+      ChatChannel(
+        id: 5,
+        name: '',
+        kind: ChatChannel.directKind,
+        permissions: _member,
+        members: [
+          ChatMemberUser(id: 7, username: 'ada'),
+          ChatMemberUser(id: 8, username: 'sam'),
+        ],
+      ),
+    ];
+    await alerts.start();
+    await receive(5);
+
+    expect(fake.shown.single.body, 'sam');
+  });
+
+  test('one alert per channel, apart from every other alert\'s id', () async {
+    await alerts.start();
+    await receive(2, id: 99);
+    await receive(2, id: 100);
+    await receive(1, id: 101);
+
+    final ids = [for (final a in fake.shown) a.id];
+    expect(ids[0], ids[1]);
+    expect(ids[2], isNot(ids[0]));
+    expect(ids[0], lessThan(1 << 31));
+    expect(
+      ChatAlertsController.idBase,
+      greaterThan(
+        MorningSummaryController.idBase + CalendarAlertsController.maxAlerts,
+      ),
+    );
+  });
+
+  test('no alert for the account\'s own message', () async {
+    await alerts.start();
+    await receive(2, author: 7);
+    expect(fake.shown, isEmpty);
+  });
+
+  test('in an anonymous channel the account is its pseudonym', () async {
+    fake.channels = const [
+      ChatChannel(
+        id: 3,
+        name: 'secret',
+        anonymous: true,
+        selfId: 70,
+        permissions: _member,
+      ),
+    ];
+    await alerts.start();
+    await receive(3, author: 70);
+    expect(fake.shown, isEmpty);
+    await receive(3, author: 7);
+    expect(fake.shown, hasLength(1));
+  });
+
+  test('no alert for the channel on screen', () async {
+    await alerts.start();
+    fake.unread.setViewing(2, focused: true);
+    await receive(2);
+    expect(fake.shown, isEmpty);
+
+    fake.unread.setViewing(2, focused: false);
+    await receive(2, id: 100);
+    expect(fake.shown, hasLength(1));
+  });
+
+  test('no alert for a message already read on another device', () async {
+    fake.channels = const [
+      ChatChannel(
+        id: 2,
+        name: 'family',
+        lastReadMessageId: 99,
+        permissions: _member,
+      ),
+    ];
+    await alerts.start();
+    await receive(2, id: 99);
+    expect(fake.shown, isEmpty);
+  });
+
+  test('a reply alerts only in a side conversation the account is involved '
+      'in', () async {
+    await alerts.start();
+    await receive(2, rootId: 40);
+    expect(fake.shown, isEmpty);
+
+    fake.channels = const [
+      ChatChannel(
+        id: 2,
+        name: 'family',
+        branchUnreadCount: 1,
+        permissions: _member,
+      ),
+    ];
+    await receive(2, id: 100, rootId: 41);
+    expect(fake.shown, hasLength(1));
+  });
+
+  test('a muted channel is quiet, and the others are not', () async {
+    await alerts.start();
+    await alerts.setMuted(2, true);
+    expect(alerts.isMuted(2), isTrue);
+    expect(fake.settings, {
+      'themeColor': 'teal',
+      'mutedChatChannels': [2],
+    });
+
+    await receive(2);
+    expect(fake.shown, isEmpty);
+    await receive(1);
+    expect(fake.shown.single.body, '#general');
+
+    await alerts.setMuted(2, false);
+    expect(fake.settings, {'themeColor': 'teal'});
+    await receive(2, id: 100);
+    expect(fake.shown, hasLength(2));
+  });
+
+  test('muting drops channels the account is no longer in', () async {
+    fake.settings['mutedChatChannels'] = [1, 404];
+    await alerts.start();
+    await alerts.setMuted(2, true);
+    expect(fake.settings['mutedChatChannels'], [1, 2]);
+  });
+
+  test('a mute that will not save throws and changes nothing', () async {
+    await alerts.start();
+    fake.settingsError = Exception('offline');
+    await expectLater(alerts.setMuted(2, true), throwsException);
+    expect(alerts.isMuted(2), isFalse);
+  });
+
+  test('Do Not Disturb stops every channel', () async {
+    await alerts.start();
+    await alerts.setDoNotDisturb(true);
+    expect(fake.settings['chatDoNotDisturb'], isTrue);
+    await receive(1);
+    await receive(2);
+    expect(fake.shown, isEmpty);
+
+    await alerts.setDoNotDisturb(false);
+    expect(fake.settings, {'themeColor': 'teal'});
+    await receive(2, id: 100);
+    expect(fake.shown, hasLength(1));
+  });
+
+  test('Do Not Disturb goes back when it will not save', () async {
+    await alerts.start();
+    fake.settingsError = Exception('offline');
+    await alerts.setDoNotDisturb(true);
+    expect(alerts.doNotDisturb, isFalse);
+    expect(alerts.isSaving, isFalse);
+    expect(alerts.error, isNotNull);
+    expect(alerts.error, isNot(contains('offline')));
+  });
+
+  test('a choice made on another device holds for the next message', () async {
+    await alerts.start();
+    fake.settings['chatDoNotDisturb'] = true;
+    await receive(2);
+    expect(fake.shown, isEmpty);
+    expect(alerts.doNotDisturb, isTrue);
+  });
+
+  test('no alert while the account\'s choices cannot be read', () async {
+    await alerts.start();
+    fake.settingsError = Exception('offline');
+    await receive(2);
+    expect(fake.shown, isEmpty);
+  });
+
+  test('other events, and a dropped socket, alert nothing', () async {
+    await alerts.start();
+    for (final kind in ['resync', 'chat_message_edited']) {
+      fake.events.add(
+        FileEvent(kind: kind, path: '', data: const {'channelId': 2}),
+      );
+    }
+    await pumpEventQueue();
+    expect(fake.shown, isEmpty);
+  });
+
+  test('nothing off iOS and Android, signed out, or not allowed', () async {
+    fake.supported = false;
+    await alerts.start();
+    await receive(2);
+    expect(fake.shown, isEmpty);
+    expect(alerts.shouldAsk, isFalse);
+
+    fake
+      ..supported = true
+      ..allowed = false;
+    await alerts.start();
+    await receive(2);
+    expect(fake.shown, isEmpty);
+    expect(alerts.shouldAsk, isTrue);
+
+    await alerts.requestPermission();
+    fake.session.value = null;
+    await receive(2);
+    expect(fake.shown, isEmpty);
+  });
+
+  test('signing in as someone else forgets the last account\'s '
+      'choices', () async {
+    fake.settings = {
+      'chatDoNotDisturb': true,
+      'mutedChatChannels': [2],
+    };
+    await alerts.start();
+    expect(alerts.doNotDisturb, isTrue);
+
+    fake.settings = {};
+    fake.session.value = 'other';
+    expect(alerts.doNotDisturb, isFalse);
+    expect(alerts.isMuted(2), isFalse);
+    await pumpEventQueue();
+    expect(alerts.hasLoaded, isTrue);
+  });
+
+  test('a refusal is remembered as blocked until the phone allows '
+      'alerts', () async {
+    fake
+      ..allowed = false
+      ..allowsWhenAsked = false;
+    await alerts.start();
+    expect(alerts.isBlocked, isFalse);
+
+    expect(await alerts.requestPermission(), isFalse);
+    expect(alerts.isBlocked, isTrue);
+    expect(alerts.shouldAsk, isFalse);
+    expect(fake.asked, isTrue);
+
+    fake.allowsWhenAsked = true;
+    expect(await alerts.requestPermission(), isTrue);
+    expect(alerts.isBlocked, isFalse);
+  });
+}

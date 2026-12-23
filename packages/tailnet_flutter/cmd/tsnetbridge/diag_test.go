@@ -19,7 +19,7 @@ import (
 	"tailscale.com/types/opt"
 )
 
-// TestPeerPathFrom pins how the Quark peer's status maps to a path (#3883).
+// TestPeerPathFrom pins how the upstream peer's status maps to a path (#3883).
 func TestPeerPathFrom(t *testing.T) {
 	cases := []struct {
 		name string
@@ -42,23 +42,23 @@ func TestPeerPathFrom(t *testing.T) {
 	}
 }
 
-// TestQuarkPeer finds the Quark among the node's peers by its address.
-func TestQuarkPeer(t *testing.T) {
-	quark := &ipnstate.PeerStatus{OS: "linux", TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.1")}}
+// TestUpstreamPeer finds the upstream among the node's peers by its address.
+func TestUpstreamPeer(t *testing.T) {
+	upstream := &ipnstate.PeerStatus{OS: "linux", TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.1")}}
 	other := &ipnstate.PeerStatus{OS: "iOS", TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.9")}}
 	st := &ipnstate.Status{Peer: map[key.NodePublic]*ipnstate.PeerStatus{
 		key.NewNode().Public(): other,
-		key.NewNode().Public(): quark,
+		key.NewNode().Public(): upstream,
 	}}
 	ip, err := upstreamIP("http://100.64.0.1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := quarkPeer(st, ip); got != quark {
-		t.Errorf("quarkPeer = %+v; want the Quark", got)
+	if got := upstreamPeer(st, ip); got != upstream {
+		t.Errorf("upstreamPeer = %+v; want the upstream", got)
 	}
-	if got := quarkPeer(st, netip.MustParseAddr("100.64.0.2")); got != nil {
-		t.Errorf("quarkPeer for an unknown address = %+v; want nil", got)
+	if got := upstreamPeer(st, netip.MustParseAddr("100.64.0.2")); got != nil {
+		t.Errorf("upstreamPeer for an unknown address = %+v; want nil", got)
 	}
 }
 
@@ -165,15 +165,15 @@ func TestProxy_RecordsRequestTimings(t *testing.T) {
 	}
 
 	st := PeerStatus()
-	if st.State != "Running" || st.Quark != nil {
-		t.Errorf("peer status = %+v; want Running with no Quark peer on an injected dial", st)
+	if st.State != "Running" || st.Upstream != nil {
+		t.Errorf("peer status = %+v; want Running with no upstream peer on an injected dial", st)
 	}
 	b, err := json.Marshal(st)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(b), token) || strings.Contains(string(b), "100.64.0.1") {
-		t.Errorf("peer status %s holds the token or the Quark's address", b)
+		t.Errorf("peer status %s holds the token or the upstream's address", b)
 	}
 }
 
@@ -215,7 +215,7 @@ func TestPing_TCPThroughInjectedDial(t *testing.T) {
 	}
 	for _, a := range dialed {
 		if a != "100.64.0.1:80" {
-			t.Errorf("dialed %q; want the Quark's tailnet address", a)
+			t.Errorf("dialed %q; want the upstream's tailnet address", a)
 		}
 	}
 

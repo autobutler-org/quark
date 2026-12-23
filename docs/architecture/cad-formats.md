@@ -2,11 +2,13 @@
 
 <!-- cspell:ignore IGES NURBS OCCT opencascade gmsh mesher emscripten -->
 
-**Status: approved design, nothing built.** Decision for #3230, a follow-up to the 3D model viewer (#2988) under
-the viewer epic #2994. It answers the two questions the issue asks: what the model viewer hands a CAD reader,
-and where the tessellation runs. Both decisions below are agreed. Building them needs a new binary on the
-device, and which converter that is, and how it gets there, is #4672, for the owner to pick. Until then a `.step`, `.stp`, `.iges` or `.igs` file opens in the generic file view, as it
-does today (`modelFormatForName` in `lib/utils/model_viewer_files.dart` returns null for them).
+**Status: approved design, converter chosen (#4672), nothing built yet.** Decision for #3230, a follow-up to the 3D
+model viewer (#2988) under the viewer epic #2994. It answers the two questions the issue asks: what the model viewer
+hands a CAD reader, and where the tessellation runs. Both decisions below are agreed. The follow-up converter and
+delivery decision — a small purpose-built Open CASCADE CLI (`quark-cad`) shipped via `nix/modules/appliance.nix` and
+NixOS OTA — is recorded in [`docs/design/cad-converter.md`](../design/cad-converter.md) (#4672). Until the build
+tickets there land, a `.step`, `.stp`, `.iges` or `.igs` file opens in the generic file view, as it does today
+(`modelFormatForName` in `lib/utils/model_viewer_files.dart` returns null for them).
 
 ## Why these two are different
 
@@ -115,7 +117,8 @@ have such files.
 ## Outcome
 
 Agreed: Decision 1 as written, the viewer's surface is `QuarkModelMesh`, reached through binary STL. Decision 2
-is Option A, a child process on the Quark with its cache and caps. The converter choice and how it reaches the
-device are open in #4672, because each answer is a new dependency; Option D stays on that list as the
-dependency-free fallback. If the answer is that no converter ships, nothing is built and STEP and IGES keep the generic file view, which
-is a calm fallback the epic already accepts.
+is Option A, a child process on the Quark with its cache and caps. The converter and device-delivery choice is
+settled in [`docs/design/cad-converter.md`](../design/cad-converter.md) (#4672): a small C++ CLI (`quark-cad`) over
+stock `opencascade-occt`, delivered to NixOS appliances through `nix/modules/appliance.nix` and signed OTA pulls.
+Until its build tickets land, STEP and IGES keep the generic file view, which is a calm fallback the epic already
+accepts.
