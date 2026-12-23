@@ -693,6 +693,13 @@ lib/widgets/
     backfilling_thumbnail.dart  builds a Quark thumbnail and, when it fails,
                                 asks ThumbnailBackfill to render and upload one
   users/
+    household_sheet_dialog_host.dart
+                                HouseholdSheetDialog over HouseholdSheetController
+                                (#5224); loads Quark details, builds the one-page
+                                PDF with Geist fonts and opens the print dialog
+    show_household_sheet_dialog.dart
+                                opens HouseholdSheetDialogHost from Settings ›
+                                People (#5224)
     user_avatar.dart            UserAvatar, a QuarkAvatar showing an account's
                                 picture from UsersService.avatarUrl
     recent_decisions/

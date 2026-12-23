@@ -1,3 +1,4 @@
+// cspell:ignore EFGH IJKL MNOP
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/widgets/system/people_tab.dart';
+import 'package:quark/widgets/users/household_sheet_dialog_host.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1306,4 +1308,70 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  // #5224: Print household sheet opens from Settings > People with the
+  // Quark's connect details and one-admin notice when there is one admin.
+  testWidgets(
+    'Print household sheet opens dialog from People section (#5224)',
+    (tester) async {
+      sharedHttpClientFactory = () => MockClient((request) async {
+        final Object? body = switch (request.url.path) {
+          '/api/v0/admin/users' => [
+            {'id': 1, 'username': 'ada', 'isAdmin': true, 'status': 'active'},
+            {'id': 2, 'username': 'bob', 'isAdmin': false, 'status': 'active'},
+          ],
+          '/api/v0/auth/status' => {
+            'setup': true,
+            'accessRequestsEnabled': true,
+          },
+          '/api/v0/admin/groups' => <Object>[],
+          '/api/v0/admin/account-requests/history' => <Object>[],
+          '/api/v0/identity/connect' => {
+            'homeAddress': 'https://miller.local',
+            'fingerprint': 'ABCD-EFGH-IJKL-MNOP',
+            'pairingLink':
+                'https://miller.local/connect?id=ABCD-EFGH-IJKL-MNOP',
+          },
+          '/api/v0/hostname' => {
+            'available': true,
+            'hostname': 'miller',
+            'advertisedHostname': 'miller',
+          },
+          _ => null,
+        };
+        return body == null
+            ? http.Response('', 404)
+            : http.Response(jsonEncode(body), 200);
+      });
+      setViewport(tester, const Size(1280, 2400));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: const Scaffold(body: PeopleTab()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final tile = find.byKey(const ValueKey('household_sheet_tile'));
+      expect(tile, findsOneWidget);
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HouseholdSheetDialogHost), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('household_sheet_one_admin_notice')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('https://miller.local'), findsOneWidget);
+      expect(find.textContaining('ABCD-EFGH-IJKL-MNOP'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('household_sheet_name_second_adult')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(HouseholdSheetDialogHost), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

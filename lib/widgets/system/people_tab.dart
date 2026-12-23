@@ -12,6 +12,7 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/users/recent_decisions/recent_decisions_list.dart';
+import 'package:quark/widgets/users/show_household_sheet_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -46,6 +47,7 @@ class _PeopleTabState extends State<PeopleTab>
   );
   final _groups = GroupsController();
   final _history = AccountRequestHistoryController();
+  final _peopleSectionKey = GlobalKey();
   late final Listenable _controllers = Listenable.merge([
     _controller,
     _groups,
@@ -223,6 +225,33 @@ class _PeopleTabState extends State<PeopleTab>
       failureAction: 'save the default apps',
       onConfirm: (selection) => _controller.setDefaultApps(selection.apps),
     );
+  }
+
+  /// Opens the dialog that prepares and prints a one-page household sheet
+  /// on the device (#5224).
+  Future<void> _openHouseholdSheetDialog() async {
+    final admins = _controller.hasLoaded
+        ? [
+            for (final user in _controller.accounts)
+              if (user.isAdmin && user.status == UserAccountStatus.active)
+                user.username,
+          ]
+        : [
+            if (_controller.selfUsername case final self? when self.isNotEmpty)
+              self,
+          ];
+    await showHouseholdSheetDialog(
+      context,
+      adminUsernames: admins,
+      onNameSecondAdult: _focusPeopleSection,
+    );
+  }
+
+  void _focusPeopleSection() {
+    final sectionContext = _peopleSectionKey.currentContext;
+    if (sectionContext != null) {
+      unawaited(Scrollable.ensureVisible(sectionContext));
+    }
   }
 
   /// Opens the add-account dialog. It rebuilds with the controller, so a
@@ -455,6 +484,7 @@ class _PeopleTabState extends State<PeopleTab>
               ),
             const SizedBox(height: 24),
             QuarkSection(
+              key: _peopleSectionKey,
               title: 'People',
               actions: [
                 FilledButton.icon(
@@ -498,6 +528,8 @@ class _PeopleTabState extends State<PeopleTab>
                         _report(c.enable(username), 'enable $username'),
                     onDelete: _confirmDelete,
                   ),
+                  const Divider(height: 1),
+                  HouseholdSheetTile(onPrint: _openHouseholdSheetDialog),
                 ],
               ),
             ),
