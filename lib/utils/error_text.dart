@@ -320,11 +320,17 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
-  /// The Quark could not reach the catalog of offline maps (#4278): its
-  /// internet connection, or the site the maps come from, is down.
+  /// The Quark could not load the list of offline maps (#4278, #5265):
+  /// either its internet connection is down or no maps are available at the
+  /// download address right now.
   static const String mapCatalogUnreachable =
-      "Your Quark couldn't reach the map download site. Check its internet "
-      'connection and try again.';
+      "Your Quark couldn't load the list of offline maps right now. Check "
+      'its internet connection, or try again later.';
+
+  /// The offline map list loaded, but contains no regions to download
+  /// (#5265).
+  static const String mapCatalogEmpty =
+      'No offline maps are available to download right now. Try again later.';
 
   /// The Quark answered a pairing with 503: it is still connecting its own
   /// remote access, and the phone asks again on its own (#3776).

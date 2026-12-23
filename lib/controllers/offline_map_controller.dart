@@ -48,6 +48,7 @@ class OfflineMapController extends ChangeNotifier with SafeNotifier {
   double? _installProgress;
   Object? _error;
   String _errorAction = '';
+  bool _hasLoaded = false;
   bool _isLoading = false;
   bool _isWorking = false;
   bool _justQueued = false;
@@ -81,6 +82,13 @@ class OfflineMapController extends ChangeNotifier with SafeNotifier {
 
   /// What failed, as a verb phrase for `Errors.message`.
   String get errorAction => _errorAction;
+
+  /// Whether the catalog has loaded at least once, so [installed] and [packs]
+  /// reflect an answer from the Quark rather than initial defaults.
+  bool get hasLoaded => _hasLoaded;
+
+  /// Whether the catalog loaded with no regions available to download.
+  bool get hasNoRegions => _hasLoaded && _error == null && _packs.isEmpty;
 
   /// Whether the first load is in flight.
   bool get isLoading => _isLoading;
@@ -129,6 +137,7 @@ class OfflineMapController extends ChangeNotifier with SafeNotifier {
       if (!_current(generation)) return;
       _packs = catalog.packs;
       _installed = catalog.installed;
+      _hasLoaded = true;
       _error = null;
       if (selected == null) {
         final installedId = catalog.installed?.id;

@@ -6,6 +6,7 @@ import 'package:flutter_map/flutter_map.dart'
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
@@ -13,7 +14,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/photo_locations_controller.dart';
 import 'package:quark/models/photo_locations.dart';
 import 'package:quark/pages/photo_locations_page.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/map_pack_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/photo_map_config.dart';
 import 'package:quark/widgets/photo_locations/location_cluster_marker.dart';
@@ -21,7 +24,8 @@ import 'package:quark/widgets/photo_locations/photo_map_preview.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_thumbnail_store.dart';
-import '../support/tap_target_guidelines.dart' show setViewport;
+import '../support/tap_target_guidelines.dart'
+    show expectTapTargetGuidelines, narrowViewport, setViewport, wideViewport;
 
 /// A 1×1 PNG, for every tile and thumbnail.
 final _png = base64Decode(
@@ -55,6 +59,14 @@ const _locations = PhotoLocations(
   pending: 1,
 );
 
+const _installedPack = InstalledMapPack(
+  id: 'europe',
+  name: 'Europe',
+  version: '1',
+  bytes: 1024,
+  tiles: 4,
+);
+
 /// Every way a photo's position could be spelled in a request: each
 /// coordinate at 2 to 6 decimal places, signed and not.
 Iterable<String> _spellings() sync* {
@@ -85,6 +97,7 @@ void main() {
   late FakeThumbnailStore thumbnails;
 
   setUp(() {
+    PaintingBinding.instance.imageCache.clear();
     requests = [];
     client = MockClient((request) async {
       requests.add(request);
@@ -101,10 +114,12 @@ void main() {
     final enabled = settings.photoMapEnabled.value;
     final tiles = settings.photoMapTiles.value;
     final custom = settings.photoMapCustomTileUrl.value;
+    final isAdmin = settings.isAdmin.value;
     addTearDown(() {
       settings.photoMapEnabled.value = enabled;
       settings.photoMapTiles.value = tiles;
       settings.photoMapCustomTileUrl.value = custom;
+      settings.isAdmin.value = isAdmin;
     });
   });
 
@@ -112,6 +127,8 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(390, 844),
     LatLng? focus,
+    InstalledMapPack? installedMapPack = _installedPack,
+    void Function(String location)? onNavigate,
   }) async {
     final controller = PhotoLocationsController(
       fetchLocations: () async => PhotoLocations(
@@ -121,22 +138,47 @@ void main() {
         unlocated: _locations.unlocated,
         pending: _locations.pending,
       ),
+      fetchInstalledMapPack: () async => installedMapPack,
       thumbnailUrl: (path, {serial, size}) =>
           Uri.parse('https://quark.test/api/v0/thumbnails/$path'),
     );
     addTearDown(controller.dispose);
     setViewport(tester, size);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-        home: PhotoLocationsPage(
-          controller: controller,
-          focus: focus,
-          httpClient: client,
-          cachingProvider: const DisabledMapCachingProvider(),
-        ),
-      ),
+    final page = PhotoLocationsPage(
+      controller: controller,
+      focus: focus,
+      httpClient: client,
+      cachingProvider: const DisabledMapCachingProvider(),
     );
+    if (onNavigate != null) {
+      final router = GoRouter(
+        initialLocation: AppRoutes.photoLocations,
+        routes: [
+          GoRoute(path: AppRoutes.photoLocations, builder: (_, _) => page),
+          GoRoute(
+            path: '${AppRoutes.settings}/:tab',
+            builder: (_, state) {
+              onNavigate(state.uri.toString());
+              return Scaffold(body: Text('settings:${state.uri}'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+          routerConfig: router,
+        ),
+      );
+    } else {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+          home: page,
+        ),
+      );
+    }
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 100));
@@ -291,6 +333,154 @@ void main() {
     expect(
       find.bySemanticsLabel('Cluster of 2 photos, June 2024 to June 2026'),
       findsOneWidget,
+    );
+  });
+
+  for (final (label, size) in [
+    ('narrow', narrowViewport),
+    ('wide', wideViewport),
+  ]) {
+    testWidgets(
+      'no pack installed shows admin notice, button to Settings, markers, and footer ($label)',
+      (tester) async {
+        settings.photoMapEnabled.value = true;
+        settings.photoMapTiles.value = PhotoMapTileSource.quark;
+        settings.isAdmin.value = true;
+        String? navigatedTo;
+        await pumpPage(
+          tester,
+          size: size,
+          focus: const LatLng(56.8123, -5.1098),
+          installedMapPack: null,
+          onNavigate: (loc) => navigatedTo = loc,
+        );
+
+        expect(
+          find.byKey(const ValueKey('photo_map_missing_notice')),
+          findsOneWidget,
+        );
+        expect(
+          find.text('No map is installed on your Quark yet.'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('photo_map_missing_settings')),
+          findsOneWidget,
+        );
+        // Markers and summary footer still show.
+        expect(find.byType(LocationClusterMarker), findsWidgets);
+        expect(find.byKey(const ValueKey('locations_summary')), findsOneWidget);
+        expect(
+          find.textContaining('3 of 5 photos have a location'),
+          findsOneWidget,
+        );
+        await expectTapTargetGuidelines(tester);
+
+        await tester.tap(
+          find.byKey(const ValueKey('photo_map_missing_settings')),
+        );
+        await tester.pumpAndSettle();
+        expect(navigatedTo, AppRoutes.settingsTab(SettingsTab.maintenance));
+      },
+    );
+
+    testWidgets(
+      'no pack installed shows non-admin message without Settings button ($label)',
+      (tester) async {
+        settings.photoMapEnabled.value = true;
+        settings.photoMapTiles.value = PhotoMapTileSource.quark;
+        settings.isAdmin.value = false;
+        await pumpPage(
+          tester,
+          size: size,
+          focus: const LatLng(56.8123, -5.1098),
+          installedMapPack: null,
+        );
+
+        expect(
+          find.byKey(const ValueKey('photo_map_missing_notice')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Ask the person who manages your Quark'),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('photo_map_missing_settings')),
+          findsNothing,
+        );
+        expect(find.byType(LocationClusterMarker), findsWidgets);
+        expect(find.byKey(const ValueKey('locations_summary')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('installed pack hides the missing-map notice', (tester) async {
+    settings.photoMapEnabled.value = true;
+    settings.photoMapTiles.value = PhotoMapTileSource.quark;
+    settings.isAdmin.value = true;
+    await pumpPage(
+      tester,
+      focus: const LatLng(56.8, -5.1),
+      installedMapPack: _installedPack,
+    );
+
+    expect(
+      find.byKey(const ValueKey('photo_map_missing_notice')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('OpenStreetMap opt-in hides the missing-map notice when no pack '
+      'is installed', (tester) async {
+    settings.photoMapEnabled.value = true;
+    settings.photoMapTiles.value = PhotoMapTileSource.openStreetMap;
+    settings.isAdmin.value = true;
+    await pumpPage(
+      tester,
+      focus: const LatLng(56.8, -5.1),
+      installedMapPack: null,
+    );
+
+    expect(
+      find.byKey(const ValueKey('photo_map_missing_notice')),
+      findsNothing,
+    );
+    expect(requests, isNotEmpty);
+    expect(requests.every((r) => r.url.host == 'tile.openstreetmap.org'), true);
+  });
+
+  testWidgets('custom tile server and list view hide the missing-map notice', (
+    tester,
+  ) async {
+    settings.photoMapEnabled.value = true;
+    settings.photoMapTiles.value = PhotoMapTileSource.custom;
+    settings.photoMapCustomTileUrl.value =
+        'https://tiles.example/{z}/{x}/{y}.png';
+    settings.isAdmin.value = true;
+    final controller = await pumpPage(
+      tester,
+      focus: const LatLng(56.8, -5.1),
+      installedMapPack: null,
+    );
+    expect(
+      find.byKey(const ValueKey('photo_map_missing_notice')),
+      findsNothing,
+    );
+
+    settings.photoMapTiles.value = PhotoMapTileSource.quark;
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('photo_map_missing_notice')),
+      findsOneWidget,
+    );
+
+    controller.setView(LocationsView.list);
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('photo_map_missing_notice')),
+      findsNothing,
     );
   });
 

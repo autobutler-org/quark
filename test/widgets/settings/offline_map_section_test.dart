@@ -170,15 +170,72 @@ void main() {
     expect(find.byKey(remove), findsNothing);
   });
 
-  testWidgets('words a catalog the Quark cannot reach', (tester) async {
-    await pump(
-      tester,
-      fetchCatalog: () async =>
-          throw const MessageException(Errors.mapCatalogUnreachable),
+  for (final (name, size) in [
+    ('narrow', tap.narrowViewport),
+    ('wide', tap.wideViewport),
+  ]) {
+    testWidgets(
+      'words a catalog the Quark cannot reach and offers retry ($name)',
+      (tester) async {
+        var attempts = 0;
+        await pump(
+          tester,
+          size: size,
+          fetchCatalog: () async {
+            attempts++;
+            if (attempts == 1) {
+              throw const MessageException(Errors.mapCatalogUnreachable);
+            }
+            return const MapPackCatalog(packs: [_europe]);
+          },
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('offline_map_error')))
+              .data,
+          Errors.mapCatalogUnreachable,
+        );
+        expect(find.byKey(status), findsNothing);
+        expect(find.byKey(const ValueKey('offline_map_retry')), findsOneWidget);
+        await tap.expectTapTargetGuidelines(tester);
+
+        await tester.tap(find.byKey(const ValueKey('offline_map_retry')));
+        await tester.pumpAndSettle();
+        expect(attempts, 2);
+        expect(find.byKey(const ValueKey('offline_map_error')), findsNothing);
+        expect(find.text('Europe (3.0 MB)'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
     );
-    expect(
-      tester.widget<Text>(find.byKey(const ValueKey('offline_map_error'))).data,
-      Errors.mapCatalogUnreachable,
+
+    testWidgets(
+      'shows a friendly message when the catalog lists no regions ($name)',
+      (tester) async {
+        var attempts = 0;
+        await pump(
+          tester,
+          size: size,
+          fetchCatalog: () async {
+            attempts++;
+            return const MapPackCatalog(packs: []);
+          },
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('offline_map_empty')))
+              .data,
+          Errors.mapCatalogEmpty,
+        );
+        expect(find.byKey(const ValueKey('offline_map_error')), findsNothing);
+        expect(find.byKey(install), findsNothing);
+        expect(find.byKey(const ValueKey('offline_map_retry')), findsOneWidget);
+        await tap.expectTapTargetGuidelines(tester);
+
+        await tester.tap(find.byKey(const ValueKey('offline_map_retry')));
+        await tester.pumpAndSettle();
+        expect(attempts, 2);
+        expect(tester.takeException(), isNull);
+      },
     );
-  });
+  }
 }

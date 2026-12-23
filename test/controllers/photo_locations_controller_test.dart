@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/photo_locations_controller.dart';
 import 'package:quark/models/photo_locations.dart';
+import 'package:quark/services/map_pack_service.dart';
 import 'package:quark/widgets/photo_locations/locations_summary.dart';
 
 PhotoLocationPoint _p(
@@ -25,22 +26,25 @@ void main() {
     _p('home/c.jpg', -33.85, 151.21),
   ];
 
-  PhotoLocationsController controller({List<(int, String, String)>? added}) =>
-      PhotoLocationsController(
-        fetchLocations: () async => PhotoLocations(
-          points: points,
-          total: 10,
-          located: 3,
-          unlocated: 7,
-          pending: 0,
-        ),
-        addPhotoToAlbum:
-            (albumId, {required deviceSerial, required relPath}) async {
-              added?.add((albumId, deviceSerial, relPath));
-              return true;
-            },
-        thumbnailUrl: (path, {serial, size}) => Uri.parse('memory:$path'),
-      );
+  PhotoLocationsController controller({
+    List<(int, String, String)>? added,
+    Future<InstalledMapPack?> Function()? fetchInstalledMapPack,
+  }) => PhotoLocationsController(
+    fetchLocations: () async => PhotoLocations(
+      points: points,
+      total: 10,
+      located: 3,
+      unlocated: 7,
+      pending: 0,
+    ),
+    fetchInstalledMapPack: fetchInstalledMapPack ?? () async => null,
+    addPhotoToAlbum:
+        (albumId, {required deviceSerial, required relPath}) async {
+          added?.add((albumId, deviceSerial, relPath));
+          return true;
+        },
+    thumbnailUrl: (path, {serial, size}) => Uri.parse('memory:$path'),
+  );
 
   test('a cluster opens exactly its own photos', () async {
     final c = controller();
@@ -78,6 +82,41 @@ void main() {
     c.setZoom(16);
     expect(c.selected, same(paris));
   });
+
+  test('reports when an offline map pack is installed vs missing', () async {
+    const installed = InstalledMapPack(
+      id: 'europe',
+      name: 'Europe',
+      version: '1',
+      bytes: 1024,
+      tiles: 10,
+    );
+    var current = installed as InstalledMapPack?;
+    final c = controller(fetchInstalledMapPack: () async => current);
+    expect(c.hasMapPack, isNull);
+
+    await c.load();
+    expect(c.hasMapPack, isTrue);
+    expect(c.installedMapPack, same(installed));
+
+    current = null;
+    await c.load();
+    expect(c.hasMapPack, isFalse);
+    expect(c.installedMapPack, isNull);
+  });
+
+  test(
+    'a failed map pack check leaves status unknown and keeps locations',
+    () async {
+      final c = controller(
+        fetchInstalledMapPack: () async => throw Exception('unreachable'),
+      );
+      await c.load();
+      expect(c.hasMapPack, isNull);
+      expect(c.error, isNull);
+      expect(c.locations.points, hasLength(3));
+    },
+  );
 
   test('the summary counts photos with and without a location', () {
     expect(

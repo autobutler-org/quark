@@ -197,7 +197,20 @@ void main() {
     await c.start();
     expect(c.error, isNotNull);
     expect(c.errorAction, 'load the map catalog');
+    expect(c.hasLoaded, isFalse);
+    expect(c.hasNoRegions, isFalse);
     expect(c.isLoading, isFalse);
+    c.dispose();
+  });
+
+  test('an empty catalog sets hasNoRegions after loading', () async {
+    catalog = const MapPackCatalog(packs: []);
+    final c = make();
+    await c.start();
+    expect(c.hasLoaded, isTrue);
+    expect(c.hasNoRegions, isTrue);
+    expect(c.selected, isNull);
+    expect(c.error, isNull);
     c.dispose();
   });
 }
