@@ -14,6 +14,7 @@ import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
+import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/controllers/file_browser_cache.dart';
@@ -144,6 +145,10 @@ Future<void> _startServices() async {
   unawaited(ChatAlertsController.instance.start());
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();
+  // Opens the chat messages saved for search once chat unlocks (#2429). Before
+  // any chat page, so an edit's event drops the old text before the page saves
+  // the new.
+  ChatSearchIndexController.instance.start();
   // Locally pins member chat identity keys per Quark and account (#2748).
   ChatIdentityTrustStore.instance.start();
   // Shares channel keys with members who are waiting for them (#2417).

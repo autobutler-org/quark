@@ -6,17 +6,20 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// under it saying what was searched.
 ///
 /// Chat is end-to-end encrypted, so the search runs on this device over the
-/// messages it has loaded and decrypted, and the line says so rather than
-/// reading as a search of the whole channel: [scopeText] before a query, then
-/// how many loaded messages match. While [hasOlder], a button beside it loads
-/// the page before the oldest, so the search reaches further back.
+/// messages it has loaded and decrypted, or with [searchesSaved] the ones it
+/// has saved, and the line says so rather than reading as a search of the
+/// whole channel: [scopeText] or [savedScopeText] before a query, then how
+/// many match. While [hasOlder], a button beside it loads the page before the
+/// oldest, or saves every older message, so the search reaches further back.
+/// [error] says why that failed.
 ///
 /// The caller holds the query: [onChanged] fires as it is typed, and the
 /// caller filters the list and passes back [matchCount].
 ///
 /// Keys: `chat_search_field` on the field, `chat_search_status` on the line
 /// under it, `chat_search_load_older` on the button that loads older
-/// messages, and `chat_search_close` on the close button.
+/// messages, `chat_search_error` on [error], and `chat_search_close` on the
+/// close button.
 class ChatSearchBar extends StatelessWidget {
   /// Creates the bar, reporting [matchCount] matches.
   const ChatSearchBar({
@@ -26,6 +29,9 @@ class ChatSearchBar extends StatelessWidget {
     required this.onChanged,
     required this.onLoadOlder,
     required this.onClose,
+    this.searchesSaved = false,
+    this.isChecking = false,
+    this.error,
     super.key,
   });
 
@@ -34,29 +40,50 @@ class ChatSearchBar extends StatelessWidget {
       'Search runs on this device, over the messages loaded here. The Quark '
       'never sees what you search for.';
 
-  static const _loaded = ' in the messages loaded on this device.';
+  /// [scopeText] with [searchesSaved].
+  static const savedScopeText =
+      'Search runs on this device, over the messages saved here. The Quark '
+      'never sees what you search for.';
 
-  /// How many loaded messages match; null with nothing typed.
+  /// How many messages match; null with nothing typed.
   final int? matchCount;
 
   /// Whether the channel may hold messages older than the ones loaded.
   final bool hasOlder;
 
-  /// Whether a page of older messages is loading.
+  /// Whether older messages are loading, or being saved.
   final bool isLoadingOlder;
 
   /// Fires with the query as it is typed.
   final ValueChanged<String> onChanged;
 
-  /// Loads the page of messages before the oldest loaded.
+  /// Loads the page of messages before the oldest loaded, or with
+  /// [searchesSaved] saves every older one.
   final VoidCallback onLoadOlder;
 
   /// Closes the search.
   final VoidCallback onClose;
 
+  /// Whether the search covers the messages saved on this device, rather than
+  /// only the ones loaded.
+  final bool searchesSaved;
+
+  /// Whether older saved messages are still being checked, so [matchCount]
+  /// may grow.
+  final bool isChecking;
+
+  /// A sentence saying why older messages weren't saved, composed by the
+  /// caller.
+  final String? error;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final error = this.error;
+    final where = isChecking
+        ? ' so far. Still checking older messages.'
+        : ' in the messages ${searchesSaved ? 'saved' : 'loaded'} on this '
+              'device.';
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: tokens.spacingMd,
@@ -99,10 +126,10 @@ class ChatSearchBar extends StatelessWidget {
             children: [
               Text(
                 switch (matchCount) {
-                  null => scopeText,
-                  0 => 'No matches$_loaded',
-                  1 => '1 match$_loaded',
-                  final count => '$count matches$_loaded',
+                  null => searchesSaved ? savedScopeText : scopeText,
+                  0 => 'No matches$where',
+                  1 => '1 match$where',
+                  final count => '$count matches$where',
                 },
                 key: const ValueKey('chat_search_status'),
                 style: TextStyle(color: tokens.mutedForeground, fontSize: 12),
@@ -113,10 +140,20 @@ class ChatSearchBar extends StatelessWidget {
                   onPressed: isLoadingOlder ? null : onLoadOlder,
                   child: isLoadingOlder
                       ? const QuarkLoader(size: 16)
-                      : const Text('Load older messages'),
+                      : Text(
+                          searchesSaved
+                              ? 'Save older messages'
+                              : 'Load older messages',
+                        ),
                 ),
             ],
           ),
+          if (error != null)
+            Text(
+              error,
+              key: const ValueKey('chat_search_error'),
+              style: TextStyle(color: tokens.error, fontSize: 12),
+            ),
         ],
       ),
     );

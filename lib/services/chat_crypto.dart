@@ -545,6 +545,33 @@ class ChatCrypto {
     return sodium.secureCopy(bytes);
   }
 
+  /// The length of the random key a device keeps for its search index.
+  static const searchDeviceKeyBytes = 32;
+
+  /// The key this device's chat search index is sealed under (#2429): keyed
+  /// BLAKE2b of [identity]'s seeds under [deviceKey]. It takes both, so the
+  /// file stays shut while chat is locked, and deleting [deviceKey] makes it
+  /// unreadable for good. The caller disposes it.
+  SecureKey searchIndexKey(ChatIdentity identity, Uint8List deviceKey) {
+    final secret = sodium.secureCopy(deviceKey);
+    final message = Uint8List.fromList([
+      ...utf8.encode('quark-chat-search-key-v1\u0000'),
+      ...identity.seeds,
+    ]);
+    final derived = sodium.crypto.genericHash(
+      message: message,
+      key: secret,
+      outLen: _aead.keyBytes,
+    );
+    try {
+      return sodium.secureCopy(derived);
+    } finally {
+      secret.dispose();
+      message.fillRange(0, message.length, 0);
+      derived.fillRange(0, derived.length, 0);
+    }
+  }
+
   /// XChaCha20-Poly1305 under [key] with a random nonce: returns
   /// `nonce || ciphertext`. [additionalData] is authenticated, not encrypted.
   Uint8List encrypt(

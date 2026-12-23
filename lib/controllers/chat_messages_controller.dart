@@ -404,6 +404,21 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   /// none. What a read marker moves to (#2424).
   int? get newestMessageId => _messages.lastKey();
 
+  /// The id of the oldest message loaded, or null with none.
+  int? get oldestMessageId => _messages.firstKey();
+
+  /// Reads the page of history before message [before], opened and oldest
+  /// first, without adding it to the timeline: what saves older messages for
+  /// search (#2429). A page shorter than `ChatMessagesService.maxPage` is the
+  /// last. Failures propagate.
+  Future<List<ChatTimelineMessage>> readHistory({required int before}) async {
+    final page = await _page(
+      before: before,
+      limit: ChatMessagesService.maxPage,
+    );
+    return isDisposed ? const [] : page.map(_open).toList();
+  }
+
   /// Whether message [messageId] is in this timeline.
   bool holds(int messageId) => _messages.containsKey(messageId);
 

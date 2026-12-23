@@ -609,16 +609,37 @@ What it doesn't:
 ### Search (#2429)
 
 The Quark can't index text it can't read, so its file search doesn't cover chat. A channel's search runs in the
-app instead, over the messages that channel has loaded and decrypted in memory.
+app instead: on phones and desktops over the messages the device has saved, and in a browser over the messages
+that channel has loaded and decrypted in memory.
 
-- What is typed, and what it matches, never leave the device. Searching makes no request at all.
-- Nothing is written to disk: there is no index file to protect. A reload, closing the channel, locking chat or
-  signing out leaves nothing behind, and a channel the account has left has no messages in memory to search.
-- A message still waiting for its key has no text, so it isn't searched.
-- It reaches only as far back as the channel has loaded; the app says so, and offers to load older messages.
+What is typed, and what it matches, never leave the device, and no request depends on either. A message still
+waiting for its key has no text, so it isn't searched. The app says how far the search reached.
 
-A persistent index, encrypted under a key held in the device's secure storage, would let search cover history
-that isn't loaded and every channel at once. It isn't built yet.
+**What a phone or desktop saves.** This is the one place chat plaintext is kept on a disk, by the owner's decision
+on #2429. `ChatSearchIndexController` keeps the text, author, time and id of each channel message the app opens,
+one file per Quark, sealed whole with XChaCha20-Poly1305.
+
+- **The key takes two halves:** 32 random bytes in the platform keystore, kept for this device only, and the
+  unlocked chat identity (`ChatCrypto.searchIndexKey`, keyed BLAKE2b). The file alone, or the file with the
+  keystore's search key, opens nothing. While chat is locked the app holds neither the text nor the key.
+- **Where:** the app's cache directory, which iCloud and Android backups leave out. The host is hashed in the
+  file's name. The system may clear the file to free space; it fills again as messages are read.
+- **Never sent anywhere:** no route takes it, and it isn't synced between devices. Each device covers what it has
+  read, plus the rest of a channel after **Save older messages**.
+- **Signing out,** or removing the Quark from the app, deletes the key and then the file.
+- **Leaving a channel,** or losing `read_messages` in it, drops its messages the next time the channel list loads.
+- **Deletes, edits and auto-delete.** An event drops the old text at once, whichever page is open. An event missed
+  while the device was away is caught when the channel is next read or searched: opening the search first compares
+  the saved messages with the Quark's, and shows only the ones compared so far. A device that is offline can't
+  compare, so it can still find a message deleted since. Messages past a channel's auto-delete period aren't
+  found, and are dropped when the channel list loads.
+- **Size:** past `ChatConfig.searchIndexMaxChars` the oldest messages are dropped first.
+- **No keystore,** as on a Linux desktop without a keyring: nothing is saved, and search works as in a browser.
+
+**In a browser** nothing is written. A reload, closing the channel, locking chat or signing out leaves nothing
+behind, and the search reaches only as far back as the channel has loaded.
+
+It searches one channel at a time; searching every channel at once is #3494.
 
 ### Saved messages (#3562)
 
@@ -1222,6 +1243,8 @@ Quark restarts.
   Admins also see the names and topics of private channels they aren't in, through the admin channel list
   (`ListChannels` with `All`); that is by design, for admin tooling (#2488).
 - **A device that's already unlocked.** On phones and desktop the unwrapped seeds sit in the platform keystore
-  while signed in, so anyone who can use the signed-in app can read chat.
+  while signed in, so anyone who can use the signed-in app can read chat. Whoever gets both the keystore and the
+  app's files also reads the messages saved for [search](#search-2429), without the Quark.
 - **A removed member's copies.** Removal rotates the channel key for future messages, but nothing takes back what
-  a member already downloaded. The Quark also stops serving them grants and ciphertext.
+  a member already downloaded, and the messages their phone or desktop saved for [search](#search-2429) stay until
+  the app next loads its channels. The Quark also stops serving them grants and ciphertext.

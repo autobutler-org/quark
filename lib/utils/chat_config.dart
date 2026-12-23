@@ -85,4 +85,13 @@ abstract final class ChatConfig {
 
   /// The longest page description a preview keeps, in characters.
   static const int linkPreviewDescriptionMaxLength = 300;
+
+  /// The most characters the on-device search index keeps (#2429), about
+  /// 25,000 short messages. The whole index is held in memory and rewritten
+  /// as one file, so it is bounded.
+  static const int searchIndexMaxChars = 4 << 20;
+
+  /// How long the search index waits for more messages before it is written,
+  /// so a page of history is one write.
+  static const Duration searchIndexSaveDelay = Duration(seconds: 2);
 }

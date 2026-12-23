@@ -23,6 +23,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_chat.dart';
 import '../support/fake_chat_alerts.dart';
+import '../support/fake_search_index.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
 /// The chat page (#2421) composes the chat widgets over a [FakeChat], at a
@@ -1268,7 +1269,65 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // #2429: search filters what this device has already decrypted, and
+  // #2429: on native, search lists the messages saved on the device, and
+  // choosing one goes back to the channel at that message.
+  testWidgets('search lists the saved messages and goes to one', (
+    tester,
+  ) async {
+    final index = (await tester.runAsync(() async {
+      final crypto = await ChatCrypto.load();
+      return openSearchIndex(
+        crypto,
+        FakeChatIdentity(crypto.generateIdentity()),
+        MemoryChatSearchStorage(),
+      );
+    }))!;
+    ChatTimelineMessage said(int id, String text) => ChatTimelineMessage(
+      message: ChatMessage(
+        id: id,
+        channelId: 1,
+        authorId: 7,
+        keyVersion: 1,
+        ciphertext: null,
+        createdAt: DateTime.utc(2026, 9, 25, 10, id),
+      ),
+      state: ChatMessageState.ready,
+      text: text,
+    );
+    final fake = FakeChat(searchIndex: index)
+      ..entries[1] = [said(11, 'Lunch at noon?'), said(12, 'See you there')];
+    await pumpChat(tester, narrow, chat: fake);
+    Finder key(String k) => find.byKey(ValueKey(k));
+    fake.opened[1]!.setEntries(fake.entries[1]!);
+    await tester.pumpAndSettle();
+
+    await tapKey(tester, 'chat_channel_search');
+    expect(find.text('Save older messages'), findsOneWidget);
+    await tester.enterText(key('chat_search_field'), 'lunch');
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(key('chat_search_status')).data,
+      '1 match in the messages saved on this device.',
+    );
+    expect(key('message_11'), findsNothing);
+
+    await tester.enterText(key('chat_search_field'), 'dinner');
+    await tester.pumpAndSettle();
+    expect(find.text('No saved message matches'), findsOneWidget);
+
+    await tester.enterText(key('chat_search_field'), 'lunch');
+    await tester.pumpAndSettle();
+    await tapKey(tester, 'chat_search_result_11');
+    expect(key('chat_search_field'), findsNothing);
+    expect(key('message_11'), findsOneWidget);
+    expect(fake.controller.channelJumpId, isNull);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    index.dispose();
+  });
+
+  // #2429: without saved messages, as on the web, search filters what this
+  // device has already decrypted, and
   // says that is all it covers.
   testWidgets('search shows only the loaded messages that match', (
     tester,

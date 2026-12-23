@@ -78,7 +78,9 @@ void main() {
     bool persist = true,
     Duration publishTimeout = const Duration(seconds: 5),
     String? Function()? activeHost,
+    Future<void> Function(String host)? forgetSearch,
   }) => ChatKeysController(
+    forgetSearch: forgetSearch ?? (_) async {},
     publishTimeout: publishTimeout,
     activeHost: activeHost,
     loadCrypto: () async => crypto,
@@ -855,6 +857,21 @@ void main() {
         quark.stored!.publicKeys.boxPublicKey,
       );
     });
+  });
+
+  test('only signing out forgets the messages saved for search', () async {
+    final forgotten = <String>[];
+    final keys = controller(
+      activeHost: () => 'https://quark.local',
+      forgetSearch: (host) async => forgotten.add(host),
+    );
+    await keys.signedIn(password: 'pw');
+    expect(keys.identityHost, 'https://quark.local');
+
+    await keys.lock();
+    expect(forgotten, isEmpty);
+    await keys.lock(forget: true);
+    expect(forgotten, ['https://quark.local']);
   });
 
   test('signing out locks and forgets the cached identity', () async {

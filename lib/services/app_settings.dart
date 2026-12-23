@@ -22,6 +22,7 @@ import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/utils/book_reader_config.dart';
+import 'package:quark/utils/chat_search_storage.dart';
 import 'package:quark/utils/emulator_loopback.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/pdf_margin_trim.dart';
@@ -2066,6 +2067,7 @@ class AppSettings {
         if (_hostKey(_hosts[i].hostAddress) == oldKey) i,
     ];
     if (oldKey == newKey || moving.isEmpty) return;
+    final oldAddress = _hosts[moving.first].hostAddress;
     for (final i in moving) {
       _hosts[i] = HostEntry(
         name: _hosts[i].name,
@@ -2119,7 +2121,12 @@ class AppSettings {
     }
 
     // As in [removeHost], storage is touched only for what was there.
-    if (token != null) await _persistSessionTokens();
+    if (token != null) {
+      await _persistSessionTokens();
+      // Sealed for the old address (#2429); it fills again under the new one.
+      // Not awaited: the move must not wait on the disk to be published.
+      unawaited(chatSearchStorage?.forget(oldAddress));
+    }
     if (username != null) {
       await _prefs?.setString(_usernamesKey, jsonEncode(_usernames));
     }
@@ -2156,6 +2163,9 @@ class AppSettings {
       // drag the secure-storage plugin into the call.
       if (_sessionTokens.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
         await _persistSessionTokens();
+        // The chat messages saved for search go too (#2429). Not awaited: the
+        // removal must not wait on the disk to be published.
+        unawaited(chatSearchStorage?.forget(_hosts[idx].hostAddress));
       }
       if (_usernames.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
         await _prefs?.setString(_usernamesKey, jsonEncode(_usernames));

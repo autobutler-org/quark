@@ -361,36 +361,46 @@ Both have the channel open.
 
 ### JN-CHAT-018: Search a channel's messages on this device
 
-**Preconditions:** A channel open (JN-CHAT-001) with text messages in it, some containing "lunch".
+**Preconditions:** The phone or desktop app, signed in, with a channel open (JN-CHAT-001) that has more messages
+than it loads at first, some containing "lunch", a few of them far back.
 
 **Steps:**
 
 1. Tap **Search messages**, the magnifier in the channel's header.
 2. Type `lunch`.
-3. Tap **Load older messages** under the search field.
-4. Tap **Close search**.
+3. Tap **Save older messages** under the search field.
+4. Tap one of the oldest matches.
+5. Close the app, open it again, and search the channel for `lunch`.
+6. Tap **Close search**.
+7. Sign out and back in, open the channel, and search for `lunch`.
 
 **Expected result:**
 
 - After step 1, a search field opens above the messages with the line "Search runs on this device, over the
-  messages loaded here. The Quark never sees what you search for."
-- After step 2, only the messages containing "lunch", in any letter case, are listed, and the line reads, say,
-  "2 matches in the messages loaded on this device." When nothing matches, the list reads "No loaded message
-  matches".
-- After step 3, the page of messages before the oldest loaded is fetched and searched too, and the count grows if
-  any of them match. The button goes away once the channel's whole history is loaded.
-- After step 4, the field closes and every loaded message is listed again.
+  messages saved here. The Quark never sees what you search for."
+- After step 2, the messages containing "lunch", in any letter case, are listed newest first, each with who sent
+  it and the day, and the line reads, say, "2 matches in the messages saved on this device." When nothing
+  matches, the list reads "No saved message matches".
+- During step 3 the line reads, say, "2 matches so far. Still checking older messages." The count grows as older
+  messages are saved, and the button goes away once the channel's whole history is.
+- After step 4, the search closes and the channel shows that message, tinted, however far back it is.
+- After step 5, the same messages are found, the old ones too, without saving them again.
+- After step 6, the field closes and the channel's messages are listed again.
+- After step 7, only the messages loaded since signing in are found, and **Save older messages** is back.
 
 **Notes:**
 
-- Chat is end-to-end encrypted, so the Quark can't search it. The search runs on the device, over the messages
-  the channel has already loaded and decrypted; what you type and what it finds never go to the Quark
-  ([`docs/chat-security.md`](../chat-security.md)).
-- Nothing is written to disk. A reload, opening another channel, leaving the channel or signing out leaves
-  nothing behind, and a channel you have left can't be searched.
+- Chat is end-to-end encrypted, so the Quark can't search it. The phone and desktop apps save the messages they
+  open in one encrypted file on the device, which only opens while chat is unlocked; what you type and what it
+  finds never go to the Quark ([`docs/chat-security.md`](../chat-security.md)).
+- Signing out deletes the saved messages. A channel you have left is dropped from them, and so is a message that
+  was deleted or passed the channel's auto-delete period.
+- In a browser, and on a Linux desktop with no keyring, nothing is saved. The line says "messages loaded here",
+  the button is **Load older messages**, which loads one more page, and the channel's own list narrows to the
+  messages that match. A reload, opening another channel or signing out leaves nothing behind.
 - A message waiting for its key (JN-CHAT-005), a deleted message and a system line are never matches.
-- It searches one channel at a time, and only as far back as that channel has loaded. Searching every channel
-  and unloaded history needs an index kept on the device, which isn't built yet.
+- It searches one channel at a time.
+- If saving older messages fails partway, the bar says so. What was saved stays, and the button tries again.
 - An admin looking at a channel they are not in (JN-CHAT-015) has no messages, so no **Search messages** button.
 
 ---
