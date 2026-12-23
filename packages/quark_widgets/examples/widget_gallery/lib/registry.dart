@@ -10039,6 +10039,9 @@ final List<GalleryEntry> registry = [
       maxLength: 64,
       validator: (name) =>
           name.contains('/') ? 'Group names cannot contain a slash.' : null,
+      notice: (name) => name == 'Friends'
+          ? 'Friends is already a group. This joins the two.'
+          : null,
       onSubmit: (name) => log('QuarkNameDialog.onSubmit($name)'),
       onCancel: () => log('QuarkNameDialog.onCancel'),
     ),

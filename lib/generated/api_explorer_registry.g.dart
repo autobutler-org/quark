@@ -3346,6 +3346,88 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['BooksService.listAuthors'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/books/authors/rename',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Rename an author, or merge two spellings',
+    description: 'Corrects every book by one author so it is by another name, for every account that can see it; no file is opened or changed. The old name matches without case, as GET /books/authors groups names. A new name the library already has merges the two. Each book keeps its other authors and their order. Only the books the caller can write to change, all of them or, on a failure, none; leftAlone counts those it can only read. More than 1,000 books to change is a 400. before is what each changed book said, for POST /books/authors/rename/undo. Publishes one book_library_changed for each drive.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The author\'s name, and what it should be',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_RenameAuthorRequest.json"],"format":"uri","readOnly":true,"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["from","to"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_AuthorRenameJSON.json"],"format":"uri","readOnly":true,"type":"string"},"before":{"items":{"additionalProperties":false,"properties":{"authorSort":{"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"corrected":{"type":"boolean"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["authors","authorSort","corrected","relPath","deviceSerial"],"type":"object"},"type":["array","null"]},"changed":{"format":"int64","type":"integer"},"leftAlone":{"format":"int64","type":"integer"}},"required":["changed","leftAlone","before"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BooksService.renameAuthor'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/books/authors/rename/undo',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Undo a rename of an author',
+    description: 'Puts back who each book was by, from what the rename answered in before, all in one transaction. A book the caller cannot write to is left alone, and one that has moved or gone since is passed over. The answer is as the rename\'s. Publishes one book_library_changed for each drive.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The before of the rename\'s answer',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_UndoRenameRequest.json"],"format":"uri","readOnly":true,"type":"string"},"before":{"items":{"additionalProperties":false,"properties":{"authorSort":{"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"corrected":{"type":"boolean"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["authors","authorSort","corrected","relPath","deviceSerial"],"type":"object"},"type":["array","null"]}},"required":["before"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_AuthorRenameJSON.json"],"format":"uri","readOnly":true,"type":"string"},"before":{"items":{"additionalProperties":false,"properties":{"authorSort":{"type":"string"},"authors":{"items":{"type":"string"},"type":["array","null"]},"corrected":{"type":"boolean"},"deviceSerial":{"type":"string"},"relPath":{"type":"string"}},"required":["authors","authorSort","corrected","relPath","deviceSerial"],"type":"object"},"type":["array","null"]},"changed":{"format":"int64","type":"integer"},"leftAlone":{"format":"int64","type":"integer"}},"required":["changed","leftAlone","before"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BooksService.undoRenameAuthor'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/books/chapter',
     inSwagger: true,

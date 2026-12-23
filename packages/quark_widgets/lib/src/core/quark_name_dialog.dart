@@ -23,11 +23,15 @@ import 'quark_loader.dart';
 /// under the field and holds the submit button, so a name the caller can
 /// already tell is wrong (a slash, a name taken) never leaves the dialog.
 ///
+/// [notice] is for a name that can be used but means more than it seems, such
+/// as one that joins two groups: its sentence shows under the field and holds
+/// nothing.
+///
 /// The typed text is [State] because it is the form's own transient input,
 /// thrown away when the dialog closes. The outcome leaves through [onSubmit].
 ///
-/// Key prefixes: `name_dialog_field`, `name_dialog_cancel`, and
-/// `name_dialog_submit`.
+/// Key prefixes: `name_dialog_field`, `name_dialog_notice`,
+/// `name_dialog_cancel`, and `name_dialog_submit`.
 ///
 /// ```dart
 /// showDialog<void>(
@@ -57,6 +61,7 @@ class QuarkNameDialog extends StatefulWidget {
     this.isSubmitting = false,
     this.error,
     this.validator,
+    this.notice,
     this.allowEmpty = false,
     super.key,
   });
@@ -98,6 +103,11 @@ class QuarkNameDialog extends StatefulWidget {
   /// one, submitting is held. Null checks nothing.
   final String? Function(String name)? validator;
 
+  /// What submitting the trimmed name would also do, or null when it does no
+  /// more than it says. Called on every edit, never with an empty name, and
+  /// left out while there is an error to show.
+  final String? Function(String name)? notice;
+
   /// Whether an empty field may be submitted, for text that is optional.
   final bool allowEmpty;
 
@@ -133,6 +143,9 @@ class _QuarkNameDialogState extends State<QuarkNameDialog> {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final error = _problem ?? widget.error;
+    final notice = _name.isEmpty || error != null
+        ? null
+        : widget.notice?.call(_name);
 
     return AlertDialog(
       // A long refusal on a small phone scrolls rather than overflowing.
@@ -160,6 +173,14 @@ class _QuarkNameDialogState extends State<QuarkNameDialog> {
             if (error != null) ...[
               SizedBox(height: tokens.spacingSm),
               Text(error, style: TextStyle(color: tokens.error)),
+            ],
+            if (notice != null) ...[
+              SizedBox(height: tokens.spacingSm),
+              Text(
+                notice,
+                key: const ValueKey('name_dialog_notice'),
+                style: TextStyle(color: tokens.secondaryForeground),
+              ),
             ],
           ],
         ),

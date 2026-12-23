@@ -731,7 +731,7 @@ as a PDF of scanned letters.
 - With no books at all, the tab says **No authors yet**.
 
 **Notes:** `GET /api/v0/books/authors`, which leaves out books with no author; the app counts those itself. An
-author's page lists `GET /api/v0/books` and keeps that author's books. **Unknown author** is
+author's page lists `GET /api/v0/books` and keeps that author's books. **Rename author** is JN-BK-076. **Unknown author** is
 `/books/authors/-`. Each row is `book_author_<name in lower case>`, **Unknown author** `book_author_-`, and the way
 back `book_group_back`.
 
@@ -2163,3 +2163,40 @@ who can only read it, 404 for someone who cannot see it, 413 for a picture that 
 not one. The Quark keeps its own JPEG in `book_edits`, at most 1,600 pixels on the long side, and the book file is
 never changed. Nothing is looked up on the internet. The form's parts are `book_edit_cover`,
 `book_edit_change_cover`, `book_edit_use_own_cover` and `book_edit_own_cover_note`.
+
+---
+
+### JN-BK-076: Rename an author, or merge two spellings
+
+<!-- cspell:ignore Atuan -->
+
+**Preconditions:** JN-BK-028 passes, signed in as an account that is not an admin. It can change two books by "Le Guin,
+Ursula", one of them with Alan Lee as a second author, and can only read a third. Another book is by "Ursula K. Le
+Guin".
+
+**Steps:**
+
+1. On `/books/authors`, open **Le Guin, Ursula** and tap **Rename author** in the bar.
+2. Type "Ursula K. Le Guin", read the dialog, and tap **Rename**.
+3. Tap **Undo** in the message.
+4. Rename the author again, this time to "Le Guin, URSULA".
+5. Open **Unknown author**, then a series.
+
+**Expected result:**
+
+- In step 2 the dialog says "Ursula K. Le Guin is already an author. This moves 3 books there."
+- After step 2 the page is `/books/authors/Ursula%20K.%20Le%20Guin` and shows the two books beside the one that was
+  there. The message reads "2 books are now by Ursula K. Le Guin. 1 book is in a folder you can't change." The third
+  book is still by "Le Guin, Ursula". Alan Lee is still the second author of the book he is on.
+- After step 3 the page is back at the old name, and each book reads exactly as it did, one with an earlier
+  correction included.
+- In step 4 the dialog does not call it a merge, and the name's capital letters change.
+- Step 5 shows no **Rename author**.
+- Someone who can change none of the author's books is told so, and nothing changes.
+
+**Notes:** The API is `POST /api/v0/books/authors/rename`, and `/undo` under it takes back the `before` of the answer.
+Both change only the books the caller can write to, in one transaction, and open no book file. A rename of more than
+1,000 books is refused. The result is a correction to each book (JN-BK-074), so **Use the book's own details** works on
+one of them. A book added later with the old spelling shows as a second author again. The button is
+`book_group_rename`; the dialog's parts are `name_dialog_field`, `name_dialog_notice`, `name_dialog_cancel` and
+`name_dialog_submit`.

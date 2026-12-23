@@ -370,6 +370,45 @@ void main() {
     });
   });
 
+  test('renames an author and hands back what undoes it (#5230)', () async {
+    const before = [
+      {
+        'relPath': 'a.epub',
+        'deviceSerial': '',
+        'authors': ['Le Guin, Ursula'],
+        'authorSort': 'Le Guin, Ursula',
+        'corrected': false,
+      },
+    ];
+    answer(200, {'changed': 1, 'leftAlone': 2, 'before': before});
+    final done = await BooksService.renameAuthor('Le Guin, Ursula', 'Le Guin');
+    expect(requests.single.method, 'POST');
+    expect(requests.single.url.path, '/api/v0/books/authors/rename');
+    expect(jsonDecode(requests.single.body), {
+      'from': 'Le Guin, Ursula',
+      'to': 'Le Guin',
+    });
+    expect((done.changed, done.leftAlone), (1, 2));
+
+    requests.clear();
+    answer(200, {'changed': 1, 'leftAlone': 0, 'before': before});
+    await BooksService.undoRenameAuthor(done);
+    expect(requests.single.url.path, '/api/v0/books/authors/rename/undo');
+    expect(jsonDecode(requests.single.body), {'before': before});
+
+    answer(400, {'error': 'too many books'});
+    await expectLater(
+      BooksService.renameAuthor('a', 'b'),
+      throwsA(
+        isA<MessageException>().having(
+          (e) => e.message,
+          'message',
+          'too many books',
+        ),
+      ),
+    );
+  });
+
   test('a book the Quark has not read yet has no details', () async {
     answer(404, {'error': 'book not found'});
     expect(

@@ -1,11 +1,15 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_group_controller.dart';
+import 'package:quark/models/author_rename.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_browser_dialog_utils.dart' show showMessage;
 import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/books/books_body.dart';
+import 'package:quark/widgets/books/rename_author_dialog.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -19,7 +23,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// none. A name with no books — the last one moved away — says so, with the
 /// way back.
 ///
-/// Key prefixes: `book_group_back` on the bar's way back to the Authors or
+/// An author can be renamed, or merged with another spelling (#5230). The page
+/// then moves to the new name's address, with **Undo** in the message.
+///
+/// Key prefixes: `book_group_rename` on **Rename author**, `book_group_back` on the bar's way back to the Authors or
 /// Series tab, and [BooksBody]'s on the books.
 class BookGroupPage extends StatefulWidget {
   /// Creates the page for the author or series [name], as [kind] says.
@@ -87,6 +94,61 @@ class _BookGroupPageState extends State<BookGroupPage>
     );
   }
 
+  Future<void> _rename() async {
+    final (:to, :done) =
+        await RenameAuthorDialog.show(context, _controller) ??
+        (to: '', done: null);
+    if (done == null || !mounted) return;
+    if (done.changed == 0) {
+      showMessage(
+        context,
+        done.leftAlone > 0
+            ? Errors.booksNotRenamed(done.leftAlone, all: true)
+            : 'No books changed.',
+      );
+      return;
+    }
+    final router = GoRouter.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    showMessage(
+      context,
+      [
+        done.changed == 1
+            ? '1 book is now by $to.'
+            : '${done.changed} books are now by $to.',
+        if (done.leftAlone > 0) Errors.booksNotRenamed(done.leftAlone),
+      ].join(' '),
+      duration: const Duration(seconds: 10),
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () => _undoRename(done, to, router, messenger),
+      ),
+    );
+    router.go(AppRoutes.bookAuthor(to));
+  }
+
+  /// Undoes [done] and goes back to the old name, if the new one's page is
+  /// still the one showing. This page has gone by then, so it works from
+  /// [router] and [messenger].
+  Future<void> _undoRename(
+    AuthorRename done,
+    String to,
+    GoRouter router,
+    ScaffoldMessengerState messenger,
+  ) async {
+    try {
+      await _controller.undoRename(done);
+      final here = router.routerDelegate.currentConfiguration.uri.toString();
+      if (here == AppRoutes.bookAuthor(to)) router.go(_here);
+    } catch (e) {
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(Errors.message(e, 'undo the rename'))),
+        );
+      }
+    }
+  }
+
   Widget _cover(BuildContext context, BookItem item) {
     final book = _controller.bookFor(item);
     return book == null
@@ -111,6 +173,13 @@ class _BookGroupPageState extends State<BookGroupPage>
         isRefreshing: isRefreshing,
         drawer: const AppDrawer(activeSection: QuarkDrawerSection.books),
         actions: [
+          if (_controller.canRename)
+            QuarkBarIconButton(
+              key: const ValueKey('book_group_rename'),
+              icon: QuarkIcons.edit_outlined,
+              tooltip: 'Rename author',
+              onPressed: _rename,
+            ),
           QuarkBarIconButton(
             key: const ValueKey('book_group_back'),
             icon: QuarkIcons.arrow_back,

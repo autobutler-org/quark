@@ -1,8 +1,7 @@
 # Correcting a book's details
 
 **Status: Accepted** (#4899, part of #4824). The owner chose Option B, and the [answers](#the-owners-answers) are at the
-end. Correcting the title, authors and series (#5228) and choosing a cover (#5229) are built. Renaming an author (#5230)
-is not yet.
+end. Correcting the title, authors and series (#5228), choosing a cover (#5229) and renaming an author (#5230) are built.
 
 ## The problem
 
@@ -200,7 +199,7 @@ and one more rename fixes it.
 | --- | --- | --- |
 | #5228 | Correct a book's title, authors and series | built |
 | #5229 | Choose a cover for a book | built |
-| #5230 | Rename an author, or merge two spellings, across books | #5228 |
+| #5230 | Rename an author, or merge two spellings, across books | built |
 
 ## The owner's answers
 

@@ -4,11 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_group_controller.dart';
+import 'package:quark/models/author_rename.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/pages/book_group_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -46,13 +48,9 @@ void main() {
     BookGroupKind kind,
     String name, {
     List<Book> library = _library,
+    RenameAuthorFn? renameAuthor,
+    UndoRenameAuthorFn? undoRename,
   }) async {
-    final controller = BookGroupController(
-      kind: kind,
-      name: name,
-      listBooks: (_, _) async => library,
-    );
-    addTearDown(controller.dispose);
     final here = kind == BookGroupKind.author
         ? AppRoutes.bookAuthor(name)
         : AppRoutes.bookSeries(name);
@@ -65,8 +63,22 @@ void main() {
         ),
         GoRoute(
           path: '${AppRoutes.books}/:tab/:name',
-          builder: (_, _) =>
-              BookGroupPage(kind: kind, name: name, controller: controller),
+          builder: (_, state) {
+            final controller = BookGroupController(
+              kind: kind,
+              name: state.pathParameters['name']!,
+              listBooks: (_, _) async => library,
+              renameAuthor: renameAuthor ?? (_, _) async => fail('renamed'),
+              undoRename: undoRename ?? (_) async => fail('undone'),
+            );
+            addTearDown(controller.dispose);
+            return BookGroupPage(
+              key: ValueKey(state.uri.path),
+              kind: kind,
+              name: controller.name,
+              controller: controller,
+            );
+          },
         ),
         GoRoute(
           path: '${AppRoutes.viewFile}/:path(.*)',
@@ -131,5 +143,170 @@ void main() {
   testWidgets('a name with no books left says so', (tester) async {
     await visit(tester, BookGroupKind.author, 'Jane Austen');
     expect(find.text('No books by this author'), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_group_rename')), findsNothing);
+  });
+
+  group('Rename author (#5230)', () {
+    const library = [
+      ..._library,
+      Book(
+        path: 'left.epub',
+        fileName: 'left.epub',
+        title: 'The Left Hand of Darkness',
+        authors: ['Le Guin, Ursula'],
+      ),
+    ];
+    String here(GoRouter router) =>
+        router.routerDelegate.currentConfiguration.uri.toString();
+
+    Future<void> type(WidgetTester tester, String name) async {
+      await tester.tap(find.byKey(const ValueKey('book_group_rename')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('name_dialog_field')),
+        name,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> submit(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+      await tester.pumpAndSettle();
+    }
+
+    for (final (label, size) in [
+      ('narrow', tap.narrowViewport),
+      ('wide', tap.wideViewport),
+    ]) {
+      testWidgets('merges, goes to the new name, and undoes ($label)', (
+        tester,
+      ) async {
+        tap.setViewport(tester, size);
+        final asked = <(String, String)>[];
+        final undone = <AuthorRename>[];
+        const done = AuthorRename(changed: 1, leftAlone: 2, before: ['was']);
+        final router = await visit(
+          tester,
+          BookGroupKind.author,
+          'Le Guin, Ursula',
+          library: library,
+          renameAuthor: (from, to) async {
+            asked.add((from, to));
+            return done;
+          },
+          undoRename: (rename) async {
+            undone.add(rename);
+            return rename;
+          },
+        );
+        await type(tester, 'ursula  k. le guin');
+        expect(
+          find.text(
+            'Ursula K. Le Guin is already an author. This moves 1 book there.',
+          ),
+          findsOneWidget,
+        );
+        await submit(tester);
+
+        expect(asked, [('Le Guin, Ursula', 'ursula k. le guin')]);
+        expect(here(router), AppRoutes.bookAuthor('ursula k. le guin'));
+        expect(
+          find.text(
+            '1 book is now by ursula k. le guin. '
+            "2 books are in folders you can't change.",
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(undone, [done]);
+        expect(here(router), AppRoutes.bookAuthor('Le Guin, Ursula'));
+      });
+    }
+
+    testWidgets('changes only the capitals without calling it a merge', (
+      tester,
+    ) async {
+      final router = await visit(
+        tester,
+        BookGroupKind.author,
+        'Le Guin, Ursula',
+        library: library,
+        renameAuthor: (_, _) async => const AuthorRename(changed: 1),
+      );
+      await type(tester, 'LE GUIN, URSULA');
+      expect(find.byKey(const ValueKey('name_dialog_notice')), findsNothing);
+      await submit(tester);
+      expect(here(router), AppRoutes.bookAuthor('LE GUIN, URSULA'));
+    });
+
+    testWidgets('the same name again asks the Quark for nothing', (
+      tester,
+    ) async {
+      await visit(
+        tester,
+        BookGroupKind.author,
+        'Le Guin, Ursula',
+        library: library,
+      );
+      await type(tester, 'Le Guin, Ursula ');
+      await submit(tester);
+      expect(find.byType(QuarkNameDialog), findsNothing);
+    });
+
+    testWidgets('stays when the reader can change none of the books', (
+      tester,
+    ) async {
+      final router = await visit(
+        tester,
+        BookGroupKind.author,
+        'Le Guin, Ursula',
+        library: library,
+        renameAuthor: (_, _) async => const AuthorRename(leftAlone: 1),
+      );
+      await type(tester, 'Someone');
+      await submit(tester);
+      expect(here(router), AppRoutes.bookAuthor('Le Guin, Ursula'));
+      expect(find.text(Errors.booksNotRenamed(1, all: true)), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
+    });
+
+    testWidgets('keeps what was typed when the Quark refuses', (tester) async {
+      await visit(
+        tester,
+        BookGroupKind.author,
+        'Le Guin, Ursula',
+        library: library,
+        renameAuthor: (_, _) async => throw const MessageException('too many'),
+      );
+      await type(tester, 'Someone');
+      await submit(tester);
+      expect(find.widgetWithText(TextField, 'Someone'), findsOneWidget);
+      expect(find.text('Too many.'), findsOneWidget);
+    });
+
+    testWidgets('an undo that fails says so and stays', (tester) async {
+      final router = await visit(
+        tester,
+        BookGroupKind.author,
+        'Le Guin, Ursula',
+        library: library,
+        renameAuthor: (_, _) async => const AuthorRename(changed: 1),
+        undoRename: (_) async => throw Exception('down'),
+      );
+      await type(tester, 'Someone');
+      await submit(tester);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't undo the rename."), findsOneWidget);
+      expect(here(router), AppRoutes.bookAuthor('Someone'));
+    });
+
+    testWidgets('is not offered on a series', (tester) async {
+      await visit(tester, BookGroupKind.series, 'Earthsea');
+      expect(find.byKey(const ValueKey('book_group_rename')), findsNothing);
+    });
   });
 }
