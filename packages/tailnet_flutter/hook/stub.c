@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-int quark_tsnet_start(const char *state_dir, const char *control_url,
+int tailnet_start(const char *state_dir, const char *control_url,
                       const char *auth_key, const char *hostname,
                       const char *upstream) {
   (void)state_dir;
@@ -19,27 +19,27 @@ int quark_tsnet_start(const char *state_dir, const char *control_url,
   return -1;
 }
 
-void quark_tsnet_stop(void) {}
+void tailnet_stop(void) {}
 
-char *quark_tsnet_status(void) {
+char *tailnet_status(void) {
   const char *s =
       "{\"state\":\"Stopped\",\"tailnetIPs\":[],\"port\":0,\"error\":\"\"}";
   return strdup(s);
 }
 
-char *quark_tsnet_token(void) { return strdup(""); }
+char *tailnet_token(void) { return strdup(""); }
 
-char *quark_tsnet_peer_status(void) {
-  const char *s = "{\"state\":\"Stopped\",\"quark\":null,\"network\":null,"
+char *tailnet_peer_status(void) {
+  const char *s = "{\"state\":\"Stopped\",\"upstream\":null,\"network\":null,"
                   "\"pathChanges\":[],\"requests\":[]}";
   return strdup(s);
 }
 
-char *quark_tsnet_ping(int count) {
+char *tailnet_ping(int count) {
   (void)count;
   const char *s = "{\"tunnel\":null,\"tcp\":{\"sent\":0,\"received\":0,"
                   "\"minMs\":0,\"avgMs\":0,\"error\":\"no node\"}}";
   return strdup(s);
 }
 
-void quark_tsnet_free(void *p) { free(p); }
+void tailnet_free(void *p) { free(p); }

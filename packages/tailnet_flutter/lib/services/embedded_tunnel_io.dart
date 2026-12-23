@@ -41,7 +41,7 @@ import 'package:tailnet_flutter/services/tunnel_token_client.dart';
     Pointer<Utf8>,
   )
 >(
-  symbol: 'quark_tsnet_start',
+  symbol: 'tailnet_start',
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
 )
 external int _start(
@@ -53,37 +53,37 @@ external int _start(
 );
 
 @Native<Pointer<Utf8> Function()>(
-  symbol: 'quark_tsnet_token',
+  symbol: 'tailnet_token',
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
 )
 external Pointer<Utf8> _token();
 
 @Native<Void Function()>(
-  symbol: 'quark_tsnet_stop',
+  symbol: 'tailnet_stop',
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
 )
 external void _stop();
 
 @Native<Pointer<Utf8> Function()>(
-  symbol: 'quark_tsnet_status',
+  symbol: 'tailnet_status',
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
 )
 external Pointer<Utf8> _status();
 
 @Native<Pointer<Utf8> Function()>(
-  symbol: 'quark_tsnet_peer_status',
+  symbol: 'tailnet_peer_status',
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
 )
 external Pointer<Utf8> _peerStatus();
 
 @Native<Pointer<Utf8> Function(Int32)>(
-  symbol: 'quark_tsnet_ping',
+  symbol: 'tailnet_ping',
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
 )
 external Pointer<Utf8> _ping(int count);
 
 @Native<Void Function(Pointer<Utf8>)>(
-  symbol: 'quark_tsnet_free',
+  symbol: 'tailnet_free',
   assetId: 'package:tailnet_flutter/services/embedded_tunnel_io.dart',
 )
 external void _free(Pointer<Utf8> p);
@@ -107,13 +107,13 @@ final _session = TunnelSessionManager(
   log: _log,
   onWarmError: (error, stack) => developer.log(
     'embedded tunnel did not start',
-    name: 'quark.tunnel',
+    name: 'tailnet.tunnel',
     error: error,
     stackTrace: stack,
   ),
 );
 
-/// How often a debug build logs the Quark's path and recent requests (#3883).
+/// How often a debug build logs the upstream's path and recent requests (#3883).
 const _pathLogInterval = Duration(seconds: 30);
 
 /// How many pings each summary line in the debug path log is made from.
@@ -124,7 +124,7 @@ final _pathLog = TunnelPathLog();
 /// A debug-only timeline of the node's lifecycle (#3882).
 void _log(String message) {
   assert(() {
-    developer.log(message, name: 'quark.tunnel');
+    developer.log(message, name: 'tailnet.tunnel');
     return true;
   }());
 }
@@ -171,7 +171,7 @@ Future<Map<String, dynamic>> tunnelPeerStatusJson() async {
   if (!_supported) {
     return const {
       'state': 'Stopped',
-      'quark': null,
+      'upstream': null,
       'network': null,
       'pathChanges': <Object>[],
       'requests': <Object>[],
@@ -197,8 +197,8 @@ Future<Map<String, dynamic>> tunnelPingJson(int count) async {
   return Isolate.run(() => _readJson(_ping(count)));
 }
 
-/// In a debug build, logs the Quark's path and the requests the proxy carried
-/// every [_pathLogInterval] while the node runs, then pings the Quark
+/// In a debug build, logs the upstream's path and the requests the proxy carried
+/// every [_pathLogInterval] while the node runs, then pings the upstream
 /// [_pathLogPings] times and logs one summary line (#3883). A tick that finds
 /// the last one still pinging is skipped. Release builds never start the
 /// timer.

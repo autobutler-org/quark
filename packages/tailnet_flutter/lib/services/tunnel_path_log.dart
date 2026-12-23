@@ -1,6 +1,6 @@
 /// Turns the bridge's peer status into debug log lines (#3883).
 ///
-/// The bridge keeps the Quark's latest path changes and request timings. A
+/// The bridge keeps the upstream's latest path changes and request timings. A
 /// debug build reads them every so often; [TunnelPathLog] remembers what it
 /// has already logged and returns only what is new, so each change and each
 /// request is logged once. [TunnelPathLog.summary] is the one line a person
@@ -59,7 +59,7 @@ class TunnelPathLog {
     Map<String, dynamic> ping,
   ) {
     final parts = <String>[
-      'path ${_path(peerStatus['quark'])}',
+      'path ${_path(peerStatus['upstream'])}',
       'tunnel ping ${_ping(ping['tunnel'], withPath: true)}',
       'tcp ping ${_ping(ping['tcp'])}',
     ];
@@ -83,12 +83,12 @@ class TunnelPathLog {
   }
 
   /// `direct (internet)`, `relay (nyc)`, `idle`, or `unknown` without a peer.
-  static String _path(Object? quark) {
-    if (quark is! Map<String, dynamic>) return 'unknown';
-    final path = quark['path'] as String? ?? 'unknown';
+  static String _path(Object? upstream) {
+    if (upstream is! Map<String, dynamic>) return 'unknown';
+    final path = upstream['path'] as String? ?? 'unknown';
     final detail = switch (path) {
-      'direct' => quark['network'],
-      'relay' => quark['relayRegion'],
+      'direct' => upstream['network'],
+      'relay' => upstream['relayRegion'],
       _ => null,
     };
     return detail is String && detail.isNotEmpty ? '$path ($detail)' : path;

@@ -5,7 +5,7 @@
 ///
 /// The proxy on 127.0.0.1 forwards only a request that carries the token it
 /// handed this app when it started, so another app on the phone cannot use it
-/// to reach the Quark. Requests go to it from the `http` package, `dart:io`
+/// to reach the upstream. Requests go to it from the `http` package, `dart:io`
 /// clients, image loaders and the events WebSocket alike, so the token is
 /// added below all of them: [LocalTrustHttpOverrides] wraps every
 /// [HttpClient] it creates in a [TunnelTokenHttpClient].
@@ -19,7 +19,7 @@ import 'dart:io';
 import 'package:tailnet_flutter/services/embedded_tunnel.dart';
 
 /// The header the proxy reads. `cmd/tsnetbridge/proxy.go` names the same one.
-const tunnelTokenHeader = 'X-Quark-Tunnel-Token';
+const tunnelTokenHeader = 'X-Tailnet-Proxy-Token';
 
 /// The running proxy's port and token, or null while it is stopped.
 ///

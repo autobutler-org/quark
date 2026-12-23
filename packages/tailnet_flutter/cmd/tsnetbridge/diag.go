@@ -2,10 +2,10 @@
 
 package main
 
-// Path diagnostics for remote access (#3883). Phone-to-Quark traffic goes
+// Path diagnostics for remote access (#3883). Device-to-upstream traffic goes
 // either straight between the two, or through a public relay when they
 // cannot punch through each other's NAT. Nothing showed which, so slow
-// remote loads could not be explained. This file records it: the Quark
+// remote loads could not be explained. This file records it: the upstream
 // peer's current path, every change between direct and relayed, ping times
 // over the tunnel, and how long recent requests took. None of it holds a
 // key, a token, a full address, or a file path (#3613).
@@ -29,7 +29,7 @@ import (
 	"tailscale.com/types/opt"
 )
 
-// The values of PeerPath.Path, the same words the Quark's report uses.
+// The values of PeerPath.Path, the same words the upstream's report uses.
 const (
 	pathDirect    = "direct"
 	pathRelay     = "relay"
@@ -44,32 +44,32 @@ const (
 	maxRequests    = 64
 )
 
-// pathWatchInterval is how often the bridge reads the Quark peer's path.
+// pathWatchInterval is how often the bridge reads the upstream peer's path.
 // Variable so a test can shorten it.
 var pathWatchInterval = 5 * time.Second
 
-// PeerPath is how traffic to the Quark travels right now.
+// PeerPath is how traffic to the upstream travels right now.
 type PeerPath struct {
 	// Path is "direct", "relay", "peer-relay", "idle", or "unknown" when the
-	// Quark is not among the node's peers.
+	// Upstream is not among the node's peers.
 	Path string `json:"path"`
 	// Network is "lan" or "internet" for a direct path, by whether the
 	// address is private. The address itself is never reported.
 	Network string `json:"network,omitempty"`
 	// RelayRegion is the relay region code, set when relayed. On an idle
-	// path it is the region the Quark homes on.
+	// path it is the region the upstream homes on.
 	RelayRegion string `json:"relayRegion,omitempty"`
-	// Online is whether the coordination server sees the Quark.
+	// Online is whether the coordination server sees the upstream.
 	Online bool `json:"online"`
-	// LastHandshake is the last encrypted-session handshake with the Quark.
+	// LastHandshake is the last encrypted-session handshake with the upstream.
 	LastHandshake time.Time `json:"lastHandshake,omitzero"`
 	// RxBytes and TxBytes are what the phone received from and sent to the
-	// Quark since the node started.
+	// upstream since the node started.
 	RxBytes int64 `json:"rxBytes"`
 	TxBytes int64 `json:"txBytes"`
 }
 
-// PathChange is one move of the Quark peer's path.
+// PathChange is one move of the upstream peer's path.
 type PathChange struct {
 	At time.Time `json:"at"`
 	// Path is the new path, as describePath writes it: "direct (internet)",
@@ -85,7 +85,7 @@ type RequestTiming struct {
 	// "thumbnails". The rest of the path names the user's files and stays out.
 	Route  string `json:"route"`
 	Status int    `json:"status"`
-	// HeadersMs is the time to the Quark's response headers.
+	// HeadersMs is the time to the upstream's response headers.
 	HeadersMs float64 `json:"headersMs"`
 	// BodyMs is the time until the last body byte was sent to the app.
 	BodyMs float64 `json:"bodyMs"`
@@ -93,12 +93,12 @@ type RequestTiming struct {
 	Bytes int64 `json:"bytes"`
 }
 
-// PeerStatusReport is what quark_tsnet_peer_status returns.
+// PeerStatusReport is what tailnet_peer_status returns.
 type PeerStatusReport struct {
 	// State is the node's state, as in NodeStatus.
 	State string `json:"state"`
-	// Quark is the Quark peer's path, nil when there is no node.
-	Quark *PeerPath `json:"quark"`
+	// Upstream is the upstream peer's path, nil when there is no node.
+	Upstream *PeerPath `json:"upstream"`
 	// Network is the phone's last network check, nil before the first one
 	// or without a node.
 	Network *NetworkCheck `json:"network"`
@@ -185,12 +185,12 @@ type PingStats struct {
 	Error string `json:"error,omitempty"`
 }
 
-// PingReport is what quark_tsnet_ping returns.
+// PingReport is what tailnet_ping returns.
 type PingReport struct {
-	// Tunnel pings the Quark's node inside the encrypted tunnel; nil when
+	// Tunnel pings the upstream's node inside the encrypted tunnel; nil when
 	// there is no node.
 	Tunnel *PingStats `json:"tunnel"`
-	// TCP opens a TCP connection to the Quark's address through the tunnel,
+	// TCP opens a TCP connection to the upstream's address through the tunnel,
 	// the same dial the proxy makes, and times the handshake.
 	TCP PingStats `json:"tcp"`
 }
@@ -210,7 +210,7 @@ func resetDiag() {
 }
 
 // recordPath appends a change when path differs from the last one seen. An
-// idle or unknown path is not a change: the Quark keeps the path it had until
+// idle or unknown path is not a change: the upstream keeps the path it had until
 // traffic picks one again.
 func recordPath(at time.Time, p PeerPath) {
 	if p.Path == pathIdle || p.Path == pathUnknown {
@@ -320,8 +320,8 @@ func routeOf(path string) string {
 	return cmp.Or(seg, "other")
 }
 
-// quarkPeer finds the peer that holds ip among st's peers.
-func quarkPeer(st *ipnstate.Status, ip netip.Addr) *ipnstate.PeerStatus {
+// upstreamPeer finds the peer that holds ip among st's peers.
+func upstreamPeer(st *ipnstate.Status, ip netip.Addr) *ipnstate.PeerStatus {
 	if st == nil {
 		return nil
 	}
@@ -344,8 +344,8 @@ func upstreamIP(upstream string) (netip.Addr, error) {
 	return netip.ParseAddr(u.Hostname())
 }
 
-// readQuarkPath reads the Quark peer's path from n.
-func readQuarkPath(ctx context.Context, n *tsnet.Server, ip netip.Addr) (PeerPath, error) {
+// readUpstreamPath reads the upstream peer's path from n.
+func readUpstreamPath(ctx context.Context, n *tsnet.Server, ip netip.Addr) (PeerPath, error) {
 	lc, err := n.LocalClient()
 	if err != nil {
 		return PeerPath{}, err
@@ -354,10 +354,10 @@ func readQuarkPath(ctx context.Context, n *tsnet.Server, ip netip.Addr) (PeerPat
 	if err != nil {
 		return PeerPath{}, err
 	}
-	return peerPathFrom(quarkPeer(st, ip)), nil
+	return peerPathFrom(upstreamPeer(st, ip)), nil
 }
 
-// watchPath records the Quark peer's path while n is the running node.
+// watchPath records the upstream peer's path while n is the running node.
 func watchPath(n *tsnet.Server, ip netip.Addr) {
 	tick := time.NewTicker(pathWatchInterval)
 	defer tick.Stop()
@@ -369,7 +369,7 @@ func watchPath(n *tsnet.Server, ip netip.Addr) {
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		p, err := readQuarkPath(ctx, n, ip)
+		p, err := readUpstreamPath(ctx, n, ip)
 		cancel()
 		if err == nil {
 			recordPath(time.Now(), p)
@@ -377,7 +377,7 @@ func watchPath(n *tsnet.Server, ip netip.Addr) {
 	}
 }
 
-// PeerStatus is the Quark peer's path and the bridge's recent history.
+// PeerStatus is the upstream peer's path and the bridge's recent history.
 func PeerStatus() PeerStatusReport {
 	mu.Lock()
 	n, up := node, upstream
@@ -386,12 +386,12 @@ func PeerStatus() PeerStatusReport {
 	if n != nil {
 		if ip, err := upstreamIP(up); err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			p, err := readQuarkPath(ctx, n, ip)
+			p, err := readUpstreamPath(ctx, n, ip)
 			report.Network = networkCheckFrom(lastNetcheck(ctx, n))
 			cancel()
 			if err == nil {
 				recordPath(time.Now(), p)
-				report.Quark = &p
+				report.Upstream = &p
 			}
 		}
 	}
@@ -402,7 +402,7 @@ func PeerStatus() PeerStatusReport {
 	return report
 }
 
-// Ping pings the Quark count times inside the tunnel, when there is a node,
+// Ping pings the upstream count times inside the tunnel, when there is a node,
 // and opens count TCP connections to it through the tunnel.
 func Ping(count int) PingReport {
 	count = min(max(count, 1), 20)
@@ -508,7 +508,7 @@ func ms(d time.Duration) float64 {
 func peerStatusJSON() string {
 	b, err := json.Marshal(PeerStatus())
 	if err != nil {
-		return `{"state":"Stopped","quark":null,"network":null,"pathChanges":[],"requests":[]}`
+		return `{"state":"Stopped","upstream":null,"network":null,"pathChanges":[],"requests":[]}`
 	}
 	return string(b)
 }

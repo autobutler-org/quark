@@ -6,8 +6,8 @@
 /// official Tailscale app. [EmbeddedTunnel] is the whole API: [enroll] joins
 /// the tailnet and starts a plain HTTP proxy on 127.0.0.1, [warm] restarts or
 /// stops it, and [status] reports the node. [peerStatus] and [ping] say
-/// whether traffic to the Quark goes direct or through a relay, for debugging
-/// slow remote access (#3883). The proxy dials the Quark. The app's remote
+/// whether traffic to the upstream goes direct or through a relay, for debugging
+/// slow remote access (#3883). The proxy dials the upstream. The app's remote
 /// address becomes that proxy, and [ConnectionController] already sends every
 /// request there. The proxy forwards only requests that carry the token it
 /// hands this app on each start; `tunnel_token_client.dart` adds it.
@@ -22,21 +22,21 @@ import 'package:tailnet_flutter/services/embedded_tunnel_stub.dart'
     if (dart.library.ffi) 'package:tailnet_flutter/services/embedded_tunnel_io.dart'
     as impl;
 
-/// The header the proxy sets on an answer it wrote itself because the Quark
+/// The header the proxy sets on an answer it wrote itself because the upstream
 /// never answered over the tunnel: the dial failed or timed out, or no
 /// response headers came in time (#3884). Its value is `timeout` or
-/// `unreachable`. The Quark never sets it, so a response carrying it means the
-/// remote-access path is down, not that the Quark refused. HTTP header names
+/// `unreachable`. The upstream never sets it, so a response carrying it means the
+/// remote-access path is down, not that the upstream refused. HTTP header names
 /// are case-insensitive; `package:http` hands them back lowercase.
 /// `cmd/tsnetbridge/proxy.go` names the same one.
-const tunnelUnavailableHeader = 'x-quark-tunnel-unavailable';
+const tunnelUnavailableHeader = 'x-tailnet-proxy-unavailable';
 
 /// Called when the proxy answers a request with [tunnelUnavailableHeader]:
-/// the Quark never answered over the tunnel (#3884). The app points it at its
+/// the upstream never answered over the tunnel (#3884). The app points it at its
 /// connection check; `tunnel_token_client.dart` calls it. Null does nothing.
 void Function()? onTunnelUnavailable;
 
-/// Asks the Quark something cheap through the proxy at the URL it is given,
+/// Asks the upstream something cheap through the proxy at the URL it is given,
 /// and says whether it answered. A return to the foreground keeps a `Running`
 /// node this answers through and restarts any other (#3882). The app points
 /// it at its own reachability probe. Null keeps any `Running` node.
@@ -44,7 +44,7 @@ Future<bool> Function(String proxyUrl)? tunnelHealthProbe;
 
 /// What the bridge reports about its node.
 ///
-/// Parsed from the JSON `quark_tsnet_status` returns:
+/// Parsed from the JSON `tailnet_status` returns:
 /// `{state, tailnetIPs, port, error}`.
 class TunnelStatus {
   /// Creates a status value.
@@ -99,10 +99,10 @@ abstract final class EmbeddedTunnel {
   static Future<TunnelStatus> status() async =>
       TunnelStatus.fromJson(await impl.tunnelStatusJson());
 
-  /// How traffic to the Quark travels, for debugging slow remote access
+  /// How traffic to the upstream travels, for debugging slow remote access
   /// (#3883).
   ///
-  /// The bridge's JSON as it is: `state`; `quark`, the Quark's current path
+  /// The bridge's JSON as it is: `state`; `upstream`, the upstream's current path
   /// (`path` is `direct`, `relay`, `peer-relay`, `idle` or `unknown`, with
   /// `network` `lan` or `internet` when direct, `relayRegion` when relayed,
   /// `lastHandshake`, `rxBytes`, `txBytes`), or null without a node;
@@ -117,7 +117,7 @@ abstract final class EmbeddedTunnel {
   static Future<Map<String, dynamic>> peerStatus() =>
       impl.tunnelPeerStatusJson();
 
-  /// Pings the Quark [count] times inside the tunnel and over TCP through it
+  /// Pings the upstream [count] times inside the tunnel and over TCP through it
   /// (#3883), and returns the bridge's JSON: `tunnel` and `tcp`, each with
   /// `sent`, `received`, `minMs`, `avgMs`, and `error`; `tunnel` also has
   /// `path`, how the last answer traveled. `tunnel` is null without a node.
@@ -128,16 +128,16 @@ abstract final class EmbeddedTunnel {
   /// The proxy URL in front of [upstream], or null when this platform has no
   /// node or the phone has not paired with [host] yet.
   ///
-  /// [ConnectionController] probes this instead of the Quark's tailnet address.
+  /// [ConnectionController] probes this instead of the upstream's tailnet address.
   static Future<String?> proxyUrl(String upstream, {String host = ''}) =>
       impl.tunnelProxyUrl(upstream, host: host);
 
   /// Starts the proxy for a node that already has state on disk for [host].
   ///
-  /// Called while the phone can still reach the Quark at home. An empty
+  /// Called while the phone can still reach the upstream at home. An empty
   /// [upstream] stops the running node: remote access is off, this phone
-  /// has paused it, or the active Quark changed. The first enrollment is
-  /// [enroll]. This does not ask the Quark for a key.
+  /// has paused it, or the active host changed. The first enrollment is
+  /// [enroll]. This does not ask the upstream for a key.
   static Future<void> warm(String upstream, {String host = ''}) =>
       impl.tunnelWarm(upstream, host: host);
 

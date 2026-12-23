@@ -16,7 +16,7 @@ Future<Map<String, dynamic>> tunnelStatusJson() async => const {
 /// No node, so no path to report.
 Future<Map<String, dynamic>> tunnelPeerStatusJson() async => const {
   'state': 'Stopped',
-  'quark': null,
+  'upstream': null,
   'network': null,
   'pathChanges': <Object>[],
   'requests': <Object>[],
