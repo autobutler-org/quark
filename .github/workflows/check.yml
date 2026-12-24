@@ -16,7 +16,7 @@ defaults:
 permissions:
   contents: read
 jobs:
-  check-backend:
+  check-backend-suite:
     # errand: group errand, label errand-x64-quark-backend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on: ubuntu-latest
     steps:
@@ -145,3 +145,16 @@ jobs:
 
       - name: Check for vulnerabilities
         run: make check/vuln/backend
+
+  # The ruleset requires check-backend, so this gate carries that name and fails
+  # when either check-backend-suite or security-backend failed (#3221). It stays
+  # out of a canceled run so a superseded PR push does not report a failure (#2870).
+  check-backend:
+    needs: [check-backend-suite, security-backend]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check backend checks and vulnerability scan passed
+        run: |
+          [[ "${{ needs.check-backend-suite.result }}" == success ]]
+          [[ "${{ needs.security-backend.result }}" == success ]]
