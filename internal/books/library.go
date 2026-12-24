@@ -30,7 +30,8 @@ const (
 	// improves: a backfill re-reads every row stored under an older version.
 	// 2 strips the markup from descriptions (#4896).
 	// 3 indexes .m4b and one-book-per-folder audiobooks (#4932).
-	ScannerVersion = 3
+	// 4 indexes KOReader partial-MD5 and filename-MD5 hashes (#4922).
+	ScannerVersion = 4
 	// FileTimeout bounds reading one book's metadata.
 	FileTimeout = 10 * time.Second
 	// MaxLimit is the largest page [ListLibrary] returns.
@@ -202,6 +203,11 @@ func bookRow(serial, relPath string, fi vfs.FileInfo, m Metadata) db.UpsertBookP
 	if len(m.Authors) > 0 {
 		authorSort = m.Authors[0].SortName
 	}
+	var koreaderHash, filenameMD5 string
+	if m.Format != FormatAudiobook {
+		koreaderHash = m.KOReaderHash
+		filenameMD5 = FilenameMD5(relPath)
+	}
 	return db.UpsertBookParams{
 		DeviceSerial:   serial,
 		RelPath:        relPath,
@@ -220,6 +226,8 @@ func bookRow(serial, relPath string, fi vfs.FileInfo, m Metadata) db.UpsertBookP
 		PageCount:      int64(m.PageCount),
 		CoverKind:      string(m.Cover.Kind),
 		CoverPath:      m.Cover.Path,
+		KoreaderHash:   koreaderHash,
+		FilenameMd5:    filenameMD5,
 		Size:           fi.Size,
 		Mtime:          fi.ModTime.Unix(),
 		ScannerVersion: ScannerVersion,

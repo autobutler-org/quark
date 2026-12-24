@@ -2276,3 +2276,56 @@ in separate frontend tickets (#4921).
 (`reader_warmth_down`, `reader_warmth_slider`, `reader_warmth_up`). Hardware brightness on iOS and Android, optional
 clock-based evening warmth, and sharing warmth with the PDF reader follow in separate tickets
 ([design](../design/reader-brightness.md), #4861).
+
+---
+
+### JN-BK-079: Keep reading place in step with KOReader (Progress sync)
+
+<!-- cspell:ignore kosync KOReader opds OPDS Paperwhite Boox Kobo PocketBook XPointer -->
+
+**Preconditions:** User is signed in to an account with the Books app grant, has readable books (EPUB, PDF, comic,
+Kindle, or FB2) indexed in Quark, and is on home Wi-Fi or Quark Remote Access.
+
+**Steps:**
+
+1. In Quark, create a **Reading app password** with scope `books:koreader` (or `books:opds,books:koreader` so one
+   password covers both the OPDS catalog and Progress sync) and a friendly device name such as `Kobo Clara`,
+   confirming the account's current password (`POST /api/v0/auth/device-passwords`). Fetch the sync addresses and
+   plain-language instructions (`GET /api/v0/kosync/info`).
+2. On the e-reader (Kindle, Kobo, PocketBook, Boox, or Android running KOReader), open any book, tap the top of the
+   screen to open the menu, then tap **Tools** (the wrench icon) -> **Progress sync**.
+3. Tap **Custom sync server**, enter `https://<quark>/kosync` (your home Wi-Fi or Quark Remote Access address), and
+   tap **OK**.
+4. Tap **Register / login**, enter your Quark **Username** and the one-time **Reading app password** (lowercase
+   without dashes or uppercase with dashes both work), and tap **Login** *(do not tap **Register** — Quark accounts
+   are managed only in Quark)*.
+5. Turn on **Auto sync** if you want KOReader to sync on open, close, and sleep, and keep **Document matching
+   method** on **Binary** for books downloaded from Quark's OPDS catalog (or **Filename** if you converted a file
+   outside Quark while keeping the same filename).
+6. Read a chapter on KOReader and push progress (close the book, sleep, or tap **Push progress from this device
+   now**), then open the book in Quark — and read further in Quark, then pull progress on KOReader.
+7. Revoke the `Kobo Clara` reading app password (`DELETE /api/v0/auth/device-passwords/{id}`), then try to sync
+   again from that e-reader.
+
+**Expected result:**
+
+- Step 4 succeeds with *"Logged in to KOReader server."* Tapping **Register** instead returns `402` with plain
+  guidance pointing to Quark Settings.
+- Reading progress updates Quark's `reading_state` under the friendly device name (`Kobo Clara`): PDFs and comics
+  sync to the exact page in both directions, EPUB and other reflowable books convert by whole-book percentage (with
+  an EPUB chapter hint) and stay lossless between two KOReader devices.
+- Opening and immediately closing a reflowable book in KOReader without turning pages does not degrade an exact
+  Quark reading position or bump its timestamp.
+- Each household account sees and writes only its own reading progress (account B never reads account A's matched or
+  sideloaded progress, nor private books).
+- Requests from public internet IP addresses are refused with `403 Forbidden`, and OPDS-only passwords or main
+  Quark credentials are refused on `/kosync/*`.
+- After step 7, the revoked e-reader immediately loses sync access (`401 Unauthorized`) without locking the owner
+  out of Quark's main sign-in.
+
+**Notes:** KOReader's `kosync` HTTP protocol is mounted outside `/api/v0` at `/kosync/*` (`GET /healthcheck`,
+`POST /users/create` -> `402`, `GET /users/auth`, `PUT /syncs/progress`, `GET /syncs/progress/{document}`, and `403`
+refusals on `DELETE /users/me` and `PUT /users/password`), with Huma-documented setup info at `GET /api/v0/kosync/info`.
+Books are matched by KOReader's 12 KiB partial-MD5 hash first, then unambiguous filename MD5, with a per-account
+500-entry fallback store for sideloaded books. Reflowable percentage-locator resolution in `BookReaderController`
+and the Settings UI toggle follow in separate frontend tickets (#4922).

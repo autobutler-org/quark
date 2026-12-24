@@ -25,15 +25,26 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 )
 
-// Scopes for per-device app passwords (#4921, #3003). Each third-party
+// Scopes for per-device app passwords (#4921, #4922, #3003). Each third-party
 // protocol checks only its own scope so a credential issued for one app never
 // opens another.
 const (
 	// ScopeBooksOPDS grants read-only access to the OPDS book catalog (/opds/*).
 	ScopeBooksOPDS = "books:opds"
+	// ScopeBooksKOReader grants reading-progress sync access on KOReader's
+	// kosync protocol (/kosync/*).
+	ScopeBooksKOReader = "books:koreader"
+	// ScopeBooksOPDSAndKOReader grants both OPDS catalog browsing and KOReader
+	// progress sync under a single per-device credential.
+	ScopeBooksOPDSAndKOReader = "books:opds,books:koreader"
 	// ScopeMusicSubsonic grants read-only access and scrobbling on the
 	// OpenSubsonic music API (/rest/*).
 	ScopeMusicSubsonic = "music:subsonic"
+)
+
+const (
+	koreaderVerifierCount = 4
+	koreaderVerifierBytes = koreaderVerifierCount * sha256.Size
 )
 
 // subsonicSealDomain separates the HKDF subkey used to seal music:subsonic
@@ -86,7 +97,30 @@ var (
 
 // ValidDevicePasswordScope reports whether scope is a supported device password scope.
 func ValidDevicePasswordScope(scope string) bool {
-	return scope == ScopeBooksOPDS || scope == ScopeMusicSubsonic
+	switch scope {
+	case ScopeBooksOPDS, ScopeBooksKOReader, ScopeBooksOPDSAndKOReader, ScopeMusicSubsonic:
+		return true
+	default:
+		return false
+	}
+}
+
+// ScopeIncludes reports whether scope grants the single protocol scope want.
+func ScopeIncludes(scope, want string) bool {
+	if want == "" {
+		return false
+	}
+	for part := range strings.SplitSeq(scope, ",") {
+		if part == want {
+			return true
+		}
+	}
+	return false
+}
+
+// ScopeRequiresBooksApp reports whether scope needs the Books app grant.
+func ScopeRequiresBooksApp(scope string) bool {
+	return ScopeIncludes(scope, ScopeBooksOPDS) || ScopeIncludes(scope, ScopeBooksKOReader)
 }
 
 // DevicePasswordInfo is the non-secret metadata for one device password.
@@ -200,6 +234,40 @@ func hashDevicePassword(salt []byte, canonical string) []byte {
 	return h.Sum(nil)
 }
 
+// koreaderVerifiers computes four 32-byte salted SHA-256 verifiers over the
+// lowercase hex MD5 of the four canonical spellings of a 20-char Crockford
+// Base32 secret (lowercase ungrouped, uppercase grouped, uppercase ungrouped,
+// lowercase grouped). Raw MD5 digests are never stored (#4922).
+func koreaderVerifiers(salt []byte, canonical string) []byte {
+	formatted := FormatDevicePassword(canonical)
+	forms := [koreaderVerifierCount]string{
+		strings.ToLower(canonical),
+		formatted,
+		canonical,
+		strings.ToLower(formatted),
+	}
+	out := make([]byte, 0, koreaderVerifierBytes)
+	for _, form := range forms {
+		sum := md5.Sum([]byte(form))
+		md5Hex := hex.EncodeToString(sum[:])
+		out = append(out, hashDevicePassword(salt, md5Hex)...)
+	}
+	return out
+}
+
+func isLowercaseMD5Hex(s string) bool {
+	if len(s) != md5.Size*2 {
+		return false
+	}
+	for i := range len(s) {
+		ch := s[i]
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 func devicePasswordSealAAD(userID int64, scope string, salt []byte) []byte {
 	aad := make([]byte, 0, len(subsonicSealDomain)+1+8+1+len(scope)+1+len(salt))
 	aad = append(aad, subsonicSealDomain...)
@@ -302,14 +370,19 @@ func CreateDevicePassword(ctx context.Context, params CreateDevicePasswordParams
 			return CreatedDevicePassword{}, err
 		}
 	}
+	var koVerifiers []byte
+	if ScopeIncludes(params.Scope, ScopeBooksKOReader) {
+		koVerifiers = koreaderVerifiers(salt, canonical)
+	}
 	row, err := params.Queries.CreateDevicePassword(ctx, db.CreateDevicePasswordParams{
-		UserID:       params.UserID,
-		Label:        label,
-		Scope:        params.Scope,
-		Prefix:       canonical[:devicePasswordGroupLen],
-		Salt:         salt,
-		SecretHash:   secretHash,
-		SealedSecret: sealedSecret,
+		UserID:            params.UserID,
+		Label:             label,
+		Scope:             params.Scope,
+		Prefix:            canonical[:devicePasswordGroupLen],
+		Salt:              salt,
+		SecretHash:        secretHash,
+		SealedSecret:      sealedSecret,
+		KoreaderVerifiers: koVerifiers,
 	})
 	if err != nil {
 		return CreatedDevicePassword{}, fmt.Errorf("store device password: %w", err)
@@ -391,6 +464,7 @@ type DevicePasswordAuthResult struct {
 	UserID     int64
 	Username   string
 	PasswordID int64
+	Label      string
 }
 
 // AuthenticateDevicePassword checks username and password against active device
@@ -459,6 +533,96 @@ func AuthenticateDevicePassword(ctx context.Context, params AuthenticateDevicePa
 		UserID:     matchedActive.UserID,
 		Username:   matchedActive.Username,
 		PasswordID: matchedActive.ID,
+		Label:      matchedActive.Label,
+	}, nil
+}
+
+// AuthenticateKOReaderDevicePasswordParams verifies KOReader's x-auth-user and
+// x-auth-key (lowercase 32-char hex MD5 of the entered device password) against
+// active device passwords granting books:koreader (#4922).
+type AuthenticateKOReaderDevicePasswordParams struct {
+	Queries  db.Querier
+	Username string
+	UserKey  string
+	// Now overrides the clock for tests; nil uses time.Now().UTC().
+	Now func() time.Time
+}
+
+// AuthenticateKOReaderDevicePassword verifies username and KOReader's
+// client-hashed x-auth-key against salted SHA-256 verifiers across all four
+// canonical spellings of each candidate device password in constant time
+// without short-circuiting. Never accepts account passwords, authKey, or
+// OPDS-only device passwords.
+func AuthenticateKOReaderDevicePassword(ctx context.Context, params AuthenticateKOReaderDevicePasswordParams) (DevicePasswordAuthResult, error) {
+	now := time.Now().UTC()
+	if params.Now != nil {
+		now = params.Now().UTC()
+	}
+	var dummySalt [devicePasswordSaltSize]byte
+	var dummyHash [sha256.Size]byte
+
+	if !isLowercaseMD5Hex(params.UserKey) || strings.TrimSpace(params.Username) == "" {
+		got := hashDevicePassword(dummySalt[:], "00000000000000000000000000000000")
+		subtle.ConstantTimeCompare(got, dummyHash[:])
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+
+	rows, err := params.Queries.ListDevicePasswordsForAuth(ctx, db.ListDevicePasswordsForAuthParams{
+		Username:     params.Username,
+		Scope:        ScopeBooksKOReader,
+		RevokedSince: sql.NullTime{Time: now.Add(-DevicePasswordRevokedGrace), Valid: true},
+	})
+	if err != nil {
+		return DevicePasswordAuthResult{}, unavailable("device password", err)
+	}
+	if len(rows) == 0 {
+		got := hashDevicePassword(dummySalt[:], params.UserKey)
+		subtle.ConstantTimeCompare(got, dummyHash[:])
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+
+	var matchedActive *db.ListDevicePasswordsForAuthRow
+	matchedRevoked := false
+	// Evaluate every candidate row and every stored verifier without
+	// short-circuiting so comparison timing does not depend on which matched.
+	for i := range rows {
+		row := &rows[i]
+		got := hashDevicePassword(row.Salt, params.UserKey)
+		if len(row.KoreaderVerifiers) != koreaderVerifierBytes {
+			subtle.ConstantTimeCompare(got, dummyHash[:])
+			continue
+		}
+		matched := 0
+		for k := range koreaderVerifierCount {
+			want := row.KoreaderVerifiers[k*sha256.Size : (k+1)*sha256.Size]
+			matched |= subtle.ConstantTimeCompare(got, want)
+		}
+		if matched == 1 {
+			if !row.RevokedAt.Valid {
+				matchedActive = row
+			} else {
+				matchedRevoked = true
+			}
+		}
+	}
+
+	if matchedActive == nil {
+		if matchedRevoked {
+			return DevicePasswordAuthResult{}, ErrDevicePasswordRevoked
+		}
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+	if matchedActive.Status != StatusActive {
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+
+	touchDevicePasswordIfDue(ctx, params.Queries, matchedActive.ID, matchedActive.LastUsedAt, now)
+
+	return DevicePasswordAuthResult{
+		UserID:     matchedActive.UserID,
+		Username:   matchedActive.Username,
+		PasswordID: matchedActive.ID,
+		Label:      matchedActive.Label,
 	}, nil
 }
 
@@ -553,6 +717,7 @@ func AuthenticateSubsonicToken(ctx context.Context, params AuthenticateSubsonicT
 		UserID:     matchedActive.UserID,
 		Username:   matchedActive.Username,
 		PasswordID: matchedActive.ID,
+		Label:      matchedActive.Label,
 	}, nil
 }
 

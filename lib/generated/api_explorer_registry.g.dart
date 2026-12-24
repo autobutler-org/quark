@@ -2640,7 +2640,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'scope',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Optional scope filter (e.g. books:opds or music:subsonic)',
+        description: 'Optional scope filter (e.g. books:opds, books:koreader, books:opds,books:koreader, or music:subsonic)',
       ),
     ],
     responses: [
@@ -2677,7 +2677,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['auth'],
     summary: 'Create a scoped per-device password',
-    description: 'Re-confirms the caller with password (carrying the account\'s auth key; raw passwords are refused with 426), verifies the required app grant for scope (books for books:opds), and creates a server-generated 100-bit Crockford Base32 per-device password stored as a salted SHA-256 hash, plus an AES-256-GCM sealed copy for music:subsonic token+salt verification (#4921, #3003). The formatted password is returned once. Requires an interactive signed-in session; at most 20 active passwords per account.',
+    description: 'Re-confirms the caller with password (carrying the account\'s auth key; raw passwords are refused with 426), verifies the required app grant for scope (books for books:opds, books:koreader, or books:opds,books:koreader), and creates a server-generated 100-bit Crockford Base32 per-device password stored as a salted SHA-256 hash, salted SHA-256 verifiers over MD5 spellings for books:koreader, or an AES-256-GCM sealed copy for music:subsonic (#4921, #4922, #3003). The formatted password is returned once. Requires an interactive signed-in session; at most 20 active passwords per account.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -2743,7 +2743,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'scope',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Optional scope filter (e.g. books:opds or music:subsonic)',
+        description: 'Optional scope filter (e.g. books:opds, books:koreader, books:opds,books:koreader, or music:subsonic)',
       ),
     ],
     responses: [
@@ -11867,6 +11867,36 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['JobsService.retryJob'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/kosync/info',
+    inSwagger: true,
+    tags: ['kosync'],
+    summary: 'Get KOReader Progress sync setup info',
+    description: 'Returns the KOReader Progress sync server addresses (home Wi-Fi, LAN IP fallback, and remote access when connected), the caller\'s username, the supported device password scopes (books:koreader or books:opds,books:koreader), and plain-language setup steps (#4922). Requires the Books app grant.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/kosync_SetupInfo.json"],"format":"uri","readOnly":true,"type":"string"},"accuracyNote":{"type":"string"},"addresses":{"items":{"additionalProperties":false,"properties":{"kind":{"type":"string"},"label":{"type":"string"},"url":{"type":"string"}},"required":["kind","label","url"],"type":"object"},"type":["array","null"]},"combinedScope":{"type":"string"},"guides":{"items":{"additionalProperties":false,"properties":{"client":{"type":"string"},"steps":{"type":"string"}},"required":["client","steps"],"type":"object"},"type":["array","null"]},"scope":{"type":"string"},"syncPath":{"type":"string"},"tlsNote":{"type":"string"},"username":{"type":"string"}},"required":["syncPath","scope","combinedScope","username","addresses","guides","accuracyNote","tlsNote"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',

@@ -415,6 +415,9 @@ type Querier interface {
 	// folder at path, everything under it, in one statement (#2754).
 	DeleteIndexedPath(ctx context.Context, arg DeleteIndexedPathParams) (int64, error)
 	DeleteIndexedSerial(ctx context.Context, serial string) error
+	DeleteKOReaderSyncState(ctx context.Context, arg DeleteKOReaderSyncStateParams) error
+	DeleteKOReaderSyncStateUnder(ctx context.Context, arg DeleteKOReaderSyncStateUnderParams) error
+	DeleteKOReaderUnmatchedProgress(ctx context.Context, arg DeleteKOReaderUnmatchedProgressParams) error
 	// DeleteLoginGuardRecord clears a pair's failure record after a good sign-in.
 	DeleteLoginGuardRecord(ctx context.Context, keyHash string) error
 	// DeleteMusicTrack drops the one row for a file, nothing under it: a
@@ -710,6 +713,14 @@ type Querier interface {
 	GetGroup(ctx context.Context, id int64) (Group, error)
 	GetInstallID(ctx context.Context) (string, error)
 	GetJob(ctx context.Context, id int64) (Job, error)
+	// KOReader Progress sync companion state (#4922): holds KOReader's raw
+	// XPointer, raw device string, and device_id beside reading_state so
+	// KOReader-to-KOReader sync stays lossless and close-echo pushes never degrade
+	// an exact Quark BookLocator. Cleared whenever Quark writes a new place.
+	GetKOReaderSyncState(ctx context.Context, arg GetKOReaderSyncStateParams) (KoreaderSyncState, error)
+	// Capped per-user fallback store for sideloaded books not indexed in
+	// book_library (#4922 Option U1). Strictly scoped by user_id.
+	GetKOReaderUnmatchedProgress(ctx context.Context, arg GetKOReaderUnmatchedProgressParams) (KoreaderUnmatchedProgress, error)
 	// GetLoginGuardRecordForUpdate locks one lockout record for increment.
 	GetLoginGuardRecordForUpdate(ctx context.Context, keyHash string) (LoginGuardRecord, error)
 	// GetLoginGuardRecords returns the lockout records for a pair, IP, and account
@@ -962,6 +973,15 @@ type Querier interface {
 	// list. Access is the caller's to check: a non-admin pages through this in
 	// batches and keeps the books it can read.
 	ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBooksRow, error)
+	// ListBooksByFilenameMD5 returns non-audiobook indexed books on mounted
+	// drives whose basename MD5 matches filename_md5, ordered by stable id
+	// (#4922). Callers enforce accessutil.Access and refuse ambiguous matches.
+	ListBooksByFilenameMD5(ctx context.Context, arg ListBooksByFilenameMD5Params) ([]BookLibrary, error)
+	// ListBooksByKOReaderHash returns non-audiobook indexed books on mounted
+	// drives whose partial-MD5 hash matches koreader_hash, ordered by stable id
+	// for deterministic duplicate resolution (#4922). Callers enforce
+	// accessutil.Access on each row.
+	ListBooksByKOReaderHash(ctx context.Context, arg ListBooksByKOReaderHashParams) ([]BookLibrary, error)
 	// Every event of a calendar visible to viewer_id, for the iCalendar export
 	// and import (#1151, #4840).
 	ListCalendarEvents(ctx context.Context, arg ListCalendarEventsParams) ([]ListCalendarEventsRow, error)
@@ -1490,6 +1510,7 @@ type Querier interface {
 	// MoveIndexedDescendants rewrites the dir of everything under the folder at
 	// path to sit under new_path instead. LENGTH and SUBSTR count characters.
 	MoveIndexedDescendants(ctx context.Context, arg MoveIndexedDescendantsParams) (int64, error)
+	MoveKOReaderSyncState(ctx context.Context, arg MoveKOReaderSyncStateParams) error
 	// MoveMusicTracks rewrites rel_path for old_rel_path and everything under it.
 	// album_key embeds the folder and is not recomputed here: the hash is built
 	// in Go, and a move does not re-read the file. The library service updates
@@ -1586,6 +1607,7 @@ type Querier interface {
 	// PruneFinishedUploadSessionsForUser keeps at most limit finished sessions
 	// newer than cutoff for one account.
 	PruneFinishedUploadSessionsForUser(ctx context.Context, arg PruneFinishedUploadSessionsForUserParams) error
+	PruneKOReaderUnmatchedProgress(ctx context.Context, arg PruneKOReaderUnmatchedProgressParams) error
 	// Folders published as websites at /sites/<slug>/ (#1754).
 	// PublishFolder adds a folder under a slug, and does nothing when the slug is
 	// taken or the folder is already published.
@@ -1941,6 +1963,8 @@ type Querier interface {
 	// ('0' is the byte after '/'), so the (serial, dir, name) index serves it as a
 	// range.
 	UpsertIndexedEntry(ctx context.Context, arg UpsertIndexedEntryParams) error
+	UpsertKOReaderSyncState(ctx context.Context, arg UpsertKOReaderSyncStateParams) (KoreaderSyncState, error)
+	UpsertKOReaderUnmatchedProgress(ctx context.Context, arg UpsertKOReaderUnmatchedProgressParams) (KoreaderUnmatchedProgress, error)
 	// UpsertLoginGuardKnown records a known account/address digest with a 30-day
 	// expiry.
 	UpsertLoginGuardKnown(ctx context.Context, arg UpsertLoginGuardKnownParams) error

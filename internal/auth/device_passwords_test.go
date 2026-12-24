@@ -120,6 +120,32 @@ func TestDevicePasswordsAPI(t *testing.T) {
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("bob without Books grant create = %d, want 403", w.Code)
 	}
+	for _, koScope := range []string{authutil.ScopeBooksKOReader, authutil.ScopeBooksOPDSAndKOReader} {
+		w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", bobLogin.SessionToken, map[string]string{
+			"label":    "Kobo",
+			"scope":    koScope,
+			"password": dbtest.AuthKey("bob-pw"),
+		})
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("bob without Books grant create (%s) = %d, want 403", koScope, w.Code)
+		}
+	}
+
+	// Alice (with Books grant) can create both books:koreader and combined passwords.
+	for _, koScope := range []string{authutil.ScopeBooksKOReader, authutil.ScopeBooksOPDSAndKOReader} {
+		w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", adminSetup.SessionToken, map[string]string{
+			"label":    "Kobo " + koScope,
+			"scope":    koScope,
+			"password": dbtest.AuthKey("alice-pw"),
+		})
+		if w.Code != http.StatusCreated {
+			t.Fatalf("alice create (%s) = %d, want 201 (%s)", koScope, w.Code, w.Body.String())
+		}
+		got := testkit.DecodeJSON[createDevicePasswordResponse](t, w)
+		if got.Scope != koScope || got.Password == "" {
+			t.Fatalf("created (%s) = %+v", koScope, got)
+		}
+	}
 
 	// Bob can still create a music:subsonic device password even without the Books grant.
 	w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", bobLogin.SessionToken, map[string]string{

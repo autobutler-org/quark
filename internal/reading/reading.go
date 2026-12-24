@@ -169,10 +169,11 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 	if err := checkDeviceName(params.DeviceName); err != nil {
 		return SaveResult{}, err
 	}
+	relPath := accessutil.Canonical(params.RelPath)
 	row, err := params.Queries.SaveReadingPlace(ctx, db.SaveReadingPlaceParams{
 		UserID:       params.UserID,
 		DeviceSerial: params.DeviceSerial,
-		RelPath:      accessutil.Canonical(params.RelPath),
+		RelPath:      relPath,
 		Locator:      params.Locator,
 		Progress:     params.Progress,
 		Finished:     params.Progress == 1,
@@ -180,6 +181,13 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 		Now:          now(),
 	})
 	if err != nil {
+		return SaveResult{}, err
+	}
+	if err := params.Queries.DeleteKOReaderSyncState(ctx, db.DeleteKOReaderSyncStateParams{
+		UserID:       params.UserID,
+		DeviceSerial: params.DeviceSerial,
+		RelPath:      relPath,
+	}); err != nil {
 		return SaveResult{}, err
 	}
 	return SaveResult{State: fromRow(row)}, nil
@@ -190,7 +198,14 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 func SetFinished(ctx context.Context, params SetFinishedParams) (SetFinishedResult, error) {
 	relPath := accessutil.Canonical(params.RelPath)
 	if !params.Finished {
-		return SetFinishedResult{}, params.Queries.DeleteReadingState(ctx, db.DeleteReadingStateParams{
+		if err := params.Queries.DeleteReadingState(ctx, db.DeleteReadingStateParams{
+			UserID:       params.UserID,
+			DeviceSerial: params.DeviceSerial,
+			RelPath:      relPath,
+		}); err != nil {
+			return SetFinishedResult{}, err
+		}
+		return SetFinishedResult{}, params.Queries.DeleteKOReaderSyncState(ctx, db.DeleteKOReaderSyncStateParams{
 			UserID:       params.UserID,
 			DeviceSerial: params.DeviceSerial,
 			RelPath:      relPath,
@@ -207,6 +222,13 @@ func SetFinished(ctx context.Context, params SetFinishedParams) (SetFinishedResu
 		Now:          now(),
 	})
 	if err != nil {
+		return SetFinishedResult{}, err
+	}
+	if err := params.Queries.DeleteKOReaderSyncState(ctx, db.DeleteKOReaderSyncStateParams{
+		UserID:       params.UserID,
+		DeviceSerial: params.DeviceSerial,
+		RelPath:      relPath,
+	}); err != nil {
 		return SetFinishedResult{}, err
 	}
 	return SetFinishedResult{State: fromRow(row)}, nil
@@ -257,6 +279,12 @@ func MovePath(ctx context.Context, queries db.Querier, oldSerial, oldPath, newSe
 		return nil
 	}
 	if err := queries.MoveReadingState(ctx, db.MoveReadingStateParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	if err := queries.MoveKOReaderSyncState(ctx, db.MoveKOReaderSyncStateParams{
 		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
 		NewDeviceSerial: newSerial, NewRelPath: newPath,
 	}); err != nil {
@@ -324,6 +352,9 @@ func DeleteUnder(ctx context.Context, queries db.Querier, serial, relPath string
 		return nil
 	}
 	if err := queries.DeleteReadingStateUnder(ctx, db.DeleteReadingStateUnderParams{DeviceSerial: serial, RelPath: relPath}); err != nil {
+		return err
+	}
+	if err := queries.DeleteKOReaderSyncStateUnder(ctx, db.DeleteKOReaderSyncStateUnderParams{DeviceSerial: serial, RelPath: relPath}); err != nil {
 		return err
 	}
 	if err := queries.DeleteBookAnnotationsUnder(ctx, db.DeleteBookAnnotationsUnderParams{DeviceSerial: serial, RelPath: relPath}); err != nil {

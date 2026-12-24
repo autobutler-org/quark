@@ -183,6 +183,9 @@ type Metadata struct {
 	// PageCount is a PDF's page count, 0 for an EPUB or when unknown.
 	PageCount int
 	Cover     Cover
+	// KOReaderHash is KOReader's 12 KiB partial-MD5 document checksum, empty
+	// for audiobooks (#4922).
+	KOReaderHash string
 }
 
 // ReadMetadata reads the book at p in fsys without reading its content.
@@ -257,6 +260,11 @@ func ReadMetadata(ctx context.Context, fsys vfs.VFS, p string) (Metadata, error)
 	case FormatAudiobook:
 		if res, err := music.Read(music.ReadParams{File: f, Size: size}); err == nil {
 			applyAudioTags(&m, res.Tags, p, false)
+		}
+	}
+	if m.Format != FormatAudiobook {
+		if hash, hashErr := PartialMD5(f); hashErr == nil {
+			m.KOReaderHash = hash
 		}
 	}
 	if err := ctx.Err(); err != nil {

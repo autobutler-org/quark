@@ -124,7 +124,7 @@ func (r *router) createDevicePassword(c *gin.Context) *serverutil.Response {
 	if !authutil.ValidDevicePasswordScope(scope) {
 		return serverutil.BadRequest(authutil.ErrInvalidDevicePasswordScope)
 	}
-	if scope == authutil.ScopeBooksOPDS {
+	if authutil.ScopeRequiresBooksApp(scope) {
 		if resp := apiutil.RequireApp(c, r.deps.Database, authutil.AppBooks); resp != nil {
 			return resp
 		}

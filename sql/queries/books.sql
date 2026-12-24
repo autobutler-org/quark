@@ -11,14 +11,15 @@
 INSERT INTO book_library (
     device_serial, rel_path, format, title, sort_title, authors, author_sort,
     series, series_index, language, publisher, published, description,
-    identifiers, page_count, cover_kind, cover_path, size, mtime,
-    scanner_version, indexed_at
+    identifiers, page_count, cover_kind, cover_path, koreader_hash, filename_md5,
+    size, mtime, scanner_version, indexed_at
 ) VALUES (
     sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(format), sqlc.arg(title),
     sqlc.arg(sort_title), sqlc.arg(authors), sqlc.arg(author_sort), sqlc.arg(series),
     sqlc.arg(series_index), sqlc.arg(language), sqlc.arg(publisher), sqlc.arg(published),
     sqlc.arg(description), sqlc.arg(identifiers), sqlc.arg(page_count), sqlc.arg(cover_kind),
-    sqlc.arg(cover_path), sqlc.arg(size), sqlc.arg(mtime), sqlc.arg(scanner_version),
+    sqlc.arg(cover_path), sqlc.arg(koreader_hash), sqlc.arg(filename_md5),
+    sqlc.arg(size), sqlc.arg(mtime), sqlc.arg(scanner_version),
     CURRENT_TIMESTAMP
 )
 ON CONFLICT (device_serial, rel_path) DO UPDATE SET
@@ -37,6 +38,8 @@ ON CONFLICT (device_serial, rel_path) DO UPDATE SET
     page_count      = excluded.page_count,
     cover_kind      = excluded.cover_kind,
     cover_path      = excluded.cover_path,
+    koreader_hash   = excluded.koreader_hash,
+    filename_md5    = excluded.filename_md5,
     size            = excluded.size,
     mtime           = excluded.mtime,
     scanner_version = excluded.scanner_version,
@@ -81,6 +84,10 @@ WHERE
 UPDATE book_library
 SET
     rel_path = CAST(sqlc.arg(new_rel_path) AS TEXT) || substr(book_library.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1),
+    filename_md5 = CASE
+        WHEN book_library.format = 'audiobook' THEN ''
+        ELSE md5(regexp_replace(CAST(sqlc.arg(new_rel_path) AS TEXT) || substr(book_library.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1), '^.*/', ''))
+    END,
     cover_path = CASE
         WHEN book_library.cover_kind IN ('sidecar', 'audio')
             AND (
@@ -109,6 +116,31 @@ WHERE device_serial = sqlc.arg(device_serial);
 SELECT *
 FROM book_library
 WHERE id = sqlc.arg(id);
+
+-- ListBooksByKOReaderHash returns non-audiobook indexed books on mounted
+-- drives whose partial-MD5 hash matches koreader_hash, ordered by stable id
+-- for deterministic duplicate resolution (#4922). Callers enforce
+-- accessutil.Access on each row.
+-- name: ListBooksByKOReaderHash :many
+SELECT *
+FROM book_library
+WHERE koreader_hash = CAST(sqlc.arg(koreader_hash) AS TEXT)
+    AND koreader_hash <> ''
+    AND format <> 'audiobook'
+    AND device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
+ORDER BY id ASC;
+
+-- ListBooksByFilenameMD5 returns non-audiobook indexed books on mounted
+-- drives whose basename MD5 matches filename_md5, ordered by stable id
+-- (#4922). Callers enforce accessutil.Access and refuse ambiguous matches.
+-- name: ListBooksByFilenameMD5 :many
+SELECT *
+FROM book_library
+WHERE filename_md5 = CAST(sqlc.arg(filename_md5) AS TEXT)
+    AND filename_md5 <> ''
+    AND format <> 'audiobook'
+    AND device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
+ORDER BY id ASC;
 
 -- ListBooks is a page of the library for one account, sorted, filtered and
 -- joined with that account's reading_state (#4847). sort is 'title',

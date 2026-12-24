@@ -93,6 +93,8 @@ type BookLibrary struct {
 	Mtime          int64
 	ScannerVersion int64
 	IndexedAt      time.Time
+	KoreaderHash   string
+	FilenameMd5    string
 }
 
 type Calendar struct {
@@ -327,17 +329,18 @@ type DeviceName struct {
 }
 
 type DevicePassword struct {
-	ID           int64
-	UserID       int64
-	Label        string
-	Scope        string
-	Prefix       string
-	Salt         []byte
-	SecretHash   []byte
-	CreatedAt    time.Time
-	LastUsedAt   sql.NullTime
-	RevokedAt    sql.NullTime
-	SealedSecret []byte
+	ID                int64
+	UserID            int64
+	Label             string
+	Scope             string
+	Prefix            string
+	Salt              []byte
+	SecretHash        []byte
+	CreatedAt         time.Time
+	LastUsedAt        sql.NullTime
+	RevokedAt         sql.NullTime
+	SealedSecret      []byte
+	KoreaderVerifiers []byte
 }
 
 type DeviceRole struct {
@@ -494,6 +497,26 @@ type Job struct {
 	Detail      string
 	Owner       string
 	HeartbeatAt sql.NullTime
+}
+
+type KoreaderSyncState struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	Xpointer     string
+	RawDevice    string
+	DeviceID     string
+	UpdatedAt    time.Time
+}
+
+type KoreaderUnmatchedProgress struct {
+	UserID     int64
+	Document   string
+	Progress   string
+	Percentage float64
+	Device     string
+	DeviceID   string
+	UpdatedAt  time.Time
 }
 
 type LoginGuardKnown struct {
