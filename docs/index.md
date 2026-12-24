@@ -48,6 +48,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Vault rollback detection](./design/vault-rollback-detection.md) — proposed: detecting a Quark that rolls back, swaps, or drops vault items, and removing global item ID leaks
 - [Native password autofill](./architecture/native-autofill.md) — biometric vault unlock, shared encrypted cache, Android `AutofillService`, iOS AutoFill extension, trust boundaries, and remaining setup/testing
 - [Custom Domain for Remote Access](./custom-domain.md) — pointing a subdomain at your Quark's Tailscale MagicDNS name via CNAME
+- [Remote access without Autobutler's server](./design/remote-access-independence.md) — proposed: control-plane and relay dependencies, independent options, `#4274`/`#4469` relay decision and measurement plan, field migration, and follow-up tickets
 - [Privacy Policy & Security Disclosures](./privacy-policy.md) — data practices, OS permissions, household security, and optional external requests
 - [Mobile Setup](./mobile-setup.md) — running the app on a physical Android or iOS device
 
