@@ -10,6 +10,7 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.autobutler.vault.VaultAutofillAppLinksChannel
+import org.autobutler.vault.VaultAutofillSaveBridge
 import org.autobutler.vault.VaultAutofillSettingsChannel
 import java.util.TimeZone
 
@@ -65,6 +66,8 @@ class MainActivity : AudioServiceActivity() {
         VaultAutofillSettingsChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Pending native Android app links recorded during autofill (#3601).
         VaultAutofillAppLinksChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // Save new logins submitted through Android autofill (#3602).
+        VaultAutofillSaveBridge.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -85,6 +88,7 @@ class MainActivity : AudioServiceActivity() {
             VaultKeystoreChannel.detach()
             VaultAutofillSettingsChannel.detach()
             VaultAutofillAppLinksChannel.detach()
+            VaultAutofillSaveBridge.detachApp()
         }
     }
 

@@ -15,8 +15,8 @@ import org.autobutler.R
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Android `AutofillService` that fills logins from Quark's shared encrypted
- * autofill vault (#3600, #3706).
+ * Android `AutofillService` that fills and saves logins with Quark's shared
+ * encrypted autofill vault (#3600, #3601, #3602, #3706).
  *
  * Security invariants:
  * - Enabled only on API 26+ via `@bool/quark_autofill_enabled` (`values-v26`).
@@ -28,7 +28,10 @@ import java.util.concurrent.atomic.AtomicInteger
  *   [VaultAutofillBrowsers.isTrustedBrowser] (package name + release signing
  *   certificate SHA-256).
  * - Never logs plaintext secrets, passwords, usernames, URLs, or vault keys.
- * - Returns no `SaveInfo`; saving new logins is tracked in #3602.
+ * - Attaches `SaveInfo` for verified web or native login forms with a password
+ *   field and handles `onSaveRequest` through [AutofillSaveActivity] and
+ *   [VaultAutofillSaveBridge] (#3602), never putting plaintext credentials into
+ *   an `Intent` or on disk.
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class QuarkAutofillService : AutofillService() {
@@ -51,7 +54,7 @@ class QuarkAutofillService : AutofillService() {
             return
         }
 
-        // Never offer autofill inside Quark itself.
+        // Never offer autofill or save inside Quark itself.
         if (form.requestingPackage == packageName) {
             callback.onSuccess(null)
             return
@@ -72,9 +75,15 @@ class QuarkAutofillService : AutofillService() {
         }
 
         // Native apps must have a verifiable single signing certificate digest
-        // before Quark ever offers to unlock or match logins (#3601).
+        // before Quark ever offers to unlock, match, or save logins (#3601, #3602).
         val nativeAppVerified = target is AutofillTarget.NativeApp &&
             VaultAutofillBrowsers.installedSingleSignerDigest(this, form.requestingPackage) != null
+
+        val targetDisplayName = when (target) {
+            is AutofillTarget.WebDomain -> target.displayTarget
+            is AutofillTarget.NativeApp ->
+                VaultAutofillBrowsers.resolveAppLabel(this, target.packageName)
+        }
 
         val canUnlockAndMatch = readyAccounts.isNotEmpty() &&
             (target is AutofillTarget.WebDomain || nativeAppVerified)
@@ -94,15 +103,10 @@ class QuarkAutofillService : AutofillService() {
                 unlockIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            val unlockSubtitle = when (target) {
-                is AutofillTarget.WebDomain -> target.displayTarget
-                is AutofillTarget.NativeApp ->
-                    VaultAutofillBrowsers.resolveAppLabel(this, target.packageName)
-            }
             VaultAutofillDatasets.buildAuthenticatedDataset(
                 context = this,
                 title = getString(R.string.autofill_unlock_title),
-                subtitle = unlockSubtitle,
+                subtitle = targetDisplayName,
                 usernameId = form.usernameId,
                 passwordId = form.passwordId,
                 authentication = pendingIntent.intentSender,
@@ -135,17 +139,106 @@ class QuarkAutofillService : AutofillService() {
             return
         }
 
-        // Hook for #3602: SaveInfo is intentionally omitted until saving new
-        // logins from Android autofill is implemented.
-        val response = FillResponse.Builder()
-            .addDataset(dataset)
-            .build()
-        callback.onSuccess(response)
+        val responseBuilder = FillResponse.Builder().addDataset(dataset)
+        if (target is AutofillTarget.WebDomain || nativeAppVerified) {
+            val saveInfo = VaultAutofillSaveParser.buildSaveInfo(
+                context = this,
+                form = form,
+                targetDisplayName = targetDisplayName,
+            )
+            if (saveInfo != null) {
+                responseBuilder.setSaveInfo(saveInfo)
+            }
+        }
+        callback.onSuccess(responseBuilder.build())
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        // Saving new logins is implemented in #3602.
-        callback.onSuccess()
+        val structures = request.fillContexts.mapNotNull { it.structure }
+        val parsed = VaultAutofillSaveParser.parse(structures)
+        if (parsed == null) {
+            callback.onSuccess()
+            return
+        }
+
+        try {
+            // Never save logins submitted inside Quark itself.
+            if (parsed.requestingPackage == packageName) {
+                callback.onSuccess()
+                return
+            }
+
+            val trustedBrowser = VaultAutofillBrowsers.isTrustedBrowser(
+                this,
+                parsed.requestingPackage,
+            )
+            val target = VaultAutofillMatcher.resolveTarget(
+                requestingPackage = parsed.requestingPackage,
+                rawWebDomain = parsed.webDomain,
+                rawWebScheme = parsed.webScheme,
+                isTrustedBrowser = trustedBrowser,
+            )
+            val appLabel = VaultAutofillBrowsers.resolveAppLabel(this, parsed.requestingPackage)
+
+            val entryName: String
+            val url: String
+            val isWebDomain: Boolean
+            val verifiedSignerDigest: String?
+            when (target) {
+                is AutofillTarget.WebDomain -> {
+                    entryName = target.displayTarget
+                    url = target.matchUrl
+                    isWebDomain = true
+                    verifiedSignerDigest = null
+                }
+                is AutofillTarget.NativeApp -> {
+                    val signerDigest = VaultAutofillBrowsers.installedSingleSignerDigest(
+                        this,
+                        target.packageName,
+                    )
+                    if (signerDigest == null) {
+                        callback.onSuccess()
+                        return
+                    }
+                    entryName = appLabel
+                    url = ""
+                    isWebDomain = false
+                    verifiedSignerDigest = signerDigest
+                }
+            }
+
+            val saveId = VaultAutofillSaveStore.put(
+                entryName = entryName,
+                url = url,
+                username = parsed.username,
+                password = parsed.password,
+                requestingPackage = parsed.requestingPackage,
+                appLabel = appLabel,
+                isWebDomain = isWebDomain,
+                verifiedSignerDigest = verifiedSignerDigest,
+            )
+
+            val saveIntent = AutofillSaveActivity.createSaveIntent(this, saveId)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val pendingIntent = PendingIntent.getActivity(
+                    this,
+                    nextRequestCode.incrementAndGet(),
+                    saveIntent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                callback.onSuccess(pendingIntent.intentSender)
+            } else {
+                saveIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    startActivity(saveIntent)
+                } catch (_: Exception) {
+                    VaultAutofillSaveStore.discard(saveId)
+                }
+                callback.onSuccess()
+            }
+        } finally {
+            parsed.wipe()
+        }
     }
 
     private companion object {

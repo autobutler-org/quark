@@ -1635,6 +1635,30 @@ abstract final class Errors {
   static String vaultAutofillStale(String formattedDate) =>
       'Last updated $formattedDate. Open Quark to refresh.';
 
+  /// Saving a new login from Android autofill while signed out (#3602).
+  static const String vaultAutofillSaveSignedOut =
+      "You're signed out of Quark. Open Quark and sign in to save this login.";
+
+  /// Saving a new login from Android autofill with an expired session (#3602).
+  static const String vaultAutofillSaveSessionExpired =
+      'Your Quark session expired. Open Quark and sign in again to save this '
+      'login.';
+
+  /// Saving a new login from Android autofill before a vault is set up (#3602).
+  static const String vaultAutofillSaveNoVault =
+      'Set up your vault in Quark before saving logins.';
+
+  /// Saving a new login from Android autofill into a restored vault that still
+  /// needs its backup and sign-in passwords in Quark (#3602).
+  static const String vaultAutofillSaveRestoredVault =
+      'Open Quark to finish unlocking your restored vault, then try again.';
+
+  /// Saving a new login from Android autofill while the Quark is unreachable
+  /// (#3602).
+  static const String vaultAutofillSaveOffline =
+      "Quark can't reach your server right now. Try again when you're "
+      'connected.';
+
   /// Updating iOS QuickType login suggestions failed (#3599).
   static const String vaultAutofillQuickTypeUpdateFailed =
       "Couldn't list your logins above the keyboard on this phone. Try again "

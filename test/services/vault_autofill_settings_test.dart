@@ -225,7 +225,7 @@ void main() {
     );
 
     test(
-      'enforces crypto reuse, no SaveInfo, FLAG_SECURE, and zero plaintext logging',
+      'enforces crypto reuse, SaveInfo, FLAG_SECURE, and zero plaintext logging',
       () {
         // Never duplicates crypto primitives in the autofill service layer.
         for (final source in [
@@ -242,10 +242,9 @@ void main() {
           expect(source, isNot(contains('println(')));
         }
 
-        // Uses immutable PendingIntents and omits SaveInfo (#3602).
+        // Uses immutable PendingIntents and wires SaveInfo (#3602).
         expect(service, contains('PendingIntent.FLAG_IMMUTABLE'));
-        expect(service, isNot(contains('SaveInfo.Builder')));
-        expect(service, isNot(contains('.setSaveInfo(')));
+        expect(service, contains('.setSaveInfo('));
 
         // Protects unlock UI with FLAG_SECURE and wipes vault keys after use.
         expect(

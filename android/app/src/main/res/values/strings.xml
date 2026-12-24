@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Plain-language strings for Android password autofill (#3600, #3601, #3706). -->
+    <!-- Plain-language strings for Android password autofill (#3600, #3601, #3602, #3706). -->
     <string name="autofill_service_label">Quark</string>
     <string name="autofill_unlock_title">Unlock Quark</string>
     <string name="autofill_open_quark_title">Open Quark</string>
@@ -30,4 +30,26 @@
     <string name="autofill_link_just_once_action">Just this once</string>
     <string name="autofill_stale_footer">Last updated %1$s. Open Quark to refresh.</string>
     <string name="autofill_icon_description">Quark</string>
+    <string name="autofill_save_description">Save this login for %1$s to Quark?</string>
+    <string name="autofill_save_dialog_title">Save this login to Quark?</string>
+    <string name="autofill_save_summary_web_with_user">%1$s (%2$s)\nUsername: %3$s</string>
+    <string name="autofill_save_summary_web">%1$s (%2$s)</string>
+    <string name="autofill_save_summary_app_with_user">%1$s\nUsername: %2$s</string>
+    <string name="autofill_save_biometric_message">Unlock Quark with your face or fingerprint to save this login to your vault.</string>
+    <string name="autofill_save_locked_message">Your vault is locked. Enter your Quark password to unlock it and save this login.</string>
+    <string name="autofill_save_password_prompt_message">Enter your Quark password to unlock your vault and save this login.</string>
+    <string name="autofill_save_biometric_changed_message">Your fingerprints or face changed, so enter your Quark password to save this login.</string>
+    <string name="autofill_save_biometric_failed_message">Couldn\'t confirm your face or fingerprint. Enter your Quark password to save this login.</string>
+    <string name="autofill_save_password_required_message">Enter your Quark password to save this login.</string>
+    <string name="autofill_save_signed_out_message">You\'re signed out of Quark. Open Quark and sign in to save this login.</string>
+    <string name="autofill_save_no_vault_message">Set up your vault in Quark before saving logins.</string>
+    <string name="autofill_save_expired_message">This login timed out before it could be saved. Sign in again to save it.</string>
+    <string name="autofill_save_saving_message">Saving to Quark…</string>
+    <string name="autofill_save_password_hint">Quark password</string>
+    <string name="autofill_save_action">Save</string>
+    <string name="autofill_save_unlock_action">Unlock and save</string>
+    <string name="autofill_save_use_password_action">Use password</string>
+    <string name="autofill_save_not_now_action">Not now</string>
+    <string name="autofill_save_close_action">Close</string>
+    <string name="autofill_save_success_toast">Saved to Quark</string>
 </resources>
