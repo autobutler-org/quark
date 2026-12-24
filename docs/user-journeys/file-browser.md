@@ -1667,3 +1667,45 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 - Private photos are never served through a share link (individually or inside a shared folder's `.zip`), and photo GPS location metadata is stripped on download.
 - Moving or renaming the item keeps the link pointing at it; deleting the item permanently removes the link.
 - Expired links stay listed (answering `410 Gone` and renewable) for 30 days before hourly cleanup removes them permanently. Every create, extend, remove, or cleanup publishes `share_links_changed`.
+
+---
+
+### JN-FB-066: Mount Quark as a network drive
+
+**Preconditions:** Logged in (JN-AUTH-002) to an account granted the Files app. An admin has turned **Network drive** on in Settings, and the user has generated a one-time per-device password (read-write or read-only) for the device they are connecting. The device is on the home Wi-Fi (or connected via Quark remote access).
+
+**Steps:**
+
+1. Note your Quark **username**, the one-time **device password**, and the **Server address** (`https://<quark>/dav/files/` for all accessible folders, `https://<quark>/dav/files/users/<username>/` for your personal folder only, or `https://<quark>/dav/drives/<serial>/` for an attached USB drive).
+2. **On a Mac (Finder):**
+   1. Open **Finder**, click **Go** in the top menu bar, and choose **Connect to Server…** (or press **⌘K**).
+   2. Paste the **Server address** and click **Connect**.
+   3. On first connection, click **Continue** to trust your Quark's certificate.
+   4. Choose **Registered User**, enter your Quark **username** and the **device password**, check **Remember this password in my keychain**, and click **Connect**.
+3. **On Windows (File Explorer):**
+   1. Trust your Quark's certificate on this PC (Windows File Explorer requires a trusted certificate and does not show a first-use prompt for self-signed certificates).
+   2. Open **File Explorer**, select **This PC**, and click **Map network drive**.
+   3. Pick a drive letter (for example `Q:`), paste the **Server address**, check **Connect using different credentials**, and click **Finish**.
+   4. Enter your Quark **username** and the **device password**, check **Remember my credentials**, and confirm.
+4. **On Android (file apps such as Material Files or DAVx5):**
+   1. Install a file app with network-drive support (such as **Material Files** or **DAVx5**).
+   2. Open the app's menu, tap **Add storage**, and choose **WebDAV server** (making sure **HTTPS** is selected).
+   3. Paste the **Server address**, enter your Quark **username** and the **device password**, and tap **Save**.
+   4. On first connection, tap **Trust** when prompted to accept your Quark's certificate.
+5. Browse folders, open a file, save a new or edited file, rename or move a file, and delete a file from the mounted drive.
+6. Revoke that device's password when the device is no longer needed.
+
+**Expected result:**
+
+- The mounted drive shows the exact folders and files the account can access in the Quark Files app — another household member's private folders, locked private photos, the Vault, and Quark internal directories are never visible or reachable.
+- Opening, saving, renaming, and moving files streams directly without buffering whole files in memory and updates open Quark app views live.
+- Deleting a file from the mounted drive moves it to Quark's **Trash**, where it can be restored from the app, instead of deleting it permanently.
+- A read-only device password allows browsing and opening files while refusing edits, uploads, moves, and deletes.
+- Revoking a device password cuts off that computer or phone immediately without locking the account out of the Quark app or affecting other devices.
+
+**Notes:**
+
+- Plain `http://` connections over the network are refused (`403`) with no password prompt; use `https://`.
+- Account passwords, auth keys, session cookies, and Bearer tokens are never accepted on `/dav/` — only per-device passwords.
+- Windows File Explorer caps individual network-drive downloads at 50 MB by default (`FileSizeLimitInBytes`); for larger transfers or flaky connections, use the Quark app.
+- Desktop metadata sidecars (`._*`, `.DS_Store`, `desktop.ini`, `Thumbs.db`) are stored cleanly for Finder and File Explorer without triggering unnecessary app refresh events.

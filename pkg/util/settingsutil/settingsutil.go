@@ -110,6 +110,9 @@ type Settings struct {
 	// CalendarHolidays holds the household's public holiday countries and
 	// optional standalone calendars (#4887). Nil or empty means holidays are off.
 	CalendarHolidays *CalendarHolidays `json:"calendar.holidays,omitempty"`
+	// NetworkDriveEnabled is whether the WebDAV /dav/ endpoint is turned on
+	// (#3700). Off by default until an admin enables it.
+	NetworkDriveEnabled bool `json:"networkDriveEnabled,omitempty"`
 }
 
 // DefaultAutoUpdateQuietHour is the default local hour (3:00 AM) when
@@ -337,6 +340,22 @@ func (s *Store) GetSharedScreens() bool {
 // SetSharedScreens turns shared screens on or off and persists it.
 func (s *Store) SetSharedScreens(enabled bool) error {
 	return s.set("sharedScreens", enabled)
+}
+
+// GetNetworkDriveEnabled returns whether WebDAV network drive access (/dav/)
+// is turned on (#3700). Unset or unreadable settings fail closed (off).
+func (s *Store) GetNetworkDriveEnabled() bool {
+	loaded, err := s.Load()
+	if err != nil {
+		return false
+	}
+	return loaded.NetworkDriveEnabled
+}
+
+// SetNetworkDriveEnabled turns WebDAV network drive access on or off and
+// persists it (#3700).
+func (s *Store) SetNetworkDriveEnabled(enabled bool) error {
+	return s.set("networkDriveEnabled", enabled)
 }
 
 // SetSharedLibraryGroup makes groupID's folder the household's shared photo

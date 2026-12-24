@@ -380,7 +380,17 @@ func Use(router *gin.Engine, cfg Config) {
 	config.ExposeHeaders = []string{"Content-Length", "X-Quark-Metadata-Removed", "X-Quark-Next-Cursor"}
 	config.AllowCredentials = false
 	config.MaxAge = 12 * time.Hour
-	router.Use(cors.New(config))
+	corsHandler := cors.New(config)
+	// WebDAV (/dav and /dav/*) uses HTTP Basic auth and must never emit CORS
+	// headers or answer cross-origin preflight requests (#3700).
+	router.Use(func(c *gin.Context) {
+		p := c.Request.URL.Path
+		if p == "/dav" || strings.HasPrefix(p, "/dav/") {
+			c.Next()
+			return
+		}
+		corsHandler(c)
+	})
 	router.Use(trackDevice(cfg.Database, cfg.Background))
 	router.Use(rateLimit(cfg.AuthRateLimiter, cfg.Policies))
 	router.Use(requireAuth(cfg))
