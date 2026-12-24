@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -84,6 +85,7 @@ class _SlideParagraphFieldState extends State<SlideParagraphField>
   );
   late final _gestures = TextSelectionGestureDetectorBuilder(delegate: this);
   bool _showHandles = false;
+  int _semanticsRevision = 0;
 
   @override
   bool get forcePressEnabled =>
@@ -102,7 +104,7 @@ class _SlideParagraphFieldState extends State<SlideParagraphField>
   @override
   void initState() {
     super.initState();
-    widget.session.addListener(_followFocus);
+    widget.session.addListener(_onSessionChanged);
     _focusNode.addListener(_onFocusChanged);
     _followFocus();
   }
@@ -117,19 +119,46 @@ class _SlideParagraphFieldState extends State<SlideParagraphField>
     setState(() {});
   }
 
+  void _onSessionChanged() {
+    _followFocus();
+    // On web, clicking a toolbar button blurs the semantics textarea and
+    // deactivates SemanticsTextEditingStrategy while _focusNode stays focused.
+    // Requesting the keyboard and bumping the semantics revision lets
+    // SemanticTextField.update() re-activate and restore DOM focus (#4674).
+    if (kIsWeb && _shouldFocus && _focusNode.hasFocus) {
+      editableTextKey.currentState?.requestKeyboard();
+      setState(() => _semanticsRevision++);
+    }
+  }
+
+  /// Handles `SemanticsAction.focus` from assistive tech or the web engine.
+  ///
+  /// A bare [EditableText] does not register `onFocus` (unlike `TextField`).
+  /// When already focused in Flutter — for example after a DOM blur on web —
+  /// requesting the keyboard and bumping the semantics revision lets
+  /// `SemanticTextField.update()` re-activate text input (#4674).
+  void _onSemanticsFocus() {
+    if (!_focusNode.hasFocus) {
+      _focusNode.requestFocus();
+    } else {
+      editableTextKey.currentState?.requestKeyboard();
+      if (kIsWeb) setState(() => _semanticsRevision++);
+    }
+  }
+
   @override
   void didUpdateWidget(SlideParagraphField oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.session != widget.session) {
-      oldWidget.session.removeListener(_followFocus);
-      widget.session.addListener(_followFocus);
+      oldWidget.session.removeListener(_onSessionChanged);
+      widget.session.addListener(_onSessionChanged);
     }
     _followFocus();
   }
 
   @override
   void dispose() {
-    widget.session.removeListener(_followFocus);
+    widget.session.removeListener(_onSessionChanged);
     _focusNode.dispose();
     super.dispose();
   }
@@ -244,11 +273,14 @@ class _SlideParagraphFieldState extends State<SlideParagraphField>
         fit: OverflowBoxFit.deferToChild,
         child: _gestures.buildGestureDetector(
           behavior: HitTestBehavior.translucent,
-          // `TextField` marks its field enabled; a bare EditableText does not,
-          // and with semantics on the web engine disables the DOM element it
-          // types into unless the node says enabled (#3743).
+          // `TextField` marks its field enabled and handles SemanticsAction.focus;
+          // a bare EditableText does neither, so with semantics on the web
+          // engine disables or cannot re-activate the DOM element it types into
+          // (#3743, #4674).
           child: Semantics(
             enabled: true,
+            onFocus: _onSemanticsFocus,
+            currentValueLength: kIsWeb ? _semanticsRevision : null,
             child: EditableText(
               key: editableTextKey,
               controller: _controller,

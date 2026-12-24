@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:quark/utils/document_markdown_shortcuts.dart';
@@ -155,7 +156,7 @@ HorizontalSpacing _indentWidth(
 /// The page's surface — a card on a wide screen, edge to edge on a phone — is
 /// [QuarkDocumentLayout]'s, and the body text size follows the layout it is
 /// in through [QuarkDocumentLayout.bodyFontSizeOf].
-class DocumentPageFrame extends StatelessWidget {
+class DocumentPageFrame extends StatefulWidget {
   final QuillController controller;
   final FocusNode editorFocus;
   final ScrollController scrollController;
@@ -196,14 +197,134 @@ class DocumentPageFrame extends StatelessWidget {
       : QuarkTheme.light(themeColor: themeColor).colorScheme;
 
   @override
+  State<DocumentPageFrame> createState() => _DocumentPageFrameState();
+}
+
+class _DocumentPageFrameState extends State<DocumentPageFrame> {
+  final GlobalKey<EditorState> _editorKey = GlobalKey<EditorState>();
+  final ValueNotifier<int> _semanticsRevision = ValueNotifier<int>(0);
+
+  QuillRawEditorState? get _rawEditor {
+    final state = _editorKey.currentState;
+    return state is QuillRawEditorState ? state : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.editorFocus.addListener(_onFocusChanged);
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(DocumentPageFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.editorFocus != widget.editorFocus) {
+      oldWidget.editorFocus.removeListener(_onFocusChanged);
+      widget.editorFocus.addListener(_onFocusChanged);
+    }
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    if (widget.isReadOnly && !oldWidget.isReadOnly) {
+      _rawEditor?.closeConnectionIfNeeded();
+    } else if (!widget.isReadOnly &&
+        oldWidget.isReadOnly &&
+        widget.editorFocus.hasFocus) {
+      _openConnection();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.editorFocus.removeListener(_onFocusChanged);
+    widget.controller.removeListener(_onControllerChanged);
+    _semanticsRevision.dispose();
+    super.dispose();
+  }
+
+  void _openConnection() {
+    if (widget.isReadOnly || !widget.editorFocus.hasFocus) return;
+    final raw = _rawEditor;
+    if (raw == null || !raw.mounted || raw.hasConnection) return;
+    // Wait until QuillRawEditor has rebuilt with readOnly == false; opening
+    // during DocumentPageFrame.didUpdateWidget would attach with readOnly: true
+    // and mark the web textarea readonly (#4674).
+    if (!raw.widget.config.readOnly && raw.renderEditor.hasSize) {
+      raw.openConnectionIfNeeded();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openConnection();
+      });
+    }
+  }
+
+  // flutter_quill registers its focus listener in initState only when mounted
+  // editable, so opening a document read-only and switching to edit mode leaves
+  // focus transitions without opening or closing the text input connection
+  // (#4674).
+  void _onFocusChanged() {
+    if (widget.isReadOnly || !widget.editorFocus.hasFocus) {
+      _rawEditor?.closeConnectionIfNeeded();
+    } else {
+      _openConnection();
+    }
+  }
+
+  // On web, clicking a formatting button blurs the semantics textarea and
+  // deactivates SemanticsTextEditingStrategy while editorFocus stays focused.
+  // Bumping the semantics revision forces SemanticTextField.update() to
+  // re-activate and restore DOM focus when formatting changes without editing
+  // plain text (#4674).
+  void _onControllerChanged() {
+    if (kIsWeb && !widget.isReadOnly && widget.editorFocus.hasFocus) {
+      _semanticsRevision.value++;
+    }
+  }
+
+  void _onSemanticsFocus() {
+    if (widget.isReadOnly) return;
+    if (!widget.editorFocus.hasFocus) {
+      widget.editorFocus.requestFocus();
+      return;
+    }
+    // On web, refocusing the semantics textarea after a DOM blur sends
+    // SemanticsAction.focus while editorFocus still has focus. Calling
+    // openConnectionIfNeeded() sends TextInput.show without closing the client
+    // (which would trigger an asynchronous safeBlur), and bumping the revision
+    // dirties the semantics node so SemanticTextField.update() re-activates
+    // SemanticsTextEditingStrategy (#4674).
+    final raw = _rawEditor;
+    if (raw != null && raw.mounted) {
+      if (raw.hasConnection || raw.renderEditor.hasSize) {
+        raw.openConnectionIfNeeded();
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openConnection();
+        });
+      }
+    }
+    if (kIsWeb) _semanticsRevision.value++;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final pageCs = pageScheme(darkPage: darkPage, themeColor: themeColor);
+    final pageCs = DocumentPageFrame.pageScheme(
+      darkPage: widget.darkPage,
+      themeColor: widget.themeColor,
+    );
 
     // The GestureDetector only ever sees taps on the page margin: the
     // editor's own recognizer wins the arena over the text itself, which is
     // why the config below reports those separately (#1853).
     return GestureDetector(
-      onTap: onTap,
+      onTap: () {
+        widget.onTap();
+        if (kIsWeb && !widget.isReadOnly && widget.editorFocus.hasFocus) {
+          _semanticsRevision.value++;
+        }
+      },
       behavior: HitTestBehavior.translucent,
       // flutter_quill runs its own text input but exposes no text field to
       // semantics. With semantics on, the web engine types only into the
@@ -216,23 +337,33 @@ class DocumentPageFrame extends StatelessWidget {
       // not remount the editor. Drop it once flutter_quill publishes
       // these itself (flutter-quill issue 2531).
       child: ListenableBuilder(
-        listenable: Listenable.merge([editorFocus, controller]),
+        listenable: Listenable.merge([
+          widget.editorFocus,
+          widget.controller,
+          _semanticsRevision,
+        ]),
         builder: (context, child) => Semantics(
-          container: !isReadOnly,
-          textField: !isReadOnly,
-          multiline: isReadOnly ? null : true,
-          enabled: isReadOnly ? null : true,
-          focused: isReadOnly ? null : editorFocus.hasFocus,
-          value: isReadOnly ? null : controller.document.toPlainText(),
-          onFocus: isReadOnly ? null : editorFocus.requestFocus,
-          excludeSemantics: !isReadOnly,
+          container: !widget.isReadOnly,
+          textField: !widget.isReadOnly,
+          multiline: widget.isReadOnly ? null : true,
+          enabled: widget.isReadOnly ? null : true,
+          focused: widget.isReadOnly ? null : widget.editorFocus.hasFocus,
+          value: widget.isReadOnly
+              ? null
+              : widget.controller.document.toPlainText(),
+          currentValueLength: kIsWeb && !widget.isReadOnly
+              ? _semanticsRevision.value
+              : null,
+          onFocus: widget.isReadOnly ? null : _onSemanticsFocus,
+          excludeSemantics: !widget.isReadOnly,
           child: child,
         ),
         child: QuillEditor.basic(
-          controller: controller,
-          focusNode: editorFocus,
-          scrollController: scrollController,
+          controller: widget.controller,
+          focusNode: widget.editorFocus,
+          scrollController: widget.scrollController,
           config: QuillEditorConfig(
+            editorKey: _editorKey,
             autoFocus: false,
             expands: false,
             padding: EdgeInsets.zero,
@@ -242,7 +373,7 @@ class DocumentPageFrame extends StatelessWidget {
             // and because the field is not focused the blink timer never
             // starts, so it sits there static, reading as "ready to type"
             // when keystrokes go nowhere (#1853).
-            showCursor: !isReadOnly,
+            showCursor: !widget.isReadOnly,
             // Tab indents the current block, the way it does in every other
             // document editor. Left off — flutter_quill's default — it only
             // indents when the caret sits at the very start of an existing
@@ -253,7 +384,7 @@ class DocumentPageFrame extends StatelessWidget {
             // Quill still places the caret where the user clicked — the
             // caller only learns the tap happened (#1853).
             onTapUp: (details, getPosition) {
-              onTap();
+              widget.onTap();
               return false;
             },
             customStyles: _quillStyles(
@@ -273,8 +404,8 @@ class DocumentPageFrame extends StatelessWidget {
             // of the inline find bar — see [quillFindKeyInterceptor].
             // ignore: experimental_member_use
             onKeyPressed: (event, node) =>
-                codeBlockTabHandler(controller, event) ??
-                onKeyPressed(event, node),
+                codeBlockTabHandler(widget.controller, event) ??
+                widget.onKeyPressed(event, node),
           ),
         ),
       ),
