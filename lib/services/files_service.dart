@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show File;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/controllers/document_draft_controller.dart';
 import 'package:quark/models/cleanup_queue.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/duplicate_group.dart';
@@ -960,6 +962,14 @@ class FilesService with AuthenticatedService {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       _throwRefusal(response, 'Failed to move file');
     }
+    unawaited(
+      DocumentDraftController.followMove(
+        oldPath,
+        newPath,
+        fromSerial: oldSerial,
+        toSerial: newSerial,
+      ),
+    );
   }
 
   /// Creates [folderName] inside [folderPath] on the device with [serial],

@@ -30,6 +30,7 @@ import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/chat_outbox_storage.dart';
 import 'package:quark/utils/chat_search_storage.dart';
+import 'package:quark/utils/document_draft_store.dart';
 import 'package:quark/utils/emulator_loopback.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/pdf_margin_trim.dart';
@@ -1096,8 +1097,15 @@ class AppSettings {
       hostAddress == null ? null : _usernames[_hostKey(hostAddress)];
 
   /// Stores [name] against the current [activeHost], or forgets it when null.
+  ///
+  /// Every sign-in ends here with its session already stored, so this is also
+  /// where the unsaved document drafts of any other account that used this
+  /// Quark on this device are erased (#5390).
   Future<void> setUsername(String? name) async {
     final host = activeHost;
+    if (host != null && name != null && sessionToken != null) {
+      unawaited(documentDraftStore.openAccount(host, name));
+    }
     if (host == null || name == username) return;
     if (name != null) {
       _usernames[_hostKey(host)] = name;
@@ -2038,7 +2046,9 @@ class AppSettings {
 
   Future<void> updateHost(int idx, HostEntry h) async {
     if (idx >= 0 && idx < _hosts.length) {
+      final before = _hosts[idx];
       _hosts[idx] = _normalizeHost(h);
+      _followDocumentDrafts(before, _hosts[idx]);
       await _saveHosts();
       _identitiesVersion.value++;
     }
@@ -2059,14 +2069,34 @@ class AppSettings {
     final validKey = decodeIdentityPublicKey(identityPublicKey) == null
         ? null
         : identityPublicKey;
+    final before = _hosts[idx];
     _hosts[idx] = HostEntry(
-      name: _hosts[idx].name,
+      name: before.name,
       hostAddress: normalized,
       identityPublicKey: validKey,
     );
+    _followDocumentDrafts(before, _hosts[idx]);
     await _dropIdentityState(nextKey);
     await _saveHosts();
     _identitiesVersion.value++;
+  }
+
+  /// Settles the unsaved document drafts of a saved Quark whose address was
+  /// edited from [before]'s to [after]'s (#5390): they move with it when it is
+  /// known to be the same Quark, and are erased when it may not be.
+  void _followDocumentDrafts(HostEntry before, HostEntry after) {
+    final from = before.hostAddress;
+    final to = after.hostAddress;
+    if (_hosts.any((h) => h.hostAddress == from)) return;
+    final pin = before.identityPublicKey;
+    final sameQuark =
+        _hostKey(from) == _hostKey(to) ||
+        (pin != null && pin == after.identityPublicKey);
+    unawaited(
+      sameQuark
+          ? documentDraftStore.moveHost(from, to)
+          : documentDraftStore.forgetHost(from),
+    );
   }
 
   /// Moves every saved Quark at [from] to the address [to], along with what
@@ -2098,6 +2128,9 @@ class AppSettings {
         identityPublicKey: _hosts[i].identityPublicKey,
       );
     }
+    // Not awaited, like the search index below; a read under the new address
+    // waits its turn behind it.
+    unawaited(documentDraftStore.moveHost(oldAddress, address));
     // Re-keyed with no await in between, so nothing reads a half-moved host.
     final token = _sessionTokens.remove(oldKey);
     if (token != null) _sessionTokens[newKey] = token;
@@ -2180,6 +2213,10 @@ class AppSettings {
       // (#4221, #4920).
       await PhotoDiskCache.forget(host: _hosts[idx].hostAddress);
       await bookOfflineStorage.forget(host: _hosts[idx].hostAddress);
+      // Unsaved document drafts too, even once the session has expired, which
+      // is when they are kept (#5390). Not awaited: the removal must not wait
+      // on the disk.
+      unawaited(documentDraftStore.forgetHost(_hosts[idx].hostAddress));
       if (_prefs case final prefs?) {
         await ReadingPlaceStore.clearScope(
           host: _hosts[idx].hostAddress,

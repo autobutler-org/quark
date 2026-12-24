@@ -26,6 +26,7 @@ import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/services/vault_service.dart';
+import 'package:quark/utils/document_draft_store.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/recovery_phrase.dart';
 import 'package:sodium/sodium_sumo.dart' show SecureKey;
@@ -1697,7 +1698,8 @@ class AuthService {
   ///
   /// It also forgets this phone's remote-access node and pairing for the
   /// Quark, so whoever signs in next does not inherit them (#3785), and the
-  /// account's photos cached on this device (#4221).
+  /// account's photos cached (#4221) and unsaved document drafts kept (#5390)
+  /// on this device.
   ///
   /// api: POST /api/v0/auth/logout
   static Future<void> logout() async {
@@ -1705,6 +1707,7 @@ class AuthService {
     final authorization = _authorization;
     await _forgetPhotos();
     await _forgetOfflineBooks();
+    _forgetDocumentDrafts();
     await _forgetVaultBiometricKey();
     await _forgetVaultAutofillCache();
     await _forgetVaultAutofillQuickType();
@@ -1833,6 +1836,7 @@ class AuthService {
     await _forgetPhotos();
     await _forgetVaultIntegrityPin();
     await _forgetOfflineBooks();
+    _forgetDocumentDrafts();
     await _forgetLocalSession();
     await _forgetDevice();
     return DeleteAccountResult(
@@ -1919,6 +1923,18 @@ class AuthService {
     } else {
       await bookOfflineStorage.forget(host: host, account: account);
     }
+  }
+
+  /// Erases the unsaved document drafts this device keeps for the account
+  /// signed in on the current Quark (#5390). Only a sign-out or a deleted
+  /// account comes here: an expired session keeps them, for the same account
+  /// to restore once it signs in again. Not awaited: the store takes no more
+  /// drafts from here on, and the sign-out must not wait on the disk.
+  static void _forgetDocumentDrafts() {
+    final host = AppSettings.instance.activeHost;
+    final account = AppSettings.instance.username;
+    if (host == null || account == null) return;
+    unawaited(documentDraftStore.forgetAccount(host, account));
   }
 
   /// Forgets this phone's remote-access node and its pairing with the
