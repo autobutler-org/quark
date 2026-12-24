@@ -403,6 +403,19 @@ class _CalendarPageState extends State<CalendarPage>
     }
   }
 
+  Future<void> _setShowHolidays(bool visible) async {
+    try {
+      await _calendar.holidays.setShowHolidays(visible);
+    } catch (e) {
+      if (mounted) {
+        showMessage(
+          context,
+          Errors.message(e, visible ? 'show holidays' : 'hide holidays'),
+        );
+      }
+    }
+  }
+
   Future<void> _create(CalendarEventDraft draft) =>
       showCalendarEventEditor(context, calendar: _calendar, draft: draft);
 
@@ -500,6 +513,12 @@ class _CalendarPageState extends State<CalendarPage>
                             agenda: _calendar.agenda,
                             holidays: _calendar.viewHolidays,
                             upcomingHolidays: _calendar.upcomingHolidays,
+                            canToggleHolidays:
+                                _calendar.holidays.isAvailable &&
+                                _calendar.holidays.enabled,
+                            showHolidays: _calendar.holidays.showHolidays,
+                            onShowHolidaysChanged: (on) =>
+                                unawaited(_setShowHolidays(on)),
                             isInitialLoad: _calendar.isInitialLoad,
                             isLoading: _calendar.isLoading,
                             firstWeekday: _calendar.firstWeekday,

@@ -12796,6 +12796,7 @@ final List<GalleryEntry> registry = [
           CalendarHolidayCountryOption(
             code: 'US',
             name: 'United States',
+            hasObservances: true,
             subdivisions: [
               CalendarHolidaySubdivisionOption(code: 'CA', name: 'California'),
               CalendarHolidaySubdivisionOption(code: 'NY', name: 'New York'),
@@ -12810,17 +12811,42 @@ final List<GalleryEntry> registry = [
             ],
           ),
         ],
-        selected: const [CalendarHolidayEntry(code: 'US', subdivision: 'CA')],
+        selected: const [
+          CalendarHolidayEntry(
+            code: 'US',
+            subdivision: 'CA',
+            observances: true,
+          ),
+        ],
+        calendars: const [
+          CalendarHolidayCalendarOption(
+            id: 'christian_western',
+            name: 'Christian (Western)',
+          ),
+          CalendarHolidayCalendarOption(id: 'jewish', name: 'Jewish'),
+          CalendarHolidayCalendarOption(
+            id: 'islamic',
+            name: 'Islamic',
+            lunarNote:
+                'Dates follow the standard lunar calendar and may shift by a '
+                'day based on local moon sighting.',
+          ),
+        ],
+        selectedCalendars: const ['jewish'],
         suggestedCountry: const CalendarHolidayCountryOption(
           code: 'US',
           name: 'United States',
+          hasObservances: true,
         ),
         showHolidays: true,
         updateNoticeYear: 2034,
         onAddCountry: (code) => log('onAddCountry $code'),
         onSubdivisionChanged: (index, sub) =>
             log('onSubdivisionChanged $index $sub'),
+        onObservancesChanged: (index, on) =>
+            log('onObservancesChanged $index $on'),
         onRemoveCountry: (index) => log('onRemoveCountry $index'),
+        onCalendarToggled: (id, on) => log('onCalendarToggled $id $on'),
         onShowHolidaysChanged: (on) => log('onShowHolidaysChanged $on'),
         onRetry: () => log('onRetry'),
       ),
@@ -12847,11 +12873,14 @@ final List<GalleryEntry> registry = [
     build: (context, log) {
       var layout = CalendarPrintLayout.month;
       var large = false;
+      var includeHolidays = true;
       return StatefulBuilder(
         builder: (context, setState) => CalendarPrintDialog(
           subject: "Sam's calendar, February 2026",
           layout: layout,
           largePrint: large,
+          canIncludeHolidays: true,
+          includeHolidays: includeHolidays,
           onLayoutChanged: (value) {
             log('CalendarPrintDialog.onLayoutChanged(${value.name})');
             setState(() => layout = value);
@@ -12859,6 +12888,10 @@ final List<GalleryEntry> registry = [
           onLargePrintChanged: (value) {
             log('CalendarPrintDialog.onLargePrintChanged($value)');
             setState(() => large = value);
+          },
+          onIncludeHolidaysChanged: (value) {
+            log('CalendarPrintDialog.onIncludeHolidaysChanged($value)');
+            setState(() => includeHolidays = value);
           },
           onPrint: () => log('CalendarPrintDialog.onPrint'),
           onCancel: () => log('CalendarPrintDialog.onCancel'),

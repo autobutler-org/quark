@@ -266,5 +266,69 @@ void main() {
       );
       expect(await _pages(doc), 1);
     });
+
+    test(
+      'includes holidays quietly in Month and List and omits them when empty',
+      () async {
+        final holiday = CalendarHolidayItem(
+          date: DateTime(2026, 2, 16),
+          title: "Presidents' Day",
+          source: 'United States',
+        );
+        final planWithHoliday = planCalendarPrintMonth(
+          anchor: feb,
+          days: agenda,
+          holidays: [holiday],
+          perDay: 5,
+        );
+        final feb16 = planWithHoliday.weeks
+            .expand((w) => w)
+            .firstWhere((c) => c.day == DateTime(2026, 2, 16));
+        expect(feb16.holidays, [holiday]);
+
+        final monthWithBytes = await buildCalendarPrintDocument(
+          layout: CalendarPrintLayout.month,
+          anchor: feb,
+          days: agenda,
+          holidays: [holiday],
+          owner: "Everyone's calendar",
+          format: PdfPageFormat.letter,
+        ).save();
+        final monthWithoutBytes = await buildCalendarPrintDocument(
+          layout: CalendarPrintLayout.month,
+          anchor: feb,
+          days: agenda,
+          owner: "Everyone's calendar",
+          format: PdfPageFormat.letter,
+        ).save();
+        expect(String.fromCharCodes(monthWithBytes.take(4)), '%PDF');
+        expect(monthWithBytes, isNot(equals(monthWithoutBytes)));
+
+        // Empty month List printout with holidays still renders cleanly and
+        // differs from printing without holidays.
+        final emptyMonthDays = calendarPrintDays(
+          CalendarView.month,
+          feb,
+          _agenda(CalendarDates.monthGrid(feb), const []),
+        );
+        final listWithBytes = await buildCalendarPrintDocument(
+          layout: CalendarPrintLayout.list,
+          anchor: feb,
+          days: emptyMonthDays,
+          holidays: [holiday],
+          owner: "Everyone's calendar",
+          format: PdfPageFormat.letter,
+        ).save();
+        final listWithoutBytes = await buildCalendarPrintDocument(
+          layout: CalendarPrintLayout.list,
+          anchor: feb,
+          days: emptyMonthDays,
+          owner: "Everyone's calendar",
+          format: PdfPageFormat.letter,
+        ).save();
+        expect(String.fromCharCodes(listWithBytes.take(4)), '%PDF');
+        expect(listWithBytes, isNot(equals(listWithoutBytes)));
+      },
+    );
   });
 }

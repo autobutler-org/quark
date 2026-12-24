@@ -24,7 +24,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Black on white: each event is marked by a thin bar in its color, one of
 /// [eventColors] (ARGB), or [householdEventColor] for an event for several
 /// people or everyone (#4838), so the page reads from a black-and-white
-/// printer.
+/// printer. Read-only [holidays] (#4887) print quietly in smaller italic muted
+/// type with a hairline rule and no solid color bar; passing an empty list
+/// strips them completely, and holiday-only days never prevent "Nothing
+/// planned." from showing when the household has no events.
 /// [theme] carries the fonts; without one the PDF's built-in Helvetica draws
 /// it, which tests use.
 pw.Document buildCalendarPrintDocument({
@@ -33,6 +36,7 @@ pw.Document buildCalendarPrintDocument({
   required List<CalendarDayEvents> days,
   required String owner,
   required PdfPageFormat format,
+  List<CalendarHolidayItem> holidays = const [],
   int firstWeekday = CalendarDates.defaultFirstWeekday,
   bool largePrint = false,
   bool use24Hour = false,
@@ -48,6 +52,7 @@ pw.Document buildCalendarPrintDocument({
     largePrint: largePrint,
     list: layout == CalendarPrintLayout.list,
   );
+  final byHolidayDay = holidaysByDay(holidays);
   PdfColor color(int? index) => PdfColor.fromInt(
     index == null
         ? householdEventColor
@@ -68,6 +73,7 @@ pw.Document buildCalendarPrintDocument({
       final plan = planCalendarPrintMonth(
         anchor: anchor,
         days: days,
+        holidays: holidays,
         firstWeekday: firstWeekday,
         perDay: perDay,
       );
@@ -87,7 +93,7 @@ pw.Document buildCalendarPrintDocument({
                 ),
               ),
               for (final day in plan.spill)
-                ..._listDay(day, sizes, use24Hour, color),
+                ..._listDay(day, const [], sizes, use24Hour, color),
             ],
           ],
         ),
@@ -99,6 +105,12 @@ pw.Document buildCalendarPrintDocument({
               for (final day in days)
                 if (day.events.isNotEmpty) day,
             ];
+      final listedKeys = {for (final day in listed) CalendarDates.key(day.day)};
+      final extraHolidays = [
+        for (final day in days)
+          if (!listedKeys.contains(CalendarDates.key(day.day)))
+            ...?byHolidayDay[CalendarDates.key(day.day)],
+      ];
       final span = calendarPrintSpan(anchor, days);
       doc.addPage(
         pw.MultiPage(
@@ -110,7 +122,31 @@ pw.Document buildCalendarPrintDocument({
                 'Nothing planned.',
                 style: pw.TextStyle(fontSize: sizes.event),
               ),
-            for (final day in listed) ..._listDay(day, sizes, use24Hour, color),
+            for (final day in listed)
+              ..._listDay(
+                day,
+                byHolidayDay[CalendarDates.key(day.day)] ?? const [],
+                sizes,
+                use24Hour,
+                color,
+              ),
+            if (extraHolidays.isNotEmpty) ...[
+              pw.SizedBox(height: sizes.gap * 3),
+              pw.Text(
+                'Holidays',
+                style: pw.TextStyle(
+                  fontSize: sizes.dayTitle,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.grey700,
+                ),
+              ),
+              pw.SizedBox(height: sizes.gap),
+              for (final holiday in extraHolidays)
+                _holidayLine(
+                  '${CalendarLabels.dayShort(holiday.date)} · ${holiday.title}',
+                  sizes,
+                ),
+            ],
           ],
         ),
       );
@@ -176,6 +212,7 @@ class CalendarPrintCell {
     required this.inMonth,
     required this.shown,
     required this.more,
+    this.holidays = const [],
   });
 
   /// The date, at midnight.
@@ -183,6 +220,9 @@ class CalendarPrintCell {
 
   /// Whether [day] is in the month printed, rather than padding its weeks.
   final bool inMonth;
+
+  /// Read-only holidays drawn quietly at the top of the box (#4887).
+  final List<CalendarHolidayItem> holidays;
 
   /// The events drawn in the box, in order.
   final List<CalendarEventItem> shown;
@@ -204,27 +244,40 @@ class CalendarPrintMonth {
 }
 
 /// Lays [anchor]'s month out in weeks starting on [firstWeekday], each box
-/// holding up to [perDay] lines of [days]' events. A day with more keeps
-/// `perDay - 1` and a line saying how many more there are, and the rest go
-/// in [CalendarPrintMonth.spill]. Dates padding the first and last week are
-/// drawn but left empty, as on screen they belong to another month.
+/// holding up to [perDay] lines of [days]' events (plus quiet [holidays] when
+/// included). A day with more keeps what fits and a line saying how many more
+/// there are, and the rest go in [CalendarPrintMonth.spill]. Dates padding the
+/// first and last week are drawn but left empty, as on screen they belong to
+/// another month.
 CalendarPrintMonth planCalendarPrintMonth({
   required DateTime anchor,
   required List<CalendarDayEvents> days,
   required int perDay,
+  List<CalendarHolidayItem> holidays = const [],
   int firstWeekday = CalendarDates.defaultFirstWeekday,
 }) {
   final byDay = {for (final d in days) CalendarDates.key(d.day): d.events};
+  final byHolidayDay = holidaysByDay(holidays);
   final grid = CalendarDates.monthGrid(anchor, firstWeekday: firstWeekday);
   final room = math.max(perDay, 1);
   final spill = <CalendarDayEvents>[];
   final cells = <CalendarPrintCell>[];
   for (final day in grid) {
     final inMonth = day.month == anchor.month && day.year == anchor.year;
+    final key = CalendarDates.key(day);
+    final dayHolidays = inMonth
+        ? byHolidayDay[key] ?? const <CalendarHolidayItem>[]
+        : const <CalendarHolidayItem>[];
     final events = inMonth
-        ? byDay[CalendarDates.key(day)] ?? const <CalendarEventItem>[]
+        ? byDay[key] ?? const <CalendarEventItem>[]
         : const <CalendarEventItem>[];
-    final fits = events.length <= room ? events.length : room - 1;
+    final shownHolidays = dayHolidays.length <= room
+        ? dayHolidays
+        : dayHolidays.sublist(0, room);
+    final eventRoom = math.max(room - shownHolidays.length, 0);
+    final fits = events.length <= eventRoom
+        ? events.length
+        : math.max(eventRoom - 1, 0);
     if (fits < events.length) {
       spill.add(CalendarDayEvents(day: day, events: events.sublist(fits)));
     }
@@ -232,6 +285,7 @@ CalendarPrintMonth planCalendarPrintMonth({
       CalendarPrintCell(
         day: day,
         inMonth: inMonth,
+        holidays: shownHolidays,
         shown: events.sublist(0, fits),
         more: events.length - fits,
       ),
@@ -321,6 +375,32 @@ pw.Widget _marked(PdfColor color, pw.Widget child, double gap) => pw.Container(
   child: child,
 );
 
+/// A quiet muted italic line with a thin hairline rule (never a solid color
+/// bar) for a read-only holiday on paper (#4887).
+pw.Widget _holidayLine(String text, _Sizes sizes, {bool compact = false}) =>
+    pw.Container(
+      margin: pw.EdgeInsets.only(
+        top: compact ? 1 : 0,
+        bottom: compact ? 1 : sizes.gap,
+      ),
+      padding: pw.EdgeInsets.only(left: compact ? sizes.gap * 0.8 : sizes.gap),
+      decoration: const pw.BoxDecoration(
+        border: pw.Border(
+          left: pw.BorderSide(color: PdfColors.grey500, width: 0.75),
+        ),
+      ),
+      child: pw.Text(
+        text,
+        maxLines: 1,
+        overflow: pw.TextOverflow.clip,
+        style: pw.TextStyle(
+          fontSize: sizes.event * 0.9,
+          fontStyle: pw.FontStyle.italic,
+          color: PdfColors.grey700,
+        ),
+      ),
+    );
+
 pw.Widget _monthGrid(
   CalendarPrintMonth plan,
   double rowHeight,
@@ -369,6 +449,8 @@ pw.Widget _monthGrid(
                             : PdfColors.grey600,
                       ),
                     ),
+                    for (final holiday in cell.holidays)
+                      _holidayLine(holiday.title, sizes, compact: true),
                     for (final item in cell.shown)
                       pw.Padding(
                         padding: const pw.EdgeInsets.only(top: 1),
@@ -420,6 +502,7 @@ pw.Widget _monthGrid(
 
 List<pw.Widget> _listDay(
   CalendarDayEvents day,
+  List<CalendarHolidayItem> holidays,
   _Sizes sizes,
   bool use24Hour,
   PdfColor Function(int?) color,
@@ -434,6 +517,7 @@ List<pw.Widget> _listDay(
       ),
     ),
   ),
+  for (final holiday in holidays) _holidayLine(holiday.title, sizes),
   if (day.events.isEmpty)
     pw.Text(
       'Nothing planned',

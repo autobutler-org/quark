@@ -51,6 +51,9 @@ class CalendarBody extends StatelessWidget {
     required this.agenda,
     this.holidays = const [],
     this.upcomingHolidays = const [],
+    this.canToggleHolidays = false,
+    this.showHolidays = true,
+    this.onShowHolidaysChanged,
     required this.isInitialLoad,
     required this.isLoading,
     required this.firstWeekday,
@@ -99,6 +102,17 @@ class CalendarBody extends StatelessWidget {
 
   /// Read-only public holidays for annotating Upcoming day headings (#4887).
   final List<CalendarHolidayItem> upcomingHolidays;
+
+  /// Whether the household has holidays enabled so the agenda offers a
+  /// personal **Show holidays** switch (#4887).
+  final bool canToggleHolidays;
+
+  /// Whether holidays are currently shown for the signed-in account.
+  final bool showHolidays;
+
+  /// Called when the signed-in person toggles **Show holidays** from the
+  /// agenda (#4887).
+  final ValueChanged<bool>? onShowHolidaysChanged;
 
   /// Whether nothing has loaded yet.
   final bool isInitialLoad;
@@ -233,6 +247,9 @@ class CalendarBody extends StatelessWidget {
           days: agenda,
           today: today,
           holidays: holidays,
+          canToggleHolidays: canToggleHolidays,
+          showHolidays: showHolidays,
+          onShowHolidaysChanged: onShowHolidaysChanged,
           isLoading: isLoading,
           onEventTap: onEventTap,
           onHolidayTap: onHolidayTap,

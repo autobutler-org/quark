@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:quark/controllers/calendar_controller.dart';
+import 'package:quark/controllers/calendar_holidays_controller.dart';
 import 'package:quark/models/calendar_event.dart';
+import 'package:quark/models/calendar_holiday.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/calendar/calendar_print_dialog_host.dart';
@@ -42,7 +44,11 @@ void main() {
         File('packages/quark_widgets/fonts/Geist-$cut.ttf').readAsBytesSync(),
       ),
     );
-    return pw.ThemeData.withFont(base: font('Regular'), bold: font('Bold'));
+    return pw.ThemeData.withFont(
+      base: font('Regular'),
+      bold: font('Bold'),
+      italic: font('Italic'),
+    );
   }
 
   Future<CalendarController> pump(
@@ -50,14 +56,30 @@ void main() {
     required CalendarView view,
     required PrintPdfFn printPdf,
     String? person,
+    List<CalendarHoliday> viewHolidays = const [],
+    bool holidaysEnabled = false,
   }) async {
+    final holidaysController = CalendarHolidaysController(
+      loadSettings: () async => holidaysEnabled
+          ? const CalendarHolidaySettings(
+              countries: [CalendarHolidayEntry(code: 'US')],
+              firstYear: 2024,
+              lastYear: 2034,
+            )
+          : const CalendarHolidaySettings(),
+      loadMySettings: () async => const {},
+      updateMySettings: (change) async => change({}),
+    );
+    await holidaysController.load();
     final calendar = CalendarController(
       listEvents: (_, _) async => [
         event(1, 'me', mine: true),
         event(2, 'sam', mine: false),
       ],
+      listHolidays: (_, _) async => viewHolidays,
       canListPeople: () => false,
       clock: () => feb,
+      holidays: holidaysController,
     );
     await calendar.show(view, feb, person: person);
     await tester.pumpWidget(
@@ -136,4 +158,54 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'offers Include holidays when visible and omits holidays when switched off',
+    (tester) async {
+      final holiday = CalendarHoliday(
+        date: DateTime(2026, 2, 16),
+        title: "Presidents' Day",
+        source: 'United States',
+      );
+      final withHolidays = <Uint8List>[];
+      await pump(
+        tester,
+        view: CalendarView.month,
+        holidaysEnabled: true,
+        viewHolidays: [holiday],
+        printPdf: (build, _) async =>
+            withHolidays.add(await build(PdfPageFormat.letter)),
+      );
+      expect(
+        find.byKey(const ValueKey('calendar_print_holidays')),
+        findsOneWidget,
+      );
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('calendar_print_go')));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      });
+      await tester.pumpAndSettle();
+
+      final withoutHolidays = <Uint8List>[];
+      await pump(
+        tester,
+        view: CalendarView.month,
+        holidaysEnabled: true,
+        viewHolidays: [holiday],
+        printPdf: (build, _) async =>
+            withoutHolidays.add(await build(PdfPageFormat.letter)),
+      );
+      await tester.tap(find.byKey(const ValueKey('calendar_print_holidays')));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('calendar_print_go')));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      });
+      await tester.pumpAndSettle();
+
+      expect(withHolidays, hasLength(1));
+      expect(withoutHolidays, hasLength(1));
+      expect(withHolidays.single, isNot(equals(withoutHolidays.single)));
+    },
+  );
 }

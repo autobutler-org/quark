@@ -927,3 +927,44 @@ show holidays for themselves.
 
 **Notes:** Bundled public holiday dates cover a rolling 10-year window (`2024–2034`); within 12 months of the last
 bundled year, Settings shows a calm note to update Quark for later years (#4887).
+
+---
+
+### JN-CA-032: Turn on observances and hide holidays in the agenda or print
+
+**Preconditions:** Logged in on a Quark. An admin manages household countries, optional observances, and standalone
+religious or cultural calendars; any signed-in account can hide or show holidays for themselves or omit them when
+printing.
+
+**Steps:**
+
+1. As an admin, open **Settings** › **Apps and notifications** › **Public holidays**.
+2. For an enabled country that carries non-public observances (such as the United States), turn on **Include
+   non-public observances**.
+3. Under **Religious and cultural calendars**, turn on one or more standalone calendars (for example, **Christian
+   (Western)**, **Christian (Orthodox)**, **Jewish**, **Islamic**, **Hindu**, or **Lunar / Chinese**).
+4. Open **Calendar**, tap **Search**, and type a holiday or observance name such as `"Easter"`, `"Diwali"`, or
+   `"Ramadan"`.
+5. Switch to **List** (the agenda) and turn **Show holidays** off, then back on.
+6. Tap **Print**, notice **Include holidays** starts on, turn it off, and tap **Print**.
+
+**Expected result:**
+
+- Non-public observances and religious or cultural calendars are household-wide choices set by an admin and shown
+  read-only to non-admin members; all data stays bundled offline on the Quark.
+- Lunar calendars such as **Islamic** show a quiet one-line moon-sighting note in Settings and inside the holiday
+  detail sheet when tapped.
+- Turning on a country and a religious calendar that share a day (such as Christmas Day) shows one combined entry
+  rather than duplicates.
+- Searching by name finds enabled observances and religious or cultural holidays under the quiet **Holidays** section
+  below **Coming up** and above **Earlier**, and skips them when the signed-in person has **Show holidays** turned off.
+- In **List** (the agenda), when the household has holidays enabled, a compact **Show holidays** switch sits right
+  beneath the week strip; flipping it hides or shows holidays immediately across every view for that person alone and
+  syncs across their devices.
+- In **Print**, **Include holidays** appears only when holidays are enabled and visible on screen and defaults to on.
+  With it on, holidays print quietly in italic muted type with a thin hairline rule and no solid color bar (and never
+  prevent `"Nothing planned."` from showing when no household events exist); turning it off strips holidays completely
+  from the PDF.
+
+**Notes:** Observances and religious or cultural calendars stay read-only, never appear in `quark.ics`, never fire
+reminders or morning summaries, and never count toward empty states or event dots (#4887).

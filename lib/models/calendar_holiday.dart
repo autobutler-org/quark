@@ -65,8 +65,9 @@ class CalendarHoliday {
   );
 }
 
-/// Supported countries, regional subdivisions, and bundled year horizon
-/// returned by `GET /api/v0/calendar/holidays/catalog` (#4887).
+/// Supported countries, regional subdivisions, standalone religious/cultural
+/// calendars, and bundled year horizon returned by
+/// `GET /api/v0/calendar/holidays/catalog` (#4887).
 @immutable
 class CalendarHolidayCatalog {
   /// Creates a holiday catalog.
@@ -74,11 +75,13 @@ class CalendarHolidayCatalog {
     required this.firstYear,
     required this.lastYear,
     required this.countries,
+    this.calendars = const [],
   });
 
   /// Parses `HolidayCatalogJSON`.
   factory CalendarHolidayCatalog.fromJson(Map<String, dynamic> json) {
     final rawCountries = json['countries'] as List<dynamic>? ?? const [];
+    final rawCalendars = json['calendars'] as List<dynamic>? ?? const [];
     return CalendarHolidayCatalog(
       firstYear: json['firstYear'] as int? ?? 0,
       lastYear: json['lastYear'] as int? ?? 0,
@@ -88,6 +91,7 @@ class CalendarHolidayCatalog {
             CalendarHolidayCountryOption(
               code: raw['code'] as String? ?? '',
               name: raw['name'] as String? ?? '',
+              hasObservances: raw['hasObservances'] == true,
               subdivisions: [
                 for (final sub
                     in raw['subdivisions'] as List<dynamic>? ?? const [])
@@ -97,6 +101,15 @@ class CalendarHolidayCatalog {
                       name: sub['name'] as String? ?? '',
                     ),
               ],
+            ),
+      ],
+      calendars: [
+        for (final raw in rawCalendars)
+          if (raw is Map<String, dynamic>)
+            CalendarHolidayCalendarOption(
+              id: raw['id'] as String? ?? '',
+              name: raw['name'] as String? ?? '',
+              lunarNote: raw['lunarNote'] as String? ?? '',
             ),
       ],
     );
@@ -110,6 +123,9 @@ class CalendarHolidayCatalog {
 
   /// Supported countries with optional regional subdivisions.
   final List<CalendarHolidayCountryOption> countries;
+
+  /// Supported standalone religious and cultural observance calendars.
+  final List<CalendarHolidayCalendarOption> calendars;
 }
 
 /// Household public holiday selection persisted at
@@ -135,6 +151,7 @@ class CalendarHolidaySettings {
             CalendarHolidayEntry(
               code: raw['code'] as String? ?? '',
               subdivision: raw['subdivision'] as String? ?? '',
+              observances: raw['observances'] == true,
             ),
       ],
       calendars: [
@@ -149,7 +166,7 @@ class CalendarHolidaySettings {
   /// Enabled countries and optional regions.
   final List<CalendarHolidayEntry> countries;
 
-  /// Enabled standalone calendars (reserved for follow-up calendars).
+  /// Enabled standalone religious and cultural observance calendars.
   final List<String> calendars;
 
   /// Earliest bundled year reported by the Quark.
@@ -168,6 +185,7 @@ class CalendarHolidaySettings {
         {
           'code': c.code,
           if (c.subdivision.isNotEmpty) 'subdivision': c.subdivision,
+          if (c.observances) 'observances': true,
         },
     ],
     if (calendars.isNotEmpty) 'calendars': calendars,

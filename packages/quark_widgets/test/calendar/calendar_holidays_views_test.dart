@@ -224,4 +224,36 @@ void main() {
       expect(tapped, holidayHit);
     },
   );
+
+  testBothViewports(
+    'CalendarAgendaList offers Show holidays switch when holidays are enabled',
+    (tester, size) async {
+      final week = CalendarDates.weekOf(nov26);
+      bool? toggled;
+      await pumpAt(
+        tester,
+        SizedBox(
+          height: 600,
+          child: CalendarAgendaList(
+            days: [
+              for (final d in week) CalendarDayEvents(day: d, events: const []),
+            ],
+            today: DateTime(2026, 11, 24),
+            holidays: [thanksgiving],
+            canToggleHolidays: true,
+            showHolidays: true,
+            onShowHolidaysChanged: (on) => toggled = on,
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.text('Show holidays'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('calendar_agenda_show_holidays')),
+      );
+      expect(toggled, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

@@ -84,11 +84,18 @@ class CalendarHolidaysController extends ChangeNotifier with SafeNotifier {
   List<CalendarHolidayCountryOption> get catalogCountries =>
       _catalog?.countries ?? const [];
 
+  /// Supported standalone religious and cultural calendars from [catalog].
+  List<CalendarHolidayCalendarOption> get catalogCalendars =>
+      _catalog?.calendars ?? const [];
+
   /// Household's currently saved holiday settings.
   CalendarHolidaySettings get settings => _settings;
 
   /// Household's currently enabled countries and optional subdivisions.
   List<CalendarHolidayEntry> get selectedEntries => _settings.countries;
+
+  /// Household's currently enabled standalone religious/cultural calendar IDs.
+  List<String> get selectedCalendars => _settings.calendars;
 
   /// Whether at least one country or standalone calendar is turned on.
   bool get enabled => _settings.enabled;
@@ -226,7 +233,30 @@ class CalendarHolidaysController extends ChangeNotifier with SafeNotifier {
     final updated = [
       for (var i = 0; i < _settings.countries.length; i++)
         i == index
-            ? CalendarHolidayEntry(code: current.code, subdivision: subdivision)
+            ? CalendarHolidayEntry(
+                code: current.code,
+                subdivision: subdivision,
+                observances: current.observances,
+              )
+            : _settings.countries[i],
+    ];
+    await _persistHousehold(_settings.copyWith(countries: updated));
+  }
+
+  /// Turns non-public observances on or off for the enabled country at [index]
+  /// and saves it.
+  Future<void> setObservances(int index, bool observances) async {
+    if (index < 0 || index >= _settings.countries.length) return;
+    final current = _settings.countries[index];
+    if (current.observances == observances) return;
+    final updated = [
+      for (var i = 0; i < _settings.countries.length; i++)
+        i == index
+            ? CalendarHolidayEntry(
+                code: current.code,
+                subdivision: current.subdivision,
+                observances: observances,
+              )
             : _settings.countries[i],
     ];
     await _persistHousehold(_settings.copyWith(countries: updated));
@@ -240,6 +270,23 @@ class CalendarHolidaysController extends ChangeNotifier with SafeNotifier {
         if (i != index) _settings.countries[i],
     ];
     await _persistHousehold(_settings.copyWith(countries: updated));
+  }
+
+  /// Turns a standalone religious or cultural calendar [calendarId] on or off
+  /// for the household and saves it.
+  Future<void> setCalendarEnabled(String calendarId, bool enabled) async {
+    final id = calendarId.trim();
+    if (id.isEmpty) return;
+    final current = _settings.calendars;
+    final has = current.contains(id);
+    if (has == enabled) return;
+    final updated = enabled
+        ? [...current, id]
+        : [
+            for (final existing in current)
+              if (existing != id) existing,
+          ];
+    await _persistHousehold(_settings.copyWith(calendars: updated));
   }
 
   Future<void> _persistHousehold(CalendarHolidaySettings next) async {

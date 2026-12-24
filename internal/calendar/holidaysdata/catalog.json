@@ -18,7 +18,8 @@
     },
     {
       "code": "AS",
-      "name": "American Samoa"
+      "name": "American Samoa",
+      "hasObservances": true
     },
     {
       "code": "AD",
@@ -442,7 +443,8 @@
           "code": "TO",
           "name": "Tocantins"
         }
-      ]
+      ],
+      "hasObservances": true
     },
     {
       "code": "IO",
@@ -560,7 +562,8 @@
           "code": "TS",
           "name": "Tarrafal de São Nicolau"
         }
-      ]
+      ],
+      "hasObservances": true
     },
     {
       "code": "KH",
@@ -626,7 +629,8 @@
           "code": "YT",
           "name": "Yukon"
         }
-      ]
+      ],
+      "hasObservances": true
     },
     {
       "code": "KY",
@@ -684,7 +688,8 @@
     },
     {
       "code": "CR",
-      "name": "Costa Rica"
+      "name": "Costa Rica",
+      "hasObservances": true
     },
     {
       "code": "HR",
@@ -700,7 +705,8 @@
     },
     {
       "code": "CY",
-      "name": "Cyprus"
+      "name": "Cyprus",
+      "hasObservances": true
     },
     {
       "code": "CZ",
@@ -712,7 +718,8 @@
     },
     {
       "code": "DK",
-      "name": "Denmark"
+      "name": "Denmark",
+      "hasObservances": true
     },
     {
       "code": "DJ",
@@ -794,7 +801,8 @@
           "code": "01",
           "name": "Ahvenanmaan maakunta"
         }
-      ]
+      ],
+      "hasObservances": true
     },
     {
       "code": "FR",
@@ -962,7 +970,8 @@
     },
     {
       "code": "GL",
-      "name": "Greenland"
+      "name": "Greenland",
+      "hasObservances": true
     },
     {
       "code": "GD",
@@ -974,7 +983,8 @@
     },
     {
       "code": "GU",
-      "name": "Guam"
+      "name": "Guam",
+      "hasObservances": true
     },
     {
       "code": "GT",
@@ -998,7 +1008,8 @@
     },
     {
       "code": "HT",
-      "name": "Haiti"
+      "name": "Haiti",
+      "hasObservances": true
     },
     {
       "code": "HM",
@@ -1010,7 +1021,8 @@
     },
     {
       "code": "HK",
-      "name": "Hongkong"
+      "name": "Hongkong",
+      "hasObservances": true
     },
     {
       "code": "HU",
@@ -1029,6 +1041,10 @@
           "name": "Andaman and Nicobar Islands"
         },
         {
+          "code": "AP",
+          "name": "Andhra Pradesh"
+        },
+        {
           "code": "AR",
           "name": "Arunachal Pradesh"
         },
@@ -1037,8 +1053,16 @@
           "name": "Assam"
         },
         {
+          "code": "BR",
+          "name": "Bihar"
+        },
+        {
           "code": "CH",
           "name": "Chandigarh"
+        },
+        {
+          "code": "CG",
+          "name": "Chhattisgarh"
         },
         {
           "code": "DH",
@@ -1093,6 +1117,14 @@
           "name": "Maharashtra"
         },
         {
+          "code": "MN",
+          "name": "Manipur"
+        },
+        {
+          "code": "ML",
+          "name": "Meghalaya"
+        },
+        {
           "code": "MZ",
           "name": "Mizoram"
         },
@@ -1121,6 +1153,10 @@
           "name": "Tamil Nadu"
         },
         {
+          "code": "TS",
+          "name": "Telangana"
+        },
+        {
           "code": "TR",
           "name": "Tripura"
         },
@@ -1136,7 +1172,8 @@
           "code": "WB",
           "name": "West Bengal"
         }
-      ]
+      ],
+      "hasObservances": true
     },
     {
       "code": "ID",
@@ -1152,7 +1189,8 @@
     },
     {
       "code": "IE",
-      "name": "Ireland"
+      "name": "Ireland",
+      "hasObservances": true
     },
     {
       "code": "IM",
@@ -1160,7 +1198,8 @@
     },
     {
       "code": "IL",
-      "name": "Israel"
+      "name": "Israel",
+      "hasObservances": true
     },
     {
       "code": "IT",
@@ -1694,7 +1733,8 @@
     },
     {
       "code": "MO",
-      "name": "Macau"
+      "name": "Macau",
+      "hasObservances": true
     },
     {
       "code": "MG",
@@ -1878,7 +1918,8 @@
     },
     {
       "code": "NL",
-      "name": "Netherlands"
+      "name": "Netherlands",
+      "hasObservances": true
     },
     {
       "code": "NC",
@@ -1954,7 +1995,8 @@
     },
     {
       "code": "NE",
-      "name": "Niger"
+      "name": "Niger",
+      "hasObservances": true
     },
     {
       "code": "NG",
@@ -1978,7 +2020,8 @@
     },
     {
       "code": "MP",
-      "name": "Northern Mariana Islands"
+      "name": "Northern Mariana Islands",
+      "hasObservances": true
     },
     {
       "code": "NO",
@@ -2112,11 +2155,13 @@
           "code": "07",
           "name": "Évora"
         }
-      ]
+      ],
+      "hasObservances": true
     },
     {
       "code": "PR",
-      "name": "Puerto Rico"
+      "name": "Puerto Rico",
+      "hasObservances": true
     },
     {
       "code": "QA",
@@ -2390,7 +2435,8 @@
     },
     {
       "code": "SE",
-      "name": "Sweden"
+      "name": "Sweden",
+      "hasObservances": true
     },
     {
       "code": "CH",
@@ -2504,7 +2550,8 @@
           "code": "ZH",
           "name": "Zürich"
         }
-      ]
+      ],
+      "hasObservances": true
     },
     {
       "code": "SY",
@@ -2522,7 +2569,8 @@
     },
     {
       "code": "TW",
-      "name": "Taiwan"
+      "name": "Taiwan",
+      "hasObservances": true
     },
     {
       "code": "TJ",
@@ -2554,7 +2602,8 @@
     },
     {
       "code": "TT",
-      "name": "Trinidad and Tobago"
+      "name": "Trinidad and Tobago",
+      "hasObservances": true
     },
     {
       "code": "TN",
@@ -2612,7 +2661,8 @@
     },
     {
       "code": "VI",
-      "name": "U.S. Virgin Islands"
+      "name": "U.S. Virgin Islands",
+      "hasObservances": true
     },
     {
       "code": "UG",
@@ -2880,11 +2930,13 @@
           "code": "WY",
           "name": "Wyoming"
         }
-      ]
+      ],
+      "hasObservances": true
     },
     {
       "code": "UM",
-      "name": "United States Minor Outlying Islands"
+      "name": "United States Minor Outlying Islands",
+      "hasObservances": true
     },
     {
       "code": "UY",
@@ -2932,8 +2984,35 @@
     },
     {
       "code": "AX",
-      "name": "Åland Islands"
+      "name": "Åland Islands",
+      "hasObservances": true
     }
   ],
-  "calendars": []
+  "calendars": [
+    {
+      "id": "christian_western",
+      "name": "Christian (Western)"
+    },
+    {
+      "id": "christian_orthodox",
+      "name": "Christian (Orthodox)"
+    },
+    {
+      "id": "jewish",
+      "name": "Jewish"
+    },
+    {
+      "id": "islamic",
+      "name": "Islamic",
+      "lunarNote": "Dates follow the standard lunar calendar and may shift by a day based on local moon sighting."
+    },
+    {
+      "id": "hindu",
+      "name": "Hindu"
+    },
+    {
+      "id": "lunar_chinese",
+      "name": "Lunar / Chinese"
+    }
+  ]
 }

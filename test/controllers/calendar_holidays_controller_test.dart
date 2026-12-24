@@ -16,6 +16,7 @@ void main() {
       CalendarHolidayCountryOption(
         code: 'US',
         name: 'United States',
+        hasObservances: true,
         subdivisions: [
           CalendarHolidaySubdivisionOption(code: 'CA', name: 'California'),
         ],
@@ -26,6 +27,16 @@ void main() {
         subdivisions: [
           CalendarHolidaySubdivisionOption(code: 'SCT', name: 'Scotland'),
         ],
+      ),
+    ],
+    calendars: [
+      CalendarHolidayCalendarOption(id: 'jewish', name: 'Jewish'),
+      CalendarHolidayCalendarOption(
+        id: 'islamic',
+        name: 'Islamic',
+        lunarNote:
+            'Dates follow the standard lunar calendar and may shift by a day '
+            'based on local moon sighting.',
       ),
     ],
   );
@@ -80,6 +91,16 @@ void main() {
       expect(controller.selectedEntries.single.subdivision, 'CA');
       expect(changedCalls, 2);
 
+      await controller.setObservances(0, true);
+      expect(controller.selectedEntries.single.observances, isTrue);
+      expect(controller.selectedEntries.single.subdivision, 'CA');
+      expect(changedCalls, 3);
+
+      await controller.setCalendarEnabled('jewish', true);
+      expect(controller.selectedCalendars, const ['jewish']);
+      expect(controller.catalogCalendars, hasLength(2));
+      expect(changedCalls, 4);
+
       // Personal hideHolidays persists to /settings/me and removes when shown again.
       await controller.setShowHolidays(false);
       expect(controller.showHolidays, isFalse);
@@ -96,7 +117,51 @@ void main() {
       expect(controller.showHolidays, isTrue);
 
       await controller.removeCountryAt(0);
+      // Still enabled because the standalone Jewish calendar is turned on.
+      expect(controller.enabled, isTrue);
+
+      await controller.setCalendarEnabled('jewish', false);
       expect(controller.enabled, isFalse);
+    },
+  );
+
+  test(
+    'CalendarHolidayCatalog and CalendarHolidaySettings JSON round-trip observances and calendars',
+    () {
+      final parsedCatalog = CalendarHolidayCatalog.fromJson({
+        'firstYear': 2024,
+        'lastYear': 2034,
+        'countries': [
+          {'code': 'US', 'name': 'United States', 'hasObservances': true},
+        ],
+        'calendars': [
+          {
+            'id': 'islamic',
+            'name': 'Islamic',
+            'lunarNote': 'Moon sighting note',
+          },
+        ],
+      });
+      expect(parsedCatalog.countries.single.hasObservances, isTrue);
+      expect(parsedCatalog.calendars.single.id, 'islamic');
+      expect(parsedCatalog.calendars.single.lunarNote, 'Moon sighting note');
+
+      final parsedSettings = CalendarHolidaySettings.fromJson({
+        'firstYear': 2024,
+        'lastYear': 2034,
+        'countries': [
+          {'code': 'US', 'subdivision': 'CA', 'observances': true},
+        ],
+        'calendars': ['islamic'],
+      });
+      expect(parsedSettings.countries.single.observances, isTrue);
+      expect(parsedSettings.calendars, const ['islamic']);
+      expect(parsedSettings.toRequestJson(), {
+        'countries': [
+          {'code': 'US', 'subdivision': 'CA', 'observances': true},
+        ],
+        'calendars': ['islamic'],
+      });
     },
   );
 
