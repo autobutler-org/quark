@@ -44,6 +44,25 @@ type xRel struct {
 	TargetMode string `xml:"TargetMode,attr"`
 }
 
+// xContentTypes is [Content_Types].xml, mapping extensions and part names to
+// OPC media types.
+type xContentTypes struct {
+	Defaults  []xDefaultContentType  `xml:"Default"`
+	Overrides []xOverrideContentType `xml:"Override"`
+}
+
+// xDefaultContentType maps a file extension to its OPC media type.
+type xDefaultContentType struct {
+	Extension   string `xml:"Extension,attr"`
+	ContentType string `xml:"ContentType,attr"`
+}
+
+// xOverrideContentType maps a specific part name to its OPC media type.
+type xOverrideContentType struct {
+	PartName    string `xml:"PartName,attr"`
+	ContentType string `xml:"ContentType,attr"`
+}
+
 // xPresentation is ppt/presentation.xml.
 type xPresentation struct {
 	SlideSize struct {
@@ -70,9 +89,11 @@ type xEmbeddedFont struct {
 	BoldItalic xFontRef `xml:"boldItalic"`
 }
 
-// xFontRef names one style's font part by relationship id.
+// xFontRef names one style's font part by relationship id, and optionally an
+// obfuscation key when a writer places one on the style element.
 type xFontRef struct {
-	RelID string `xml:"http://schemas.openxmlformats.org/officeDocument/2006/relationships id,attr"`
+	RelID   string `xml:"http://schemas.openxmlformats.org/officeDocument/2006/relationships id,attr"`
+	FontKey string `xml:"fontKey,attr"`
 }
 
 // xCore is docProps/core.xml.

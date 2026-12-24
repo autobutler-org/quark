@@ -233,9 +233,11 @@ type ImportPptxParams struct {
 	// however many slides show it. Nil skips every picture, with a warning.
 	StoreMedia StoreMediaFunc
 	// StoreFont stores the embedded fonts whose licenses allow it, as
-	// TrueType or OpenType files, each once. Its reader fails with
-	// [ErrTooLarge] past [MaxFontBytes]. Nil stores none, and the import
-	// warns that the deck's embedded fonts were not carried over.
+	// TrueType or OpenType files, each once. Individual faces are bounded by
+	// [MaxFontBytes] (and [MaxCompressedFontBytes] for compressed MTX input),
+	// and the whole deck by [MaxFontsBytes] and [MaxEmbeddedFaces]. Nil
+	// stores none, and the import warns that the deck's embedded fonts were
+	// not carried over.
 	StoreFont StoreMediaFunc
 	// Title is the presentation's title when the package names none.
 	Title string

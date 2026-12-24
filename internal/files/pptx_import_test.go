@@ -1,6 +1,6 @@
 package files_test
 
-// cspell:words Lato fntdata
+// cspell:words Lato fntdata cmap glyf hhea loca maxp
 
 import (
 	"archive/zip"
@@ -366,13 +366,40 @@ func withEmbeddedFont(t *testing.T, root, rel string, font []byte) {
 	writeTestFile(t, root, rel, out.Bytes())
 }
 
+func minimalInstallableTTF() []byte {
+	tables := []struct {
+		tag  string
+		size int
+	}{
+		{"OS/2", 96},
+		{"cmap", 16},
+		{"glyf", 16},
+		{"head", 54},
+		{"hhea", 36},
+		{"loca", 8},
+		{"maxp", 32},
+	}
+	// 7 tables: searchRange=64, entrySelector=2, rangeShift=48.
+	out := []byte{0, 1, 0, 0, 0, 7, 0, 64, 0, 2, 0, 48}
+	offset := uint32(12 + len(tables)*16)
+	for _, tbl := range tables {
+		out = append(out, tbl.tag...)
+		out = append(out, 0, 0, 0, 0,
+			byte(offset>>24), byte(offset>>16), byte(offset>>8), byte(offset),
+			byte(tbl.size>>24), byte(tbl.size>>16), byte(tbl.size>>8), byte(tbl.size))
+		offset += uint32((tbl.size + 3) &^ 3)
+	}
+	for _, tbl := range tables {
+		padded := (tbl.size + 3) &^ 3
+		out = append(out, make([]byte, padded)...)
+	}
+	return out
+}
+
 func TestImportPptxToQslideStoresAnInstallableEmbeddedFontBesideItsPictures(t *testing.T) {
 	f := newImportFixture(t)
 	seedPptx(t, f.root, "decks/Talk.pptx")
-	// A TrueType table directory with one OS/2 table whose fsType is 0,
-	// installable embedding.
-	font := append([]byte{0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 'O', 'S', '/', '2', 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 96},
-		make([]byte, 96)...)
+	font := minimalInstallableTTF()
 	withEmbeddedFont(t, f.root, "decks/Talk.pptx", font)
 
 	params := f.params

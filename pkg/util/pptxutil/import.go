@@ -42,6 +42,8 @@ type importer struct {
 	media      map[string]string
 	skipped    map[string]string
 	mediaBytes int64
+	fontsBytes int64
+	types      *contentTypes
 	elements   int
 	nextID     int
 	// leftOut and approximated count the shapes whose shadows were left out
