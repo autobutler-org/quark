@@ -14,6 +14,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/gin-gonic/gin"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -424,6 +425,35 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        Playlist{},
 		Errors:          []int{400, 401, 404, 413, 500},
 	},
+	"GET /music/playlists/{name}/export": {
+		Summary:     "Export a music playlist",
+		Description: "Streams one of the caller's playlists as M3U8, M3U, PLS, or XSPF with POSIX relative paths for internal-drive tracks. Missing entries keep their preserved path and title. Another account's playlists are never reachable.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "name", In: "path", Required: true, Description: "Playlist name without the .m3u8 extension"},
+			{Name: "format", In: "query", Description: "Output format; m3u8 when absent", Enum: []string{"m3u8", "m3u", "pls", "xspf"}},
+		},
+		ResponseType: "application/vnd.apple.mpegurl; charset=utf-8",
+		Errors:       []int{400, 401, 404, 413, 500},
+	},
+	"POST /music/playlists/import": {
+		Summary:     "Import a music playlist file",
+		Description: "Imports an M3U, M3U8, PLS, or XSPF playlist sent as the raw request body (capped at 4 MiB and 10,000 tracks), matches each entry against the caller's readable music library (exact relative path, relocated path suffix or filename with duration, then normalized tags and duration), saves the playlist as UTF-8 .m3u8 in the caller's Playlists folder, and reports how many tracks matched and which did not.",
+		Tags:        []string{"music"},
+		Params: []serverutil.ParamSpec{
+			{Name: "name", In: "query", Description: "Playlist name to save under; derived from the playlist title or filename when absent"},
+			{Name: "filename", In: "query", Description: "Original playlist filename used for format detection and default naming"},
+			{Name: "format", In: "query", Description: "Explicit input format override", Enum: []string{"m3u8", "m3u", "pls", "xspf"}},
+			{Name: "keepMissing", In: "query", Type: "boolean", Description: "Keep unmatched local entries as missing placeholders (default true)"},
+		},
+		Request:         "",
+		RequestRequired: true,
+		RequestDesc:     "Raw M3U, M3U8, PLS, or XSPF playlist file bytes (at most 4 MiB)",
+		RequestType:     "text/plain",
+		ResponseStatus:  http.StatusCreated,
+		Response:        ImportPlaylistResult{},
+		Errors:          []int{400, 401, 409, 413, 500},
+	},
 }
 
 type router struct {
@@ -451,7 +481,9 @@ func (r *router) Routes() []*serverutil.Route {
 			serverutil.WithDisplayAccess(), serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("GET", "/music/playlists", r.listPlaylists),
 		serverutil.ApiRoute("POST", "/music/playlists", r.createPlaylist),
+		serverutil.ApiRoute("POST", "/music/playlists/import", r.importPlaylist),
 		serverutil.ApiRoute("GET", "/music/playlists/:name", r.getPlaylist),
+		serverutil.ApiRoute("GET", "/music/playlists/:name/export", r.exportPlaylist),
 		serverutil.ApiRoute("PUT", "/music/playlists/:name", r.updatePlaylist),
 		serverutil.ApiRoute("DELETE", "/music/playlists/:name", r.deletePlaylist),
 		serverutil.ApiRoute("POST", "/music/playlists/:name/tracks", r.addPlaylistTracks),
@@ -1017,10 +1049,16 @@ func (r *router) playlistCaller(c *gin.Context) (string, accessutil.Access, *ser
 }
 
 func playlistError(err error) *serverutil.Response {
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		return serverutil.ErrorResponse(serverutil.NewHttpError(http.StatusRequestEntityTooLarge, ErrPlaylistTooLarge.Error()))
+	}
 	switch {
 	case errors.Is(err, ErrInvalidPlaylistName),
 		errors.Is(err, ErrInvalidPlaylistTrack),
-		errors.Is(err, ErrTooManyPlaylistEntries):
+		errors.Is(err, ErrTooManyPlaylistEntries),
+		errors.Is(err, ErrUnsupportedPlaylistFormat),
+		errors.Is(err, ErrMalformedPlaylist),
+		errors.Is(err, ErrEmptyPlaylistImport):
 		return serverutil.BadRequest(err)
 	case errors.Is(err, ErrPlaylistNotFound),
 		errors.Is(err, errTrackNotFound):
@@ -1162,4 +1200,68 @@ func (r *router) deletePlaylist(c *gin.Context) *serverutil.Response {
 		return playlistError(err)
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+func (r *router) exportPlaylist(c *gin.Context) *serverutil.Response {
+	username, access, resp := r.playlistCaller(c)
+	if resp != nil {
+		return resp
+	}
+	prepared, err := PreparePlaylistExport(ExportPlaylistParams{
+		Ctx:      c.Request.Context(),
+		DB:       r.deps.Database.Db,
+		Registry: r.deps.VFSRegistry,
+		Access:   access,
+		Username: username,
+		Name:     c.Param("name"),
+		Format:   PlaylistExportFormat(c.Query("format")),
+	})
+	if err != nil {
+		return playlistError(err)
+	}
+	filename := sanitizeDownloadFilename(prepared.Name, prepared.Extension)
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filename})
+	if disposition == "" {
+		disposition = `attachment; filename="playlist` + prepared.Extension + `"`
+	}
+	c.Header("Content-Type", prepared.ContentType)
+	c.Header("Content-Disposition", disposition)
+	if err := prepared.StreamTo(c.Writer); err != nil && !c.Writer.Written() {
+		c.Writer.Header().Del("Content-Disposition")
+		c.Writer.Header().Del("Content-Type")
+		return playlistError(err)
+	}
+	return nil
+}
+
+func (r *router) importPlaylist(c *gin.Context) *serverutil.Response {
+	username, access, resp := r.playlistCaller(c)
+	if resp != nil {
+		return resp
+	}
+	keepMissing := true
+	if rawKeep := strings.TrimSpace(c.Query("keepMissing")); rawKeep != "" {
+		parsedKeep, err := strconv.ParseBool(rawKeep)
+		if err != nil {
+			return serverutil.BadRequest(errors.New("keepMissing must be true or false"))
+		}
+		keepMissing = parsedKeep
+	}
+	result, err := ImportPlaylist(ImportPlaylistParams{
+		Ctx:         c.Request.Context(),
+		DB:          r.deps.Database.Db,
+		Registry:    r.deps.VFSRegistry,
+		Bus:         r.deps.EventBus,
+		Access:      access,
+		Username:    username,
+		Name:        c.Query("name"),
+		Filename:    c.Query("filename"),
+		Format:      c.Query("format"),
+		KeepMissing: keepMissing,
+		Reader:      http.MaxBytesReader(c.Writer, c.Request.Body, MaxPlaylistBytes),
+	})
+	if err != nil {
+		return playlistError(err)
+	}
+	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(result)
 }
