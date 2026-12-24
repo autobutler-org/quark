@@ -33,6 +33,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Keeping your place in step with KOReader](./design/koreader-sync.md) — proposed: syncing reading progress between Quark and KOReader e-ink devices
 - [OpenSubsonic-compatible music API](./design/opensubsonic.md) — proposed: exposing Quark's music library to third-party Subsonic players with per-device app passwords and direct streaming
 - [Classical music library](./design/classical-music.md) — proposed: file-tag classical data model (composer, work, movement, recording), browsing UX, and PostgreSQL schema
+- [Music playlists, smart playlists, and library search](./design/music-playlists.md) — proposed: playlist import and export with path matching, portable smart playlists at 100k tracks, and upgraded PostgreSQL music search
 - [Public holidays on the calendar](./design/calendar-holidays.md) — proposed: offline holiday data, country/region and observance choices, read-only layer, and follow-up tickets
 - [Offline lyrics for the music library](./design/music-lyrics.md) — proposed: local lyric source order, synced display and scrolling, editing and saving back, storage cost, and optional lookup privacy review
 - [Phone photo backup status](./design/phone-backup-status.md) — proposed: how phones and the Quark agree photos are safe, unified per-phone and library status, and honesty after deletes and edits
