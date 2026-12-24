@@ -177,6 +177,10 @@ const (
 	// (#5366). Path and Data are empty: it never says which, only "fetch GET
 	// /chat/emoji again".
 	EventChatEmojiChanged EventKind = "chat_emoji_changed"
+	// EventChatNicknamesChanged fires when an account's chat nickname is set or
+	// cleared (#5386). Path and Data are empty: it goes to everyone and never
+	// says whose, only "fetch GET /chat/nicknames again".
+	EventChatNicknamesChanged EventKind = "chat_nicknames_changed"
 	// EventChatTyping fires when a member says they are typing in a channel
 	// (#2426). Data is a ChatTyping. Nothing about it is stored or logged.
 	EventChatTyping EventKind = "chat_typing"

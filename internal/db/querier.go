@@ -74,6 +74,8 @@ type Querier interface {
 	// ChatAliasIsUsername is whether an alias is some account's username in any
 	// case, which an alias may never be, so it can't pass for an account.
 	ChatAliasIsUsername(ctx context.Context, alias string) (int64, error)
+	// ChatNicknameKeyExists is whether some account's nickname folds to name_key.
+	ChatNicknameKeyExists(ctx context.Context, nameKey string) (bool, error)
 	// Claims a pending job for an instance (#2966). Uses PostgreSQL's
 	// FOR UPDATE SKIP LOCKED so concurrent instances do not block on or double-claim
 	// the same pending row, and enforces the lane's running limit. Run it after
@@ -368,10 +370,12 @@ type Querier interface {
 	// DeleteChatChannelJoins drops every join point of a channel, for when it
 	// stops hiding its history.
 	DeleteChatChannelJoins(ctx context.Context, channelID int64) error
+	DeleteChatChannelLabel(ctx context.Context, arg DeleteChatChannelLabelParams) (int64, error)
 	DeleteChatChannelUserMember(ctx context.Context, arg DeleteChatChannelUserMemberParams) (int64, error)
 	// DeleteChatKeyGrant drops one account's grant of one version, for when the
 	// recipient can't open or verify it (#2486).
 	DeleteChatKeyGrant(ctx context.Context, arg DeleteChatKeyGrantParams) (int64, error)
+	DeleteChatNickname(ctx context.Context, userID int64) (int64, error)
 	DeleteChatPollAnswer(ctx context.Context, id int64) error
 	DeleteChatPollAnswerByVoterTag(ctx context.Context, arg DeleteChatPollAnswerByVoterTagParams) error
 	DeleteChatReaction(ctx context.Context, id int64) error
@@ -1065,6 +1069,9 @@ type Querier interface {
 	// hides its history may hold (#4426).
 	ListChatChannelJoins(ctx context.Context, channelID int64) ([]ListChatChannelJoinsRow, error)
 	ListChatChannelKeys(ctx context.Context, channelID int64) ([]ChatChannelKey, error)
+	// ListChatChannelLabels is a channel's labels. An anonymous channel has none,
+	// and would show none if a row got in.
+	ListChatChannelLabels(ctx context.Context, channelID int64) ([]ListChatChannelLabelsRow, error)
 	// ListChatChannelMemberUsers resolves a channel's rows into the active
 	// accounts they reach: one result row per account and membership row,
 	// adjacent per account, for the caller to union.
@@ -1111,6 +1118,8 @@ type Querier interface {
 	// sealed under a key version before key_version, which a channel that hides
 	// its history from new members sets to the caller's first (#4426).
 	ListChatMessagesBefore(ctx context.Context, arg ListChatMessagesBeforeParams) ([]ChatMessage, error)
+	// ListChatNicknames is every active account that has a nickname.
+	ListChatNicknames(ctx context.Context) ([]ListChatNicknamesRow, error)
 	ListChatPollAnswers(ctx context.Context, messageID int64) ([]ChatPollAnswer, error)
 	// ListChatPollAnswersBetween is the answers to a channel's polls whose ids
 	// fall in [first_id, last_id], one page of ListChatMessages*.
@@ -1290,6 +1299,12 @@ type Querier interface {
 	// what a move rekeys after MoveMusicTracks.
 	ListMusicTracksUnder(ctx context.Context, arg ListMusicTracksUnderParams) ([]ListMusicTracksUnderRow, error)
 	ListMusicWorks(ctx context.Context, arg ListMusicWorksParams) ([]ListMusicWorksRow, error)
+	// ListNamesUserMayNotTake is every name account user_id can't have as its
+	// nickname: everyone else's username, whatever their account's status, every
+	// username an invitation holds, and every alias in an anonymous channel. The
+	// caller compares them folded, which SQL can't do the same way in every
+	// locale.
+	ListNamesUserMayNotTake(ctx context.Context, arg ListNamesUserMayNotTakeParams) ([]string, error)
 	ListNearDuplicates(ctx context.Context) ([]ListNearDuplicatesRow, error)
 	// ListPathAccessForUser returns every row that applies to a user: their own,
 	// their groups', and the built-in everyone group's. accessutil resolves
@@ -1479,6 +1494,12 @@ type Querier interface {
 	// READ COMMITTED each count the other's holder as still there. name is not
 	// a key column, so the lock does not hold up an insert that references the channel.
 	LockChatChannel(ctx context.Context, id int64) error
+	// Chat nicknames and per-chat labels (#5386).
+	// LockChatNames serializes every write that has to keep usernames, nicknames
+	// and anonymous channels' aliases apart, until the transaction ends. They sit
+	// in different tables, so no constraint can. It is the last lock a
+	// transaction takes.
+	LockChatNames(ctx context.Context) error
 	// LockFeedPublish serializes publishing url until the transaction ends, so
 	// two admins publishing one address at once cannot both pass
 	// PublishedFeedHasURL. Every publish runs it first.
@@ -1832,6 +1853,7 @@ type Querier interface {
 	// SetChatChannelHideHistory turns hiding earlier messages from new members
 	// on (1) or off (0) (#4426).
 	SetChatChannelHideHistory(ctx context.Context, arg SetChatChannelHideHistoryParams) (ChatChannel, error)
+	SetChatChannelLabel(ctx context.Context, arg SetChatChannelLabelParams) error
 	// SetChatChannelPseudonymAlias renames an account's pseudonym in a channel.
 	// An alias another account in the channel holds, whatever its case, is a
 	// unique violation.
@@ -1847,6 +1869,9 @@ type Querier interface {
 	// SetChatChannelUserMember gives an account a set on a channel, replacing the
 	// set any earlier row for it carried.
 	SetChatChannelUserMember(ctx context.Context, arg SetChatChannelUserMemberParams) error
+	// SetChatNickname gives an account its nickname. One another account holds is
+	// a unique violation.
+	SetChatNickname(ctx context.Context, arg SetChatNicknameParams) error
 	// SetChatPollAnonymousAnswer is SetChatPollAnswer for an anonymous poll: the
 	// row holds the account's voter tag and no user_id (#3942).
 	SetChatPollAnonymousAnswer(ctx context.Context, arg SetChatPollAnonymousAnswerParams) (ChatPollAnswer, error)

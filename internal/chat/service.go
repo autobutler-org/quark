@@ -350,6 +350,9 @@ type Member struct {
 	// such row, whether or not it has a row of its own.
 	PseudonymID int64  `json:"pseudonymId,omitempty"`
 	Alias       string `json:"alias,omitempty"`
+	// Label is what an account put beside its name in this chat (#5386).
+	// Absent when it has none, for a group, and in an anonymous channel.
+	Label string `json:"label,omitempty"`
 }
 
 // MemberUser is an account inside a group row.
@@ -363,6 +366,9 @@ type MemberUser struct {
 	// caller who isn't privileged gets them as ID and Username too.
 	PseudonymID int64  `json:"pseudonymId,omitempty"`
 	Alias       string `json:"alias,omitempty"`
+	// Label is as on Member. A direct message's members in the channel list
+	// come without it.
+	Label string `json:"label,omitempty"`
 }
 
 // ResolvedUser is an active account a channel's rows reach, with its
@@ -4099,6 +4105,14 @@ func listMembers(ctx context.Context, queries db.Querier, channelID int64, dataD
 	if err != nil {
 		return ListMembersResult{}, err
 	}
+	labelRows, err := queries.ListChatChannelLabels(ctx, channelID)
+	if err != nil {
+		return ListMembersResult{}, err
+	}
+	labels := make(map[int64]string, len(labelRows))
+	for _, row := range labelRows {
+		labels[row.UserID] = row.Label
+	}
 	// ponytail: one stat per account shown, everyone listing every account.
 	// Cache versions in memory if a household grows enough for it to show.
 	users := map[int64][]MemberUser{}
@@ -4107,6 +4121,7 @@ func listMembers(ctx context.Context, queries db.Querier, channelID int64, dataD
 			ID:              row.UserID,
 			Username:        row.Username,
 			AvatarUpdatedAt: avatarVersion(dataDir, row.UserID),
+			Label:           labels[row.UserID],
 		})
 	}
 	members := make([]Member, 0, len(rows))
@@ -4120,6 +4135,7 @@ func listMembers(ctx context.Context, queries db.Querier, channelID int64, dataD
 		}
 		if row.UserID.Valid {
 			member.AvatarUpdatedAt = avatarVersion(dataDir, row.UserID.Int64)
+			member.Label = labels[row.UserID.Int64]
 		} else {
 			member.Users = users[row.GroupID.Int64]
 		}

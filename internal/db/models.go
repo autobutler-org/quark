@@ -221,6 +221,12 @@ type ChatChannelKey struct {
 	CreatedAt time.Time
 }
 
+type ChatChannelLabel struct {
+	ChannelID int64
+	UserID    int64
+	Label     string
+}
+
 type ChatChannelMember struct {
 	ID          int64
 	ChannelID   int64
@@ -263,6 +269,12 @@ type ChatMessage struct {
 	Nonce           []byte
 	ClientMessageID sql.NullString
 	RootID          sql.NullInt64
+}
+
+type ChatNickname struct {
+	UserID   int64
+	Nickname string
+	NameKey  string
 }
 
 type ChatPoll struct {

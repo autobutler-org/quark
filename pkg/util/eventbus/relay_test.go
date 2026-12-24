@@ -250,6 +250,10 @@ func TestRelayWireEnvelopeRoundTripAllKinds(t *testing.T) {
 			event: Event{Kind: EventChatEmojiChanged},
 		},
 		{
+			name:  "chat nicknames changed",
+			event: Event{Kind: EventChatNicknamesChanged},
+		},
+		{
 			name:  "chat_typing",
 			event: Event{Kind: EventChatTyping, Data: ChatTyping{ChannelID: 3, UserID: 7, Audience: []int64{2, 8}}},
 		},

@@ -28,8 +28,8 @@ func setupFounder(t *testing.T, database *db.DatabaseSqlc, files vfs.VFS) {
 
 // request asks for username with the auth key of password and the recovery
 // key of "<username>-phrase".
-func request(q db.Querier, username, password string) (authutil.RequestAccountResult, error) {
-	return authutil.RequestAccount(context.Background(), q, authutil.RequestAccountParams{
+func request(database *db.DatabaseSqlc, username, password string) (authutil.RequestAccountResult, error) {
+	return authutil.RequestAccount(context.Background(), database, authutil.RequestAccountParams{
 		Username:        username,
 		AuthKey:         dbtest.AuthKey(password),
 		RecoveryKey:     dbtest.AuthKey(username + "-phrase"),
@@ -46,7 +46,7 @@ func TestRequestAccount_RefusedWhenOffOrBeforeSetup(t *testing.T) {
 	q := database.Queries
 	ctx := context.Background()
 
-	if _, err := request(q, "bob", "bob-password"); !errors.Is(err, authutil.ErrAccessRequestsOff) {
+	if _, err := request(database, "bob", "bob-password"); !errors.Is(err, authutil.ErrAccessRequestsOff) {
 		t.Errorf("request before setup = %v, want ErrAccessRequestsOff", err)
 	}
 	if complete, _ := authutil.IsSetupComplete(ctx, q); complete {
@@ -54,7 +54,7 @@ func TestRequestAccount_RefusedWhenOffOrBeforeSetup(t *testing.T) {
 	}
 
 	setupFounder(t, database, vfstest.NewMemVFS("files"))
-	_, err := authutil.RequestAccount(ctx, q, authutil.RequestAccountParams{Username: "bob", AuthKey: dbtest.AuthKey("bob-password"), SaltSecret: dbtest.SaltSecret})
+	_, err := authutil.RequestAccount(ctx, database, authutil.RequestAccountParams{Username: "bob", AuthKey: dbtest.AuthKey("bob-password"), SaltSecret: dbtest.SaltSecret})
 	if !errors.Is(err, authutil.ErrAccessRequestsOff) {
 		t.Errorf("request with requests off = %v, want ErrAccessRequestsOff", err)
 	}
@@ -69,7 +69,7 @@ func TestRequestAccount_PendingUntilApproved(t *testing.T) {
 	ctx := context.Background()
 	setupFounder(t, database, vfstest.NewMemVFS("files"))
 
-	if _, err := request(q, "bob", "bob-password"); err != nil {
+	if _, err := request(database, "bob", "bob-password"); err != nil {
 		t.Fatalf("request: %v", err)
 	}
 	user, err := q.GetUserByUsername(ctx, "bob")
@@ -114,20 +114,20 @@ func TestRequestAccount_TakenAndDenied(t *testing.T) {
 	ctx := context.Background()
 	setupFounder(t, database, vfstest.NewMemVFS("files"))
 
-	if _, err := request(q, "admin", "whatever-password"); !errors.Is(err, authutil.ErrUsernameTaken) {
+	if _, err := request(database, "admin", "whatever-password"); !errors.Is(err, authutil.ErrUsernameTaken) {
 		t.Errorf("request an existing account's name = %v, want ErrUsernameTaken", err)
 	}
-	if _, err := request(q, "bob", "bob-password"); err != nil {
+	if _, err := request(database, "bob", "bob-password"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := request(q, "bob", "other-password"); !errors.Is(err, authutil.ErrUsernameTaken) {
+	if _, err := request(database, "bob", "other-password"); !errors.Is(err, authutil.ErrUsernameTaken) {
 		t.Errorf("request a pending name = %v, want ErrUsernameTaken", err)
 	}
 
 	if _, err := authutil.DenyRequest(ctx, q, authutil.DenyRequestParams{Username: "bob"}); err != nil {
 		t.Fatalf("deny: %v", err)
 	}
-	if _, err := request(q, "bob", "other-password"); err != nil {
+	if _, err := request(database, "bob", "other-password"); err != nil {
 		t.Errorf("request a denied name again: %v", err)
 	}
 	if _, err := authutil.DenyRequest(ctx, q, authutil.DenyRequestParams{Username: "admin"}); !errors.Is(err, authutil.ErrRequestNotFound) {
@@ -141,11 +141,10 @@ func TestRequestAccount_TakenAndDenied(t *testing.T) {
 // TestRequestAccount_Validation checks the username rule.
 func TestRequestAccount_Validation(t *testing.T) {
 	database := newTestDB(t)
-	q := database.Queries
 	setupFounder(t, database, vfstest.NewMemVFS("files"))
 
 	for _, name := range []string{"../x", "a/b", ".trash", "Bob"} {
-		if _, err := request(q, name, "long-enough"); !errors.Is(err, authutil.ErrInvalidUsername) {
+		if _, err := request(database, name, "long-enough"); !errors.Is(err, authutil.ErrInvalidUsername) {
 			t.Errorf("request %q = %v, want ErrInvalidUsername", name, err)
 		}
 	}

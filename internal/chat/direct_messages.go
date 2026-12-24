@@ -160,7 +160,7 @@ var (
 	// control character once trimmed.
 	ErrInvalidAlias error = serverutil.NewHttpError(http.StatusBadRequest, "an alias has 1 to 32 characters and no line breaks or tabs")
 	// ErrAliasTaken reports an alias someone else in the channel goes by, or
-	// an account's username, in any case.
+	// an account's username or nickname, in any case.
 	ErrAliasTaken error = serverutil.NewHttpError(http.StatusConflict, "someone already goes by that name")
 	// errNoFreePseudonym reports eight draws of a default alias in a row
 	// that were all usernames.
@@ -276,7 +276,8 @@ type SetAliasParams struct {
 // renaming anyone else needs manage_members or an admin, and a member without
 // either who names anyone else gets ErrForbidden, whether or not the id names
 // someone. The alias is trimmed and must be valid (ErrInvalidAlias), unique in
-// the channel and no account's username, in any case (ErrAliasTaken). A
+// the channel and no account's username or nickname, in any case, the renamed
+// account's own included (ErrAliasTaken). A
 // channel that isn't anonymous is ErrNotAnonymous, and an account the
 // channel's rows don't reach that has no pseudonym there ErrMemberNotFound.
 // Other access errors are authorize's.
@@ -318,15 +319,25 @@ func SetAlias(params SetAliasParams) (ListMembersResult, error) {
 	if err := p.done(); err != nil {
 		return ListMembersResult{}, err
 	}
-	taken, err := queries.ChatAliasIsUsername(params.Ctx, alias)
-	if err != nil {
-		return ListMembersResult{}, err
-	}
-	if taken != 0 {
-		return ListMembersResult{}, ErrAliasTaken
-	}
-	_, err = queries.SetChatChannelPseudonymAlias(params.Ctx, db.SetChatChannelPseudonymAliasParams{
-		Alias: alias, ChannelID: params.ChannelID, UserID: userID,
+	err = db.InTx(params.Ctx, params.Database.Db, func(q db.Querier) error {
+		if err := q.LockChatNames(params.Ctx); err != nil {
+			return err
+		}
+		username, err := q.ChatAliasIsUsername(params.Ctx, alias)
+		if err != nil {
+			return err
+		}
+		nickname, err := q.ChatNicknameKeyExists(params.Ctx, nameKey(alias))
+		if err != nil {
+			return err
+		}
+		if username != 0 || nickname {
+			return ErrAliasTaken
+		}
+		_, err = q.SetChatChannelPseudonymAlias(params.Ctx, db.SetChatChannelPseudonymAliasParams{
+			Alias: alias, ChannelID: params.ChannelID, UserID: userID,
+		})
+		return err
 	})
 	if sqlutil.IsUniqueConstraintErr(err) {
 		return ListMembersResult{}, ErrAliasTaken

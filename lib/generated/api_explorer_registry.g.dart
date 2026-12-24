@@ -6576,7 +6576,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListChannelsResult.json"],"format":"uri","readOnly":true,"type":"string"},"channels":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"},"type":["array","null"]}},"required":["channels"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListChannelsResult.json"],"format":"uri","readOnly":true,"type":"string"},"channels":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"},"type":["array","null"]}},"required":["channels"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -6617,7 +6617,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '201',
         description: 'Created',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -6670,7 +6670,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7446,6 +7446,118 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['ChatChannelKeysService.regenerateVersion'],
   ),
   ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/chat/channels/{id}/label',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Set your label in a chat',
+    description: 'Puts a label beside the caller\'s name in this channel or direct message only (#5386), or clears it when label is blank, and returns it as stored. A label has at most 32 characters, with no line breaks and nothing invisible, and need not be unique. An anonymous channel has none, so there it is 400. 404 to anyone who isn\'t in the channel. Publishes chat_channel_changed to the channel\'s members, whose member list then carries it.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The label, blank for none',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SetLabelBody.json"],"format":"uri","readOnly":true,"type":"string"},"label":{"type":"string"}},"required":["label"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SetLabelResult.json"],"format":"uri","readOnly":true,"type":"string"},"label":{"type":"string"}},"required":["label"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/chat/channels/{id}/labels/{userId}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Clear someone\'s label in a chat',
+    description: 'Takes an account\'s label in this channel or direct message away (#5386). Admins only: anyone else in the channel gets 403, and nobody can set another account\'s. Clearing none does nothing. A direct message is 404 to an admin outside it, and an anonymous channel 400 whatever account is named. Publishes chat_channel_changed to the channel\'s members when it cleared one.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+      ApiParameter(
+        name: 'userId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Account id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/chat/channels/{id}/members',
     inSwagger: true,
@@ -7465,7 +7577,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListMembersResult.json"],"format":"uri","readOnly":true,"type":"string"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"builtin":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"name":{"type":"string"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"pseudonymId":{"format":"int64","type":"integer"},"userId":{"format":"int64","type":"integer"},"users":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]}},"required":["name","builtin","permissions"],"type":"object"},"type":["array","null"]}},"required":["members"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListMembersResult.json"],"format":"uri","readOnly":true,"type":"string"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"builtin":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"label":{"type":"string"},"name":{"type":"string"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"pseudonymId":{"format":"int64","type":"integer"},"userId":{"format":"int64","type":"integer"},"users":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]}},"required":["name","builtin","permissions"],"type":"object"},"type":["array","null"]}},"required":["members"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -7513,7 +7625,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListMembersResult.json"],"format":"uri","readOnly":true,"type":"string"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"builtin":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"name":{"type":"string"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"pseudonymId":{"format":"int64","type":"integer"},"userId":{"format":"int64","type":"integer"},"users":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]}},"required":["name","builtin","permissions"],"type":"object"},"type":["array","null"]}},"required":["members"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListMembersResult.json"],"format":"uri","readOnly":true,"type":"string"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"builtin":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"label":{"type":"string"},"name":{"type":"string"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"pseudonymId":{"format":"int64","type":"integer"},"userId":{"format":"int64","type":"integer"},"users":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]}},"required":["name","builtin","permissions"],"type":"object"},"type":["array","null"]}},"required":["members"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7576,7 +7688,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListMembersResult.json"],"format":"uri","readOnly":true,"type":"string"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"builtin":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"name":{"type":"string"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"pseudonymId":{"format":"int64","type":"integer"},"userId":{"format":"int64","type":"integer"},"users":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]}},"required":["name","builtin","permissions"],"type":"object"},"type":["array","null"]}},"required":["members"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListMembersResult.json"],"format":"uri","readOnly":true,"type":"string"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"builtin":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"label":{"type":"string"},"name":{"type":"string"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"pseudonymId":{"format":"int64","type":"integer"},"userId":{"format":"int64","type":"integer"},"users":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]}},"required":["name","builtin","permissions"],"type":"object"},"type":["array","null"]}},"required":["members"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7612,7 +7724,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Set a member\'s alias in an anonymous chat channel',
-    description: 'Renames the pseudonym one account goes by in an anonymous channel (#2949) and returns the channel\'s members as they now stand, as the member list shows them to the caller: real accounts included for a holder of manage_members or an admin. The account is named by its id or its pseudonym, and must be one the channel\'s rows reach or one that already has a pseudonym there. Any member may rename themselves; renaming anyone else needs manage_members, or an admin. The alias is trimmed, has 1 to 32 characters and no line breaks or tabs, and is unique in the channel and no account\'s username, in any case. Publishes chat_channel_changed to the channel\'s members.',
+    description: 'Renames the pseudonym one account goes by in an anonymous channel (#2949) and returns the channel\'s members as they now stand, as the member list shows them to the caller: real accounts included for a holder of manage_members or an admin. The account is named by its id or its pseudonym, and must be one the channel\'s rows reach or one that already has a pseudonym there. Any member may rename themselves; renaming anyone else needs manage_members, or an admin. The alias is trimmed, has 1 to 32 characters and no line breaks or tabs, and is unique in the channel and no account\'s username or nickname, in any case. Publishes chat_channel_changed to the channel\'s members.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -7634,7 +7746,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListMembersResult.json"],"format":"uri","readOnly":true,"type":"string"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"builtin":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"name":{"type":"string"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"pseudonymId":{"format":"int64","type":"integer"},"userId":{"format":"int64","type":"integer"},"users":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]}},"required":["name","builtin","permissions"],"type":"object"},"type":["array","null"]}},"required":["members"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListMembersResult.json"],"format":"uri","readOnly":true,"type":"string"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"builtin":{"type":"boolean"},"groupId":{"format":"int64","type":"integer"},"label":{"type":"string"},"name":{"type":"string"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"pseudonymId":{"format":"int64","type":"integer"},"userId":{"format":"int64","type":"integer"},"users":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]}},"required":["name","builtin","permissions"],"type":"object"},"type":["array","null"]}},"required":["members"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7891,7 +8003,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SetRetentionResult.json"],"format":"uri","readOnly":true,"type":"string"},"channel":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"}},"required":["channel"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SetRetentionResult.json"],"format":"uri","readOnly":true,"type":"string"},"channel":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"}},"required":["channel"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7991,12 +8103,12 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'the direct message these people already had',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
       ),
       ApiResponse(
         status: '201',
         description: 'a new direct message',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -8858,6 +8970,129 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['ChatMessagesService.setSaved'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/chat/nickname',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Set your chat nickname',
+    description: 'Sets the name the caller goes by in every chat but anonymous channels (#5386), or clears it when nickname is blank, and returns it as stored. It is normalized (NFKC), its spaces are tidied, and it has 1 to 32 letters, numbers, spaces, and . \' - _, each word in one alphabet; a word chat uses, such as everyone, is refused. 409 when it is, in any case, another account\'s username or nickname, or an alias in an anonymous channel, without saying which. Publishes chat_nicknames_changed, which does not say whose changed.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The nickname, blank for none',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SetNicknameBody.json"],"format":"uri","readOnly":true,"type":"string"},"nickname":{"type":"string"}},"required":["nickname"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Nickname.json"],"format":"uri","readOnly":true,"type":"string"},"nickname":{"type":"string"},"userId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["userId","username","nickname"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/chat/nicknames',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List everyone\'s chat nickname',
+    description: 'Returns the nickname of each active account that has one (#5386), with its id and username. This is the only route that serves nicknames: no channel, member, message or event carries one, so an anonymous channel never does.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListNicknamesResult.json"],"format":"uri","readOnly":true,"type":"string"},"nicknames":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Nickname.json"],"format":"uri","readOnly":true,"type":"string"},"nickname":{"type":"string"},"userId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["userId","username","nickname"],"type":"object"},"type":["array","null"]}},"required":["nicknames"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/chat/nicknames/{userId}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Clear someone\'s chat nickname',
+    description: 'Takes an account\'s nickname away (#5386), so it goes by its username again. Admins only, except for the caller\'s own; nobody can set another account\'s. Clearing none does nothing. Publishes chat_nicknames_changed when it cleared one.',
+    parameters: [
+      ApiParameter(
+        name: 'userId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Account id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',

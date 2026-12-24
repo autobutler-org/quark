@@ -59,6 +59,17 @@ func TestExportDatabaseDump_ChatVaultLibraryRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Seed a label in it, and carol's nickname, which a chat restore leaves be.
+	if _, err := live.Db.Exec(`INSERT INTO chat_channel_labels (channel_id, user_id, label)
+		SELECT c.id, u.id, 'Treasurer' FROM chat_channels AS c, users AS u
+		WHERE c.name = 'design' AND u.username = 'carol'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.Db.Exec(`INSERT INTO chat_nicknames (user_id, nickname, name_key)
+		SELECT id, 'Caz', 'caz' FROM users WHERE username = 'carol'`); err != nil {
+		t.Fatal(err)
+	}
+
 	// Seed library album, favorite, and user settings.
 	if _, err := live.Db.Exec(`INSERT INTO photo_albums (name, user_id)
 		SELECT 'Hiking', id FROM users WHERE username = 'alice'`); err != nil {
@@ -103,6 +114,9 @@ func TestExportDatabaseDump_ChatVaultLibraryRoundTrip(t *testing.T) {
 	}
 	if chatRes.Channels != 2 || chatRes.Messages != 1 || len(chatRes.UnmatchedUsers) != 0 {
 		t.Errorf("ImportChat = %+v", chatRes)
+	}
+	if labels, nicknames := countTableRows(t, live.Db, "chat_channel_labels WHERE label = 'Treasurer'"), countTableRows(t, live.Db, "chat_nicknames"); labels != 1 || nicknames != 1 {
+		t.Errorf("after ImportChat there are %d labels and %d nicknames, want 1 of each", labels, nicknames)
 	}
 	if _, err := ImportChat(ctx, live.Db, dumpDir); !errors.Is(err, ErrChatNotEmpty) {
 		t.Errorf("second ImportChat = %v, want ErrChatNotEmpty", err)
