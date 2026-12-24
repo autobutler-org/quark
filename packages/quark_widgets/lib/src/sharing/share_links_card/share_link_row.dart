@@ -190,31 +190,37 @@ class ShareLinkRow extends StatelessWidget {
                         ),
                       ),
                   ],
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: tokens.spacingSm,
-                      vertical: tokens.spacingXs,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: kMinInteractiveDimension,
+                      minHeight: kMinInteractiveDimension,
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          QuarkIcons.schedule_rounded,
-                          size: 18,
-                          color: onExtend == null
-                              ? tokens.mutedForeground
-                              : theme.colorScheme.primary,
-                        ),
-                        SizedBox(width: tokens.spacingXs),
-                        Text(
-                          link.isExpired ? 'Renew' : 'Extend',
-                          style: theme.textTheme.labelLarge?.copyWith(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spacingSm,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            QuarkIcons.schedule_rounded,
+                            size: 18,
                             color: onExtend == null
                                 ? tokens.mutedForeground
                                 : theme.colorScheme.primary,
                           ),
-                        ),
-                      ],
+                          SizedBox(width: tokens.spacingXs),
+                          Text(
+                            link.isExpired ? 'Renew' : 'Extend',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: onExtend == null
+                                  ? tokens.mutedForeground
+                                  : theme.colorScheme.primary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
