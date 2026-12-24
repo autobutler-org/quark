@@ -80,8 +80,8 @@ format/flutter: ## Format Flutter/Dart code
 test: test/unit ## Run tests
 
 .PHONY: test/unit
-test/unit: ## Run unit tests
-	flutter test $(if $(FLUTTER_TEST_CONCURRENCY),--concurrency=$(FLUTTER_TEST_CONCURRENCY))
+test/unit: ## Run unit tests (optional TEST_FILES="<file> ...")
+	flutter test $(if $(FLUTTER_TEST_CONCURRENCY),--concurrency=$(FLUTTER_TEST_CONCURRENCY)) $(TEST_FILES)
 
 ##@ Dependencies
 

@@ -406,12 +406,11 @@ jobs:
     if: needs.changes.outputs.frontend != 'false'
     # errand: group errand, label errand-arm-quark-frontend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on: ubuntu-latest
-    # A leg takes about six minutes; a stuck `flutter test` would otherwise
-    # hold the runner for the six-hour default (#2768).
+    # The slowest app leg takes 13 to 16 minutes; a stuck `flutter test` would
+    # otherwise hold the runner for the six-hour default (#2768).
     timeout-minutes: 20
-    # The runner has the RAM a laptop lacks; see FRONTEND_SUITE_JOBS in the Makefile.
+    # The runner has the RAM a laptop lacks; see FLUTTER_TEST_CONCURRENCY in the Makefile.
     env:
-      FRONTEND_SUITE_JOBS: 6
       FLUTTER_TEST_CONCURRENCY: ""
     name: test-frontend (${{ matrix.name }})
     strategy:
@@ -424,8 +423,12 @@ jobs:
             suite: test/unit/frontend/app TOTAL_SHARDS=3 SHARD_INDEX=1
           - name: app 3/3
             suite: test/unit/frontend/app TOTAL_SHARDS=3 SHARD_INDEX=2
-          - name: packages
-            suite: test/unit/frontend/packages
+          - name: quark_widgets 1/2
+            suite: test/unit/frontend/packages/quark_widgets TOTAL_SHARDS=2 SHARD_INDEX=0
+          - name: quark_widgets 2/2
+            suite: test/unit/frontend/packages/quark_widgets TOTAL_SHARDS=2 SHARD_INDEX=1
+          - name: other packages
+            suite: test/unit/frontend/packages/unsplit
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -446,9 +449,9 @@ jobs:
       - name: Generate
         run: |
           make generate/frontend
-      # A leg dropped from the matrix above would leave its slice of the suite unrun
-      # with every other leg green (#3075).
-      - name: Check the app shards cover the suite
+      # A leg dropped from the matrix above would leave its slice of a suite, or a
+      # package, unrun with every other leg green (#3075).
+      - name: Check the legs cover every suite
         run: |
           make check/frontend/test-shards
       - name: Run unit tests
