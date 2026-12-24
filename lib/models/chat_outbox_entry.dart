@@ -6,12 +6,13 @@ enum ChatOutboxState {
   /// Sealed and persisted on disk, waiting to be posted to the Quark.
   queued,
 
-  /// Currently being posted over HTTP; reset to [queued] on startup after a
-  /// crash or app kill.
+  /// Currently uploading attachments or posting over HTTP; reset to [queued]
+  /// on startup after a crash or app kill (preserving persisted upload
+  /// offsets).
   sending,
 
   /// Stopped by a permanent refusal or 7-day expiry; waits for the user to
-  /// retry, copy to draft, or discard.
+  /// retry, edit, copy to draft, or cancel.
   failed;
 
   /// Parses a serialized state name, defaulting unknown values to [queued].
@@ -28,7 +29,8 @@ enum ChatOutboxFailureKind {
   /// Ciphertext exceeded the Quark's 16 KiB limit (HTTP 413).
   tooLong,
 
-  /// Account no longer holds `send_messages` in the channel (HTTP 403).
+  /// Account no longer holds `send_messages` or `attach_files` in the channel
+  /// (HTTP 403).
   noPermission,
 
   /// Channel was deleted or the account was removed from it (HTTP 404).
@@ -40,6 +42,16 @@ enum ChatOutboxFailureKind {
   /// Nonce conflict on a distinct client message id (HTTP 409).
   conflict,
 
+  /// Staged attachment file in app storage was removed or cannot be opened.
+  attachmentMissing,
+
+  /// Staged attachment exceeded the Quark's 4 GiB attachment limit (HTTP 413).
+  attachmentTooLarge,
+
+  /// Device did not have enough free disk space to save or send the
+  /// attachment.
+  lowDisk,
+
   /// Any other permanent refusal (HTTP 400, missing branch root, etc.).
   permanent;
 
@@ -50,17 +62,116 @@ enum ChatOutboxFailureKind {
     'channelGone' => ChatOutboxFailureKind.channelGone,
     'expired' => ChatOutboxFailureKind.expired,
     'conflict' => ChatOutboxFailureKind.conflict,
+    'attachmentMissing' => ChatOutboxFailureKind.attachmentMissing,
+    'attachmentTooLarge' => ChatOutboxFailureKind.attachmentTooLarge,
+    'lowDisk' => ChatOutboxFailureKind.lowDisk,
     'permanent' => ChatOutboxFailureKind.permanent,
     _ => null,
   };
 }
 
+/// Metadata and resume state for one sealed attachment copied into app storage
+/// for an outbound message (#3702).
+///
+/// The attachment's file key, nonce prefix, and optional thumbnail stay inside
+/// [ChatOutboxEntry.ciphertext]; only its id, display metadata, sealed byte
+/// size, and upload progress are persisted alongside the entry inside the
+/// authenticated `outbox.bin` envelope.
+class ChatOutboxAttachment {
+  /// Creates an outbox attachment descriptor.
+  const ChatOutboxAttachment({
+    required this.id,
+    required this.name,
+    required this.mime,
+    required this.size,
+    required this.sealedSize,
+    this.uploadedBytes = 0,
+    this.uploaded = false,
+  });
+
+  /// 64 lowercase hex character attachment id chosen by this device.
+  final String id;
+
+  /// Original file name for displaying while waiting.
+  final String name;
+
+  /// Media type (for example `image/jpeg`).
+  final String mime;
+
+  /// Plaintext byte size.
+  final int size;
+
+  /// Sealed ciphertext byte size copied to app storage.
+  final int sealedSize;
+
+  /// Bytes uploaded so far, persisted across interruptions and app kills so
+  /// reconnects resume from where they stopped.
+  final int uploadedBytes;
+
+  /// Whether the Quark has confirmed storing this attachment.
+  final bool uploaded;
+
+  /// Returns a copy with selected upload progress fields updated.
+  ChatOutboxAttachment copyWith({int? uploadedBytes, bool? uploaded}) =>
+      ChatOutboxAttachment(
+        id: id,
+        name: name,
+        mime: mime,
+        size: size,
+        sealedSize: sealedSize,
+        uploadedBytes: uploadedBytes ?? this.uploadedBytes,
+        uploaded: uploaded ?? this.uploaded,
+      );
+
+  /// Serializes this attachment metadata for the encrypted outbox envelope.
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'mime': mime,
+    'size': size,
+    'sealedSize': sealedSize,
+    if (uploadedBytes > 0) 'uploadedBytes': uploadedBytes,
+    if (uploaded) 'uploaded': true,
+  };
+
+  /// Parses one serialized outbox attachment, or throws [FormatException].
+  static ChatOutboxAttachment fromJson(Map<String, dynamic> json) {
+    final id = json['id'];
+    final name = json['name'];
+    final mime = json['mime'];
+    final size = json['size'];
+    final sealedSize = json['sealedSize'];
+    if (id is! String ||
+        id.isEmpty ||
+        name is! String ||
+        mime is! String ||
+        size is! num ||
+        sealedSize is! num) {
+      throw const FormatException('invalid chat outbox attachment');
+    }
+    final sealedInt = sealedSize.toInt();
+    final uploadedInt = ((json['uploadedBytes'] as num?)?.toInt() ?? 0).clamp(
+      0,
+      sealedInt < 0 ? 0 : sealedInt,
+    );
+    return ChatOutboxAttachment(
+      id: id,
+      name: name,
+      mime: mime,
+      size: size.toInt(),
+      sealedSize: sealedInt,
+      uploadedBytes: uploadedInt,
+      uploaded: json['uploaded'] == true,
+    );
+  }
+}
+
 /// One queued, sending, or failed outbound chat message persisted in the
 /// durable on-device outbox (#3702).
 ///
-/// Only channel-key [ciphertext] and routing metadata are serialized to disk
-/// inside the store's authenticated envelope; message plaintext never sits on
-/// disk.
+/// Only channel-key [ciphertext] and routing/attachment progress metadata are
+/// serialized to disk inside the store's authenticated envelope; message
+/// plaintext never sits on disk.
 class ChatOutboxEntry {
   /// Creates an outbox entry.
   const ChatOutboxEntry({
@@ -72,6 +183,7 @@ class ChatOutboxEntry {
     this.rootId,
     this.alsoToChannel = false,
     this.followUpClientMessageId,
+    this.attachments = const [],
     this.state = ChatOutboxState.queued,
     this.failureKind,
     this.attempts = 0,
@@ -79,7 +191,7 @@ class ChatOutboxEntry {
   });
 
   /// 128-bit random hex id, unique per send and preserved across restarts,
-  /// retries, and key-rotation re-encryptions (#3531).
+  /// retries, edits while waiting, and key-rotation re-encryptions (#3531).
   final String clientMessageId;
 
   /// Target channel id.
@@ -96,6 +208,10 @@ class ChatOutboxEntry {
   /// Pre-assigned 128-bit client message id for the channel quote-reply when
   /// [alsoToChannel] is true.
   final String? followUpClientMessageId;
+
+  /// Sealed attachments copied into app storage for this message, in message
+  /// order. Empty for text/sticker messages.
+  final List<ChatOutboxAttachment> attachments;
 
   /// Channel key version [ciphertext] was sealed under.
   final int keyVersion;
@@ -122,13 +238,37 @@ class ChatOutboxEntry {
   final DateTime? nextAttemptAt;
 
   /// Format version of the JSON payload stored inside `outbox.bin`.
+  ///
+  /// Kept at 1 with additive optional fields (`attachments`) so existing
+  /// `outbox.bin` files upgrade seamlessly across app updates.
   static const int formatVersion = 1;
+
+  /// Whether this entry carries one or more staged attachments.
+  bool get hasAttachments => attachments.isNotEmpty;
+
+  /// Attachment ids in message order for `POST .../messages` `attachmentIds`.
+  List<String> get attachmentIds => [for (final a in attachments) a.id];
+
+  /// Total sealed attachment bytes staged for this entry.
+  int get totalAttachmentSealedBytes =>
+      attachments.fold(0, (sum, a) => sum + a.sealedSize);
+
+  /// Total attachment bytes uploaded so far (counting completed attachments as
+  /// their full [ChatOutboxAttachment.sealedSize]).
+  int get totalAttachmentUploadedBytes => attachments.fold(
+    0,
+    (sum, a) => sum + (a.uploaded ? a.sealedSize : a.uploadedBytes),
+  );
+
+  /// Whether all staged attachments for this entry have finished uploading.
+  bool get allAttachmentsUploaded => attachments.every((a) => a.uploaded);
 
   /// Returns a copy with selected fields replaced.
   ChatOutboxEntry copyWith({
     int? keyVersion,
     Uint8List? ciphertext,
     DateTime? writtenAt,
+    List<ChatOutboxAttachment>? attachments,
     ChatOutboxState? state,
     ChatOutboxFailureKind? failureKind,
     bool clearFailureKind = false,
@@ -141,6 +281,7 @@ class ChatOutboxEntry {
     rootId: rootId,
     alsoToChannel: alsoToChannel,
     followUpClientMessageId: followUpClientMessageId,
+    attachments: attachments ?? this.attachments,
     keyVersion: keyVersion ?? this.keyVersion,
     ciphertext: ciphertext ?? this.ciphertext,
     writtenAt: writtenAt ?? this.writtenAt,
@@ -160,6 +301,8 @@ class ChatOutboxEntry {
     if (alsoToChannel) 'alsoToChannel': true,
     if (followUpClientMessageId != null)
       'followUpClientMessageId': followUpClientMessageId,
+    if (attachments.isNotEmpty)
+      'attachments': [for (final a in attachments) a.toJson()],
     'keyVersion': keyVersion,
     'ciphertext': base64Encode(ciphertext),
     'writtenAt': writtenAt.toUtc().toIso8601String(),
@@ -186,6 +329,19 @@ class ChatOutboxEntry {
       throw const FormatException('invalid chat outbox entry');
     }
     final nextAttemptRaw = json['nextAttemptAt'];
+    final rawAttachments = json['attachments'];
+    final attachments = <ChatOutboxAttachment>[];
+    if (rawAttachments != null) {
+      if (rawAttachments is! List) {
+        throw const FormatException('invalid chat outbox attachments');
+      }
+      for (final raw in rawAttachments) {
+        if (raw is! Map<String, dynamic>) {
+          throw const FormatException('invalid chat outbox attachment');
+        }
+        attachments.add(ChatOutboxAttachment.fromJson(raw));
+      }
+    }
     return ChatOutboxEntry(
       clientMessageId: clientMessageId,
       channelId: channelId.toInt(),
@@ -194,6 +350,7 @@ class ChatOutboxEntry {
       followUpClientMessageId: json['followUpClientMessageId'] is String
           ? json['followUpClientMessageId'] as String
           : null,
+      attachments: List.unmodifiable(attachments),
       keyVersion: keyVersion.toInt(),
       ciphertext: base64Decode(ciphertext),
       writtenAt: DateTime.parse(writtenAt).toUtc(),
@@ -244,4 +401,71 @@ class ChatOutboxFullException implements Exception {
 
   @override
   String toString() => 'ChatOutboxFullException';
+}
+
+/// Thrown when an attachment exceeds the Quark or platform offline size limit
+/// (#3702).
+class ChatOutboxAttachmentTooLargeException implements Exception {
+  /// Creates the attachment size exception.
+  const ChatOutboxAttachmentTooLargeException({
+    this.maxBytes,
+    this.isWebLimit = false,
+  });
+
+  /// Applicable byte ceiling, for diagnostics.
+  final int? maxBytes;
+
+  /// Whether this hit the browser `sessionStorage` ceiling rather than the
+  /// Quark's 4 GiB attachment cap.
+  final bool isWebLimit;
+
+  @override
+  String toString() =>
+      'ChatOutboxAttachmentTooLargeException(maxBytes=$maxBytes, '
+      'isWebLimit=$isWebLimit)';
+}
+
+/// Thrown when a message carries more than `ChatConfig.maxAttachmentsPerMessage`
+/// files (#3702).
+class ChatOutboxTooManyAttachmentsException implements Exception {
+  /// Creates the attachment count exception.
+  const ChatOutboxTooManyAttachmentsException({this.maxCount});
+
+  /// Applicable per-message cap, for diagnostics.
+  final int? maxCount;
+
+  @override
+  String toString() =>
+      'ChatOutboxTooManyAttachmentsException(maxCount=$maxCount)';
+}
+
+/// Thrown when the device lacks sufficient free storage space to copy a queued
+/// attachment into app storage (#3702).
+class ChatOutboxLowDiskException implements Exception {
+  /// Creates the low-disk exception.
+  const ChatOutboxLowDiskException({this.requiredBytes, this.availableBytes});
+
+  /// Bytes needed (attachment size plus headroom), for diagnostics.
+  final int? requiredBytes;
+
+  /// Available free bytes reported by the platform, for diagnostics.
+  final int? availableBytes;
+
+  @override
+  String toString() =>
+      'ChatOutboxLowDiskException(required=$requiredBytes, '
+      'available=$availableBytes)';
+}
+
+/// Thrown when a queued attachment file is no longer present in app storage
+/// when the outbox attempts to upload it (#3702).
+class ChatOutboxAttachmentMissingException implements Exception {
+  /// Creates the missing-attachment exception for [attachmentId].
+  const ChatOutboxAttachmentMissingException(this.attachmentId);
+
+  /// The missing 64-character hex attachment id.
+  final String attachmentId;
+
+  @override
+  String toString() => 'ChatOutboxAttachmentMissingException($attachmentId)';
 }

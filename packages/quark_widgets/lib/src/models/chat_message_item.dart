@@ -59,6 +59,7 @@ class ChatMessageItem {
     this.isForwarded = false,
     this.isSaved = false,
     this.sticker,
+    this.deliveryLabel,
   });
 
   /// The message's id on the Quark, and what keys and callbacks carry.
@@ -133,6 +134,11 @@ class ChatMessageItem {
   /// the caption an older app shows instead. Null for any other message.
   final ChatStickerItem? sticker;
 
+  /// Optional plain-word delivery mark shown on the sender's device once the
+  /// Quark stores the message (for example `"Sent"` or
+  /// `"Written 2:14 PM · Sent 3:02 PM"`, #3702). Null when not shown.
+  final String? deliveryLabel;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -154,7 +160,8 @@ class ChatMessageItem {
           other.linkPreview == linkPreview &&
           other.isForwarded == isForwarded &&
           other.isSaved == isSaved &&
-          other.sticker == sticker;
+          other.sticker == sticker &&
+          other.deliveryLabel == deliveryLabel;
 
   @override
   int get hashCode => Object.hash(
@@ -176,5 +183,6 @@ class ChatMessageItem {
     isForwarded,
     isSaved,
     sticker,
+    deliveryLabel,
   );
 }

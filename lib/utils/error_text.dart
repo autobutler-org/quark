@@ -84,6 +84,18 @@ abstract final class Errors {
       return bookOfflineUnsupported;
     }
     if (error is ChatOutboxFullException) return chatOutboxFull;
+    if (error is ChatOutboxAttachmentTooLargeException) {
+      return error.isWebLimit
+          ? chatOutboxAttachmentTooLargeWeb
+          : chatOutboxAttachmentTooLarge;
+    }
+    if (error is ChatOutboxTooManyAttachmentsException) {
+      return chatOutboxTooManyAttachments;
+    }
+    if (error is ChatOutboxLowDiskException) return chatOutboxLowDisk;
+    if (error is ChatOutboxAttachmentMissingException) {
+      return chatOutboxAttachmentMissing;
+    }
     if (error is ChatPostException) {
       final server = error.serverMessage;
       if (server != null && server.trim().isNotEmpty) {
@@ -2044,8 +2056,62 @@ abstract final class Errors {
   /// waiting for a connection or its turn to send (#3702).
   static const String chatOutboxWaiting = 'Waiting to send';
 
+  /// Delivery mark shown on a message once the Quark stores it (#3702).
+  static const String chatOutboxSent = 'Sent';
+
+  /// Delivery mark shown on a failed message that can be retried by tapping
+  /// (#3702).
+  static const String chatOutboxFailedTapToRetry =
+      "Couldn't send. Tap to try again";
+
   /// Status label while an outbox entry's HTTP request is in flight (#3702).
   static const String chatOutboxSending = 'Sending…';
+
+  /// Status label while an outbox entry is uploading one or more attachments
+  /// (#3702).
+  static String chatOutboxUploadingAttachment({int? percent}) => percent == null
+      ? 'Uploading attachment…'
+      : 'Uploading attachment ($percent%)…';
+
+  /// Delivery mark on a delayed message whose send time differed from when it
+  /// was written by more than one minute (#3702).
+  static String chatOutboxSentDelayed(String writtenClock, String sentClock) =>
+      'Written $writtenClock · Sent $sentClock';
+
+  /// Summary badge shown on the offline banner when [count] messages are
+  /// waiting to send (#3702).
+  static String chatOutboxPendingSummary(int count) =>
+      count == 1 ? '1 waiting to send' : '$count waiting to send';
+
+  /// Shown when an attachment exceeds the Quark's 4 GiB limit (#3702).
+  static const String chatOutboxAttachmentTooLarge =
+      'That file is too large to send. Attachments can be at most 4 GB.';
+
+  /// Shown on web when an attachment exceeds the browser `sessionStorage`
+  /// offline queue budget (#3702).
+  static const String chatOutboxAttachmentTooLargeWeb =
+      'That file is too large to queue offline in a browser. Connect to your '
+      'Quark to send it.';
+
+  /// Shown when a message tries to attach more than 10 files (#3702).
+  static const String chatOutboxTooManyAttachments =
+      'You can attach at most 10 files to one message.';
+
+  /// Shown when the device does not have enough free storage space to copy a
+  /// queued attachment (#3702).
+  static const String chatOutboxLowDisk =
+      'Not enough free space on this device to save that attachment for '
+      'sending.';
+
+  /// Shown when a staged attachment file was deleted or cannot be read when
+  /// the outbox tries to upload it (#3702).
+  static const String chatOutboxAttachmentMissing =
+      'The attached file is no longer on this device.';
+
+  /// Shown when the user tries to save an edit to a queued message that
+  /// already began sending (#3702).
+  static const String chatOutboxEditAlreadySent =
+      'That message has already started sending.';
 
   /// Plain-language failure copy for each [ChatOutboxFailureKind] (#3702).
   static String chatOutboxFailure(ChatOutboxFailureKind kind) => switch (kind) {
@@ -2054,8 +2120,11 @@ abstract final class Errors {
       "You can't send messages in this channel anymore.",
     ChatOutboxFailureKind.channelGone => 'This channel is no longer available.',
     ChatOutboxFailureKind.expired => 'This message waited too long to send.',
+    ChatOutboxFailureKind.attachmentMissing => chatOutboxAttachmentMissing,
+    ChatOutboxFailureKind.attachmentTooLarge => chatOutboxAttachmentTooLarge,
+    ChatOutboxFailureKind.lowDisk => chatOutboxLowDisk,
     ChatOutboxFailureKind.conflict ||
-    ChatOutboxFailureKind.permanent => "Couldn't send this message.",
+    ChatOutboxFailureKind.permanent => chatOutboxFailedTapToRetry,
   };
 
   /// Status line for a queued outbox message held because one or more channel

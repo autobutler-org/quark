@@ -1755,6 +1755,51 @@ opened `family`, so it holds the channel's key.
 - Outbox messages are encrypted under the channel's key at compose time and stored inside an authenticated per-file
   envelope sealed with a key derived from both the device keystore and the unlocked chat identity, so plaintext never
   sits on disk ([`docs/design/chat-offline.md`](../design/chat-offline.md)).
-- Keys: `chat_outbox_offline_banner`, `chat_outbox_offline_try_again`, `chat_outbox_row_<id>`,
-  `chat_outbox_queued_<id>`, `chat_outbox_sending_<id>`, `chat_outbox_failed_<id>`, `chat_outbox_paused_<id>`,
-  `chat_outbox_retry_<id>`, `chat_outbox_draft_<id>`, `chat_outbox_discard_<id>`.
+- Keys: `chat_outbox_offline_banner`, `chat_outbox_offline_pending`,
+  `chat_outbox_offline_try_again`, `chat_outbox_delivery_mark_<id>`,
+  `chat_outbox_delivery_tap_<id>`, `chat_outbox_row_<id>`,
+  `chat_outbox_queued_<id>`, `chat_outbox_sending_<id>`,
+  `chat_outbox_sent_<id>`, `chat_outbox_failed_<id>`,
+  `chat_outbox_paused_<id>`, `chat_outbox_tap_retry_<id>`,
+  `chat_outbox_progress_<id>`, `chat_outbox_attachment_<attachmentId>`,
+  `chat_outbox_retry_<id>`, `chat_outbox_edit_<id>`, `chat_outbox_draft_<id>`,
+  `chat_outbox_cancel_<id>`, `chat_outbox_discard_<id>`.
+
+---
+
+### JN-CHAT-060: Queue attachments while offline, edit or cancel while waiting, and read delivery marks
+
+**Preconditions:** Signed in on the phone or desktop app with `family` open (JN-CHAT-001) and `attach_files` permission. The device holds the channel's key.
+
+**Steps:**
+
+1. Disconnect the device from the Quark.
+2. Attach a photo (`beach.jpg`), type `Sunny afternoon`, and tap send.
+3. Type a second message `Bringing snacks` and tap send.
+4. Tap **Edit** on the waiting photo row, change the caption to `Sunny afternoon at the pier`, and save.
+5. Tap **Cancel** on `Bringing snacks`.
+6. Reconnect to the Quark (and simulate a brief drop mid-upload or closing the app before the upload finishes, then reconnecting again).
+
+**Expected result:**
+
+- In step 1 a clear offline banner appears across Chat reading "Can't reach your Quark. Messages you send will wait until you reconnect." with **Try again**, and once messages are queued it also shows the waiting count (for example, `2 waiting to send`).
+- In step 2 the device checks the 4 GB attachment size limit and available free disk space, encrypts `beach.jpg` under a fresh per-file key, copies the sealed ciphertext into app storage, and clears the composer. The row above the composer shows `beach.jpg`, its size, the caption, and the delivery mark **Waiting to send** with **Edit** and **Cancel**.
+- In step 4 the waiting row updates in place to `Sunny afternoon at the pier` without losing its queue position or staged attachment.
+- In step 5 `Bringing snacks` leaves the outbox immediately and is never sent.
+- In step 6 the upload starts (showing determinate upload progress and allowing **Cancel** until the message posts), resumes cleanly after an interruption or restart without duplicating the attachment or message, deletes the staged copy from app storage once stored, and the stored message in the timeline carries the plain-word delivery mark **Sent** (or **Written 2:14 PM · Sent 3:02 PM** when delayed by more than a minute).
+
+**Edge cases:**
+
+- If the device is low on free disk space or the file exceeds the attachment size limit (4 GB on native, or 2 MB in a browser's `sessionStorage`), queuing is refused before anything is written and the composer keeps the staged file and caption with a plain-language reason.
+- If a staged attachment file is removed from device storage before flushing, that entry fails cleanly ("The attached file is no longer on this device.") without blocking later queued messages in the channel.
+- If a send fails permanently with a retryable error, its row shows **"Couldn't send. Tap to try again"**; tapping the row (or **Retry**) re-queues it.
+- Canceling while an attachment is uploading aborts before the message is posted and deletes the staged attachment copy from app storage.
+
+**Notes:**
+
+- Attachments copied to app storage are always stored as sealed per-file ciphertext (never plaintext on disk) under `<ApplicationSupport>/chat/<host-hash>/<userId>/attachments/<attachmentId>.bin`, and are wiped alongside `outbox.bin` on sign-out or host removal ([`docs/design/chat-offline.md`](../design/chat-offline.md)).
+- Keys: `chat_outbox_offline_banner`, `chat_outbox_offline_pending`,
+  `chat_outbox_delivery_mark_<id>`, `chat_outbox_delivery_tap_<id>`,
+  `chat_outbox_attachment_<attachmentId>`, `chat_outbox_progress_<id>`,
+  `chat_outbox_edit_<id>`, `chat_outbox_cancel_<id>`,
+  `chat_outbox_tap_retry_<id>`.

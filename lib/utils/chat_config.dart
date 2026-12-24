@@ -121,4 +121,28 @@ abstract final class ChatConfig {
   /// the Quark's steady-state `ChatWriteRate` (10/s) so flushing a backlog
   /// never trips 429 for other devices or actions (#3702).
   static const int outboxMaxPostsPerSecond = 5;
+
+  /// Maximum ciphertext bytes for one chat attachment, mirroring
+  /// `chat.MaxAttachmentBytes` (4 GiB) on the Quark (#2425, #3702).
+  static const int maxAttachmentBytes = 4 << 30;
+
+  /// Maximum attachments one chat message may carry, mirroring
+  /// `chat.MaxAttachmentsPerMessage` (10) on the Quark (#2425, #3702).
+  static const int maxAttachmentsPerMessage = 10;
+
+  /// Minimum free disk space headroom kept on native devices when copying
+  /// an attachment into app storage for offline sending (#3702).
+  static const int outboxMinFreeDiskBytes = 64 << 20;
+
+  /// Maximum sealed attachment bytes stored per tab in browser
+  /// `sessionStorage` on web (#3702).
+  static const int outboxAttachmentMaxBytesWeb = 2 << 20;
+
+  /// Chunk size used when streaming staged outbox attachments from storage
+  /// (#3702).
+  static const int outboxUploadChunkBytes = 64 << 10;
+
+  /// Maximum in-memory delivery receipts retained per session for showing
+  /// plain-word "Sent" marks on recently flushed messages (#3702).
+  static const int outboxMaxDeliveryReceipts = 200;
 }

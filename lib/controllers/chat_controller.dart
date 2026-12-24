@@ -19,6 +19,7 @@ import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
+import 'package:quark/models/chat_outbox_entry.dart';
 import 'package:quark/models/chat_search_entry.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/app_settings.dart';
@@ -782,6 +783,14 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     return null;
   }
 
+  /// Plain-language waiting-count summary for `ChatOutboxOfflineBanner` when
+  /// messages are waiting to send, or null when the outbox is empty (#3702).
+  String? get offlineBannerPendingLabel {
+    final count = _outbox?.pendingCount ?? 0;
+    if (count <= 0) return null;
+    return Errors.chatOutboxPendingSummary(count);
+  }
+
   /// Probes the Quark again and flushes the durable outbox if reachable.
   Future<void> tryReconnect() async {
     if (_isCheckingConnection) return;
@@ -829,7 +838,15 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final me = _selfId;
     return [
       for (final entry in (_branch?.entries ?? const []).reversed)
-        itemFor(entry, nameOf, me: me, isSaved: _branch?.isSaved),
+        itemFor(
+          entry,
+          nameOf,
+          me: me,
+          isSaved: _branch?.isSaved,
+          deliveryLabel: entry is ChatTimelineMessage
+              ? _outbox?.deliveryLabelFor(entry.message.id)
+              : null,
+        ),
     ];
   }
 
@@ -1285,6 +1302,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           quoted: (id) => byId[id],
           mentionsMeIn: (rootId) =>
               _unreadMentions.mentionsInBranch(rootId) > 0,
+          deliveryLabel: entry is ChatTimelineMessage
+              ? _outbox?.deliveryLabelFor(entry.message.id)
+              : null,
         ),
       // A fork's line opens its timeline, under the oldest message (#2423).
       // The app draws it from the channel: it is no message, so nothing
@@ -2103,6 +2123,23 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     required Uint8List bytes,
     String caption = '',
   }) async {
+    final channel = _selected;
+    final outbox = _outbox;
+    if (outbox != null && channel != null) {
+      try {
+        await outbox.enqueueAttachments(
+          channelId: channel.id,
+          caption: caption,
+          files: [
+            ChatOutboxAttachmentInput(name: name, mime: mime, bytes: bytes),
+          ],
+        );
+        _postedAt[channel.id] = _now();
+        return null;
+      } catch (e) {
+        return e;
+      }
+    }
     final messages = _messages;
     if (messages == null) return StateError('no channel');
     try {
@@ -2287,6 +2324,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// Drops queued or failed message [pendingId] without sending it.
   void discard(String pendingId) {
+    if (_editingOutboxId == pendingId) {
+      _editingOutboxId = null;
+      _editingOutboxText = '';
+      _editingOutboxInBranch = false;
+    }
     final outbox = _outbox;
     if (outbox != null) {
       unawaited(outbox.discard(pendingId));
@@ -2297,6 +2339,101 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         if (p.id != pendingId) p,
     ];
     notifyListeners();
+  }
+
+  /// Cancels queued, failed, or attachment-uploading outbox message [pendingId]
+  /// and deletes any staged attachment files from app storage (#3702).
+  Future<bool> cancelOutbox(String pendingId) async {
+    if (_editingOutboxId == pendingId) {
+      _editingOutboxId = null;
+      _editingOutboxText = '';
+      _editingOutboxInBranch = false;
+    }
+    final outbox = _outbox;
+    if (outbox != null) {
+      final canceled = await outbox.cancel(pendingId);
+      notifyListeners();
+      return canceled;
+    }
+    discard(pendingId);
+    return true;
+  }
+
+  /// Whether [pendingId] can currently be canceled (queued, failed, or still
+  /// uploading attachments before `POST /messages`).
+  bool canCancelOutbox(String pendingId) {
+    final outbox = _outbox;
+    if (outbox == null) return false;
+    final entry = outbox.entries
+        .where((e) => e.clientMessageId == pendingId)
+        .firstOrNull;
+    if (entry == null) return false;
+    if (entry.state != ChatOutboxState.sending) return true;
+    return outbox.isUploadingAttachments(pendingId);
+  }
+
+  String? _editingOutboxId;
+  String _editingOutboxText = '';
+  bool _editingOutboxInBranch = false;
+
+  /// The client message id of the waiting outbox entry currently being edited
+  /// in the composer, or null (#3702).
+  String? get editingOutboxId => _editingOutboxId;
+
+  /// Text of the waiting outbox entry currently being edited (#3702).
+  String get editingOutboxText => _editingOutboxText;
+
+  /// Whether the waiting outbox entry being edited belongs to the open side
+  /// conversation (#3702).
+  bool get isEditingOutboxInBranch => _editingOutboxInBranch;
+
+  /// Opens waiting or failed outbox entry [pendingId] in the composer for
+  /// in-place editing without losing its queue slot or attachments (#3702).
+  void startEditWaiting(String pendingId) {
+    final outbox = _outbox;
+    if (outbox == null) return;
+    final entry = outbox.entries
+        .where((e) => e.clientMessageId == pendingId)
+        .firstOrNull;
+    if (entry == null || entry.state == ChatOutboxState.sending) return;
+    final preview = outbox.previewFor(entry);
+    if (preview == null || preview.isSticker) return;
+    _editing = null;
+    _replyingTo = null;
+    _editingOutboxId = pendingId;
+    _editingOutboxText = preview.text;
+    _editingOutboxInBranch =
+        entry.rootId != null && entry.rootId == _branch?.rootId;
+    notifyListeners();
+  }
+
+  /// Stops editing a waiting outbox entry without modifying it (#3702).
+  void cancelEditWaiting() {
+    if (_editingOutboxId == null) return;
+    _editingOutboxId = null;
+    _editingOutboxText = '';
+    _editingOutboxInBranch = false;
+    notifyListeners();
+  }
+
+  /// Saves [text] onto the waiting outbox entry being edited in place (#3702).
+  /// Returns null on success, or an error for `Errors.message`.
+  Future<Object?> submitEditWaiting(String text) async {
+    final id = _editingOutboxId;
+    final outbox = _outbox;
+    if (id == null || outbox == null) return null;
+    try {
+      final updated = await outbox.editWaiting(clientMessageId: id, text: text);
+      if (!updated) {
+        cancelEditWaiting();
+        return const MessageException(Errors.chatOutboxEditAlreadySent);
+      }
+      cancelEditWaiting();
+      return null;
+    } catch (e) {
+      _editingOutboxText = text;
+      return e;
+    }
   }
 
   /// Copies queued or failed message [pendingId]'s text back into its
@@ -2375,6 +2512,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// that opened is ignored.
   void startReply(String messageId) {
     _editing = null;
+    _editingOutboxId = null;
+    _editingOutboxText = '';
+    _editingOutboxInBranch = false;
     _replyingTo = _textMessage(messageId);
     notifyListeners();
   }
@@ -2414,6 +2554,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   void startEdit(String messageId) {
     final message = _textMessage(messageId);
     _replyingTo = null;
+    _editingOutboxId = null;
+    _editingOutboxText = '';
+    _editingOutboxInBranch = false;
     _editing = message?.authorId == currentUserKey ? message : null;
     _editingInBranch =
         _editing != null && (_branch?.holds(int.parse(messageId)) ?? false);
@@ -2424,6 +2567,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// Stops editing without changing the message.
   void cancelEdit() {
     _editing = null;
+    _editingOutboxId = null;
+    _editingOutboxText = '';
+    _editingOutboxInBranch = false;
     notifyListeners();
   }
 
@@ -2858,6 +3004,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     bool Function(int messageId)? isSaved,
     ChatTimelineMessage? Function(int messageId)? quoted,
     bool Function(int rootId)? mentionsMeIn,
+    String? deliveryLabel,
   }) => switch (entry) {
     ChatTimelineMessage(
       :final message,
@@ -2918,6 +3065,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         ),
         isSaved: isSaved?.call(message.id) ?? false,
         sticker: state == ChatMessageState.ready ? sticker : null,
+        deliveryLabel: state == ChatMessageState.ready ? deliveryLabel : null,
       ),
     ChatTimelineSystem(:final event, :final isUnverified) => ChatMessageItem(
       id: 'event_${event.id}',
@@ -3214,6 +3362,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     }
     if (_editingInBranch) _editing = null;
     _editingInBranch = false;
+    if (_editingOutboxInBranch) {
+      _editingOutboxId = null;
+      _editingOutboxText = '';
+      _editingOutboxInBranch = false;
+    }
   }
 
   void _onBranchChanged() {
@@ -3298,6 +3451,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     // The next channel's list says where it sits once it is laid out.
     _isAtBottom = false;
     _editing = null;
+    _editingOutboxId = null;
+    _editingOutboxText = '';
+    _editingOutboxInBranch = false;
     _replyingTo = null;
     _branchDraft = '';
     _branchDraftRootId = null;

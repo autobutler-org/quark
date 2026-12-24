@@ -213,11 +213,16 @@ class ChatMessagesService with AuthenticatedService {
     // file that was just uploaded.
     final wrapped = await http.Response.fromStream(response);
     // A 5xx carries a diagnostic, host paths included, not copy (#4050).
-    throwUnlessOk(
-      wrapped,
-      'upload attachment $id to channel $channelId',
-      clientErrorsOnly: true,
-    );
+    if (wrapped.statusCode < 200 || wrapped.statusCode >= 300) {
+      final serverText = wrapped.statusCode < 500
+          ? serverErrorText(wrapped.body)
+          : null;
+      throw ChatPostException(
+        wrapped.statusCode,
+        serverMessage: serverText is String ? serverText : null,
+        context: 'upload attachment $id to channel $channelId',
+      );
+    }
     final decoded = jsonDecode(wrapped.body);
     final size = decoded is Map<String, dynamic> ? decoded['byteSize'] : null;
     if (size is! int) {
