@@ -1703,3 +1703,56 @@ Android phone that has not yet allowed Quark to show alerts.
 - The web and desktop apps show no alerts, and leave out both the settings section and the menu item.
 - Keys: `chat_alerts_ask_confirm`, `chat_alerts_ask_cancel`, `chat_channel_mute`, `settings_chat_do_not_disturb`,
   `settings_chat_alerts_allow`.
+
+---
+
+### JN-CHAT-059: Send messages while offline and reconnect
+
+**Preconditions:** Signed in on the phone or desktop app with `family` open (JN-CHAT-001). The device has already
+opened `family`, so it holds the channel's key.
+
+**Steps:**
+
+1. Disconnect the device from the Quark (for example, turn on airplane mode or leave home Wi-Fi without remote access).
+2. Type `Picking up milk` and tap send, then type `Need anything else?` and tap send.
+3. Tap **Copy to draft** on `Need anything else?`, edit it to `Need bread or anything else?`, and send it again.
+4. Close the app completely, then open it again and return to `family` while still offline.
+5. Reconnect to the Quark.
+
+**Expected result:**
+
+- In step 1 a subtle banner above the channel reads "Can't reach your Quark. Messages you send will wait until you
+  reconnect." with **Try again**.
+- In step 2 the composer clears only after each message is saved safely on the device. Neither message appears in the
+  sent timeline yet; instead each sits above the composer reading **Waiting to send** with **Copy to draft** and
+  **Discard**.
+- In step 3 `Need anything else?` leaves the outbox and returns to the composer so it can be edited before sending;
+  sending places `Need bread or anything else?` back in the outbox in order after `Picking up milk`.
+- In step 4 both queued messages are still there, reading **Waiting to send** — closing the app did not drop them.
+- In step 5 the offline banner clears and both messages flush in compose order (`Picking up milk`, then
+  `Need bread or anything else?`). Each lands once in the channel, with no duplicates even if a response drops
+  mid-send.
+
+**Edge cases:**
+
+- Switching to another channel or leaving Chat while messages are waiting or sending lets them keep flushing; they
+  never fail just because another channel is on screen.
+- If one queued message hits a permanent refusal (for example, lost permission or channel removed), it switches to a
+  warning row with a plain sentence and **Retry**, **Copy to draft**, and **Discard**, while later valid messages in
+  the channel still go out. A temporary error (no connection, server busy, or slow mode) holds the channel's queue in
+  order so later messages never overtake an earlier one.
+- A message that waits more than 7 days unconfirmed moves to failed ("This message waited too long to send.") instead
+  of firing unexpectedly into an older conversation; tapping **Retry** sends it deliberately.
+- In the web app, queued messages live in `sessionStorage` and survive reloading the tab while it stays open; the
+  banner notes that they send as long as the tab stays open.
+- Signing out or removing the Quark from Backend hosts deletes the outbox key first and wipes the encrypted outbox
+  file.
+
+**Notes:**
+
+- Outbox messages are encrypted under the channel's key at compose time and stored inside an authenticated per-file
+  envelope sealed with a key derived from both the device keystore and the unlocked chat identity, so plaintext never
+  sits on disk ([`docs/design/chat-offline.md`](../design/chat-offline.md)).
+- Keys: `chat_outbox_offline_banner`, `chat_outbox_offline_try_again`, `chat_outbox_row_<id>`,
+  `chat_outbox_queued_<id>`, `chat_outbox_sending_<id>`, `chat_outbox_failed_<id>`, `chat_outbox_paused_<id>`,
+  `chat_outbox_retry_<id>`, `chat_outbox_draft_<id>`, `chat_outbox_discard_<id>`.

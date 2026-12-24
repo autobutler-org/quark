@@ -8,10 +8,12 @@ import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
+import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
+import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_keys.dart';
@@ -308,6 +310,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     Future<ChatPublicKeys?> Function(int userId)? fetchUserKeys,
     ChatPublicKeys? Function()? selfPublicKeys,
     ChatCrypto? Function()? crypto,
+    ChatOutboxController? outbox,
+    ConnectionMode? Function()? connectionMode,
+    Listenable? connectionChanges,
+    Future<void> Function()? checkConnection,
   }) : _listChannels = listChannels,
        _listMembers = listMembers,
        _listAllChannels = listAllChannels,
@@ -373,7 +379,15 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _selfPublicKeys =
            selfPublicKeys ??
            (() => ChatKeysController.instance.identity?.publicKeys),
-       _crypto = crypto ?? (() => ChatKeysController.instance.crypto) {
+       _crypto = crypto ?? (() => ChatKeysController.instance.crypto),
+       _outbox =
+           outbox ??
+           (messagesFor == null ? ChatOutboxController.instance : null),
+       _connectionMode =
+           connectionMode ?? (() => ConnectionController.instance.mode),
+       _connectionChanges = connectionChanges ?? ConnectionController.instance,
+       _checkConnection =
+           checkConnection ?? ConnectionController.instance.check {
     _unreadMentions =
         unreadMentions ?? ChatUnreadMentionsController(unread: _unread);
     _previews = previews ?? ChatChannelPreviewsController();
@@ -384,6 +398,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unreadMentions.addListener(notifyListeners);
     _previews.addListener(notifyListeners);
     _searchIndex.addListener(_onSearchIndexChanged);
+    _connectionChanges.addListener(notifyListeners);
+    final activeOutbox = _outbox;
+    if (activeOutbox != null) {
+      activeOutbox.addListener(notifyListeners);
+      _outboxStoredSub = activeOutbox.storedMessages.listen(_onOutboxStored);
+    }
     _events = (events ?? EventsService.instance.events).listen(_onEvent);
   }
 
@@ -412,6 +432,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   final Future<ChatPublicKeys?> Function(int userId) _fetchUserKeys;
   final ChatPublicKeys? Function() _selfPublicKeys;
   final ChatCrypto? Function() _crypto;
+  final ChatOutboxController? _outbox;
+  final ConnectionMode? Function() _connectionMode;
+  final Listenable _connectionChanges;
+  final Future<void> Function() _checkConnection;
+  StreamSubscription<ChatMessage>? _outboxStoredSub;
+  bool _isCheckingConnection = false;
+  Object? _outboxEnqueueError;
 
   /// The first web address in the composer, as it last reported it.
   Uri? _composerLink;
@@ -653,6 +680,122 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     for (final p in _pending)
       if (p.rootId != null && p.rootId == _branch?.rootId) p,
   ];
+
+  /// The open channel's outbound messages ready for `ChatOutboxRow`, oldest
+  /// first (#3702). Backed by the durable [ChatOutboxController] in the app,
+  /// and by in-memory [_pending] in tests that inject a fake timeline without
+  /// an outbox.
+  List<ChatOutboxItem> get outboundItems {
+    final channelId = _selected?.id;
+    if (channelId == null) return const [];
+    final outbox = _outbox;
+    if (outbox != null) {
+      final mismatchNames = [for (final m in keyMismatches) m.name];
+      return [
+        for (final entry in outbox.entriesFor(channelId))
+          outbox.itemFor(entry, keyMismatchNames: mismatchNames),
+      ];
+    }
+    return [for (final send in outboundSends) _itemFromPending(send)];
+  }
+
+  /// The open side conversation's outbound messages ready for `ChatOutboxRow`,
+  /// oldest first (#3702).
+  List<ChatOutboxItem> get branchOutboundItems {
+    final channelId = _selected?.id;
+    final rootId = _branch?.rootId;
+    if (channelId == null || rootId == null) return const [];
+    final outbox = _outbox;
+    if (outbox != null) {
+      final mismatchNames = [for (final m in keyMismatches) m.name];
+      return [
+        for (final entry in outbox.entriesFor(channelId, rootId: rootId))
+          outbox.itemFor(entry, keyMismatchNames: mismatchNames),
+      ];
+    }
+    return [for (final send in branchOutboundSends) _itemFromPending(send)];
+  }
+
+  static ChatOutboxItem _itemFromPending(ChatPendingSend send) =>
+      ChatOutboxItem(
+        id: send.id,
+        text: send.text,
+        state: send.failed
+            ? ChatOutboxItemState.failed
+            : ChatOutboxItemState.sending,
+        statusLabel: Errors.chatOutboxSending,
+        error: send.failed
+            ? Errors.message(send.error, 'send the message')
+            : null,
+        canCopyToDraft: send.sticker == null,
+      );
+
+  /// Whether the Quark is currently out of reach according to
+  /// `ConnectionController`.
+  bool get isOffline => _connectionMode() == ConnectionMode.offline;
+
+  /// Whether a user-triggered reconnect check is currently running.
+  bool get isCheckingConnection => _isCheckingConnection;
+
+  /// Error from the most recent enqueue refusal (for example when the outbox
+  /// hits its entry/size cap), cleared on the next send or dismissal.
+  Object? get outboxEnqueueError => _outboxEnqueueError;
+
+  /// Clears [outboxEnqueueError].
+  void clearOutboxEnqueueError() {
+    if (_outboxEnqueueError == null) return;
+    _outboxEnqueueError = null;
+    notifyListeners();
+  }
+
+  /// Primary plain-language sentence for `ChatOutboxOfflineBanner`, or null
+  /// when no offline/storage banner should show (#3702).
+  ///
+  /// Follows the design doc's banner precedence so banners never stack on a
+  /// phone: **Chat locked** wins first, then **Identity key mismatch** /
+  /// **Waiting for a channel key**, then **Quark out of reach**, then degraded
+  /// storage when unsent messages are present.
+  String? get offlineBannerMessage {
+    if (isLocked ||
+        keyMismatches.isNotEmpty ||
+        encryptionStatus == ChatEncryptionStatus.waitingForKey) {
+      return null;
+    }
+    if (isOffline) return Errors.chatOfflineBanner;
+    final outbox = _outbox;
+    if (outbox != null &&
+        !outbox.isStorageAvailable &&
+        outbox.pendingCount > 0) {
+      return Errors.chatOutboxStorageUnavailable;
+    }
+    return null;
+  }
+
+  /// Optional supporting sentence under [offlineBannerMessage] (for example
+  /// the web tab-lifetime notice or keystore unavailability).
+  String? get offlineBannerDetail {
+    if (!isOffline || offlineBannerMessage == null) return null;
+    final outbox = _outbox;
+    if (outbox == null) return null;
+    if (!outbox.isStorageAvailable) return Errors.chatOutboxStorageUnavailable;
+    if (outbox.isWebStorage) return Errors.chatOfflineWebNotice;
+    return null;
+  }
+
+  /// Probes the Quark again and flushes the durable outbox if reachable.
+  Future<void> tryReconnect() async {
+    if (_isCheckingConnection) return;
+    _isCheckingConnection = true;
+    notifyListeners();
+    try {
+      await _checkConnection();
+      await _outbox?.flush(clearPauses: true);
+      if (!isOffline) await refresh();
+    } finally {
+      _isCheckingConnection = false;
+      notifyListeners();
+    }
+  }
 
   /// The side conversation the URL names (#4348), as a message id: the one
   /// [select] asked for until it proves not to be a channel message here.
@@ -1835,7 +1978,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     );
   }
 
-  /// Adds [text] to the pending sends, shows it, and delivers it.
+  /// Adds [text] to the durable outbox (or legacy in-memory pending sends in
+  /// fake-timeline tests), shows it, and delivers it.
   Future<void> _queue(
     int channelId,
     String text, {
@@ -1845,6 +1989,31 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatLinkPreview? preview,
     ChatStickerItem? sticker,
   }) async {
+    final outbox = _outbox;
+    if (outbox != null) {
+      _outboxEnqueueError = null;
+      try {
+        await outbox.enqueueText(
+          channelId: channelId,
+          text: text,
+          replyTo: replyTo,
+          rootId: rootId,
+          alsoToChannel: alsoToChannel,
+          preview: preview,
+          sticker: sticker,
+        );
+      } catch (e) {
+        _outboxEnqueueError = e;
+        // Restore non-sticker text to the channel draft if persistence was
+        // refused (for example when the outbox cap is full).
+        if (sticker == null && rootId == null) {
+          final draft = draftFor(channelId);
+          setDraft(channelId, draft.isEmpty ? text : '$text\n$draft');
+        }
+        notifyListeners();
+      }
+      return;
+    }
     final pending = ChatPendingSend(
       id: 'pending_${_nextPending++}',
       channelId: channelId,
@@ -2103,6 +2272,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// Sends failed message [pendingId] again.
   Future<void> retry(String pendingId) async {
+    final outbox = _outbox;
+    if (outbox != null) {
+      await outbox.retry(pendingId);
+      return;
+    }
     final pending = _pending.where((p) => p.id == pendingId).firstOrNull;
     if (pending == null || !pending.failed) return;
     final again = pending.withError(null);
@@ -2111,12 +2285,55 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     await _deliver(again);
   }
 
-  /// Drops failed message [pendingId] without sending it.
+  /// Drops queued or failed message [pendingId] without sending it.
   void discard(String pendingId) {
+    final outbox = _outbox;
+    if (outbox != null) {
+      unawaited(outbox.discard(pendingId));
+      return;
+    }
     _pending = [
       for (final p in _pending)
         if (p.id != pendingId) p,
     ];
+    notifyListeners();
+  }
+
+  /// Copies queued or failed message [pendingId]'s text back into its
+  /// channel's (or open branch's) composer draft and removes it from the
+  /// outbox (#3702). Returns whether draft text was restored so the page can
+  /// remount the composer.
+  Future<bool> copyOutboxToDraft(String pendingId) async {
+    final outbox = _outbox;
+    if (outbox != null) {
+      final entry = outbox.entries
+          .where((e) => e.clientMessageId == pendingId)
+          .firstOrNull;
+      if (entry == null) return false;
+      final text = await outbox.copyToDraft(pendingId);
+      if (text == null || text.isEmpty) return false;
+      if (entry.rootId != null && entry.rootId == _branch?.rootId) {
+        _branchDraft = _branchDraft.isEmpty ? text : '$text\n$_branchDraft';
+        _branchDraftRootId = entry.rootId;
+      } else {
+        final draft = draftFor(entry.channelId);
+        setDraft(entry.channelId, draft.isEmpty ? text : '$text\n$draft');
+      }
+      notifyListeners();
+      return true;
+    }
+    final pending = _pending.where((p) => p.id == pendingId).firstOrNull;
+    if (pending == null || pending.sticker != null) return false;
+    _keepAsDraft(pending);
+    discard(pendingId);
+    return true;
+  }
+
+  void _onOutboxStored(ChatMessage message) {
+    if (isDisposed) return;
+    _postedAt[message.channelId] = _now();
+    _messages?.ingestStored(message);
+    _branch?.ingestStored(message);
     notifyListeners();
   }
 
@@ -2517,6 +2734,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     if (channel == null) return false;
     final deleted = await _save(() async {
       await _deleteChannel(channel.id);
+      await _outbox?.clearChannel(channel.id);
       await _loadChannels();
       return true;
     });
@@ -2574,6 +2792,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final left = await _save(() async {
       final change = await _removeMember(channel.id, userId: me);
       await _signMemberChange(change.event, userId: channel.selfId ?? me);
+      await _outbox?.clearChannel(channel.id);
       await _loadChannels();
       return true;
     });
@@ -2843,6 +3062,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unreadMentions.dispose();
     _previews.dispose();
     _searchIndex.removeListener(_onSearchIndexChanged);
+    _connectionChanges.removeListener(notifyListeners);
+    _outbox?.removeListener(notifyListeners);
+    _outboxStoredSub?.cancel();
     _closeMessages();
     _resetLinkPreview();
     super.dispose();

@@ -25,6 +25,7 @@ import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_autofill_quicktype.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/utils/book_reader_config.dart';
+import 'package:quark/utils/chat_outbox_storage.dart';
 import 'package:quark/utils/chat_search_storage.dart';
 import 'package:quark/utils/emulator_loopback.dart';
 import 'package:quark/utils/error_text.dart';
@@ -2178,9 +2179,10 @@ class AppSettings {
       // drag the secure-storage plugin into the call.
       if (_sessionTokens.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
         await _persistSessionTokens();
-        // The chat messages saved for search go too (#2429). Not awaited: the
-        // removal must not wait on the disk to be published.
+        // The chat messages saved for search and any queued offline sends go
+        // too (#2429, #3702). Not awaited: the removal must not wait on disk.
         unawaited(chatSearchStorage?.forget(_hosts[idx].hostAddress));
+        unawaited(chatOutboxStorage.forgetHost(_hosts[idx].hostAddress));
       }
       if (_usernames.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
         await _prefs?.setString(_usernamesKey, jsonEncode(_usernames));

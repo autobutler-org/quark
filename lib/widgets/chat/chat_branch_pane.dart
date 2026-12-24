@@ -1,8 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:quark/widgets/chat/chat_failed_send_bar.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -24,7 +25,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Keys: `chat_branch_messages_<rootId>` on the replies and
 /// `chat_branch_composer_<rootId>_<editing id>_<epoch>` on the composer;
 /// the rest are `QuarkBranchPanel`'s, `QuarkMessageList`'s and
-/// `ChatFailedSendBar`'s.
+/// `ChatOutboxRow`'s.
 class ChatBranchPane extends StatelessWidget {
   /// Creates the pane for [chat]'s open side conversation.
   const ChatBranchPane({
@@ -125,15 +126,14 @@ class ChatBranchPane extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final send in c.branchOutboundSends)
-            ChatFailedSendBar(
-              id: send.id,
-              text: send.text,
-              error: send.failed
-                  ? Errors.message(send.error, 'send the message')
+          for (final item in c.branchOutboundItems)
+            ChatOutboxRow(
+              item: item,
+              onRetry: () => unawaited(c.retry(item.id)),
+              onCopyToDraft: item.canCopyToDraft
+                  ? () => unawaited(c.copyOutboxToDraft(item.id))
                   : null,
-              onRetry: () => c.retry(send.id),
-              onDiscard: () => c.discard(send.id),
+              onDiscard: () => c.discard(item.id),
             ),
           if (editing != null)
             QuarkComposerContextBar(

@@ -325,3 +325,99 @@ func TestChatDelivery_ResyncOverlap(t *testing.T) {
 		t.Errorf("published %v, want each of %v once, the retry not at all", heard, posted)
 	}
 }
+
+// TestChatDelivery_QueuedBurstInOrder covers the durable offline outbox flush
+// contract (#3481, #3702): a session posts 5 queued messages with distinct
+// client message ids after reconnecting, loses 2 HTTP responses, and replays
+// all 5 — including one re-encrypted with a fresh nonce under the same
+// clientMessageId and one re-encrypted under a rotated key version (v2) with
+// the same clientMessageId. Every replay answers 200 OK with the stored row,
+// the channel holds all 5 rows in exact send order, and each id is announced
+// once.
+func TestChatDelivery_QueuedBurstInOrder(t *testing.T) {
+	h := newHarness(t)
+	roomID, room := roomWithKey(t, h)
+	messages := room + "/messages"
+	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], viewer...), nil)
+	h.drainMessages()
+
+	type queuedItem struct {
+		clientID string
+		fill     byte
+		lostAck  bool
+	}
+	queue := []queuedItem{
+		{clientID: "outbox-1", fill: 'a'},
+		{clientID: "outbox-2", fill: 'b', lostAck: true},
+		{clientID: "outbox-3", fill: 'c'},
+		{clientID: "outbox-4", fill: 'd', lostAck: true},
+		{clientID: "outbox-5", fill: 'e'},
+	}
+
+	known := map[string]chat.Message{}
+	for _, item := range queue {
+		body := withClientID(messageBody(item.fill, 64, 1), item.clientID)
+		if item.lostAck {
+			// Server stores the post, but the client never receives the 201.
+			if code, resp := h.do(t, http.MethodPost, messages, "bob", body); code != http.StatusCreated {
+				t.Fatalf("post %s = %d %s", item.clientID, code, resp)
+			}
+			continue
+		}
+		var stored chat.Message
+		h.expect(t, http.StatusCreated, http.MethodPost, messages, "bob", body, &stored)
+		known[item.clientID] = stored
+	}
+
+	// Remove a member who held version 1 to trigger key rotation to version 2
+	// before replaying outbox-4 under v2 with a fresh nonce and the same
+	// clientMessageId.
+	h.expect(t, http.StatusOK, http.MethodPut, "/chat/keys/me", "dave", keysBody('d', false), nil)
+	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["dave"], viewer...), nil)
+	h.expect(t, http.StatusOK, http.MethodPost, room+"/keys/grants", "bob",
+		`{"grants":[`+grantBody('b', roomID, 1, h.users["dave"], 'g')+`]}`, nil)
+	h.expect(t, http.StatusOK, http.MethodDelete, room+"/members", "bob", userBody(h.users["dave"]), nil)
+	h.expect(t, http.StatusOK, http.MethodPost, room+"/keys", "bob", createKeyBody('b', roomID, 2, h.users["bob"]), nil)
+
+	replayed := make([]chat.Message, len(queue))
+	for i, item := range queue {
+		replayFill := item.fill
+		replayVersion := int64(1)
+		switch item.clientID {
+		case "outbox-2":
+			// Re-encrypted under v1 with a fresh nonce.
+			replayFill = 'x'
+		case "outbox-4":
+			// Re-encrypted under rotated v2 with a fresh nonce.
+			replayFill = 'y'
+			replayVersion = 2
+		}
+		body := withClientID(messageBody(replayFill, 64, replayVersion), item.clientID)
+		h.expect(t, http.StatusOK, http.MethodPost, messages, "bob", body, &replayed[i])
+		if first, ok := known[item.clientID]; ok {
+			if replayed[i].ID != first.ID || string(replayed[i].Ciphertext) != string(first.Ciphertext) {
+				t.Errorf("replay %s = (%d, %q), want original (%d, %q)", item.clientID, replayed[i].ID, replayed[i].Ciphertext, first.ID, first.Ciphertext)
+			}
+		}
+		if item.clientID == "outbox-4" && replayed[i].KeyVersion != 1 {
+			t.Errorf("replay %s under rotated v2 returned keyVersion %d, want original stored version 1", item.clientID, replayed[i].KeyVersion)
+		}
+	}
+
+	wantIDs := make([]int64, len(replayed))
+	for i, m := range replayed {
+		wantIDs[i] = m.ID
+	}
+	if !slices.IsSorted(wantIDs) || len(slices.Compact(slices.Clone(wantIDs))) != len(queue) {
+		t.Fatalf("replayed ids = %v, want %d strictly ascending ids", wantIDs, len(queue))
+	}
+
+	var page chat.ListMessagesResult
+	h.expect(t, http.StatusOK, http.MethodGet, messages+"?after=0", "carol", "", &page)
+	if got := ids(page); !slices.Equal(got, wantIDs) {
+		t.Errorf("carol reads %v, want %v in compose order", got, wantIDs)
+	}
+	if heard := heardIDs(h.drainMessages()); !slices.Equal(heard, wantIDs) {
+		t.Errorf("published %v, want each of %v exactly once with zero duplicate events on replay", heard, wantIDs)
+	}
+}

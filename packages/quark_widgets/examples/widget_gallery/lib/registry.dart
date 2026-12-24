@@ -8185,6 +8185,78 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ChatOutboxRow',
+    group: 'Chat',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ChatOutboxRow(
+          item: const ChatOutboxItem(
+            id: 'queued',
+            text: 'Picking up groceries on the way home',
+            state: ChatOutboxItemState.queued,
+            statusLabel: 'Waiting to send',
+            writtenLabel: 'Written 2:14 PM',
+          ),
+          onCopyToDraft: () => log('ChatOutboxRow(queued).onCopyToDraft'),
+          onDiscard: () => log('ChatOutboxRow(queued).onDiscard'),
+        ),
+        ChatOutboxRow(
+          item: const ChatOutboxItem(
+            id: 'paused',
+            text: 'Did you get the spare keys?',
+            state: ChatOutboxItemState.paused,
+            statusLabel: "Paused until you review Bob's encryption key.",
+          ),
+          onCopyToDraft: () => log('ChatOutboxRow(paused).onCopyToDraft'),
+          onDiscard: () => log('ChatOutboxRow(paused).onDiscard'),
+        ),
+        const ChatOutboxRow(
+          item: ChatOutboxItem(
+            id: 'sending',
+            text: 'Almost there!',
+            state: ChatOutboxItemState.sending,
+            statusLabel: 'Sending…',
+          ),
+        ),
+        ChatOutboxRow(
+          item: const ChatOutboxItem(
+            id: 'failed',
+            text: 'Message that was too long or refused',
+            state: ChatOutboxItemState.failed,
+            error: "Couldn't send this message.",
+          ),
+          onRetry: () => log('ChatOutboxRow(failed).onRetry'),
+          onCopyToDraft: () => log('ChatOutboxRow(failed).onCopyToDraft'),
+          onDiscard: () => log('ChatOutboxRow(failed).onDiscard'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'ChatOutboxOfflineBanner',
+    group: 'Chat',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ChatOutboxOfflineBanner(
+          message:
+              "Can't reach your Quark. Messages you send will wait until you reconnect.",
+          onTryAgain: () => log('ChatOutboxOfflineBanner.onTryAgain'),
+        ),
+        const SizedBox(height: 8),
+        ChatOutboxOfflineBanner(
+          message:
+              "Can't reach your Quark. Messages you send will wait until you reconnect.",
+          detail:
+              'Messages you send while offline will send when you reconnect, as long as this tab stays open.',
+          isBusy: true,
+          onTryAgain: () => log('ChatOutboxOfflineBanner(busy).onTryAgain'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkMessageList',
     group: 'Chat',
     build: (context, log) {

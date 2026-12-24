@@ -607,6 +607,15 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
+  /// Inserts [stored], a message stored by the durable outbox (#3702), into
+  /// this timeline immediately if it belongs here. Deduplicates cleanly by
+  /// message id if `chat_message_created` also arrives on the events socket.
+  void ingestStored(ChatMessage stored) {
+    if (stored.channelId != channelId || stored.rootId != rootId) return;
+    _put(stored);
+    notifyListeners();
+  }
+
   /// Encrypts [text] under the channel's current key and posts it. Throws a
   /// [MessageException] while waiting for the key or when the message is over
   /// the Quark's cap; network failures propagate as the service throws them.
