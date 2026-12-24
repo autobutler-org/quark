@@ -18,6 +18,7 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/services/feature_flags_service.dart';
 import 'package:quark/services/identity_service.dart';
 import 'package:quark/services/photo_disk_cache.dart';
+import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/services/vault_service.dart';
@@ -1700,6 +1701,7 @@ class AuthService {
     final authorization = _authorization;
     await _forgetPhotos();
     await _forgetVaultBiometricKey();
+    await _forgetVaultAutofillCache();
     await AppSettings.instance.setSessionToken(null);
     await _forgetDevice();
     if (!signedIn) return;
@@ -1851,6 +1853,7 @@ class AuthService {
   /// accounts are still there.
   static Future<void> _forgetLocalSession() async {
     await _forgetVaultBiometricKey();
+    await _forgetVaultAutofillCache();
     await AppSettings.instance.setUsername(null);
     await AppSettings.instance.setSessionToken(null);
   }
@@ -1859,6 +1862,14 @@ class AuthService {
   /// current Quark (#3595), even if [VaultController] was never opened during
   /// this app launch.
   static Future<void> _forgetVaultBiometricKey() => forgetVaultBiometricKey(
+    host: AppSettings.instance.activeHost,
+    username: AppSettings.instance.username,
+  );
+
+  /// Deletes the shared native autofill ciphertext cache for the account
+  /// signed in on the current Quark (#3596), even if
+  /// `VaultAutofillController` has not run yet.
+  static Future<void> _forgetVaultAutofillCache() => forgetVaultAutofillCache(
     host: AppSettings.instance.activeHost,
     username: AppSettings.instance.username,
   );

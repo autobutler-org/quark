@@ -47,6 +47,7 @@ object VaultKeystoreChannel {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val KEY_ALIAS = "quark_vault_autofill_v1"
     private const val KEY_DIR = "vault-keystore"
+    private const val AUTOFILL_CACHE_DIR = "vault-autofill"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_TAG_BITS = 128
 
@@ -70,7 +71,7 @@ object VaultKeystoreChannel {
         if (activity == null || activity.isFinishing || activity.isDestroyed) {
             when (call.method) {
                 "isAvailable", "hasKey" -> result.success(false)
-                "readFingerprint", "deleteKey", "deleteAllKeys" -> result.success(null)
+                "readFingerprint", "deleteKey", "deleteAllKeys", "autofillCacheDirectory" -> result.success(null)
                 else -> result.error("unavailable", "activity unavailable", null)
             }
             return
@@ -116,6 +117,13 @@ object VaultKeystoreChannel {
             "deleteAllKeys" -> {
                 wipeKeystoreAndFiles(dir)
                 result.success(null)
+            }
+            "autofillCacheDirectory" -> {
+                val cacheDir = File(activity.noBackupFilesDir, AUTOFILL_CACHE_DIR)
+                if (call.argument<Boolean>("create") == true && !cacheDir.exists()) {
+                    cacheDir.mkdirs()
+                }
+                result.success(cacheDir.absolutePath)
             }
             else -> result.notImplemented()
         }
@@ -482,6 +490,9 @@ object VaultKeystoreChannel {
 
     private fun wipeKeystoreAndFiles(dir: File) {
         VaultKeyFile.deleteAll(dir)
+        dir.parentFile?.let { parent ->
+            File(parent, AUTOFILL_CACHE_DIR).deleteRecursively()
+        }
         deleteKeystoreAlias()
     }
 }

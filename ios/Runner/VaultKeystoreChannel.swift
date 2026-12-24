@@ -21,6 +21,8 @@ import Security
 enum VaultKeystoreChannel {
   private static let channelName = "org.autobutler/vault_keystore"
   private static let serviceName = "org.autobutler.quark.vault"
+  private static let appGroupIdentifier = "group.org.autobutler.quark"
+  private static let autofillCacheDirectoryName = "vault-autofill"
   private static let installMarkerKey = "org.autobutler.quark.vault_keystore.installed_v1"
   private static let domainStatePrefix = "org.autobutler.quark.vault_keystore.domain_state."
   private static let expectedKeyBytes = 32
@@ -114,6 +116,12 @@ enum VaultKeystoreChannel {
           deleteAllItems()
           DispatchQueue.main.async { result(nil) }
         }
+      case "autofillCacheDirectory":
+        let create = (args["create"] as? Bool) ?? false
+        queue.async {
+          let path = resolveAutofillCacheDirectory(create: create)
+          DispatchQueue.main.async { result(path) }
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -121,13 +129,50 @@ enum VaultKeystoreChannel {
   }
 
   /// Keychain items survive app uninstall; `UserDefaults` does not. Wipe any
-  /// leftover vault keys on the first launch of a new install.
+  /// leftover vault keys and autofill ciphertext cache on the first launch of
+  /// a new install.
   private static func clearOnFreshInstall() {
     let defaults = UserDefaults.standard
     if !defaults.bool(forKey: installMarkerKey) {
       deleteAllItems()
       defaults.set(true, forKey: installMarkerKey)
     }
+  }
+
+  /// Resolves the shared App Group directory for the native autofill
+  /// ciphertext cache (#3596). Returns `nil` when the App Group entitlement is
+  /// not yet present on the signed build.
+  private static func autofillCacheDirectoryURL() -> URL? {
+    guard
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+    else {
+      return nil
+    }
+    return container
+      .appendingPathComponent("Library", isDirectory: true)
+      .appendingPathComponent("Application Support", isDirectory: true)
+      .appendingPathComponent(autofillCacheDirectoryName, isDirectory: true)
+  }
+
+  private static func resolveAutofillCacheDirectory(create: Bool) -> String? {
+    guard let dir = autofillCacheDirectoryURL() else {
+      return nil
+    }
+    if create {
+      do {
+        try FileManager.default.createDirectory(
+          at: dir,
+          withIntermediateDirectories: true,
+          attributes: [
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication
+          ])
+        try BackupExclusion.exclude(path: dir.path)
+      } catch {
+        return nil
+      }
+    }
+    return dir.path
   }
 
   private static func validAccountKey(_ raw: Any?) -> String? {
@@ -380,6 +425,9 @@ enum VaultKeystoreChannel {
     let defaults = UserDefaults.standard
     for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(domainStatePrefix) {
       defaults.removeObject(forKey: key)
+    }
+    if let dir = autofillCacheDirectoryURL() {
+      try? FileManager.default.removeItem(at: dir)
     }
   }
 

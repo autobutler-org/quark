@@ -1587,6 +1587,11 @@ abstract final class Errors {
       "Couldn't turn on face or fingerprint unlock on this device. Try again "
       'later.';
 
+  /// Plain-language freshness notice when the native autofill copy of the
+  /// vault is older than its staleness threshold (#3596, #3706).
+  static String vaultAutofillStale(String formattedDate) =>
+      'Last updated $formattedDate. Open Quark to refresh.';
+
   /// A vault request's failure: [vaultItemTooLarge] for a 413,
   /// [vaultItemChanged] for a 412, else [message].
   static String vault(Object? error, String action) => switch (error) {
