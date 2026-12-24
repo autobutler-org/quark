@@ -96,6 +96,9 @@ type Querier interface {
 	// Returning 0 rows indicates either TOTP is not enabled or the code's step was
 	// already used (replay).
 	ConsumeTotpStep(ctx context.Context, arg ConsumeTotpStepParams) (int64, error)
+	// ConsumeUserInvitationByCodeHash atomically deletes and returns a live
+	// invitation so a code can only be accepted once.
+	ConsumeUserInvitationByCodeHash(ctx context.Context, arg ConsumeUserInvitationByCodeHashParams) (ConsumeUserInvitationByCodeHashRow, error)
 	// ConvertCollectionToAlbum makes a collection an ordinary album: no rules and
 	// no preset, so the account can start the preset again.
 	ConvertCollectionToAlbum(ctx context.Context, arg ConvertCollectionToAlbumParams) (PhotoAlbum, error)
@@ -122,6 +125,8 @@ type Querier interface {
 	CountActiveJobsExcludingKind(ctx context.Context, excludeKind string) (int64, error)
 	// CountActiveUploadSessions counts in-flight sessions overall and for user_id.
 	CountActiveUploadSessions(ctx context.Context, userID int64) (CountActiveUploadSessionsRow, error)
+	// CountActiveUserInvitations counts non-expired pending invitations.
+	CountActiveUserInvitations(ctx context.Context, now time.Time) (int64, error)
 	// CountActiveUsers counts active accounts on this Quark (#5170).
 	CountActiveUsers(ctx context.Context) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
@@ -270,6 +275,8 @@ type Querier interface {
 	// Expiring public share links served at /s/<token> (#1338).
 	CreateShareLink(ctx context.Context, arg CreateShareLinkParams) (ShareLink, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	// CreateUserInvitation records a new pending invitation.
+	CreateUserInvitation(ctx context.Context, arg CreateUserInvitationParams) (CreateUserInvitationRow, error)
 	CreateVaultItem(ctx context.Context, arg CreateVaultItemParams) (VaultItem, error)
 	// CreateVaultKey stores an account's first vault key. A second create is a
 	// unique violation rather than a replace, so a client can never overwrite the
@@ -364,6 +371,8 @@ type Querier interface {
 	DeleteExpiredShareLinks(ctx context.Context, cutoff sql.NullTime) ([]DeleteExpiredShareLinksRow, error)
 	// DeleteExpiredUploadGroupReservations removes expired group reservations.
 	DeleteExpiredUploadGroupReservations(ctx context.Context, now time.Time) error
+	// DeleteExpiredUserInvitations removes invitations whose expiry has passed.
+	DeleteExpiredUserInvitations(ctx context.Context, now time.Time) error
 	// DeleteFavoritesUnder drops the favorite for a deleted path, and every
 	// favorite under it when the path is a folder, for every account.
 	DeleteFavoritesUnder(ctx context.Context, arg DeleteFavoritesUnderParams) error
@@ -481,6 +490,8 @@ type Querier interface {
 	// DeleteUserChatKeys removes an account's chat identity. The foreign key
 	// cascades too, but deletion says so rather than relying on it.
 	DeleteUserChatKeys(ctx context.Context, userID int64) error
+	// DeleteUserInvitationByID cancels a pending invitation by its id.
+	DeleteUserInvitationByID(ctx context.Context, id int64) (int64, error)
 	// DeleteUserPathAccess drops a user's row on exactly one path. Rows on the
 	// folders that hold it stay.
 	DeleteUserPathAccess(ctx context.Context, arg DeleteUserPathAccessParams) (int64, error)
@@ -551,6 +562,12 @@ type Querier interface {
 	// GetActiveUploadSessionForUpdate locks one owner's active session row for a
 	// chunk append, describe, cancel, or commit transition.
 	GetActiveUploadSessionForUpdate(ctx context.Context, arg GetActiveUploadSessionForUpdateParams) (GetActiveUploadSessionForUpdateRow, error)
+	// GetActiveUserInvitationByCodeHash looks up a non-expired invitation without
+	// consuming it, so the onboarding flow can greet the person by username.
+	GetActiveUserInvitationByCodeHash(ctx context.Context, arg GetActiveUserInvitationByCodeHashParams) (GetActiveUserInvitationByCodeHashRow, error)
+	// GetActiveUserInvitationByUsername checks whether a non-expired invitation
+	// already reserves a username (case-insensitively).
+	GetActiveUserInvitationByUsername(ctx context.Context, arg GetActiveUserInvitationByUsernameParams) (GetActiveUserInvitationByUsernameRow, error)
 	// Album reads and writes are scoped to the owning account (#1912): another
 	// account's album id reads as missing. The CAST keeps the nullable user_id
 	// column (014) a plain id parameter.
@@ -807,6 +824,9 @@ type Querier interface {
 	ListActiveUploadSessionsForUser(ctx context.Context, userID int64) ([]ListActiveUploadSessionsForUserRow, error)
 	// ListActiveUserChatPublicKeys is every active account's published keys.
 	ListActiveUserChatPublicKeys(ctx context.Context) ([]ListActiveUserChatPublicKeysRow, error)
+	// ListActiveUserInvitations returns every non-expired pending invitation,
+	// newest first.
+	ListActiveUserInvitations(ctx context.Context, now time.Time) ([]ListActiveUserInvitationsRow, error)
 	// ListActiveUsers lists the accounts a file or folder can be shared with
 	// (#1911): active ones only, and nothing about them beyond their names.
 	ListActiveUsers(ctx context.Context) ([]ListActiveUsersRow, error)
@@ -1315,6 +1335,12 @@ type Querier interface {
 	// LockUploadSessionsAdmit serializes session admission so per-user and overall
 	// session caps hold across concurrent instances.
 	LockUploadSessionsAdmit(ctx context.Context) error
+	// Family member invitations (#4450): single-use, expiring codes created by an
+	// admin so a new person can choose their own password and join the Quark. Only
+	// the SHA-256 hex digest of the invitation code is stored.
+	// LockUserInvitations serializes invitation creation so the pending cap and
+	// per-username uniqueness hold across concurrent instances.
+	LockUserInvitations(ctx context.Context) error
 	// MarkAllFeedEntriesRead marks matching unread entries read in a single
 	// statement while preserving existing starred flags and read_at timestamps.
 	MarkAllFeedEntriesRead(ctx context.Context, arg MarkAllFeedEntriesReadParams) (int64, error)

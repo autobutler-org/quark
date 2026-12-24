@@ -898,6 +898,137 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['GroupsService.removeMember'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/admin/invitations',
+    inSwagger: true,
+    tags: ['admin'],
+    summary: 'List pending invitations',
+    description: 'Returns every non-expired family member invitation waiting to be accepted, newest first (#4450). Secret codes are hashed at rest and never returned again. Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"apps":{"items":{"type":"string"},"type":["array","null"]},"createdAt":{"type":"string"},"expiresAt":{"type":"string"},"id":{"format":"int64","type":"integer"},"landingApp":{"type":["string","null"]},"username":{"type":"string"}},"required":["id","username","landingApp","expiresAt","createdAt"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['InvitationsService.list'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/admin/invitations',
+    inSwagger: true,
+    tags: ['admin'],
+    summary: 'Create a family member invitation',
+    description: 'Creates a single-use invitation valid for 7 days for a named account (#4450). Returns the one-time code, the Quark\'s local hosts and certificate fingerprint so the admin can show a QR code or share a link, and reserves the username until accepted, canceled or expired. Works even when account requests are turned off. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The username to invite, and optional apps and landingApp',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_CreateInvitationBody.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":"array"},"landingApp":{"type":"string"},"username":{"type":"string"}},"required":["username"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/admin_InvitationCreated.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"certificateSha256":{"type":"string"},"code":{"type":"string"},"createdAt":{"type":"string"},"expiresAt":{"type":"string"},"hosts":{"items":{"type":"string"},"type":["array","null"]},"id":{"format":"int64","type":"integer"},"landingApp":{"type":["string","null"]},"quarkName":{"type":"string"},"username":{"type":"string"}},"required":["id","username","code","landingApp","expiresAt","createdAt","hosts","quarkName"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['InvitationsService.create'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/admin/invitations/{id}',
+    inSwagger: true,
+    tags: ['admin'],
+    summary: 'Cancel a pending invitation',
+    description: 'Deletes a pending invitation so its link and code stop working and its username is free again (#4450). Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Invitation id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['InvitationsService.cancel'],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/admin/promote/{username}',
     inSwagger: true,
@@ -2485,6 +2616,108 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/auth/invitations/accept',
+    inSwagger: true,
+    tags: ['auth'],
+    summary: 'Accept a family member invitation',
+    description: 'Consumes a single-use invitation code and creates the invited person\'s active account with their chosen authKey and recoveryKey (#4450). Creates their home folder, copies the inviting admin\'s settings, defaults landingApp to photos when Photos is granted and no landingApp was set, and returns a new session token (plus session cookie on web/TLS). A raw password is refused with 426. An unknown, expired, canceled or already-used code answers 404. Needs no session and shares the sign-in rate limit.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The invitation code, the new authKey and recoveryKey, and optional recoveryPhraseWords',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_AcceptInvitationBody.json"],"format":"uri","readOnly":true,"type":"string"},"authKey":{"type":"string"},"code":{"type":"string"},"password":{"type":"string"},"recoveryKey":{"type":"string"},"recoveryPhraseWords":{"format":"int64","type":"integer"}},"required":["code"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_AcceptInvitationResponse.json"],"format":"uri","readOnly":true,"type":"string"},"apps":{"items":{"type":"string"},"type":["array","null"]},"landingApp":{"type":["string","null"]},"token":{"type":"string"},"username":{"type":"string"}},"required":["token","username","apps","landingApp"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '426',
+        description: 'Upgrade Required',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['InvitationsService.accept'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/auth/invitations/check',
+    inSwagger: true,
+    tags: ['auth'],
+    summary: 'Check a family member invitation',
+    description: 'Verifies that an invitation code is still live without consuming it and returns the invited username, Quark name, and expiry (#4450). The code travels in the body so it stays out of access logs. An unknown, expired, canceled or already-used code answers 404. Needs no session and shares the sign-in rate limit.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The invitation code',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_CheckInvitationBody.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"}},"required":["code"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/auth_CheckInvitationResponse.json"],"format":"uri","readOnly":true,"type":"string"},"expiresAt":{"type":"string"},"quarkName":{"type":"string"},"username":{"type":"string"}},"required":["username","quarkName","expiresAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['InvitationsService.check'],
   ),
   ApiEndpoint(
     method: 'POST',

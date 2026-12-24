@@ -826,6 +826,17 @@ type UserChatKey struct {
 	KemPublicKey      []byte
 }
 
+type UserInvitation struct {
+	ID         int64
+	CodeHash   string
+	Username   string
+	CreatedBy  int64
+	Apps       sql.NullString
+	LandingApp sql.NullString
+	ExpiresAt  time.Time
+	CreatedAt  time.Time
+}
+
 type UserSetting struct {
 	UserID   int64
 	Settings string

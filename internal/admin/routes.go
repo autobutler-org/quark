@@ -1,6 +1,8 @@
 package admin
 
 import (
+	"context"
+	"crypto/tls"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
@@ -17,8 +19,12 @@ import (
 
 // Deps holds the dependencies required by the /api/v0/admin router.
 type Deps struct {
+	Certificate   func(*tls.ClientHelloInfo) (*tls.Certificate, error)
 	Database      *db.DatabaseSqlc
 	EventBus      *eventbus.Bus
+	LANAddresses  func() []string
+	Now           func() time.Time
+	QuarkName     func(context.Context) string
 	VFSRegistry   vfs.Registry
 	Settings      *settingsutil.Store
 	MultiInstance bool
@@ -146,6 +152,34 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseStatus: 204,
 		Errors:         []int{400, 401, 403, 404, 500},
 	},
+	"GET /admin/invitations": {
+		Summary:     "List pending invitations",
+		Description: "Returns every non-expired family member invitation waiting to be accepted, newest first (#4450). Secret codes are hashed at rest and never returned again. Admin-only.",
+		Tags:        []string{"admin"},
+		Response:    []invitationSummary{},
+		Errors:      []int{401, 403, 500},
+	},
+	"POST /admin/invitations": {
+		Summary:         "Create a family member invitation",
+		Description:     "Creates a single-use invitation valid for 7 days for a named account (#4450). Returns the one-time code, the Quark's local hosts and certificate fingerprint so the admin can show a QR code or share a link, and reserves the username until accepted, canceled or expired. Works even when account requests are turned off. Admin-only.",
+		Tags:            []string{"admin"},
+		Request:         createInvitationBody{},
+		RequestRequired: true,
+		RequestDesc:     "The username to invite, and optional apps and landingApp",
+		ResponseStatus:  201,
+		Response:        invitationCreated{},
+		Errors:          []int{400, 401, 403, 409, 429, 500},
+	},
+	"DELETE /admin/invitations/{id}": {
+		Summary:     "Cancel a pending invitation",
+		Description: "Deletes a pending invitation so its link and code stop working and its username is free again (#4450). Admin-only.",
+		Tags:        []string{"admin"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Invitation id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 403, 404, 500},
+	},
 	"PUT /admin/promote/{username}": {
 		Summary:     "Promote user to admin",
 		Description: "Grants admin role to the given username. Only an active account can be promoted. Publishes account_changed, and feed_changed to the account when any feed is published, since admins see every published feed. Admin-only.",
@@ -250,6 +284,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("DELETE", "/admin/users/:username/apps", r.resetUserApps),
 		serverutil.ApiRoute("GET", "/admin/apps/default", r.getDefaultApps),
 		serverutil.ApiRoute("PUT", "/admin/apps/default", r.setDefaultApps),
+		serverutil.ApiRoute("GET", "/admin/invitations", r.listInvitations),
+		serverutil.ApiRoute("POST", "/admin/invitations", r.createInvitation),
+		serverutil.ApiRoute("DELETE", "/admin/invitations/:id", r.cancelInvitation),
 		serverutil.ApiRoute("PUT", "/admin/promote/:username", r.promoteUser),
 		serverutil.ApiRoute("PUT", "/admin/demote/:username", r.demoteUser),
 		serverutil.ApiRoute("PUT", "/admin/approve/:username", r.approveUser),

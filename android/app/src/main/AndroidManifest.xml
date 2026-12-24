@@ -71,6 +71,10 @@
                     android:scheme="quark"
                     android:host="app"
                     android:path="/add-quark" />
+                <data
+                    android:scheme="quark"
+                    android:host="app"
+                    android:path="/invite" />
             </intent-filter>
         </activity>
         <!-- Shows a scheduled alert (#4852), and sets the alerts again after a

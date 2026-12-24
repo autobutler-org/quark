@@ -507,18 +507,48 @@ typedef NewRecoveryPhrase = ({String phrase, AuthKeys keys});
 
 /// Generates a recovery phrase and derives its keys under [salt], at the
 /// cost every recovery key is derived with.
-Future<NewRecoveryPhrase> _newRecoveryPhrase(Uint8List salt) async {
-  final crypto = await ChatCrypto.load();
-  final phrase = crypto.generateRecoveryPhrase();
-  return (
-    phrase: phrase,
-    keys: crypto.deriveRecoveryKeys(phrase, salt, KdfParams.standard),
-  );
-}
+Future<NewRecoveryPhrase> _newRecoveryPhrase(Uint8List salt) =>
+    AuthService.newRecoveryPhrase(salt);
 
 /// Communicates with the quark auth API.
 class AuthService {
   static Uri get _baseUri => Uri.parse(apiBaseUrl);
+
+  /// Generates a 16-word recovery phrase and derives its keys under [salt]
+  /// (#2430, #4450). The caller disposes [NewRecoveryPhrase.keys].
+  static Future<NewRecoveryPhrase> newRecoveryPhrase(Uint8List salt) async {
+    final crypto = await ChatCrypto.load();
+    final phrase = crypto.generateRecoveryPhrase();
+    return (
+      phrase: phrase,
+      keys: crypto.deriveRecoveryKeys(phrase, salt, KdfParams.standard),
+    );
+  }
+
+  /// Unlocks or creates the account's chat keys in the background after sign-in
+  /// or invitation acceptance (#2416, #4450). Disposes [recovery].
+  static void unlockChatKeysInBackground({
+    required String password,
+    AuthKeys? recovery,
+    required String sessionToken,
+    required Uint8List authSalt,
+  }) => _unlockChatKeys(
+    password: password,
+    recovery: recovery,
+    sessionToken: sessionToken,
+    authSalt: authSalt,
+  );
+
+  /// Sends an unauthenticated auth HTTP request without following redirects
+  /// (#4873). Throws [SignInRedirectException] on any 3xx response.
+  ///
+  /// api: none
+  static Future<http.Response> sendNoRedirect(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    String? body,
+  }) => _sendNoRedirect(method, uri, headers: headers, body: body);
 
   /// Sends a sign-in HTTP request without following redirects (#4873).
   ///

@@ -104,7 +104,7 @@ func (r *identityRouter) getIdentity(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 	return serverutil.Ok().WithData(IdentityResponse{
-		Name:        quarkName(c.Request.Context(), r.deps.HostnameSystem),
+		Name:        QuarkName(c.Request.Context(), r.deps.HostnameSystem),
 		PublicKey:   base64.StdEncoding.EncodeToString(r.deps.Identity.PublicKey()),
 		Fingerprint: r.deps.Identity.Fingerprint(),
 		Signature:   base64.StdEncoding.EncodeToString(signature),
@@ -115,7 +115,7 @@ func (r *identityRouter) getConnect(c *gin.Context) *serverutil.Response {
 	if r.deps.Identity == nil {
 		return serverutil.ServiceUnavailable(errNoIdentity)
 	}
-	home := HomeAddress(quarkName(c.Request.Context(), r.deps.HostnameSystem), serverutil.ServingPort(), serverutil.ServingTLS())
+	home := HomeAddress(QuarkName(c.Request.Context(), r.deps.HostnameSystem), serverutil.ServingPort(), serverutil.ServingTLS())
 	fingerprint := r.deps.Identity.Fingerprint()
 	return serverutil.Ok().WithData(ConnectResponse{
 		Fingerprint: fingerprint,
@@ -124,9 +124,9 @@ func (r *identityRouter) getConnect(c *gin.Context) *serverutil.Response {
 	})
 }
 
-// quarkName is the name the Quark answers to on the local network: the one
+// QuarkName is the name the Quark answers to on the local network: the one
 // Avahi advertises, else the system hostname, else "quark".
-func quarkName(ctx context.Context, system HostnameSystem) string {
+func QuarkName(ctx context.Context, system HostnameSystem) string {
 	if name := advertisedHostname(ctx, system); name != "" {
 		return name
 	}

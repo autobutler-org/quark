@@ -35,8 +35,10 @@ type Deps struct {
 	// for a connect code. Nil reads tlsutil.LANAddresses.
 	LANAddresses func() []string
 	LoginGuard   *ratelimitutil.LoginGuard
-	// Now overrides the clock used for TOTP verification in tests; nil uses time.Now.
-	Now         func() time.Time
+	// Now overrides the clock used for TOTP and invitation checks in tests; nil uses time.Now.
+	Now func() time.Time
+	// QuarkName returns the display name of this Quark for invitation greetings.
+	QuarkName   func(context.Context) string
 	Settings    *settingsutil.Store
 	Storage     *storageutil.StorageService
 	VFSRegistry vfs.Registry
@@ -135,6 +137,27 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestDesc:     "The screen's poll token",
 		Response:        displayClaimResponse{},
 		Errors:          []int{400, 403, 404, 429, 500},
+	},
+	"POST /auth/invitations/accept": {
+		Summary:         "Accept a family member invitation",
+		Description:     "Consumes a single-use invitation code and creates the invited person's active account with their chosen authKey and recoveryKey (#4450). Creates their home folder, copies the inviting admin's settings, defaults landingApp to photos when Photos is granted and no landingApp was set, and returns a new session token (plus session cookie on web/TLS). A raw password is refused with 426. An unknown, expired, canceled or already-used code answers 404. Needs no session and shares the sign-in rate limit.",
+		Tags:            []string{"auth"},
+		Request:         acceptInvitationBody{},
+		RequestRequired: true,
+		RequestDesc:     "The invitation code, the new authKey and recoveryKey, and optional recoveryPhraseWords",
+		ResponseStatus:  201,
+		Response:        acceptInvitationResponse{},
+		Errors:          []int{400, 404, 409, 426, 429, 500},
+	},
+	"POST /auth/invitations/check": {
+		Summary:         "Check a family member invitation",
+		Description:     "Verifies that an invitation code is still live without consuming it and returns the invited username, Quark name, and expiry (#4450). The code travels in the body so it stays out of access logs. An unknown, expired, canceled or already-used code answers 404. Needs no session and shares the sign-in rate limit.",
+		Tags:            []string{"auth"},
+		Request:         checkInvitationBody{},
+		RequestRequired: true,
+		RequestDesc:     "The invitation code",
+		Response:        checkInvitationResponse{},
+		Errors:          []int{400, 404, 429, 500},
 	},
 	"POST /auth/login": {
 		Summary:         "Login",
@@ -340,6 +363,9 @@ func (r *router) Routes() []*serverutil.Route {
 		// Connecting a phone by QR code (#2345)
 		serverutil.ApiRoute("POST", "/auth/connect-code", r.issueConnectCode, serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("POST", "/auth/connect-code/redeem", r.redeemConnectCode, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		// Family member invitations (#4450)
+		serverutil.ApiRoute("POST", "/auth/invitations/check", r.checkInvitation, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/auth/invitations/accept", r.acceptInvitation, serverutil.WithAuthExempt(), serverutil.WithAuthRateLimit()),
 		// Two-factor authentication (#1341)
 		serverutil.ApiRoute("GET", "/auth/totp", r.getTotpStatus),
 		serverutil.ApiRoute("POST", "/auth/totp/setup", r.setupTotp, serverutil.WithAuthRateLimit()),

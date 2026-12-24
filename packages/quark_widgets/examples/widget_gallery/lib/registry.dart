@@ -10065,6 +10065,68 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'InviteUserDialog',
+    group: 'Users',
+    build: (context, log) => InviteUserDialog(
+      onSubmit: (input) => log('InviteUserDialog.onSubmit(${input.username})'),
+      onCancel: () => log('InviteUserDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ShareInvitationDialog',
+    group: 'Users',
+    build: (context, log) => ShareInvitationDialog(
+      username: 'grandma',
+      qrLink:
+          'quark://app/invite?v=1&n=kitchen&h=kitchen.local&c=abcdef2345678901',
+      expiresLabel: 'Works once, for 7 days.',
+      onCopyLink: () => log('ShareInvitationDialog.onCopyLink'),
+      onCopyCode: () => log('ShareInvitationDialog.onCopyCode'),
+      onDone: () => log('ShareInvitationDialog.onDone'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PendingInvitationList',
+    group: 'Users',
+    build: (context, log) => PendingInvitationList(
+      invitations: const [
+        PendingInvitationItem(
+          id: 1,
+          username: 'grandma',
+          expiresLabel: 'Expires in 6 days',
+        ),
+        PendingInvitationItem(
+          id: 2,
+          username: 'grandpa',
+          expiresLabel: 'Expires in 2 days',
+        ),
+      ],
+      busyIds: const {2},
+      onCancel: (id) => log('PendingInvitationList.onCancel($id)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'InvitationOnboardingView',
+    group: 'Users',
+    build: (context, log) => InvitationOnboardingView(
+      step: InvitationOnboardingStep.photoBackup,
+      username: 'grandma',
+      quarkName: 'kitchen',
+      remoteAccessReady: true,
+      onSubmitCode: (code) =>
+          log('InvitationOnboardingView.onSubmitCode($code)'),
+      onSubmitPassword: (_) => log('InvitationOnboardingView.onSubmitPassword'),
+      onAcknowledgedChanged: (v) =>
+          log('InvitationOnboardingView.onAcknowledgedChanged($v)'),
+      onContinueFromPhrase: () =>
+          log('InvitationOnboardingView.onContinueFromPhrase'),
+      onEnableBackup: () => log('InvitationOnboardingView.onEnableBackup'),
+      onSkipBackup: () => log('InvitationOnboardingView.onSkipBackup'),
+      onOpenPhotos: () => log('InvitationOnboardingView.onOpenPhotos'),
+      onSignIn: () => log('InvitationOnboardingView.onSignIn'),
+    ),
+  ),
+  GalleryEntry(
     name: 'GroupList',
     group: 'Users',
     build: (context, log) => GroupList(

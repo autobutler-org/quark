@@ -4,11 +4,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/account_request_history_controller.dart';
 import 'package:quark/controllers/groups_controller.dart';
+import 'package:quark/controllers/invitations_controller.dart';
 import 'package:quark/controllers/users_controller.dart';
+import 'package:quark/models/user_invitation.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/users/recent_decisions/recent_decisions_list.dart';
@@ -45,11 +48,13 @@ class _PeopleTabState extends State<PeopleTab>
   final _controller = UsersController(
     selfUsername: AppSettings.instance.username,
   );
+  final _invitations = InvitationsController();
   final _groups = GroupsController();
   final _history = AccountRequestHistoryController();
   final _peopleSectionKey = GlobalKey();
   late final Listenable _controllers = Listenable.merge([
     _controller,
+    _invitations,
     _groups,
     _history,
     AppSettings.instance.apps,
@@ -76,6 +81,7 @@ class _PeopleTabState extends State<PeopleTab>
   void dispose() {
     _eventSub?.cancel();
     _controller.dispose();
+    _invitations.dispose();
     _groups.dispose();
     _history.dispose();
     super.dispose();
@@ -83,7 +89,12 @@ class _PeopleTabState extends State<PeopleTab>
 
   @override
   Future<void> refresh() async {
-    await Future.wait([_controller.load(), _groups.load(), _history.load()]);
+    await Future.wait([
+      _controller.load(),
+      _invitations.load(),
+      _groups.load(),
+      _history.load(),
+    ]);
   }
 
   /// Waits for [action] and says why it failed, if it did. [failure] is the
@@ -252,6 +263,62 @@ class _PeopleTabState extends State<PeopleTab>
     if (sectionContext != null) {
       unawaited(Scrollable.ensureVisible(sectionContext));
     }
+  }
+
+  /// Opens the invite-person dialog (#4450), then shows the one-time QR code
+  /// and link dialog once the invitation is created.
+  Future<void> _openInviteDialog() async {
+    _invitations.clearCreateError();
+    CreatedInvitation? created;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => ListenableBuilder(
+        listenable: _invitations,
+        builder: (dialogContext, _) {
+          final error = _invitations.createError;
+          return InviteUserDialog(
+            initialApps: _controller.defaultApps ?? GrantableApp.all,
+            isSubmitting: _invitations.isCreating,
+            error: error == null
+                ? null
+                : Errors.message(error, 'create the invitation'),
+            onCancel: () => Navigator.of(dialogContext).pop(),
+            onSubmit: (input) async {
+              final result = await _invitations.create(
+                input,
+                defaultApps: _controller.defaultApps,
+              );
+              if (result != null && dialogContext.mounted) {
+                created = result;
+                Navigator.of(dialogContext).pop();
+              }
+            },
+          );
+        },
+      ),
+    );
+    final invitation = created;
+    if (invitation == null || !mounted) return;
+    final qrLink = _invitations.qrLinkFor(invitation);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => ShareInvitationDialog(
+        username: invitation.username,
+        qrLink: qrLink,
+        expiresLabel: 'Works once, for 7 days.',
+        onCopyLink: () => copyToClipboard(
+          dialogContext,
+          qrLink,
+          message: 'Invitation link copied',
+        ),
+        onCopyCode: () => copyToClipboard(
+          dialogContext,
+          invitation.code,
+          message: 'Invitation code copied',
+        ),
+        onDone: () => Navigator.of(dialogContext).pop(),
+      ),
+    );
   }
 
   /// Opens the add-account dialog. It rebuilds with the controller, so a
@@ -430,6 +497,11 @@ class _PeopleTabState extends State<PeopleTab>
             ? null
             : Errors.message(loadError, 'load the accounts');
         final accessRequestsEnabled = c.accessRequestsEnabled;
+        final inv = _invitations;
+        final invLoadError = inv.error;
+        final invShownError = inv.hasLoaded || invLoadError == null
+            ? null
+            : Errors.message(invLoadError, 'load pending invitations');
         final g = _groups;
         final groupsLoadError = g.error;
         final groupsShownError = g.hasLoaded || groupsLoadError == null
@@ -488,6 +560,12 @@ class _PeopleTabState extends State<PeopleTab>
               title: 'People',
               actions: [
                 FilledButton.icon(
+                  key: const ValueKey('users_invite'),
+                  onPressed: _openInviteDialog,
+                  icon: const Icon(QuarkIcons.person_add_outlined),
+                  label: const Text('Invite'),
+                ),
+                OutlinedButton.icon(
                   key: const ValueKey('users_add'),
                   onPressed: _openCreateDialog,
                   icon: const Icon(QuarkIcons.add),
@@ -497,6 +575,26 @@ class _PeopleTabState extends State<PeopleTab>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (inv.items.isNotEmpty || invShownError != null) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        'Pending invitations',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                    ),
+                    PendingInvitationList(
+                      invitations: inv.items,
+                      error: invShownError,
+                      busyIds: inv.busyIds,
+                      onCancel: (id) => _report(
+                        inv.cancel(id),
+                        'cancel the invitation',
+                        success: 'Invitation canceled.',
+                      ),
+                    ),
+                    const Divider(height: 1),
+                  ],
                   if (c.defaultApps case final defaults?)
                     DefaultAppsTile(
                       apps: defaults,

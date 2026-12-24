@@ -1450,6 +1450,10 @@ void main() {
             builder: (_, _) => const Text('connect'),
           ),
           GoRoute(
+            path: AppRoutes.invite,
+            builder: (_, _) => const Text('invite'),
+          ),
+          GoRoute(
             path: AppRoutes.files,
             // A Scaffold like the real page: refusing an admin-only page
             // explains itself in a snack bar over Files (#2477).
@@ -1586,6 +1590,15 @@ void main() {
       final r = await pumpGated(tester, link);
       expect(at(r), link);
       expect(find.text('connect'), findsOneWidget);
+    });
+
+    testWidgets('an invitation link opens with no Quark and no session', (
+      tester,
+    ) async {
+      const link = '${AppRoutes.invite}?v=1&h=quark.local&c=secret';
+      final r = await pumpGated(tester, link);
+      expect(at(r), link);
+      expect(find.text('invite'), findsOneWidget);
     });
 
     testWidgets('a signed-out Files visit is remembered across sign-in', (

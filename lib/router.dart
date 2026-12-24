@@ -8,6 +8,7 @@ import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/connect_link.dart';
+import 'package:quark/models/invite_link.dart';
 import 'package:quark/models/trash_item.dart';
 import 'package:quark/pages/account_and_data_page.dart';
 import 'package:quark/pages/api_explorer_page.dart';
@@ -31,6 +32,7 @@ import 'package:quark/pages/feeds_page.dart';
 import 'package:quark/pages/file_browser_page.dart';
 import 'package:quark/pages/file_viewer_page.dart';
 import 'package:quark/pages/google_drive_import_page.dart';
+import 'package:quark/pages/invite_page.dart';
 import 'package:quark/pages/login_page.dart';
 import 'package:quark/pages/markdown_viewer_page.dart';
 import 'package:quark/pages/gcode_viewer_page.dart';
@@ -387,6 +389,11 @@ class AppRoutes {
   /// and no Quark saved, since saving one is what it does. Not [connect], the
   /// browser pairing link (#3217), which opens in a browser rather than here.
   static const addQuark = ConnectLink.path;
+
+  /// Where a family member's invitation QR code or link opens (#4450):
+  /// `quark://app/invite?...` or `/invite?c=...`. Open with no session and no
+  /// Quark saved, since connecting and creating the account is what it does.
+  static const invite = InviteLink.path;
 
   /// One-time Google Drive library import flow, a drill-down from Settings
   /// (#3985).
@@ -1463,6 +1470,10 @@ final router = GoRouter(
       path: AppRoutes.addQuark,
       builder: (context, state) => ConnectPage(uri: state.uri),
     ),
+    GoRoute(
+      path: AppRoutes.invite,
+      builder: (context, state) => InvitePage(uri: state.uri),
+    ),
     GoRoute(path: AppRoutes.terms, builder: (context, _) => const TermsPage()),
     GoRoute(
       path: AppRoutes.privacy,
@@ -1912,10 +1923,13 @@ Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
   // Quark, accepting terms, or signing in.
   if (location == AppRoutes.terms || location == AppRoutes.privacy) return null;
 
-  // A connect QR code (#2345) saves a Quark and signs in, so it needs neither,
-  // and its one-time code must not be copied into a `from` parameter. The
-  // page moves on through this gate once it is done.
-  if (location == AppRoutes.addQuark) return null;
+  // A connect QR code (#2345) or family-member invitation (#4450) saves a
+  // Quark and signs in, so it needs neither, and its one-time code must not be
+  // copied into a `from` parameter. The page moves on through this gate once
+  // it is done.
+  if (location == AppRoutes.addQuark || location == AppRoutes.invite) {
+    return null;
+  }
 
   // A pairing link (<home address>/connect?id=<Quark ID>, #3217, #4873)
   // verifies the Quark's identity and pins it before terms or sign-in.
