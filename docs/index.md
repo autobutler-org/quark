@@ -23,6 +23,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Household handover](./design/household-handover.md) — proposed: how a family gets in when the admin cannot
 - [Correcting a book's details](./design/book-corrections.md) — fixing a title, author, series or cover without changing the file
 - [How Quark renders a book](./design/book-reader.md) — rendering engine, locator, block model, pagination, and follow-up hardening
+- [Looking up a word in a book](./design/book-lookup.md) — proposed: offline Quark dictionary packs, privacy boundary, opt-in Wikipedia and translation, and lookup UI
 - [Reading a book aloud](./design/read-aloud.md) — proposed: on-device voices, word and sentence highlighting, controls, background playback, and offline behavior
 - [Offline books](./design/offline-books.md) — proposed: keeping books on this device, offline reading, and syncing progress and notes back
 - [Taking over a smart frame or tablet](./guides/frame-owner-safety.md) — the risks you take on: warranty, bricking, backups, privacy, updates and your home network
