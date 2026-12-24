@@ -32,6 +32,10 @@ abstract final class ChatConfig {
   /// their previews (#4675), so a long list loads them a few at a time.
   static const int channelPreviewFetches = 4;
 
+  /// How many household emoji (#5366) download at once, so a full set of 200
+  /// comes down quickly without crowding out the page's own requests.
+  static const int emojiDownloads = 6;
+
   /// The most characters of a newest message the channel list keeps for its
   /// one-line preview (#4675); the row cuts it shorter still.
   static const int channelPreviewLength = 200;

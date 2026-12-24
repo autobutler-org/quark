@@ -1,5 +1,6 @@
 import 'package:markdown/markdown.dart' as md;
 
+import 'chat_emoji.dart';
 import 'chat_links.dart';
 import 'chat_mentions.dart';
 
@@ -34,13 +35,17 @@ abstract final class ChatMarkdown {
   /// is the member it names, spelled as the member list spells it.
   static const String mentionTag = 'chat-mention';
 
+  /// The tag of a household emoji (#5366) in the tree [parse] returns. Its
+  /// [nameAttribute] is the emoji's name, and its text the `:name:` typed.
+  static const String emojiTag = 'chat-emoji';
+
   /// The attribute holding a [linkTag]'s address.
   static const String hrefAttribute = 'href';
 
   /// The attribute holding a [linkTag]'s position among the links.
   static const String linkIndexAttribute = 'data-chat-link';
 
-  /// The attribute holding the name a [mentionTag] names.
+  /// The attribute holding the name a [mentionTag] or an [emojiTag] names.
   static const String nameAttribute = 'data-name';
 
   static const Set<String> _verbatim = {'code', 'pre'};
@@ -56,17 +61,20 @@ abstract final class ChatMarkdown {
 
   /// Parses [text] into blocks: `p`, `pre`, `blockquote`, `ul` and `ol`
   /// elements, each holding text, `strong`, `em`, `del`, `code` and `br`,
-  /// and [linkTag] and [mentionTag] elements.
+  /// and [linkTag], [mentionTag] and [emojiTag] elements.
   ///
   /// With [findLinks], each web address in running text is a [linkTag], as
   /// [ChatLinks.linksIn] finds them, and so is each written link; without, a
   /// written link is its label and nothing else is a link. Each `@name` that
   /// names one of [mentionNames], by the rules of [ChatMentions.mentionsIn],
-  /// is a [mentionTag]. Neither is found inside code or inside a link.
+  /// is a [mentionTag], and each `:name:` of a [household] emoji, by those of
+  /// [ChatEmojis.householdIn], an [emojiTag]. None is found inside code or
+  /// inside a link.
   static List<md.Node> parse(
     String text, {
     bool findLinks = true,
     List<String> mentionNames = const [],
+    Iterable<String> household = const [],
   }) {
     final blocks = md.Document(
       withDefaultBlockSyntaxes: false,
@@ -85,6 +93,12 @@ abstract final class ChatMarkdown {
         // source reads as typed.
         md.TextSyntax(r'!\[', startCharacter: 0x21),
         md.EscapeSyntax(),
+        // Text too, so the underscores of `:_our_dog_:` are not emphasis.
+        if (household.isNotEmpty)
+          md.TextSyntax(
+            ':(?:${household.map(RegExp.escape).join('|')}):',
+            startCharacter: 0x3A,
+          ),
         md.EmphasisSyntax.asterisk(),
         md.EmphasisSyntax.underscore(),
         md.StrikethroughSyntax(),
@@ -100,6 +114,14 @@ abstract final class ChatMarkdown {
         for (final mention in ChatMentions.mentionsIn(text, mentionNames))
           if (!found.any((l) => mention.start < l.end && l.start < mention.end))
             mention,
+      ];
+      final emoji = [
+        for (final range in ChatEmojis.householdIn(text, household))
+          if (![
+            for (final link in found) (start: link.start, end: link.end),
+            for (final m in mentions) (start: m.start, end: m.end),
+          ].any((o) => range.start < o.end && o.start < range.end))
+            range,
       ];
       final marks = <({int start, int end, md.Node node})>[
         for (final link in found)
@@ -117,6 +139,14 @@ abstract final class ChatMarkdown {
             node: md.Element(mentionTag, [
               md.Text(text.substring(mention.start, mention.end)),
             ])..attributes[nameAttribute] = mention.name,
+          ),
+        for (final range in emoji)
+          (
+            start: range.start,
+            end: range.end,
+            node: md.Element(emojiTag, [
+              md.Text(text.substring(range.start, range.end)),
+            ])..attributes[nameAttribute] = range.name,
           ),
       ]..sort((a, b) => a.start.compareTo(b.start));
       final out = <md.Node>[];
@@ -148,7 +178,7 @@ abstract final class ChatMarkdown {
       if (node.tag == 'a') {
         final href = node.attributes['href'] ?? '';
         final uri = linkTarget(href);
-        // Inside a link nothing is a link or a mention.
+        // Inside a link nothing is a link, a mention or an emoji.
         final children = [
           for (final child in _merged(node.children ?? const []))
             ..._label(child),

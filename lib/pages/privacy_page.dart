@@ -165,7 +165,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                       ),
                       SizedBox(height: tokens.spacingXs),
                       Text(
-                        'Last updated: December 23, 2026',
+                        'Last updated: December 24, 2026',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: tokens.mutedForeground,
                         ),
@@ -394,7 +394,10 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'Limits to know: your Quark still sees '
                                   'metadata needed for delivery (channel '
                                   'membership, timestamps, sizes, read markers, '
-                                  'typing, and presence). In a browser, the '
+                                  'typing, and presence). Custom emoji are not '
+                                  'end-to-end encrypted: it can see the picture '
+                                  'and name of every emoji your household adds, '
+                                  'but not which messages use one. In a browser, the '
                                   'Quark serves the web app code itself — '
                                   'native apps run cryptography independently. '
                                   'Your Quark hands out members\' public keys. '

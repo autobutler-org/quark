@@ -1,6 +1,6 @@
 # Privacy Policy and Household Security Disclosures
 
-*Last updated: December 23, 2026*
+*Last updated: December 24, 2026*
 
 Quark is a self-hosted personal cloud that runs on hardware in your home. This document describes what data Quark handles, what stays on your devices, every operating-system permission the Quark app declares, how household accounts and encryption work, and when optional network requests leave your home network.
 
@@ -75,6 +75,7 @@ Full cryptographic specifications live in [Chat Security](./chat-security.md). I
 
 - **What is protected:** Chat messages, attachments, reactions, poll answers, and Vault entries are encrypted on your device using libsodium (`XChaCha20-Poly1305`) before leaving your device. The key to each chat channel is shared between members using `X-Wing`, a hybrid of `X25519` and `ML-KEM-768` designed so that a copy of the data taken today cannot be opened later by a quantum computer. The signatures that show who shared a key use `Ed25519`, which is not quantum-safe. Your chat identity keys and Vault keys are wrapped using keys derived from your login password and 16-word recovery phrase via `Argon2id` and `HKDF-SHA256` split keys — your Quark never receives the wrapping keys. Someone with disk access, a backup, or database access reads only ciphertext.
 - **Metadata visible to the Quark:** The Quark still observes chat metadata needed to deliver messages: who belongs to a channel or DM, channel names/topics, when messages are sent/edited/deleted, ciphertext sizes, reactions/poll timing, read markers, typing indicators, online presence (within shared non-anonymous channels), and which messages an account saved.
+- **Custom emoji are not end-to-end encrypted:** The Quark, and anyone with access to its drive or an unencrypted backup, can see the picture and name of every emoji your household adds. They cannot see which messages use one.
 - **Threat-model limits:**
   - *Web app trust:* In a browser, the Quark server serves the web client code itself. Only the native iOS, Android, and desktop apps execute cryptography independently of the server.
   - *Public-key distribution:* The Quark distributes members' public keys. Your app remembers each member's keys the first time it sees them and stops sharing chat keys with that member if theirs later change, until you review the change. To confirm the keys were right from the start, two members can compare their **safety number** in person or over another channel they trust. Until they do, a compromised Quark that swapped a key before first contact would not be noticed. Safety numbers do not cover anonymous channels.

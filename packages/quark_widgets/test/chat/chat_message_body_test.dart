@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:quark_widgets/src/chat/quark_message_list/chat_message_row/chat_message_body.dart';
 
+import '../support/household_emoji.dart';
 import '../support/pump.dart';
 
 /// The [TextSpan]s whose own text is [text], across every paragraph drawn.
@@ -31,6 +32,7 @@ Widget _body(
   Future<void> Function(String)? onCopyCode,
   List<String> mentionNames = const [],
   String? selfName,
+  Map<String, ImageProvider> householdEmoji = const {},
 }) => Padding(
   padding: const EdgeInsets.all(16),
   child: Column(
@@ -42,6 +44,7 @@ Widget _body(
         onCopyCode: onCopyCode,
         mentionNames: mentionNames,
         selfName: selfName,
+        householdEmoji: householdEmoji,
       ),
     ],
   ),
@@ -252,5 +255,143 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('household emoji (#5366)', () {
+    Finder pictures() => find.byType(ChatHouseholdEmojiImage);
+
+    testBothViewports('draws in the line, at the height of the text', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(tester, _body('plain words'), size: size);
+      final plain = tester.getSize(find.byType(ChatMessageBody)).height;
+
+      await pumpAt(
+        tester,
+        _body('hi :our-dog::our-dog: ok', householdEmoji: household),
+        size: size,
+      );
+
+      expect(pictures(), findsNWidgets(2));
+      final first = tester.getRect(pictures().first);
+      final second = tester.getRect(pictures().last);
+      expect(second.left, closeTo(first.right, 1));
+      expect(
+        tester.getSize(find.byType(ChatMessageBody)).height,
+        lessThanOrEqualTo(plain * 1.35),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testBothViewports('draws beside Markdown, a mention and a link', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        _body(
+          '**good :our-dog:** @ada www.example.com :grandma_ann:\n'
+          '- :our-dog: walks\n\n> :our-dog:',
+          onOpenLink: (_) {},
+          mentionNames: const ['ada'],
+          householdEmoji: household,
+        ),
+        size: size,
+      );
+
+      expect(pictures(), findsNWidgets(4));
+      expect(_spans(tester, '@ada'), hasLength(1));
+      expect(_spans(tester, 'www.example.com'), hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('stays text in code, in a link and for an unknown name', (
+      tester,
+    ) async {
+      for (final text in [
+        '`:our-dog:` said',
+        '```\n:our-dog:\n```',
+        '[see :our-dog:](https://example.com)',
+        'https://example.com/:our-dog:/x',
+        'my :our-cat:',
+      ]) {
+        await pumpAt(
+          tester,
+          _body(text, onOpenLink: (_) {}, householdEmoji: household),
+        );
+        expect(pictures(), findsNothing, reason: text);
+        expect(_drawn(tester), contains(':our-'), reason: text);
+      }
+    });
+
+    testWidgets('underscores at the ends of a name are not emphasis', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        _body(
+          'x :_dog_: and :our-dog:',
+          householdEmoji: {...household, '_dog_': householdPicture},
+        ),
+      );
+      expect(pictures(), findsNWidgets(2));
+    });
+
+    testWidgets('one to three alone draw large, Unicode ones counted', (
+      tester,
+    ) async {
+      double width() => tester.getSize(pictures().first).width;
+      await pumpAt(tester, _body('hi :our-dog:', householdEmoji: household));
+      final inline = width();
+
+      for (final text in [':our-dog:', ' :our-dog: 🎉 :our-dog:']) {
+        await pumpAt(tester, _body(text, householdEmoji: household));
+        expect(
+          width(),
+          closeTo(inline * ChatEmojis.bigEmojiScale, 0.01),
+          reason: text,
+        );
+      }
+      await pumpAt(
+        tester,
+        _body(':our-dog: 🎉 :our-dog: 🎉', householdEmoji: household),
+      );
+      expect(width(), inline);
+    });
+
+    testWidgets('a name drawn as text becomes the picture once it arrives, '
+        'and text again once removed', (tester) async {
+      await pumpAt(tester, _body('hi :our-dog:'));
+      expect(pictures(), findsNothing);
+      expect(find.text('hi :our-dog:'), findsOneWidget);
+
+      await pumpAt(tester, _body('hi :our-dog:', householdEmoji: household));
+      expect(pictures(), findsOneWidget);
+
+      await pumpAt(tester, _body('hi :our-dog:'));
+      expect(pictures(), findsNothing);
+      expect(find.text('hi :our-dog:'), findsOneWidget);
+    });
+
+    testWidgets('a screen reader reads the name', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpAt(tester, _body('hi :our-dog:', householdEmoji: household));
+      final node = tester.getSemantics(find.byType(ChatMessageBody));
+      expect(node.label, 'hi \nour-dog');
+      expect(node.flagsCollection.isImage, isFalse);
+      handle.dispose();
+    });
+
+    testLargeText('grows with the text', (tester, size) async {
+      await pumpAt(
+        tester,
+        _body('hi :our-dog:', householdEmoji: household),
+        size: size,
+      );
+      // 14 px text, doubled.
+      expect(tester.getRect(pictures()).width, greaterThan(30));
+      expect(tester.takeException(), isNull);
+    });
   });
 }

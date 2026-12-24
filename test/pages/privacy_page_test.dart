@@ -216,6 +216,7 @@ void main() {
     final copy = _pageCopy(tester);
     expect(copy, contains('ML-KEM-768'));
     expect(copy, contains('safety number'));
+    expect(copy, contains('Custom emoji are not end-to-end encrypted'));
     expect(copy, isNot(contains('without out-of-band verification')));
   });
 

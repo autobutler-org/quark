@@ -79,6 +79,12 @@ import 'quark_mention_suggestions.dart';
 /// `:name:` converts it into the emoji on the spot. Shortcodes inside inline
 /// code spans or fenced code blocks are left untouched.
 ///
+/// The household's own emoji (#5366), [householdEmoji], are the picker's first
+/// group and are suggested like the rest. One goes in as the text `:name:`,
+/// which is what is sent; the message list draws the picture. [onAddEmoji] and
+/// [onRemoveEmoji] put "Add emoji" and "Remove" on that group, and the picker
+/// follows [householdEmoji] while it is open.
+///
 /// With [onSendSticker], that picker also has a Stickers tab (#4410). A tap
 /// on a sticker closes the picker and hands the sticker to [onSendSticker]
 /// straight away, as a message of its own; what is in the field stays
@@ -165,6 +171,9 @@ class QuarkMessageComposer extends StatefulWidget {
     this.linkPreview,
     this.onRemoveLinkPreview,
     this.onSendSticker,
+    this.householdEmoji = const {},
+    this.onAddEmoji,
+    this.onRemoveEmoji,
     this.attachment,
     this.attachmentThumbnailBuilder,
     this.onRemoveAttachment,
@@ -276,6 +285,18 @@ class QuarkMessageComposer extends StatefulWidget {
   /// send it as a message of its own. Null leaves the tab out.
   final ValueChanged<ChatStickerItem>? onSendSticker;
 
+  /// The household's own emoji by name, each with a picture already on this
+  /// device.
+  final Map<String, ImageProvider> householdEmoji;
+
+  /// Called when "Add emoji" is tapped in the picker, which stays open. Null
+  /// leaves the button out.
+  final VoidCallback? onAddEmoji;
+
+  /// Called with the name of a household emoji to remove, picked in the
+  /// picker, which stays open. Null leaves "Remove" out.
+  final ValueChanged<String>? onRemoveEmoji;
+
   /// A file picked to go with the next send, shown above the field. Null
   /// shows none and keeps a blank message from sending.
   final ChatAttachmentItem? attachment;
@@ -364,6 +385,10 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
     onLinkChanged(link);
   }
 
+  /// [QuarkMessageComposer.householdEmoji] for the open picker, which is on
+  /// another route and so doesn't rebuild with this widget.
+  late final _household = ValueNotifier(widget.householdEmoji);
+
   /// Redraws the slow mode countdown each second while it runs.
   Timer? _slowModeTicker;
 
@@ -412,6 +437,12 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   void didUpdateWidget(QuarkMessageComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
     _text.names = _mentionNames;
+    if (!mapEquals(_household.value, widget.householdEmoji)) {
+      // After the frame: the picker can't be marked dirty mid-build.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _household.value = widget.householdEmoji;
+      });
+    }
     _syncSlowModeTicker();
   }
 
@@ -500,7 +531,10 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
     if (!selection.isValid || !selection.isCollapsed) return null;
     final query = ChatEmojis.queryAt(_text.text, selection.baseOffset);
     if (query == null || query.start == _dismissedEmojiAt) return null;
-    final items = ChatEmojis.matching(query.query);
+    final items = ChatEmojis.matching(
+      query.query,
+      household: widget.householdEmoji.keys,
+    );
     return items.isEmpty ? null : (start: query.start, items: items);
   }
 
@@ -549,20 +583,26 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
         : widget.onSendSticker;
     await showDialog<void>(
       context: context,
-      builder: (dialogContext) => ChatEmojiPicker(
-        messageId: 'composer',
-        title: 'Emoji',
-        onPick: (emoji) {
-          _insertEmoji(emoji);
-          if (!stayOpen) Navigator.of(dialogContext).pop();
-        },
-        onPickSticker: onSendSticker == null
-            ? null
-            : (sticker) {
-                Navigator.of(dialogContext).pop();
-                onSendSticker(sticker);
-              },
-        onClose: () => Navigator.of(dialogContext).pop(),
+      builder: (dialogContext) => ValueListenableBuilder(
+        valueListenable: _household,
+        builder: (_, household, _) => ChatEmojiPicker(
+          messageId: 'composer',
+          title: 'Emoji',
+          onPick: (emoji) {
+            _insertEmoji(emoji);
+            if (!stayOpen) Navigator.of(dialogContext).pop();
+          },
+          onPickSticker: onSendSticker == null
+              ? null
+              : (sticker) {
+                  Navigator.of(dialogContext).pop();
+                  onSendSticker(sticker);
+                },
+          householdEmoji: household,
+          onAddEmoji: widget.onAddEmoji,
+          onRemoveEmoji: widget.onRemoveEmoji,
+          onClose: () => Navigator.of(dialogContext).pop(),
+        ),
       ),
     );
     if (mounted) _focus.requestFocus();
@@ -578,6 +618,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   @override
   void dispose() {
     _slowModeTicker?.cancel();
+    _household.dispose();
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -825,6 +866,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                     child: QuarkEmojiSuggestions(
                       suggestions: emojiSuggestions.items,
                       highlighted: highlightedEmoji?.shortcode,
+                      householdEmoji: widget.householdEmoji,
                       onSelect: (suggestion) => _pickEmojiSuggestion(
                         emojiSuggestions.start,
                         suggestion,

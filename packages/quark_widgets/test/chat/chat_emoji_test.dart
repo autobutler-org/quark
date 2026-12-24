@@ -156,4 +156,74 @@ void main() {
       expect(ChatEmojis.isBigEmojiOnly('❤\uFE0E'), isFalse);
     });
   });
+
+  group('household emoji (#5366)', () {
+    const household = ['grandma_ann', 'our-dog', 'tada'];
+    List<String> found(String text) => [
+      for (final range in ChatEmojis.householdIn(text, household))
+        text.substring(range.start, range.end),
+    ];
+
+    test('names are 2 to 32 of a-z, 0-9, _ and -', () {
+      for (final name in ['our-dog', 'a1', '_x_', 'a' * 32]) {
+        expect(ChatEmojis.isHouseholdName(name), isTrue, reason: name);
+      }
+      for (final name in ['', 'a', 'a' * 33, 'Our-Dog', 'our dog', 'á1']) {
+        expect(ChatEmojis.isHouseholdName(name), isFalse, reason: name);
+      }
+    });
+
+    test('finds a known name anywhere, twice in a row included', () {
+      expect(found('hi :our-dog:, bye'), [':our-dog:']);
+      expect(found(':our-dog::our-dog:'), [':our-dog:', ':our-dog:']);
+      expect(found('see:our-dog:now'), [':our-dog:']);
+      expect(found('at 10:30:our-dog:'), [':our-dog:']);
+      expect(found(':Our-Dog:'), [':Our-Dog:']);
+    });
+
+    test('leaves unknown names, and a built-in shortcode, alone', () {
+      expect(found(':our-cat: :our-dog our-dog:'), isEmpty);
+      expect(found(':tada:'), isEmpty);
+      expect(ChatEmojis.householdIn(':our-dog:', const []), isEmpty);
+    });
+
+    test('counts with Unicode emoji toward the big size', () {
+      bool big(String text) =>
+          ChatEmojis.isBigEmojiOnly(text, household: household);
+      expect(big(':our-dog:'), isTrue);
+      expect(big(':our-dog: 🎉 :our-dog:'), isTrue);
+      expect(big(':our-dog::our-dog::our-dog: 🎉'), isFalse);
+      expect(big('hi :our-dog:'), isFalse);
+      expect(big(':our-cat:'), isFalse);
+      expect(ChatEmojis.isBigEmojiOnly(':our-dog:'), isFalse);
+    });
+
+    test('is suggested by its start and by any part of its name', () {
+      List<String> names(String query) => [
+        for (final s in ChatEmojis.matching(query, household: household))
+          s.shortcode,
+      ];
+      expect(names('our').first, 'our-dog');
+      expect(names('our-').first, 'our-dog');
+      expect(names('grandma'), contains('grandma_ann'));
+      expect(names('dog'), contains('our-dog'));
+      expect(
+        ChatEmojis.matching('our-', household: household).first.emoji,
+        ':our-dog:',
+      );
+      // The built-in one, once.
+      expect(
+        ChatEmojis.matching('tada', household: household).map((s) => s.emoji),
+        isNot(contains(':tada:')),
+      );
+    });
+
+    test('is searched by name', () {
+      expect(ChatEmojis.searchHousehold('DOG', household), ['our-dog']);
+      expect(ChatEmojis.searchHousehold('', household), [
+        'grandma_ann',
+        'our-dog',
+      ]);
+    });
+  });
 }

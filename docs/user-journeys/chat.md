@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), sending stickers from a pack bundled with the app (#4410), and getting alerts for new messages on a phone while the app is open (#2427).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), and getting alerts for new messages on a phone while the app is open (#2427).
 
 ---
 
@@ -1803,3 +1803,97 @@ opened `family`, so it holds the channel's key.
   `chat_outbox_attachment_<attachmentId>`, `chat_outbox_progress_<id>`,
   `chat_outbox_edit_<id>`, `chat_outbox_cancel_<id>`,
   `chat_outbox_tap_retry_<id>`.
+
+---
+
+### JN-CHAT-061: Add an emoji of your own
+
+**Preconditions:** `carol` is a **Member** of `family` and not an admin. Her device has a photo of the dog, 4 MB and
+taken with location on. The Quark has an emoji called `:grandma:`.
+
+**Steps:**
+
+1. As `carol`, tap the **Emoji** button in the composer, then **Add emoji** under **Custom**.
+2. Tap **Choose a picture** and pick the photo.
+3. Type `tada`, then `grandma`, then `d` as the name.
+4. Type `Our Dog`, then tap **Add**.
+5. Try to add a picture larger than 10 MB, and a file that isn't a picture.
+
+**Expected result:**
+
+- In step 1 the dialog says `Your Quark can see the picture and its name, and so can everyone who uses Chat on it. It
+  can't see which messages use it.`
+- In step 2 the dialog shows the picture at the size it has in a message.
+- In step 3 each name is refused with its reason and **Add** stays off: `:tada:` is a built-in emoji, the household
+  already has `grandma`, and one letter is too short.
+- In step 4 the name turns into `our-dog` as it is typed. The dialog closes and `our-dog` is under **Custom** in the
+  picker, for everyone with Chat, without a reload.
+- In step 5 the dialog stays open and says why. The one over 10 MB is not sent.
+
+**Notes:**
+
+- Anyone with Chat can add one. The Quark holds up to 200 and says so when it is full.
+- The Quark shrinks the picture and drops its location. An animated picture becomes a still.
+- A Quark that predates this has no **Custom** group and shows no error.
+- Keys: `message_composer_emoji`, `household_emoji_add`, `add_emoji_pick`, `add_emoji_name`, `add_emoji_submit`,
+  `add_emoji_cancel`.
+
+---
+
+### JN-CHAT-062: Use a custom emoji in a message
+
+**Preconditions:** `carol` and `dave` are **Members** of `family`. The household has `:our-dog:` (JN-CHAT-061).
+
+**Steps:**
+
+1. As `carol`, tap **Emoji** and pick `our-dog` under **Custom**. Type ` is home` after it and send.
+2. Type `:our` and pick `our-dog` from the suggestions. Send it alone.
+3. Send `` `:our-dog:` `` and `:no-such-dog:`.
+4. As `dave`, on a desktop, select the first message with the mouse and copy it. Then use **Copy text** in its menu.
+5. As `dave`, read the first message with a screen reader.
+6. As `dave`, open **Add reaction** on it.
+7. As `dave`, switch to a different Quark whose household also uses `:our-dog:` in chat, for another picture.
+
+**Expected result:**
+
+- In step 1 the field holds `:our-dog:` and the message shows the picture in the line of text, for everyone.
+- In step 2 the picture is drawn large, as one to three emoji alone are (JN-CHAT-054).
+- In step 3 both stay text: code is never drawn as emoji, and nobody has added `:no-such-dog:`.
+- In step 4 both copies hold `:our-dog: is home`.
+- In step 5 the emoji is read as its name, `our-dog`.
+- In step 6 there is no **Custom** group. Reactions use the built-in emoji only.
+- In step 7 each Quark's chat shows that Quark's own picture.
+
+**Notes:**
+
+- The message holds only `:our-dog:`, inside its ciphertext. The app downloads every custom emoji when Chat opens
+  and after each change, and never asks the Quark for one because a message, the picker or a suggestion shows it. That
+  request would tell the Quark which emoji the message holds ([`docs/chat-security.md`](../chat-security.md)).
+- Until the pictures have arrived, and when offline from the start, names show as text.
+- Quotes, search results, saved messages and the channel list's previews show `:our-dog:` as text.
+- Keys: `message_react_composer_:<name>:` in the picker, `emoji_suggestion_<name>` in the suggestions.
+
+---
+
+### JN-CHAT-063: Remove a custom emoji
+
+**Preconditions:** `ada` is an admin and in `family`. `carol` is not an admin. Messages in `family` use `:our-dog:`.
+
+**Steps:**
+
+1. As `carol`, open the emoji picker.
+2. As `ada`, open the emoji picker, tap **Remove** under **Custom**, then tap `our-dog`.
+3. Tap **Cancel**, then tap `our-dog` again and tap **Remove**.
+4. As `carol`, look at the messages, then add a different picture as `our-dog`.
+
+**Expected result:**
+
+- In step 1 `carol` sees **Add emoji** and no **Remove**.
+- In step 2 a dialog says that messages using it will show `:our-dog:` as text, and that if someone later adds another
+  picture with this name, those old messages will show the new picture.
+- In step 3 **Cancel** changes nothing. **Remove** takes it out of the picker for everyone, without a reload.
+- In step 4 the messages show `:our-dog:` as text, then the new picture once it is added.
+
+**Notes:**
+
+- Keys: `household_emoji_remove` to start and stop removing, `household_emoji_remove_<name>`, `remove_emoji_confirm`.

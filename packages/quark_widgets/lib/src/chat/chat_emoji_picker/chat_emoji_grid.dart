@@ -1,21 +1,31 @@
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark_icons/quark_icons.dart';
 
 import '../../theme/quark_tokens.dart';
 import '../chat_emoji_catalog.dart';
+import '../chat_household_emoji_image.dart';
 
 /// The scrollable emoji of a [ChatEmojiPicker], grouped by catalog section.
 ///
-/// An empty [emoji] says "No matches" instead of an empty grid. Each emoji is
-/// at least a 48dp button.
+/// The [household]'s own emoji (#5366) come first, under [householdHeader].
+/// With no emoji of either kind it says "No matches" instead of an empty
+/// grid. Each emoji is at least a 48dp button. With [onRemoveHousehold] set,
+/// a tap on a household emoji asks to remove it instead of picking it, and
+/// each carries an x.
 ///
-/// Key prefixes: `message_react_<messageId>_<emoji>` on each emoji.
+/// Key prefixes: `message_react_<messageId>_<emoji>` on each emoji, whose
+/// `<emoji>` is `:<name>:` for a household one, and
+/// `household_emoji_remove_<name>` on one that a tap removes.
 class ChatEmojiGrid extends StatelessWidget {
   /// Creates the grid of [emoji] for message [messageId].
   const ChatEmojiGrid({
     required this.messageId,
     required this.emoji,
     required this.onPick,
+    this.household = const {},
+    this.householdHeader,
+    this.onRemoveHousehold,
     super.key,
   });
 
@@ -29,10 +39,40 @@ class ChatEmojiGrid extends StatelessWidget {
   /// Called with the emoji that was tapped.
   final ValueChanged<String> onPick;
 
+  /// The household's own emoji by name, each with its picture.
+  final Map<String, ImageProvider> household;
+
+  /// Drawn above [household], and on its own when there is none.
+  final Widget? householdHeader;
+
+  /// Called with the name of the household emoji tapped, to remove it. Null
+  /// picks it.
+  final ValueChanged<String>? onRemoveHousehold;
+
+  /// A grid of [count] 48dp tiles built by [tile].
+  static Widget _tiles(int count, Widget Function(int index) tile) =>
+      SliverGrid(
+        gridDelegate: const _MinTileWidthGridDelegate(
+          minTileWidth: 48,
+          mainAxisExtent: 48,
+        ),
+        delegate: SliverChildBuilderDelegate(
+          (context, index) => tile(index),
+          childCount: count,
+        ),
+      );
+
+  static final ButtonStyle _tileStyle = IconButton.styleFrom(
+    padding: EdgeInsets.zero,
+    minimumSize: const Size(48, 48),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    if (emoji.isEmpty) {
+    final householdHeader = this.householdHeader;
+    if (emoji.isEmpty && household.isEmpty && householdHeader == null) {
       return Center(
         child: Text(
           'No matches',
@@ -41,7 +81,44 @@ class ChatEmojiGrid extends StatelessWidget {
       );
     }
 
-    final slivers = <Widget>[];
+    final onRemoveHousehold = this.onRemoveHousehold;
+    final names = household.keys.toList();
+    final slivers = <Widget>[
+      if (householdHeader != null) SliverToBoxAdapter(child: householdHeader),
+      _tiles(names.length, (index) {
+        final name = names[index];
+        final image = ChatHouseholdEmojiImage(
+          name: name,
+          image: household[name]!,
+          size: 28,
+        );
+        return onRemoveHousehold == null
+            ? IconButton(
+                key: ValueKey('message_react_${messageId}_:$name:'),
+                tooltip: name,
+                padding: EdgeInsets.zero,
+                style: _tileStyle,
+                onPressed: () => onPick(':$name:'),
+                icon: image,
+              )
+            : IconButton(
+                key: ValueKey('household_emoji_remove_$name'),
+                tooltip: 'Remove $name',
+                padding: EdgeInsets.zero,
+                style: _tileStyle,
+                onPressed: () => onRemoveHousehold(name),
+                icon: Badge(
+                  backgroundColor: tokens.error,
+                  label: Icon(
+                    QuarkIcons.close,
+                    size: 10,
+                    color: tokens.errorForeground,
+                  ),
+                  child: image,
+                ),
+              );
+      }),
+    ];
     var start = 0;
     for (var i = 1; i <= emoji.length; i++) {
       if (i != emoji.length && emoji[i].group == emoji[start].group) continue;
@@ -65,27 +142,17 @@ class ChatEmojiGrid extends StatelessWidget {
           ),
         )
         ..add(
-          SliverGrid(
-            gridDelegate: const _MinTileWidthGridDelegate(
-              minTileWidth: 48,
-              mainAxisExtent: 48,
-            ),
-            delegate: SliverChildBuilderDelegate((context, index) {
-              final item = slice[index];
-              return IconButton(
-                key: ValueKey('message_react_${messageId}_${item.emoji}'),
-                tooltip: item.name,
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(48, 48),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: () => onPick(item.emoji),
-                icon: Text(item.emoji, style: const TextStyle(fontSize: 22)),
-              );
-            }, childCount: slice.length),
-          ),
+          _tiles(slice.length, (index) {
+            final item = slice[index];
+            return IconButton(
+              key: ValueKey('message_react_${messageId}_${item.emoji}'),
+              tooltip: item.name,
+              padding: EdgeInsets.zero,
+              style: _tileStyle,
+              onPressed: () => onPick(item.emoji),
+              icon: Text(item.emoji, style: const TextStyle(fontSize: 22)),
+            );
+          }),
         );
       start = i;
     }

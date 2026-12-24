@@ -8,6 +8,7 @@ import '../models/chat_sticker_item.dart';
 import '../theme/quark_tokens.dart';
 import 'chat_emoji.dart';
 import 'chat_emoji_picker/chat_emoji_grid.dart';
+import 'chat_emoji_picker/chat_household_emoji_header.dart';
 import 'chat_emoji_picker/chat_picker_tabs.dart';
 import 'chat_emoji_picker/chat_sticker_grid.dart';
 import 'chat_stickers.dart';
@@ -74,6 +75,14 @@ Future<String?> showChatEmojiPicker(
 /// [onPickSticker]. Each tab keeps its own search text while the dialog is
 /// open. Without [onPickSticker] there are no tabs, as for a reaction.
 ///
+/// The household's own emoji (#5366), [householdEmoji], are the first group of
+/// the Emoji tab, matched by its search, and picking one fires [onPick] with
+/// `:name:`. The composer passes them; a reaction can't be one, so its picker
+/// leaves them out. With [onAddEmoji] set their heading has "Add emoji", and
+/// with [onRemoveEmoji] a "Remove" that turns taps on them into
+/// [onRemoveEmoji] until "Done". Asking for the picture and for confirmation
+/// is the caller's.
+///
 /// It does not close itself: [onPick], [onPickSticker] and [onClose] fire,
 /// and the caller that pushed the dialog pops it (or leaves it open so
 /// multiple emoji can be inserted in a row). [showChatEmojiPicker] closes
@@ -84,7 +93,9 @@ Future<String?> showChatEmojiPicker(
 /// field, `message_emoji_close_<messageId>` on the close button,
 /// `message_react_<messageId>_<emoji>` on each emoji, `emoji_tab` and
 /// `sticker_tab` on the tabs, `sticker_search` on the sticker search field,
-/// and `sticker_<id>` on each sticker.
+/// `sticker_<id>` on each sticker, `household_emoji_add` and
+/// `household_emoji_remove` on the household heading's buttons, and
+/// `household_emoji_remove_<name>` on each household emoji while removing.
 ///
 /// ```dart
 /// final emoji = await showChatEmojiPicker(context, messageId: id);
@@ -98,6 +109,9 @@ class ChatEmojiPicker extends StatefulWidget {
     required this.onClose,
     this.title = 'Add reaction',
     this.onPickSticker,
+    this.householdEmoji = const {},
+    this.onAddEmoji,
+    this.onRemoveEmoji,
     super.key,
   });
 
@@ -117,6 +131,18 @@ class ChatEmojiPicker extends StatefulWidget {
   /// the stickers.
   final ValueChanged<ChatStickerItem>? onPickSticker;
 
+  /// The household's own emoji by name, each with a picture already on this
+  /// device. One named like a built-in shortcode can't be picked, only
+  /// removed.
+  final Map<String, ImageProvider> householdEmoji;
+
+  /// Called when "Add emoji" is tapped. Null leaves the button out.
+  final VoidCallback? onAddEmoji;
+
+  /// Called with the name of a household emoji to remove. Null leaves
+  /// "Remove" out.
+  final ValueChanged<String>? onRemoveEmoji;
+
   @override
   State<ChatEmojiPicker> createState() => _ChatEmojiPickerState();
 }
@@ -127,6 +153,9 @@ class _ChatEmojiPickerState extends State<ChatEmojiPicker> {
   final _search = TextEditingController();
   final _stickerSearch = TextEditingController();
   bool _showStickers = false;
+
+  /// Whether a tap on a household emoji removes it.
+  bool _removing = false;
 
   @override
   void dispose() {
@@ -142,6 +171,16 @@ class _ChatEmojiPickerState extends State<ChatEmojiPicker> {
     final messageId = widget.messageId;
     final onPickSticker = widget.onPickSticker;
     final stickers = onPickSticker != null && _showStickers;
+    final query = _search.text;
+    final onRemoveEmoji = widget.onRemoveEmoji;
+    final household = widget.householdEmoji;
+    final canRemove = onRemoveEmoji != null && household.isNotEmpty;
+    final removing = _removing && canRemove;
+    // One named like a built-in shortcode can't be picked, only removed.
+    final names = removing
+        ? household.keys.where((name) => name.contains(query.trim()))
+        : ChatEmojis.searchHousehold(query, household.keys);
+    final shown = {for (final name in names) name: household[name]!};
     // On a touch screen the keyboard would rise over the grid before anyone
     // asked to search (#4073).
     final autofocus = switch (Theme.of(context).platform) {
@@ -221,8 +260,26 @@ class _ChatEmojiPickerState extends State<ChatEmojiPicker> {
                         )
                       : ChatEmojiGrid(
                           messageId: messageId,
-                          emoji: ChatEmojis.searchCatalog(_search.text),
+                          emoji: removing
+                              ? const []
+                              : ChatEmojis.searchCatalog(query),
                           onPick: widget.onPick,
+                          household: shown,
+                          householdHeader:
+                              shown.isEmpty &&
+                                  !removing &&
+                                  (query.trim().isNotEmpty ||
+                                      widget.onAddEmoji == null && !canRemove)
+                              ? null
+                              : ChatHouseholdEmojiHeader(
+                                  onAdd: removing ? null : widget.onAddEmoji,
+                                  isRemoving: removing,
+                                  onRemovingChanged: canRemove
+                                      ? (value) =>
+                                            setState(() => _removing = value)
+                                      : null,
+                                ),
+                          onRemoveHousehold: removing ? onRemoveEmoji : null,
                         ),
                 ),
               ],

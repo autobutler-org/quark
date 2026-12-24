@@ -169,6 +169,10 @@ lib/widgets/
     chat_saved_list_sheet.dart  this account's saved messages (#3562) as a
                                 QuarkSavedMessageList fed from
                                 ChatSavedController; reads Errors
+    show_add_household_emoji.dart
+                                opens QuarkAddEmojiDialog, picks the picture
+                                and adds it through ChatEmojiController
+                                (#5366); reads Errors
     show_chat_poll_editor.dart  opens QuarkPollEditor as a sheet or a dialog
                                 and posts through ChatController (#3894)
     show_chat_poll_export.dart  asks a poll export's format and destination;

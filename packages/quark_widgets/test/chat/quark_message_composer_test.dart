@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/household_emoji.dart';
 import '../support/pump.dart';
 
 /// The field messages are written in (#2420, #3256): the send button sends
@@ -1467,6 +1468,98 @@ void main() {
       await tester.pump();
 
       expect(sent, ['look']);
+    });
+  });
+
+  group('household emoji (#5366)', () {
+    const button = ValueKey('message_composer_emoji');
+    const ourDog = ValueKey('message_react_composer_:our-dog:');
+
+    Widget composer({
+      Map<String, ImageProvider>? emoji,
+      ValueChanged<String>? onSend,
+      VoidCallback? onAdd,
+      ValueChanged<String>? onRemove,
+    }) => Align(
+      alignment: Alignment.bottomCenter,
+      child: QuarkMessageComposer(
+        onSend: onSend ?? (_) {},
+        householdEmoji: emoji ?? household,
+        onAddEmoji: onAdd,
+        onRemoveEmoji: onRemove,
+      ),
+    );
+
+    TextEditingValue value(WidgetTester tester) =>
+        tester.widget<TextField>(find.byKey(field)).controller!.value;
+
+    testWidgets('one picked goes in at the cursor as its text', (tester) async {
+      final sent = <String>[];
+      await pumpAt(tester, composer(onSend: sent.add));
+      await tester.enterText(find.byKey(field), 'hi  there');
+      tester.widget<TextField>(find.byKey(field)).controller!.selection =
+          const TextSelection.collapsed(offset: 3);
+      await tester.tap(find.byKey(button));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ourDog));
+      await tester.pumpAndSettle();
+
+      expect(value(tester).text, 'hi :our-dog: there');
+      expect(value(tester).selection.baseOffset, 12);
+      await tester.tap(find.byKey(send));
+      expect(sent, ['hi :our-dog: there']);
+    });
+
+    testBothViewports('typing :our offers it with its picture', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(tester, composer(), size: size);
+      await tester.enterText(find.byKey(field), 'hi :our');
+      await tester.pump();
+      const row = ValueKey('emoji_suggestion_our-dog');
+      expect(
+        find.descendant(
+          of: find.byKey(row),
+          matching: find.byType(ChatHouseholdEmojiImage),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(row));
+      await tester.pump();
+      expect(value(tester).text, 'hi :our-dog:');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the open picker follows what is added and removed', (
+      tester,
+    ) async {
+      var adds = 0;
+      final removed = <String>[];
+      Widget build(Map<String, ImageProvider> emoji) =>
+          composer(emoji: emoji, onAdd: () => adds++, onRemove: removed.add);
+      await pumpAt(tester, build(const {}));
+      await tester.tap(find.byKey(button));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('household_emoji_add')));
+      expect(adds, 1);
+      expect(find.byKey(ourDog), findsNothing);
+
+      await pumpAt(tester, build(household));
+      await tester.pump();
+      expect(find.byKey(ourDog), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('household_emoji_remove')));
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('household_emoji_remove_our-dog')),
+      );
+      expect(removed, ['our-dog']);
+
+      await pumpAt(tester, build(const {}));
+      await tester.pump();
+      expect(find.byType(ChatHouseholdEmojiImage), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }
