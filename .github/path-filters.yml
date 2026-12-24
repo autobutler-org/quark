@@ -137,6 +137,7 @@ nixos:
   - internal/settings/localapi.go
   - pkg/util/storageutil/udisks2*
   - scripts/package-nix-release.bash
+  - scripts/publish-nix-branch.bash
   - scripts/release-asset-sri.bash
   - .github/workflows/nixos-check.yml
   - .github/path-filters.yml
