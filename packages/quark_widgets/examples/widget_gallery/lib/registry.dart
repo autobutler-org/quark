@@ -4369,6 +4369,45 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'RawDevelopControls',
+    group: 'Photos',
+    build: (context, log) {
+      var recipe = const RawDevelopRecipe(
+        exposure: 0.5,
+        warmth: 0.25,
+        highlights: 0.6,
+      );
+      var autoOn = false;
+      return StatefulBuilder(
+        builder: (context, setState) => RawDevelopControls(
+          recipe: recipe,
+          autoOn: autoOn,
+          onAuto: () {
+            log('RawDevelopControls.onAuto(autoOn: ${!autoOn})');
+            setState(() {
+              autoOn = !autoOn;
+              if (autoOn) {
+                recipe = const RawDevelopRecipe(
+                  exposure: 0.35,
+                  warmth: 0.15,
+                  highlights: 0.45,
+                );
+              }
+            });
+          },
+          onChanged: (value) {
+            log('RawDevelopControls.onChanged(${value.toJson()})');
+            setState(() {
+              recipe = value;
+              autoOn = false;
+            });
+          },
+          onChangeEnd: () => log('RawDevelopControls.onChangeEnd'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'PhotoAdjustControls',
     group: 'Photos',
     build: (context, log) {

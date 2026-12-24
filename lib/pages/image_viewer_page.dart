@@ -58,6 +58,7 @@ import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
 import 'package:quark/pages/key_photo_page.dart';
 import 'package:quark/pages/photo_adjust_page.dart';
+import 'package:quark/pages/raw_develop_page.dart';
 import 'package:quark/pages/photo_geometry_page.dart';
 import 'package:quark/pages/photo_markup_page.dart';
 import 'package:quark/pages/photo_retouch_page.dart';
@@ -1447,6 +1448,11 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     showMessage(context, PhotoEditClipboard.copiedMessage);
   }
 
+  /// Opens the camera RAW development editor on the RAW photo showing (#4208).
+  Future<void> _developRaw() => _openEditor(
+    (relPath, serial) => RawDevelopPage(relPath: relPath, serial: serial),
+  );
+
   /// Opens the light and color editor on the photo showing (#4204).
   Future<void> _adjust() => _openEditor(
     (relPath, serial) => PhotoAdjustPage(relPath: relPath, serial: serial),
@@ -1990,6 +1996,12 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           !canReadVideoFrames ||
           bytes == null ||
           _live.status != LiveMotionStatus.ready,
+      onDevelopRaw:
+          _currentVideo == null &&
+              _currentRelPath != null &&
+              rawImageExtensions.contains(fileExtension(_currentRelPath!))
+          ? _developRaw
+          : null,
       onAdjust: _currentVideo == null ? _adjust : null,
       onFixGeometry: _currentVideo == null ? _editGeometry : null,
       onRetouch: _currentVideo == null ? _editRetouch : null,

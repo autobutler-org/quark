@@ -988,6 +988,27 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// A RAW photo that exceeds the Quark's decode budget (#4208).
+  static const String rawTooLarge =
+      'This RAW photo is too large for your Quark to develop.';
+
+  /// A RAW development call on a file that is not a camera RAW (#4208).
+  static const String notRawPhoto = 'This photo is not a camera RAW file.';
+
+  /// Another heavy RAW decode is already running on the Quark (#4208).
+  static const String rawDevelopBusy =
+      'Your Quark is busy developing another photo. Try again in a moment.';
+
+  /// A failed camera RAW development request (#4208): `'develop the RAW
+  /// photo'`, `'save the RAW recipe'`, `'save a developed copy'`, or
+  /// `'auto-develop the photo'`.
+  static String rawDevelop(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 413) => rawTooLarge,
+    ApiException(statusCode: 422) => notRawPhoto,
+    ApiException(statusCode: 503) => rawDevelopBusy,
+    _ => message(error, action),
+  };
+
   /// A photo tag name another of the account's tags has, ignoring case: the
   /// Quark's 409 for creating or renaming a tag (#3567).
   static const String photoTagNameTaken =

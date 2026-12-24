@@ -611,7 +611,30 @@ reverted. `.quark-versions` is not backed up: it is history that retention prune
 | `GET` `PUT` `DELETE` | `/photos/markup/signature` | a signed-in account; only its own signature              |
 | `GET`  | `/photos/edit/markup` | read on the photo                                                  |
 | `GET`  | `/photos/edit/markup/base` | read on the photo                                             |
+| `GET`  | `/photos/edit/raw-develop` | read on the RAW photo                                         |
+| `PUT`  | `/photos/edit/raw-develop` | write on the RAW photo (writes only `.quark-originals/<name>.json`) |
+| `POST` | `/photos/edit/raw-develop/preview` | read on the RAW photo                                 |
+| `POST` | `/photos/edit/raw-develop/auto` | read on the RAW photo                                    |
+| `POST` | `/photos/edit/raw-develop/export` | read on the RAW photo, write on the destination folder |
 | `POST` | `/photos/edit/revert` | write on the photo                                                 |
+
+## Camera RAW development (#4208)
+
+**More** › **Develop RAW** in the photo viewer opens the RAW development editor for camera RAW photos. Unlike
+destructive raster saves, the original RAW file is **never modified** and never duplicated into `.quark-originals/`:
+
+- **Recipe storage.** **Save** writes only the small JSON `RawDevelopRecipe` (`exposure`, `warmth`, `tint`,
+  `highlights`, `whiteBalance`) inside `.quark-originals/<name>.json` (`EditInstructions.RawDevelop`), stamped with
+  the RAW file's size and modified time. `sidecarutil`'s companion-only `Follow` and `Sweep` move it with the RAW
+  file and clean it up on trash purge.
+- **Sensor decoding and bounded memory.** When LibRaw's `dcraw_emu` (preferred) or `dcraw` is on `PATH` and the
+  namespace implements `vfs.HostPather`, the Quark streams 16-bit linear sRGB PPM directly from stdout (`-4 -o 1
+  -H 2` or `-H 5` when highlight recovery is active, `-h` half-size for previews and Auto, `-q 3` AHD for full-size
+  export). Every stream checks `MaxDecodePixels` and `MaxDecodeBytes` from the PPM header before allocating buffers,
+  serializes heavy sensor decodes one at a time (`rawDevelopSem` on top of `iosemutil.Raw`), scales preview rows
+  down into a bounded accumulator, and streams full-size JPEG exports 16 rows at a time into `EditStore.SaveCopy`.
+  Without an external RAW decoder or host path, the Quark falls back to decoding the embedded RAW preview in pure Go
+  and applies the same linear-light white balance, EV exposure, highlight reconstruction, and sRGB transfer math.
 | `GET`  | `/photos/metadata`    | read on the photo; `originalPath` is set once an edit was saved over it, `editAdjustments` while an adjust Save's instructions are kept |
 | `GET`  | `/files/download`     | read on the folder; this is how **Download original** fetches `originalPath` |
 

@@ -16,6 +16,7 @@ void main() {
     VoidCallback? onChooseKeyPhoto,
     bool keyPhotoUnavailable = false,
     VoidCallback? onSaveToPhone,
+    VoidCallback? onDevelopRaw,
     VoidCallback? onAdjust,
     VoidCallback? onFixGeometry,
     VoidCallback? onRetouch,
@@ -47,6 +48,7 @@ void main() {
     onChooseKeyPhoto: onChooseKeyPhoto,
     keyPhotoUnavailable: keyPhotoUnavailable,
     onSaveToPhone: onSaveToPhone,
+    onDevelopRaw: onDevelopRaw,
     onAdjust: onAdjust,
     onFixGeometry: onFixGeometry,
     onRetouch: onRetouch,
@@ -117,6 +119,23 @@ void main() {
     expect(
       menu(events: events).entries.map((e) => e.key),
       isNot(contains(const ValueKey('image_viewer_more_export'))),
+    );
+  });
+
+  test('offers Develop RAW only when onDevelopRaw is provided (#4208)', () {
+    final events = <String>[];
+    final m = menu(
+      events: events,
+      onDevelopRaw: () => events.add('raw_develop'),
+    );
+
+    final develop = entryOf(m, 'raw_develop');
+    expect(develop.label, 'Develop RAW');
+    develop.onSelected!();
+    expect(events, ['raw_develop']);
+    expect(
+      menu(events: events).entries.map((e) => e.key),
+      isNot(contains(const ValueKey('image_viewer_more_raw_develop'))),
     );
   });
 

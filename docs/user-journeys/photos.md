@@ -3502,3 +3502,33 @@ uploading photos from a device.
   **"Waiting for \<drive\> to be plugged in"** instead of falsely marking photos deleted on the Quark.
 - Under limited photo access, while offline, or while the Quark's library hash index pass is still running, the
   screen states the exact boundary and never claims completeness it cannot prove.
+
+---
+
+### JN-PH-096: Develop a camera RAW photo
+
+**Preconditions:** Signed in (JN-AUTH-002), with at least one camera RAW photo (`.dng`, `.cr2`, `.cr3`, `.nef`,
+`.arw`, `.raf`, `.orf`, `.rw2`, `.pef`, etc.) in the photo library.
+
+**Steps:**
+
+1. Open a camera RAW photo in the full-screen photo viewer, open the **More** menu, and select **Develop RAW**.
+2. Tap **Auto**, or move the **Brightness**, **Warmth**, and **Bring back bright areas** sliders and watch the
+   preview update.
+3. Toggle **Show original** to compare the developed look against the camera's as-shot photo.
+4. Tap **Save** to keep the small non-destructive recipe beside the RAW photo, then reopen **Develop RAW** to confirm
+   the sliders reload where they were left.
+5. Tap **Save as copy** to export a full-size JPEG copy beside the RAW photo.
+
+**Expected result:**
+
+- **Develop RAW** appears only for camera RAW photos (never for JPEGs, PNGs, or videos).
+- The editor presents plain controls (**Brightness**, **Warmth**, **Bring back bright areas**, one-tap **Auto**,
+  **Reset**, undo/redo, and **Show original**) and states plainly that the original RAW photo is never changed.
+- When `dcraw_emu` (LibRaw) or `dcraw` is available on the Quark, previews and full-size exports stream 16-bit
+  linear sensor data under `MaxDecodePixels` / `MaxDecodeBytes` and one-at-a-time serialization; otherwise the
+  Quark falls back cleanly to the embedded RAW preview with the same linear development math.
+- **Save** stores only `.quark-originals/<name>.json` beside the RAW photo (which moves with the photo and is swept
+  on trash purge) without modifying or duplicating the RAW file.
+- **Save as copy** streams a full-size `<name> (edited).jpg` copy into the folder, leaving the original RAW file
+  byte-for-byte untouched.
