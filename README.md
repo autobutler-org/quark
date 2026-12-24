@@ -66,9 +66,17 @@ nix profile add 'https://github.com/autobutler-org/quark/releases/latest/downloa
 nix profile upgrade --refresh quark   # move to the newest release
 ```
 
-Replace `latest/download` with `download/v<version>` to stay on one version, and always do that for a flake input:
-`flake.lock` records a hash, which stops matching when `latest` moves. Installing from `github:autobutler-org/quark`
-does not work, because the repository does not contain the built web app.
+Replace `latest/download` with `download/v<version>` to stay on one version.
+
+In a NixOS or other flake, follow the `nix-release` branch, which gets one commit per release:
+
+```nix
+inputs.quark.url = "github:autobutler-org/quark/nix-release";
+```
+
+`flake.lock` pins the exact release and `nix flake update quark` moves to the newest one. Do not use the
+`latest/download` address there: the lock records its hash, which stops matching at the next release. The default
+branch does not work either, because it does not contain the built web app.
 
 Quark needs a PostgreSQL database, named in `QUARK_DATABASE_URL`. Backups also need `restic` and PostgreSQL's
 `pg_dump` and `pg_restore` on the `PATH`, and some RAW photos need `exiftool`. Port 443 takes root or `CAP_NET_BIND_SERVICE`, so

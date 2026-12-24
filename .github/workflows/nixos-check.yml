@@ -74,6 +74,12 @@ jobs:
           ./scripts/package-nix-release.bash "${TAG}" "${RUNNER_TEMP}/quark-nix.tar.gz"
           nix build --no-link --print-build-logs "file://${RUNNER_TEMP}/quark-nix.tar.gz"
 
+          # The same flake from the branch the release job publishes, in a scratch repository.
+          export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@localhost GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@localhost
+          git init --quiet --bare "${RUNNER_TEMP}/remote.git"
+          ./scripts/publish-nix-branch.bash "${TAG}" "${RUNNER_TEMP}/quark-nix.tar.gz" "${RUNNER_TEMP}/remote.git"
+          nix build --no-link --print-build-logs "git+file://${RUNNER_TEMP}/remote.git?ref=nix-release"
+
       - name: Run NixOS appliance VM integration test
         run: |
           nix build --no-link --print-build-logs .#checks.x86_64-linux.appliance-vm
