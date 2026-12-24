@@ -327,4 +327,60 @@ void main() {
       expect(c.canClearNicknames, isFalse);
     });
   }
+
+  test('labels come with the members and their messages', () async {
+    final chat = await open(
+      inIt: [
+        ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+        const ChatMember(
+          groupId: 1,
+          name: 'everyone',
+          permissions: memberSet,
+          users: [ChatMemberUser(id: 8, username: 'bob', label: 'Cook')],
+        ),
+      ],
+    );
+    chat.opened[1]!.fakeEntries = [said(4, 8, 'hi'), said(5, 7, 'yes')];
+    final c = chat.controller;
+
+    expect(c.messageItems.map((m) => m.authorLabel), [null, 'Cook']);
+    expect(c.memberItems.last.members.single.label, 'Cook');
+    expect(c.myLabel, isNull);
+    expect(c.canEditLabel, isTrue);
+    expect(c.canClearLabels, isFalse);
+
+    final loads = chat.memberLoads;
+    expect(await c.setLabel('Host'), isTrue);
+    expect(chat.calls.last, 'label 1 "Host"');
+    expect(chat.memberLoads, loads + 1);
+
+    chat.failWith = Exception('no');
+    expect(await c.setLabel('Host'), isFalse);
+    expect(c.saveError, isException);
+  });
+
+  test('an admin clears a label, and nobody labels an anonymous '
+      'channel', () async {
+    final chat = await open(isAdmin: true);
+    expect(chat.controller.canClearLabels, isTrue);
+    expect(await chat.controller.clearLabel('8'), isNull);
+    expect(chat.calls.last, 'clear label 1 user=8');
+    chat.failWith = Exception('no');
+    expect(await chat.controller.clearLabel('8'), isException);
+
+    final masks = await open(
+      isAdmin: true,
+      channels: const [
+        ChatChannel(
+          id: 1,
+          name: 'masks',
+          permissions: memberSet,
+          anonymous: true,
+          selfId: -70,
+        ),
+      ],
+    );
+    expect(masks.controller.canEditLabel, isFalse);
+    expect(masks.controller.canClearLabels, isFalse);
+  });
 }

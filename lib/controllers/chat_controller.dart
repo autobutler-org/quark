@@ -30,6 +30,7 @@ import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/chat_key_service.dart';
 import 'package:quark/services/chat_messages_service.dart';
+import 'package:quark/services/chat_names_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/link_preview_fetch.dart' as link_preview;
@@ -232,6 +233,10 @@ class ChatPendingSend {
 ///   [memberItems] all give it, and [mentionLabels] and [nicknamed] put it in
 ///   place of an `@username` when a message is drawn. The message keeps the
 ///   username. Whatever warns about an identity key uses [accountNameOf].
+/// - A label is somebody's own line in one chat (#5386), which its members'
+///   rows carry: [memberItems] and the messages show it, [setLabel] changes
+///   this account's, and an admin may [clearLabel]. An anonymous channel has
+///   none.
 /// - [select] also takes the side conversation the URL names (#4348). The
 ///   open channel gets at most one more [ChatMessagesController], scoped to
 ///   that root, disposed when the branch closes or the channel changes.
@@ -276,6 +281,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     RemoveChatMemberFn removeMember = ChatChannelsService.removeMember,
     SetChatMemberFn setMember = ChatChannelsService.setMember,
     SetChatAliasFn setAlias = ChatChannelsService.setAlias,
+    Future<void> Function(int channelId, String label) setLabel =
+        ChatNamesService.setLabel,
+    Future<void> Function(int channelId, int userId) clearLabel =
+        ChatNamesService.clearLabel,
     ListChatPresenceFn listPresence = ChatChannelsService.listPresence,
     Future<SharePrincipals> Function() loadPrincipals =
         SharingService.principals,
@@ -333,6 +342,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _removeMember = removeMember,
        _setMember = setMember,
        _setAlias = setAlias,
+       _setLabel = setLabel,
+       _clearLabel = clearLabel,
        _listPresence = listPresence,
        _loadPrincipals = loadPrincipals,
        _ensureKeys =
@@ -426,6 +437,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// The most characters the Quark takes in an alias (#2949).
   static const maxAliasLength = 32;
+
+  /// The most characters the Quark takes in a label (#5386).
+  static const maxLabelLength = 32;
 
   /// The URL segment that means the default channel, as `/chat` redirects to.
   static const defaultChannelSlug = 'general';
@@ -546,6 +560,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   final RemoveChatMemberFn _removeMember;
   final SetChatMemberFn _setMember;
   final SetChatAliasFn _setAlias;
+  final Future<void> Function(int channelId, String label) _setLabel;
+  final Future<void> Function(int channelId, int userId) _clearLabel;
   final Future<SharePrincipals> Function() _loadPrincipals;
   final Future<bool> Function(int channelId) _ensureKeys;
   final Future<void> Function(int channelId) _regenerateKeys;
@@ -852,6 +868,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
             now: _now(),
             nicknames: _nicknames,
             namesInBody: true,
+            labelOf: labelOf,
           );
   }
 
@@ -866,6 +883,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           nameOf,
           me: me,
           nicknames: _nicknames,
+          labelOf: labelOf,
           isSaved: _branch?.isSaved,
           deliveryLabel: entry is ChatTimelineMessage
               ? _outbox?.deliveryLabelFor(entry.message.id)
@@ -1332,6 +1350,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           nameOf,
           me: me,
           nicknames: _nicknames,
+          labelOf: labelOf,
           isSaved: messages.isSaved,
           quoted: (id) => byId[id],
           mentionsMeIn: (rootId) =>
@@ -1526,6 +1545,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
             null => null,
             final a => names.accountNameOf(a),
           },
+          label: m.label,
           isGroup: m.groupId != null,
           permissions: m.permissions,
           isOnline: online(m.userId),
@@ -1536,6 +1556,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
                 id: '${u.id}',
                 name: names.nameOf(u),
                 accountName: names.accountNameOf(u),
+                label: u.label,
                 isOnline: online(u.id),
                 trustStatus: trustOf(u.id),
               ),
@@ -3081,6 +3102,50 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     return true;
   }
 
+  /// The label account [userId] chose for the open chat, or null when it has
+  /// none or isn't in it.
+  String? labelOf(int userId) => _members.accountOf(userId)?.label;
+
+  /// This account's own label in the open chat, or null without one.
+  String? get myLabel => labelOf(_selfId ?? 0);
+
+  /// Whether this account may label itself in the open chat: as a member of
+  /// one that isn't anonymous, where a label could say who somebody is.
+  bool get canEditLabel =>
+      !isSelectedAnonymous && (_selected?.isMember ?? false);
+
+  /// Whether the member list offers to clear other people's labels.
+  bool get canClearLabels => isAdmin && !isSelectedAnonymous;
+
+  /// Sets this account's label in the open chat to [label], blank for none
+  /// (#5386). Whether it worked; otherwise [saveError] says why.
+  Future<bool> setLabel(String label) async {
+    final channel = _selected;
+    if (channel == null) return false;
+    final saved = await _save(() async {
+      await _setLabel(channel.id, label);
+      return true;
+    });
+    if (saved ?? false) await _loadMembers();
+    return saved ?? false;
+  }
+
+  /// Clears the label of member [memberId], an id from [memberItems] or an
+  /// account under a group there, in the open chat. Null when it worked,
+  /// otherwise why it didn't, for `Errors.message`.
+  Future<Object?> clearLabel(String memberId) async {
+    final channel = _selected;
+    final userId = int.tryParse(memberId);
+    if (channel == null || userId == null) return null;
+    try {
+      await _clearLabel(channel.id, userId);
+    } catch (e) {
+      return e;
+    }
+    await _loadMembers();
+    return null;
+  }
+
   /// Forgets [saveError], as a dialog opening afresh does.
   void clearSaveError() {
     if (_saveError == null) return;
@@ -3110,7 +3175,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// or [mentionsMeIn] says one of them mentions it (#4349). [isSaved] says
   /// which messages are on this account's saved list (#3562). [nicknames] name
   /// people in a system line and in a quote, and with [namesInBody], for a
-  /// message shown without its mentions marked, in the text too.
+  /// message shown without its mentions marked, in the text too. [labelOf] is
+  /// the author's label in the chat (#5386).
   static ChatMessageItem itemFor(
     ChatTimelineEntry entry,
     String Function(int userId) nameOf, {
@@ -3122,6 +3188,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     String? deliveryLabel,
     ChatNicknames nicknames = ChatNicknames.none,
     bool namesInBody = false,
+    String? Function(int userId)? labelOf,
   }) => switch (entry) {
     ChatTimelineMessage(
       :final message,
@@ -3138,6 +3205,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         id: '${message.id}',
         authorId: '${message.authorId}',
         authorName: nameOf(message.authorId),
+        authorLabel: labelOf?.call(message.authorId),
         sentAt: message.createdAt.toLocal(),
         body: switch (state) {
           ChatMessageState.ready =>

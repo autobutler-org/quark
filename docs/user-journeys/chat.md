@@ -1976,3 +1976,36 @@ device. `whispers` is an anonymous channel both are in. `bob` has posted in all 
 - On a row with the menu, **Remove** is in it.
 - An anonymous channel's member list never offers it, since it shows no nickname.
 - Keys: `member_more_<id>`, `member_clear_nickname_<id>`, `clear_nickname_confirm`.
+
+---
+
+### JN-CHAT-066: Label yourself in a chat
+
+**Preconditions:** `ada` is an admin. `ada`, `bob` and `carol` are in `family` and `garden`, and have them open on
+their own devices. `bob` has posted in both. `whispers` is an anonymous channel `bob` is in.
+
+**Steps:**
+
+1. As `bob`, open `family`'s member list, open the menu on his own row, and tap **Add a label**.
+2. Type `Treasurer` and tap **Save**.
+3. As `carol`, look at `family`, then `garden`.
+4. As `bob`, open `whispers`' member list.
+5. As `ada`, in `family`'s member list, open the menu on `bob`'s row, tap **Clear label**, then **Clear**.
+
+**Expected result:**
+
+- In step 1 the dialog, once something is typed, says that everyone in the chat sees the label and that it is stored
+  unencrypted.
+- In step 3, without a reload, `Treasurer` is in a thin outline after `bob`'s name on his messages in `family`, and
+  under his name in its member list. `garden` shows no label. `carol` has no menu for `bob`'s label.
+- In step 4 there is no menu to add a label.
+- In step 5 the label goes for everyone.
+
+**Notes:**
+
+- A label has up to 32 characters, may hold emoji, and can be the same as somebody else's. It gives no permission.
+  Saving it empty takes it away.
+- It works the same in a direct message, side conversations included.
+- An admin can clear a label and never write one. The label stays stored if its owner leaves the channel, and shows
+  again if they come back ([`docs/chat-security.md`](../chat-security.md)).
+- Keys: `member_more_<id>`, `member_edit_label_<id>`, `member_clear_label_<id>`, `clear_label_confirm`.

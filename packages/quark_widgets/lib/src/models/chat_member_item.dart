@@ -29,6 +29,7 @@ class ChatMemberItem {
     this.permissions,
     this.members = const [],
     this.accountName,
+    this.label,
     this.isOnline = false,
     this.trustStatus,
   });
@@ -44,6 +45,10 @@ class ChatMemberItem {
   /// The username behind a nickname, or behind an anonymous channel's alias
   /// for a viewer allowed to see it, shown beside [name]. Null shows nothing.
   final String? accountName;
+
+  /// The label the account chose for this chat (#5386), shown under [name];
+  /// null shows none.
+  final String? label;
 
   /// Whether the account has Quark open right now (#4636), drawn as a dot
   /// on its avatar with the tooltip and label "Online". Always false for a
@@ -74,6 +79,7 @@ class ChatMemberItem {
           other.id == id &&
           other.name == name &&
           other.accountName == accountName &&
+          other.label == label &&
           other.isGroup == isGroup &&
           other.isOnline == isOnline &&
           other.trustStatus == trustStatus &&
@@ -85,6 +91,7 @@ class ChatMemberItem {
     id,
     name,
     accountName,
+    label,
     isGroup,
     isOnline,
     trustStatus,

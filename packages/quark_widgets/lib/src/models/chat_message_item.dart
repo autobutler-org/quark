@@ -44,6 +44,7 @@ class ChatMessageItem {
     required this.id,
     required this.authorId,
     required this.authorName,
+    this.authorLabel,
     required this.sentAt,
     this.body = '',
     this.kind = ChatMessageKind.text,
@@ -70,6 +71,10 @@ class ChatMessageItem {
 
   /// The name shown above the author's messages.
   final String authorName;
+
+  /// The label the author chose for this chat (#5386), shown after their name;
+  /// null shows none.
+  final String? authorLabel;
 
   /// When the message was sent, in the time zone it should be shown in.
   final DateTime sentAt;
@@ -146,6 +151,7 @@ class ChatMessageItem {
           other.id == id &&
           other.authorId == authorId &&
           other.authorName == authorName &&
+          other.authorLabel == authorLabel &&
           other.sentAt == sentAt &&
           other.body == body &&
           other.kind == kind &&
@@ -167,7 +173,7 @@ class ChatMessageItem {
   int get hashCode => Object.hash(
     id,
     authorId,
-    authorName,
+    Object.hash(authorName, authorLabel),
     sentAt,
     body,
     kind,

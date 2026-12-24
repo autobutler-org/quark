@@ -3117,4 +3117,37 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  // #5386: a label sits between the name and the time and gives way to both.
+  testBothViewports('shows the author label beside the name', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      QuarkMessageList(
+        messages: [
+          ChatMessageItem(
+            id: 'm1',
+            authorId: 'bob',
+            authorName: 'Bartholomew Montgomery-Smith III',
+            authorLabel: 'Treasurer of everything we own',
+            sentAt: DateTime(2026, 9, 25, 10),
+            body: 'hello',
+          ),
+        ],
+      ),
+      size: size,
+    );
+
+    final name = tester.getRect(find.text('Bartholomew Montgomery-Smith III'));
+    final label = tester.getRect(find.text('Treasurer of everything we own'));
+    expect(label.left, greaterThan(name.right));
+    expect(label.right, lessThan(size.width));
+    expect(
+      find.bySemanticsLabel(RegExp('Label: Treasurer of everything we own')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }

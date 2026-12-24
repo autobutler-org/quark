@@ -20,6 +20,7 @@ import 'chat_message_row/chat_branch_chip.dart';
 import 'chat_message_row/chat_message_body.dart';
 import 'chat_message_row/chat_message_context_menu.dart';
 import 'chat_message_row/chat_message_quote.dart';
+import 'chat_message_row/chat_name_label.dart';
 import 'chat_message_row/chat_reaction_bar.dart';
 import 'chat_message_row/chat_reaction_picker.dart';
 
@@ -623,6 +624,10 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                               ),
                             ),
                           ),
+                          if (message.authorLabel case final label?) ...[
+                            SizedBox(width: tokens.spacingSm),
+                            Flexible(child: ChatNameLabel(label)),
+                          ],
                           SizedBox(width: tokens.spacingSm),
                           Text(
                             ChatMessageRow.timeOf(message.sentAt),

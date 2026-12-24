@@ -33,7 +33,9 @@ import 'quark_member_list/chat_member_row.dart';
 ///
 /// Elsewhere an account with a nickname (#5386) is named by it, with its
 /// username as [ChatMemberItem.accountName]. [onClearNickname] puts Clear
-/// nickname in a menu on those rows, and Remove joins it there.
+/// nickname in a menu on those rows, and Remove joins it there. An account's
+/// label for this chat is under its name: [onEditLabel] offers it on [selfId]'s
+/// row, and [onClearLabel] puts Clear label on everyone else's that has one.
 ///
 /// An account whose [ChatMemberItem.isOnline] is set has a dot on its
 /// avatar, with the tooltip and label "Online" (#4636). The caller leaves it
@@ -49,7 +51,8 @@ import 'quark_member_list/chat_member_row.dart';
 /// button, `member_verify_<id>` on an account's identity verification button,
 /// `member_remove_<id>` on each row's remove button,
 /// `member_message_<id>` on an account's Message button,
-/// `member_more_<id>` on a row's menu and `member_clear_nickname_<id>` in it,
+/// `member_more_<id>` on a row's menu, with `member_edit_label_<id>`,
+/// `member_clear_nickname_<id>` and `member_clear_label_<id>` in it,
 /// `member_alias_<id>` on an account's alias button, and
 /// `member_online_<id>` on an online account's presence badge.
 ///
@@ -77,7 +80,9 @@ class QuarkMemberList extends StatelessWidget {
     this.onRemove,
     this.onMessage,
     this.onEditAlias,
+    this.onEditLabel,
     this.onClearNickname,
+    this.onClearLabel,
     this.onVerifyMember,
     this.selfId,
     this.avatarBuilder,
@@ -122,6 +127,14 @@ class QuarkMemberList extends StatelessWidget {
   /// [ChatPermission.manageMembers] gets one only on [selfId]'s row.
   final ValueChanged<String>? onEditAlias;
 
+  /// Called to change [selfId]'s own label for this chat. Null leaves it out,
+  /// as in an anonymous channel, which has none.
+  final VoidCallback? onEditLabel;
+
+  /// Called with an account's id to clear its label. Null leaves it out; the
+  /// caller passes it only to an admin.
+  final ValueChanged<String>? onClearLabel;
+
   /// Called with an account's id to clear its nickname. Null leaves it out.
   /// The caller passes it only to an admin, and never in an anonymous
   /// channel, whose [ChatMemberItem.accountName] is no nickname's.
@@ -161,6 +174,13 @@ class QuarkMemberList extends StatelessWidget {
     final onEditAlias = this.onEditAlias;
     final onClearNickname = this.onClearNickname;
     final onVerifyMember = this.onVerifyMember;
+    final onClearLabel = this.onClearLabel;
+    VoidCallback? labeling(ChatMemberItem member) =>
+        !member.isGroup && member.id == selfId ? onEditLabel : null;
+    VoidCallback? clearingLabel(ChatMemberItem member) =>
+        onClearLabel == null || member.label == null || member.id == selfId
+        ? null
+        : () => onClearLabel(member.id);
     VoidCallback? clearing(ChatMemberItem member) =>
         onClearNickname == null || member.accountName == null
         ? null
@@ -235,7 +255,9 @@ class QuarkMemberList extends StatelessWidget {
               onRemove: onRemove == null ? null : () => onRemove(member.id),
               onMessage: messaging(member),
               onEditAlias: renaming(member),
+              onEditLabel: labeling(member),
               onClearNickname: clearing(member),
+              onClearLabel: clearingLabel(member),
               onVerify: verifying(member),
             ),
             if (member.isGroup && expandedIds.contains(member.id))
@@ -248,7 +270,9 @@ class QuarkMemberList extends StatelessWidget {
                   indent: tokens.spacingLg,
                   onMessage: messaging(inner),
                   onEditAlias: renaming(inner),
+                  onEditLabel: labeling(inner),
                   onClearNickname: clearing(inner),
+                  onClearLabel: clearingLabel(inner),
                   onVerify: verifying(inner),
                 ),
           ],

@@ -459,6 +459,14 @@ class FakeChat {
         _fail();
         return this.members;
       },
+      setLabel: (id, label) async {
+        calls.add('label $id "$label"');
+        _fail();
+      },
+      clearLabel: (id, userId) async {
+        calls.add('clear label $id user=$userId');
+        _fail();
+      },
       loadPrincipals: () async {
         calls.add('principals');
         _fail();

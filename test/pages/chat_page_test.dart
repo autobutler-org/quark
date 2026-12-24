@@ -1448,7 +1448,10 @@ void main() {
     );
 
     expect(find.byKey(const ValueKey('member_list_add')), findsOneWidget);
+    await tapKey(tester, 'member_more_7');
     expect(find.byKey(const ValueKey('member_remove_7')), findsOneWidget);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
     await tapKey(tester, 'chat_channel_settings');
     expect(find.byKey(const ValueKey('chat_channel_members')), findsOneWidget);
     expect(find.byKey(const ValueKey('chat_channel_edit')), findsNothing);
@@ -3224,6 +3227,40 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  // #5386: a label belongs to one chat and is its owner's to choose.
+  testWidgets('a member labels themselves in the open chat', (tester) async {
+    final chat = FakeChat(
+      members: [ChatMember(userId: 7, name: 'ada', permissions: ownerSet)],
+    );
+    await pumpChat(tester, wide, chat: chat);
+
+    await tester.tap(find.byKey(const ValueKey('member_more_7')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('member_edit_label_7')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('name_dialog_field')),
+      'Treasurer',
+    );
+    await tester.pump();
+    expect(find.textContaining('unencrypted'), findsOneWidget);
+    chat.members = [
+      ChatMember(
+        userId: 7,
+        name: 'ada',
+        permissions: ownerSet,
+        label: 'Treasurer',
+      ),
+    ];
+    await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+    await tester.pumpAndSettle();
+
+    expect(chat.calls, contains('label 1 "Treasurer"'));
+    expect(find.text('Your label in this chat'), findsNothing);
+    expect(find.text('Treasurer'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 /// A file picker whose every pick is canceled, recording the type asked for.

@@ -75,4 +75,15 @@ void main() {
       'A nickname has 1 to 32 letters.',
     );
   });
+
+  test('sets a label in a channel and clears one', () async {
+    answer(200, {'label': 'Cook'});
+    await ChatNamesService.setLabel(3, 'Cook');
+    answer(204, null);
+    await ChatNamesService.clearLabel(3, 8);
+    expect(requests, [
+      'PUT /api/v0/chat/channels/3/label {"label":"Cook"}',
+      'DELETE /api/v0/chat/channels/3/labels/8',
+    ]);
+  });
 }
