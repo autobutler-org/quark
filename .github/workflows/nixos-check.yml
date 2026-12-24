@@ -64,6 +64,16 @@ jobs:
             .#checks.x86_64-linux.appliance-eval \
             .#checks.x86_64-linux.desktop-eval
 
+      # The build checks the version and that the web app is embedded.
+      - name: Build the release flake for the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          ./scripts/package-nix-release.bash "${TAG}" "${RUNNER_TEMP}/quark-nix.tar.gz"
+          nix build --no-link --print-build-logs "file://${RUNNER_TEMP}/quark-nix.tar.gz"
+
       - name: Run NixOS appliance VM integration test
         run: |
           nix build --no-link --print-build-logs .#checks.x86_64-linux.appliance-vm

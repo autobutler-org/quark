@@ -21,6 +21,10 @@ git push origin v0.X.Y
 
 GoReleaser handles building, packaging, and uploading to DigitalOcean Spaces, Azure, and GitHub.
 
+The `nix-package` job then attaches `quark-nix.tar.gz`, a small flake that installs that release with Nix
+([`nix/release/flake.nix`](../nix/release/flake.nix)). It is built after the release because it holds the hashes of the
+release tarballs. To write it for a version by hand, run `./scripts/package-nix-release.bash X.Y.Z quark-nix.tar.gz`.
+
 ## Yanking a release
 
 Use this when a release ships with a critical bug and must be pulled immediately.

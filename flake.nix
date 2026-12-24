@@ -69,8 +69,9 @@
           sdImage = name: self.nixosConfigurations.${name}.config.system.build.sdImage;
         in
         {
+          # No default: a checkout only has the source build, which has no web app.
+          # People install the flake attached to each release (nix/release/flake.nix).
           inherit quark quark-desktop gxlimg;
-          default = quark;
         }
         // nixpkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "aarch64-linux") {
           uboot-odroidn2 = pkgs.callPackage ./nix/packages/uboot-odroid-amlogic.nix {
