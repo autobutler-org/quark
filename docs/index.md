@@ -23,6 +23,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Household handover](./design/household-handover.md) — proposed: how a family gets in when the admin cannot
 - [Correcting a book's details](./design/book-corrections.md) — fixing a title, author, series or cover without changing the file
 - [How Quark renders a book](./design/book-reader.md) — rendering engine, locator, block model, pagination, and follow-up hardening
+- [Reading a book aloud](./design/read-aloud.md) — proposed: on-device voices, word and sentence highlighting, controls, background playback, and offline behavior
 - [Taking over a smart frame or tablet](./guides/frame-owner-safety.md) — the risks you take on: warranty, bricking, backups, privacy, updates and your home network
 - [Authentication](./auth.md) — local auth setup, login, recovery
 - [Chat Security](./chat-security.md) — end-to-end encrypted chat: identity keys and the threat model
