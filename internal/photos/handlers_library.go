@@ -233,7 +233,7 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	check := access.Check(serial, relPath, accessutil.Write)
-	if !check.Readable {
+	if !check.Readable && !access.CanReadSharedAlbumPhoto(serial, relPath) {
 		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
 	}
 	view, resp := r.servableView(c, serial, relPath)
@@ -313,7 +313,7 @@ func (r *router) getMotionVideo(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	if !access.Check(serial, relPath, accessutil.Read).Readable {
+	if !access.CanReadPhoto(serial, relPath) {
 		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
 	}
 	if _, resp := r.servableView(c, serial, relPath); resp != nil {

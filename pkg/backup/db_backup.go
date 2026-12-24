@@ -93,6 +93,7 @@ var (
 		"photo_albums",
 		"photo_album_items",
 		"photo_album_exclusions",
+		"photo_album_shares",
 		"photo_favorites",
 		"photo_visibility",
 		"photo_tags",

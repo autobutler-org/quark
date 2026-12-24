@@ -65,6 +65,8 @@ class PhotosEmptyState extends StatelessWidget {
         headline: 'No photos yet',
         subtext: showingFavorites
             ? 'Star a photo to add it here.'
+            : onAdd == null
+            ? 'This album has no photos yet.'
             : 'Add photos to "$albumName" from All photos.',
         // The centered copy is where someone is already looking, so it
         // carries the action rather than pointing at a control in the corner

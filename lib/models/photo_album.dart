@@ -27,6 +27,18 @@ class PhotoAlbum {
   /// chose while the album holds it, else the photo added last. Null for an
   /// album with no photo to show, and for a collection.
   final ({String deviceSerial, String relPath})? cover;
+
+  /// Username of the household member who shared this album with the caller,
+  /// or null for the caller's own albums (#1952).
+  final String? ownerUsername;
+
+  /// The caller's role on an album shared with them (`viewer` or
+  /// `contributor`), or null for the caller's own albums (#1952).
+  final String? shareRole;
+
+  /// How many household accounts this owned album is shared with (#1952).
+  final int sharedWithCount;
+
   final List<PhotoAlbum> children;
 
   const PhotoAlbum({
@@ -41,6 +53,9 @@ class PhotoAlbum {
     required this.updatedAt,
     required this.itemCount,
     this.cover,
+    this.ownerUsername,
+    this.shareRole,
+    this.sharedWithCount = 0,
     this.children = const [],
   });
 
@@ -65,9 +80,25 @@ class PhotoAlbum {
   /// hand: a system album or a collection.
   bool get fillsItself => isSystemAlbum || isCollection;
 
+  /// Whether another household member shared this album with the caller (#1952).
+  bool get isSharedWithMe => shareRole != null;
+
+  /// Whether the caller owns this album and has shared it with someone (#1952).
+  bool get isSharedByMe => !isSharedWithMe && sharedWithCount > 0;
+
+  /// Whether the caller has contributor permission on a shared album (#1952).
+  bool get isContributor => shareRole == 'contributor';
+
+  /// Whether the caller may add or remove photos in this album (#1952).
+  bool get canAddPhotos => !fillsItself && (!isSharedWithMe || isContributor);
+
+  /// Whether the caller owns this album and can share it (#1952).
+  bool get isShareable => !isSharedWithMe && !fillsItself;
+
   /// Whether the account chooses this album's cover and its order (#4194):
-  /// an ordinary album, not Favorites, the inbox or a collection.
-  bool get isArrangeable => !fillsItself;
+  /// an owned ordinary album, not Favorites, the inbox, a collection, or a
+  /// shared-with-me album.
+  bool get isArrangeable => !fillsItself && !isSharedWithMe;
 
   factory PhotoAlbum.fromJson(Map<String, dynamic> json) {
     return PhotoAlbum(
@@ -92,6 +123,9 @@ class PhotoAlbum {
         ),
         _ => null,
       },
+      ownerUsername: json['ownerUsername'] as String?,
+      shareRole: json['shareRole'] as String?,
+      sharedWithCount: json['sharedWithCount'] as int? ?? 0,
       children:
           (json['children'] as List<dynamic>?)
               ?.map((c) => PhotoAlbum.fromJson(c as Map<String, dynamic>))
@@ -115,6 +149,9 @@ class PhotoAlbum {
     'itemCount': itemCount,
     if (cover case final cover?)
       'cover': {'deviceSerial': cover.deviceSerial, 'relPath': cover.relPath},
+    if (ownerUsername != null) 'ownerUsername': ownerUsername,
+    if (shareRole != null) 'shareRole': shareRole,
+    if (sharedWithCount > 0) 'sharedWithCount': sharedWithCount,
     if (children.isNotEmpty)
       'children': [for (final child in children) child.toJson()],
   };

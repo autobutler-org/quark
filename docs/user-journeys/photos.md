@@ -369,7 +369,7 @@ Covers the Photos page (`/photos`), including Quark photos, mobile device photos
 **Notes:**
 
 - A photo from the device, rather than the Quark, has no **Share…**.
-- Albums can't be shared; share the folder that holds the photos instead.
+- To share a photo album with another household account, use **Share…** from the album's menu (JN-PH-094).
 
 ---
 
@@ -3432,3 +3432,37 @@ matching lens EXIF.
   clip byte-for-byte untouched.
 - Canceling with unsaved changes asks **Discard your changes?**.
 - **Revert to original** restores the kept original bytes (identical SHA-256) and clears saved playback instructions.
+
+---
+
+### JN-PH-094: Share a photo album with another household account
+
+**Preconditions:** Signed in (JN-AUTH-002), with an ordinary photo album you own (JN-PH-010) and at least one other
+active account on the Quark.
+
+**Steps:**
+
+1. Open the album's menu in the sidebar (or tap **Share album** in the top bar while viewing the album) and select
+   **Share…**.
+2. Pick a person in the household from the **Person** dropdown.
+3. Leave **Can view** selected (the default) or explicitly choose **Can add photos**, then tap **Share**.
+4. Sign in as that household account and open `/photos`.
+5. Open the album under **Shared with me** in the sidebar.
+6. As the album owner, open **Share…** again and tap **Stop sharing** beside that person.
+
+**Expected result:**
+
+- The share dialog states plainly that people you share the album with will see every photo in it.
+- The album appears under **Shared with me** in the recipient's sidebar, labeled **Shared by \<owner\>**, and displays
+  a **Shared by \<owner\>** banner above its grid showing **View only** or **Can add photos**.
+- The recipient can browse, view thumbnails, open full-size photos, view read-only metadata, and download photos in
+  the shared album, even when those photos live in folders the recipient cannot otherwise open. Sibling photos and
+  enclosing folders stay hidden in Files and Photos, and photos the owner keeps in their Private collection stay
+  hidden.
+- A **Can view** recipient cannot add, remove, reorder, rename, move, share, or delete the album. A **Can add photos**
+  recipient can add photos they can read and remove photos from the album, while album settings, renaming, sharing,
+  and deletion stay with the owner.
+- Favorites, To-Do, and rule-based collections cannot be shared. Admins do not see another account's albums unless
+  explicitly shared with them (#3437).
+- Tapping **Stop sharing**, removing a photo from the album, deleting the album, or deleting either account
+  immediately revokes access. Photo files on disk are never copied, moved, or modified.

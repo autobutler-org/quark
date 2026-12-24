@@ -38,16 +38,16 @@ func (r *router) addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	if !access.Check(req.DeviceSerial, relPath, accessutil.Read).Readable {
-		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
+	acc, resp := loadAlbumAccess(c.Request.Context(), r.deps.Database.Queries, access.Principal().UserID, id, RoleContributor)
+	if resp != nil {
+		return resp
 	}
-
-	album, err := r.deps.Database.Queries.GetAlbum(context.Background(), db.GetAlbumParams{ID: id, UserID: apiutil.OptionalCallerID(c)})
-	if err != nil {
-		return serverutil.NotFound(errAlbumNotFound)
-	}
+	album := acc.Album
 	if resp := forbidPicking(album); resp != nil {
 		return resp
+	}
+	if !access.Check(req.DeviceSerial, relPath, accessutil.Read).Readable {
+		return serverutil.NotFound(apiutil.ErrPhotoNotFound)
 	}
 
 	member, err := inAlbum(r.deps.Database.Queries, album, req.DeviceSerial, relPath)
@@ -76,6 +76,11 @@ func (r *router) addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 			RelPath:      relPath,
 		}); err != nil {
 			return serverutil.InternalServerError(err)
+		}
+	}
+	if !member {
+		if shareCount, countErr := r.deps.Database.Queries.CountAlbumShares(c.Request.Context(), album.ID); countErr == nil && shareCount > 0 {
+			publishAlbumChanged(c.Request.Context(), r.deps.Database.Queries, r.deps.EventBus, album.ID)
 		}
 	}
 
@@ -185,8 +190,12 @@ func (r *router) deleteAlbum(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 
+	audience := albumAudience(c.Request.Context(), r.deps.Database.Queries, id)
 	if err := r.deps.Database.Queries.DeleteAlbum(context.Background(), db.DeleteAlbumParams{ID: id, UserID: userID}); err != nil {
 		return serverutil.InternalServerError(err)
+	}
+	if len(audience) > 1 {
+		publishAlbumChangedAudience(r.deps.EventBus, id, audience)
 	}
 
 	return serverutil.Ok().WithStatusCode(204)
@@ -235,19 +244,38 @@ func (r *router) getAlbum(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	album, err := r.deps.Database.Queries.GetAlbum(context.Background(), db.GetAlbumParams{ID: id, UserID: access.Principal().UserID})
-	if errors.Is(err, sql.ErrNoRows) {
-		return serverutil.NotFound(errAlbumNotFound)
+	ctx := c.Request.Context()
+	acc, resp := loadAlbumAccess(ctx, r.deps.Database.Queries, access.Principal().UserID, id, RoleViewer)
+	if resp != nil {
+		return resp
 	}
+	album := acc.Album
+	if acc.Role != RoleOwner {
+		exclude, err := ownerPrivateFilter(ctx, r.deps.Database.Queries, album.UserID.Int64)
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+		album.ParentID = sql.NullInt64{}
+		result := toAlbumJSON(album, r.countItemsWith(c, access, view, album, true, exclude))
+		result.OwnerUsername = acc.OwnerUsername
+		result.ShareRole = acc.Role.String()
+		result.Children = []AlbumJSON{}
+		return serverutil.Ok().WithData(result)
+	}
+
+	shareCount, err := r.deps.Database.Queries.CountAlbumShares(ctx, album.ID)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-
-	children, _ := r.deps.Database.Queries.ListChildAlbums(context.Background(), sql.NullInt64{Int64: album.ID, Valid: true})
-	result := toAlbumJSON(album, r.countItems(c, access, view, album))
+	children, _ := r.deps.Database.Queries.ListChildAlbums(ctx, sql.NullInt64{Int64: album.ID, Valid: true})
+	result := toAlbumJSON(album, r.countItemsWith(c, access, view, album, shareCount > 0, nil))
+	result.SharedWithCount = shareCount
 	result.Children = make([]AlbumJSON, 0, len(children))
 	for _, ch := range children {
-		result.Children = append(result.Children, toAlbumJSON(ch, r.countItems(c, access, view, ch)))
+		chShares, _ := r.deps.Database.Queries.CountAlbumShares(ctx, ch.ID)
+		childJSON := toAlbumJSON(ch, r.countItemsWith(c, access, view, ch, chShares > 0, nil))
+		childJSON.SharedWithCount = chShares
+		result.Children = append(result.Children, childJSON)
 	}
 	return serverutil.Ok().WithData(result)
 }
@@ -336,10 +364,12 @@ func (r *router) listAlbumItems(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	album, resp := loadAlbum(c.Request.Context(), r.deps.Database.Queries, access.Principal().UserID, id)
+	ctx := c.Request.Context()
+	acc, resp := loadAlbumAccess(ctx, r.deps.Database.Queries, access.Principal().UserID, id, RoleViewer)
 	if resp != nil {
 		return resp
 	}
+	album := acc.Album
 	keep, resp := r.itemFilter(c, access.Principal().UserID)
 	if resp != nil {
 		return resp
@@ -347,7 +377,19 @@ func (r *router) listAlbumItems(c *gin.Context) *serverutil.Response {
 	if album.Rules.Valid {
 		return r.listCollectionItems(c, access, view, album, keep)
 	}
-	listResult, err := ListItems(context.Background(), ListItemsParams{
+	isShared := acc.Role != RoleOwner
+	var exclude func(serial, relPath string) bool
+	if isShared {
+		exclude, err = ownerPrivateFilter(ctx, r.deps.Database.Queries, album.UserID.Int64)
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+	} else {
+		if shareCount, countErr := r.deps.Database.Queries.CountAlbumShares(ctx, album.ID); countErr == nil && shareCount > 0 {
+			isShared = true
+		}
+	}
+	listResult, err := ListItems(ctx, ListItemsParams{
 		Queries: r.deps.Database.Queries,
 		Access:  access,
 		AlbumID: id,
@@ -358,6 +400,8 @@ func (r *router) listAlbumItems(c *gin.Context) *serverutil.Response {
 		Stacks:     c.Query("stacks") == "true",
 		Query:      c.Query("q"),
 		Keep:       keep,
+		Shared:     isShared,
+		Exclude:    exclude,
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -386,31 +430,68 @@ func (r *router) listAlbums(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
+	ctx := c.Request.Context()
+	userID := access.Principal().UserID
 	// Each account's Favorites album is created the first time it lists its
 	// albums. A failure only leaves it out of this listing.
-	if _, err := favorites.EnsureFavoritesAlbum(c.Request.Context(), r.deps.Database.Queries, access.Principal().UserID); err != nil {
+	if _, err := favorites.EnsureFavoritesAlbum(ctx, r.deps.Database.Queries, userID); err != nil {
 		_ = c.Error(err)
 	}
 	// The To-Do collection (#978) is made the first time the account lists its
 	// albums after a photo reached it by an automatic import.
-	if err := r.ensureToDo(c.Request.Context(), access.Principal().UserID); err != nil {
+	if err := r.ensureToDo(ctx, userID); err != nil {
 		_ = c.Error(err)
 	}
-	albums, err := r.deps.Database.Queries.ListAlbums(context.Background(), access.Principal().UserID)
+	albums, err := r.deps.Database.Queries.ListAlbums(ctx, userID)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
+	shareCounts := map[int64]int64{}
+	if counts, countErr := r.deps.Database.Queries.CountAlbumSharesForOwner(ctx, userID); countErr == nil {
+		for _, row := range counts {
+			shareCounts[row.AlbumID] = row.ShareCount
+		}
+	}
 
-	result := make([]AlbumJSON, 0, len(albums))
+	owned := make([]AlbumJSON, 0, len(albums))
 	for _, a := range albums {
-		result = append(result, toAlbumJSON(a, r.countItems(c, access, view, a)))
+		sc := shareCounts[a.ID]
+		item := toAlbumJSON(a, r.countItemsWith(c, access, view, a, sc > 0, nil))
+		item.SharedWithCount = sc
+		owned = append(owned, item)
+	}
+
+	sharedRows, err := r.deps.Database.Queries.ListSharedAlbumsForUser(ctx, userID)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	ownerExcludes := map[int64]func(serial, relPath string) bool{}
+	shared := make([]AlbumJSON, 0, len(sharedRows))
+	for _, row := range sharedRows {
+		album := photoAlbumFromSharedRow(row)
+		if !ShareableAlbum(album) {
+			continue
+		}
+		ownerID := album.UserID.Int64
+		exclude, seen := ownerExcludes[ownerID]
+		if !seen {
+			exclude, err = ownerPrivateFilter(ctx, r.deps.Database.Queries, ownerID)
+			if err != nil {
+				return serverutil.InternalServerError(err)
+			}
+			ownerExcludes[ownerID] = exclude
+		}
+		item := toAlbumJSON(album, r.countItemsWith(c, access, view, album, true, exclude))
+		item.OwnerUsername = row.OwnerUsername
+		item.ShareRole = row.ShareRole
+		shared = append(shared, item)
 	}
 
 	wantTree := c.Query("tree") == "true"
 	if wantTree {
-		return serverutil.Ok().WithData(buildTree(result))
+		return serverutil.Ok().WithData(append(buildTree(owned), shared...))
 	}
-	return serverutil.Ok().WithData(result)
+	return serverutil.Ok().WithData(append(owned, shared...))
 }
 
 func (r *router) moveAlbum(c *gin.Context) *serverutil.Response {
@@ -459,9 +540,15 @@ func (r *router) moveAlbum(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	count := r.countItems(c, access, view, result)
+	shareCount, _ := r.deps.Database.Queries.CountAlbumShares(c.Request.Context(), result.ID)
+	if shareCount > 0 {
+		publishAlbumChanged(c.Request.Context(), r.deps.Database.Queries, r.deps.EventBus, result.ID)
+	}
+	count := r.countItemsWith(c, access, view, result, shareCount > 0, nil)
+	out := toAlbumJSON(result, count)
+	out.SharedWithCount = shareCount
 
-	return serverutil.Ok().WithData(toAlbumJSON(result, count))
+	return serverutil.Ok().WithData(out)
 }
 
 func (r *router) removeAlbumAutoAdd(c *gin.Context) *serverutil.Response {
@@ -487,13 +574,14 @@ func (r *router) removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("relPath is required"))
 	}
 
-	album, resp := loadAlbum(c.Request.Context(), r.deps.Database.Queries, apiutil.OptionalCallerID(c), id)
+	acc, resp := loadAlbumAccess(c.Request.Context(), r.deps.Database.Queries, apiutil.OptionalCallerID(c), id, RoleContributor)
 	if resp == nil {
-		resp = forbidSystemAlbum(album)
+		resp = forbidSystemAlbum(acc.Album)
 	}
 	if resp != nil {
 		return resp
 	}
+	album := acc.Album
 
 	if album.Rules.Valid || album.AutoAdd.Valid {
 		// Excluded first, so an auto-add sweep running now cannot put the
@@ -515,6 +603,9 @@ func (r *router) removePhotoFromAlbum(c *gin.Context) *serverutil.Response {
 	}
 	if err != nil {
 		return serverutil.InternalServerError(err)
+	}
+	if shareCount, countErr := r.deps.Database.Queries.CountAlbumShares(c.Request.Context(), album.ID); countErr == nil && shareCount > 0 {
+		publishAlbumChanged(c.Request.Context(), r.deps.Database.Queries, r.deps.EventBus, album.ID)
 	}
 
 	return serverutil.Ok().WithStatusCode(204)
@@ -550,9 +641,15 @@ func (r *router) renameAlbum(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	count := r.countItems(c, access, view, result)
+	shareCount, _ := r.deps.Database.Queries.CountAlbumShares(c.Request.Context(), result.ID)
+	if shareCount > 0 {
+		publishAlbumChanged(c.Request.Context(), r.deps.Database.Queries, r.deps.EventBus, result.ID)
+	}
+	count := r.countItemsWith(c, access, view, result, shareCount > 0, nil)
+	out := toAlbumJSON(result, count)
+	out.SharedWithCount = shareCount
 
-	return serverutil.Ok().WithData(toAlbumJSON(result, count))
+	return serverutil.Ok().WithData(out)
 }
 
 // reorderAlbum saves the order the account dragged an album's photos into
@@ -677,10 +774,14 @@ func (r *router) setAlbumRules(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(errors.New("invalid request body"))
 	}
 
+	userID := apiutil.OptionalCallerID(c)
+	if _, resp := loadAlbumAccess(c.Request.Context(), r.deps.Database.Queries, userID, id, RoleOwner); resp != nil {
+		return resp
+	}
 	result, err := SetRules(SetRulesParams{
 		Ctx:     c.Request.Context(),
 		Queries: r.deps.Database.Queries,
-		UserID:  apiutil.OptionalCallerID(c),
+		UserID:  userID,
 		AlbumID: id,
 		Rules:   rules,
 	})
@@ -692,6 +793,75 @@ func (r *router) setAlbumRules(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	return serverutil.Ok().WithData(toAlbumJSON(result.Album, r.countItems(c, access, view, result.Album)))
+}
+
+func (r *router) listAlbumShares(c *gin.Context) *serverutil.Response {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return serverutil.BadRequest(errors.New("invalid album id"))
+	}
+	callerID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	shares, err := ListShares(c.Request.Context(), r.deps.Database.Queries, callerID, id)
+	if err != nil {
+		return albumWriteError(err)
+	}
+	return serverutil.Ok().WithData(shares)
+}
+
+func (r *router) setAlbumShare(c *gin.Context) *serverutil.Response {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return serverutil.BadRequest(errors.New("invalid album id"))
+	}
+	callerID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	var req setAlbumShareRequest
+	if err := c.ShouldBindJSON(&req); err != nil || req.UserID <= 0 {
+		return serverutil.BadRequest(errors.New("userId is required"))
+	}
+	shares, err := SetShare(c.Request.Context(), SetShareParams{
+		Queries:      r.deps.Database.Queries,
+		EventBus:     r.deps.EventBus,
+		CallerID:     callerID,
+		AlbumID:      id,
+		TargetUserID: req.UserID,
+		Role:         req.Role,
+	})
+	if err != nil {
+		return albumWriteError(err)
+	}
+	return serverutil.Ok().WithData(shares)
+}
+
+func (r *router) revokeAlbumShare(c *gin.Context) *serverutil.Response {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		return serverutil.BadRequest(errors.New("invalid album id"))
+	}
+	targetUserID, err := strconv.ParseInt(c.Param("userId"), 10, 64)
+	if err != nil || targetUserID <= 0 {
+		return serverutil.BadRequest(errors.New("invalid userId"))
+	}
+	callerID, resp := apiutil.CallerID(c)
+	if resp != nil {
+		return resp
+	}
+	shares, err := RevokeShare(c.Request.Context(), RevokeShareParams{
+		Queries:      r.deps.Database.Queries,
+		EventBus:     r.deps.EventBus,
+		CallerID:     callerID,
+		AlbumID:      id,
+		TargetUserID: targetUserID,
+	})
+	if err != nil {
+		return albumWriteError(err)
+	}
+	return serverutil.Ok().WithData(shares)
 }
 
 // ensureToDo makes the account's To-Do collection once a photo has reached

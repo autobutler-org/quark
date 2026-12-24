@@ -353,7 +353,7 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	if !access.Check(serial, relPath, accessutil.Read).Readable {
+	if !access.CanReadPhoto(serial, relPath) {
 		return serverutil.NotFound(apiutil.ErrVideoNotFound)
 	}
 
@@ -377,9 +377,9 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		_ = c.Error(fmt.Errorf("check favorite for %q: %w", relPath, err))
 	}
 
-	albums, err := r.deps.Database.Queries.ListAlbumsContainingPhoto(
+	albums, err := r.deps.Database.Queries.ListAccessibleAlbumsContainingPhoto(
 		ctx,
-		db.ListAlbumsContainingPhotoParams{
+		db.ListAccessibleAlbumsContainingPhotoParams{
 			UserID:       access.Principal().UserID,
 			DeviceSerial: serial,
 			RelPath:      relPath,

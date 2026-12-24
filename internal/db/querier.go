@@ -130,6 +130,11 @@ type Querier interface {
 	// CountActiveUsers counts active accounts on this Quark (#5170).
 	CountActiveUsers(ctx context.Context) (int64, error)
 	CountAlbumItems(ctx context.Context, albumID int64) (int64, error)
+	// CountAlbumShares counts how many accounts one album is shared with (#1952).
+	CountAlbumShares(ctx context.Context, albumID int64) (int64, error)
+	// CountAlbumSharesForOwner counts how many accounts each of an owner's albums
+	// is shared with (#1952).
+	CountAlbumSharesForOwner(ctx context.Context, userID int64) ([]CountAlbumSharesForOwnerRow, error)
 	// CountAuthPendingCodes counts active pending codes of one kind.
 	CountAuthPendingCodes(ctx context.Context, kind string) (int64, error)
 	CountBookAnnotations(ctx context.Context, arg CountBookAnnotationsParams) (int64, error)
@@ -296,6 +301,8 @@ type Querier interface {
 	// everything under it when the path is a folder. substr rather than LIKE, as
 	// DeletePhotoFromAllAlbums does.
 	DeleteAlbumExclusionsUnder(ctx context.Context, arg DeleteAlbumExclusionsUnderParams) error
+	// DeleteAlbumShare stops sharing an album with one account (#1952).
+	DeleteAlbumShare(ctx context.Context, arg DeleteAlbumShareParams) (int64, error)
 	// DeleteAuthPendingCode removes a claimed or expired pending code.
 	DeleteAuthPendingCode(ctx context.Context, pollHash string) error
 	// DeleteBook drops the one row for a file, nothing under it: a backfill's
@@ -572,6 +579,9 @@ type Querier interface {
 	// account's album id reads as missing. The CAST keeps the nullable user_id
 	// column (014) a plain id parameter.
 	GetAlbum(ctx context.Context, arg GetAlbumParams) (PhotoAlbum, error)
+	// GetAlbumByID loads one album and its owner's account info so handlers can
+	// check ownership or an explicit share in photo_album_shares (#1952).
+	GetAlbumByID(ctx context.Context, id int64) (GetAlbumByIDRow, error)
 	// GetAlbumBySmartType finds the account's album started from one preset.
 	GetAlbumBySmartType(ctx context.Context, arg GetAlbumBySmartTypeParams) (PhotoAlbum, error)
 	// GetAlbumCoverItem is the item an album shows as its cover: the one
@@ -580,6 +590,8 @@ type Querier interface {
 	GetAlbumCoverItem(ctx context.Context, albumID int64) (PhotoAlbumItem, error)
 	// GetAlbumItem finds one photo's row in an album, for a cover to point at.
 	GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (PhotoAlbumItem, error)
+	// GetAlbumShare reads one account's share row on an album (#1952).
+	GetAlbumShare(ctx context.Context, arg GetAlbumShareParams) (PhotoAlbumShare, error)
 	GetAllDeviceNames(ctx context.Context) ([]GetAllDeviceNamesRow, error)
 	GetAllDeviceRoles(ctx context.Context) ([]GetAllDeviceRolesRow, error)
 	// GetAuthPendingCodeForUpdate locks a pending code row for atomic claim.
@@ -801,6 +813,9 @@ type Querier interface {
 	// known-address exemption.
 	IsLoginGuardKnown(ctx context.Context, arg IsLoginGuardKnownParams) (bool, error)
 	IsUserAdmin(ctx context.Context, username string) (int64, error)
+	// ListAccessibleAlbumsContainingPhoto lists both the caller's own albums and
+	// active shared albums that hold a photo, for photo and video metadata (#1952).
+	ListAccessibleAlbumsContainingPhoto(ctx context.Context, arg ListAccessibleAlbumsContainingPhotoParams) ([]PhotoAlbum, error)
 	ListAccountRequestHistory(ctx context.Context, limit int64) ([]ListAccountRequestHistoryRow, error)
 	// ListAccountsMissingHome names every active account that does not own its
 	// home, which the startup repair then gives one (#1908). The grant is what
@@ -830,12 +845,18 @@ type Querier interface {
 	// ListActiveUsers lists the accounts a file or folder can be shared with
 	// (#1911): active ones only, and nothing about them beyond their names.
 	ListActiveUsers(ctx context.Context) ([]ListActiveUsersRow, error)
+	// ListAlbumAudience returns the album owner and every account the album is
+	// shared with, for scoping real-time album events (#1952).
+	ListAlbumAudience(ctx context.Context, albumID int64) ([]sql.NullInt64, error)
 	ListAlbumExclusions(ctx context.Context, albumID int64) ([]PhotoAlbumExclusion, error)
 	ListAlbumItems(ctx context.Context, albumID int64) ([]PhotoAlbumItem, error)
 	// ListAlbumItemsAt lists every album row on one path with the account that
 	// owns the album, for a duplicate merge to carry each onto the copy that is
 	// kept (#4185).
 	ListAlbumItemsAt(ctx context.Context, arg ListAlbumItemsAtParams) ([]ListAlbumItemsAtRow, error)
+	// ListAlbumShares lists every account an album is shared with, ordered by
+	// username ignoring case (#1952).
+	ListAlbumShares(ctx context.Context, albumID int64) ([]ListAlbumSharesRow, error)
 	ListAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, error)
 	// ListAlbumsContainingPhoto lists the albums of one account that hold a photo.
 	ListAlbumsContainingPhoto(ctx context.Context, arg ListAlbumsContainingPhotoParams) ([]PhotoAlbum, error)
@@ -1225,6 +1246,10 @@ type Querier interface {
 	// theater library (#4709) can mark each tile watched or in progress with one
 	// query rather than one per tile.
 	ListPlaybackStates(ctx context.Context, userID int64) ([]PlaybackState, error)
+	// ListPrivatePhotoPathsForUser returns the paths one account keeps in its
+	// private collection, used when hiding an album owner's private photos from
+	// recipients (#1952).
+	ListPrivatePhotoPathsForUser(ctx context.Context, userID int64) ([]ListPrivatePhotoPathsForUserRow, error)
 	// ListPrivatePhotosUnder names a photo itself (when rel_path is a file) and
 	// every photo beneath a folder that any account keeps in its private
 	// collection. A published folder (#1754) or public share link (#1338) serves
@@ -1250,6 +1275,16 @@ type Querier interface {
 	ListSettings(ctx context.Context) ([]Setting, error)
 	ListShareLinksByPath(ctx context.Context, arg ListShareLinksByPathParams) ([]ListShareLinksByPathRow, error)
 	ListShareLinksByUser(ctx context.Context, createdBy int64) ([]ListShareLinksByUserRow, error)
+	// ListSharedAlbumPhotoPathsForUser returns every photo path currently in an
+	// ordinary album that grants user_id view access through album sharing (#1952):
+	// either an album another active account shared with user_id, or an album
+	// owned by user_id that is shared (so the owner can also view photos a
+	// contributor added from their own folder). Photos marked private by the
+	// album's owner are excluded so sharing never leaks a private photo.
+	ListSharedAlbumPhotoPathsForUser(ctx context.Context, userID int64) ([]ListSharedAlbumPhotoPathsForUserRow, error)
+	// ListSharedAlbumsForUser lists every album another active account has shared
+	// with the caller, along with the owner's username and the caller's role (#1952).
+	ListSharedAlbumsForUser(ctx context.Context, userID int64) ([]ListSharedAlbumsForUserRow, error)
 	// ListStaleIndexedChildren names what directly in dir a rescan did not write.
 	ListStaleIndexedChildren(ctx context.Context, arg ListStaleIndexedChildrenParams) ([]string, error)
 	// ListUnboundChatAttachmentsBefore lists attachments no message claims that
@@ -1783,6 +1818,8 @@ type Querier interface {
 	// write, so the password crosses the wire at most once. Only an account with
 	// no auth key matches, so an upgraded account's key is never overwritten.
 	UpgradeToAuthKey(ctx context.Context, arg UpgradeToAuthKeyParams) (int64, error)
+	// UpsertAlbumShare shares an album with an account or updates its role (#1952).
+	UpsertAlbumShare(ctx context.Context, arg UpsertAlbumShareParams) (PhotoAlbumShare, error)
 	// Book library (#4884). internal/books owns the rows; the ingestion pipeline
 	// keeps them current.
 	//

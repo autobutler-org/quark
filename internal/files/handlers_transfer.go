@@ -42,7 +42,8 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	if !access.Check(serial, filePath, accessutil.Read).Readable {
+	hasDirectRead := access.Check(serial, filePath, accessutil.Read).Readable
+	if !hasDirectRead && (!isPhotoOrVideoPath(filePath) || !access.CanReadSharedAlbumPhoto(serial, filePath)) {
 		return serverutil.NotFound(apiutil.ErrFileNotFound)
 	}
 	view, resp := r.gateServable(c, serial, filePath)
@@ -92,6 +93,9 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 
 	switch opened.Kind {
 	case DownloadFolder:
+		if !hasDirectRead {
+			return serverutil.NotFound(apiutil.ErrFileNotFound)
+		}
 		if !unrestricted && !canAccessSlideMediaDir(ctx, r.deps.VFSRegistry, callerApps, serial, filePath) {
 			return serverutil.Forbidden(authutil.ErrAppNotGranted)
 		}
@@ -350,7 +354,8 @@ func (r *router) createDownloadToken(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	if !access.Check(serial, filePath, accessutil.Read).Readable {
+	if !access.Check(serial, filePath, accessutil.Read).Readable &&
+		(!isPhotoOrVideoPath(filePath) || !access.CanReadSharedAlbumPhoto(serial, filePath)) {
 		return serverutil.NotFound(apiutil.ErrFileNotFound)
 	}
 	view, resp := r.gateServable(c, serial, filePath)

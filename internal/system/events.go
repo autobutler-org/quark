@@ -151,7 +151,7 @@ func (r *eventsRouter) streamEvents(c *gin.Context) {
 			// filtered for its new role.
 			previous := access
 			switch evt.Kind {
-			case eventbus.EventAccountChanged, eventbus.EventAccessChanged, eventbus.EventResync:
+			case eventbus.EventAccountChanged, eventbus.EventAccessChanged, eventbus.EventAlbumsChanged, eventbus.EventResync:
 				if access, ok = r.reload(ctx, access, evt.Seq); !ok {
 					return
 				}

@@ -562,6 +562,16 @@ type PhotoAlbumItem struct {
 	SortPosition sql.NullInt64
 }
 
+type PhotoAlbumShare struct {
+	ID        int64
+	AlbumID   int64
+	UserID    int64
+	Role      string
+	SharedBy  sql.NullInt64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type PhotoBackupDevice struct {
 	ID               int64
 	UserID           int64

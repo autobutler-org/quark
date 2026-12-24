@@ -1439,20 +1439,29 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// How the user's albums are ordered in [albums].
   AlbumSort get albumSort => _albumSort;
 
-  /// The album tree in display order: system albums and To-Do first,
-  /// favorites leading them and To-Do after it (#978), then the user's in
-  /// [albumSort] order, sub-albums included.
+  /// The account's own album tree in display order: system albums and To-Do
+  /// first, favorites leading them and To-Do after it (#978), then the user's
+  /// in [albumSort] order, sub-albums included.
   List<AlbumItem> get albums {
     final order = albumOrder(_albumSort);
+    final owned = _albums.where((a) => !a.isSharedWithMe);
     bool leads(PhotoAlbum a) => a.isSystemAlbum || a.isToDo;
     int rank(PhotoAlbum a) => a.isFavorites ? 0 : (a.isToDo ? 1 : 2);
-    final system = _albums.where(leads).toList()
+    final system = owned.where(leads).toList()
       ..sort((a, b) => rank(a) - rank(b));
     return [
       for (final album in system) album.toAlbumItem(),
-      for (final album in _albums.where((a) => !leads(a)).toList()..sort(order))
+      for (final album in owned.where((a) => !leads(a)).toList()..sort(order))
         album.toAlbumItem(childOrder: order),
     ];
+  }
+
+  /// Albums other household members have shared with this account, in
+  /// [albumSort] order (#1952).
+  List<AlbumItem> get sharedAlbums {
+    final order = albumOrder(_albumSort);
+    final shared = _albums.where((a) => a.isSharedWithMe).toList()..sort(order);
+    return [for (final album in shared) album.toAlbumItem()];
   }
 
   /// Whether there is no album tree to show yet: none has loaded, and the

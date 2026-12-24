@@ -67,8 +67,9 @@ import 'album_tree_tile.dart';
 /// `album_sort_option_<id>` on the sort button and its menu rows,
 /// `album_sidebar_all_photos` on the "All photos" row,
 /// `album_sidebar_<SmartAlbum.id>` on each smart album's row
-/// (`album_sidebar_recently_added`), and every album row's
-/// own `album_tile_<id>`, `album_expand_<id>`, `album_menu_<id>` and
+/// (`album_sidebar_recently_added`), `album_sidebar_shared_heading` on the
+/// "Shared with me" heading when [sharedAlbums] is non-empty, and every album
+/// row's own `album_tile_<id>`, `album_expand_<id>`, `album_menu_<id>` and
 /// `album_cover_<id>` from [AlbumTreeTile].
 ///
 /// ```dart
@@ -100,6 +101,7 @@ class AlbumSidebar extends StatelessWidget {
     required this.onAlbumSelected,
     required this.onToggleExpanded,
     required this.onCreateAlbum,
+    this.sharedAlbums = const [],
     this.onCreateCollection,
     this.onAlbumMenu,
     this.onAllPhotosSelected,
@@ -122,6 +124,10 @@ class AlbumSidebar extends StatelessWidget {
 
   /// The root albums, in display order, each with its sub-albums.
   final List<AlbumItem> albums;
+
+  /// Albums other household members have shared with the caller, shown under a
+  /// "Shared with me" heading below the caller's own albums (#1952).
+  final List<AlbumItem> sharedAlbums;
 
   /// The ids of every expanded album.
   final Set<int> expandedIds;
@@ -242,9 +248,10 @@ class AlbumSidebar extends StatelessWidget {
 
     // With no album list to sit in, the smart rows follow All photos, and
     // a loader, an error or the empty hint follows them. Empty while the
-    // albums are listed.
+    // albums or shared albums are listed.
+    final hasAnyAlbums = albums.isNotEmpty || sharedAlbums.isNotEmpty;
     final status = [
-      if (isLoading || error != null || albums.isEmpty) ...[
+      if (isLoading || error != null || !hasAnyAlbums) ...[
         ...sharedRows,
         ...smartRows,
       ],
@@ -260,21 +267,56 @@ class AlbumSidebar extends StatelessWidget {
           padding: hintPadding,
           child: Text(error, style: hint),
         )
-      else if (albums.isEmpty)
+      else if (!hasAnyAlbums)
         Padding(
           padding: hintPadding,
           child: Text('No albums yet', style: hint),
         ),
     ];
 
+    final ownCount = sharedRows.length + albums.length + smartRows.length;
+    final sharedSectionCount = sharedAlbums.isEmpty
+        ? 0
+        : 1 + sharedAlbums.length;
     final list = ListView.builder(
       padding: EdgeInsets.zero,
       shrinkWrap: shrinkWrap,
       // Already inside an outer scroll view when shrink-wrapped; a nested
       // scrollable on the same axis would fight it for drag gestures.
       physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
-      itemCount: sharedRows.length + albums.length + smartRows.length,
+      itemCount: ownCount + sharedSectionCount,
       itemBuilder: (context, row) {
+        if (row >= ownCount) {
+          final sharedIndex = row - ownCount;
+          if (sharedIndex == 0) {
+            return Padding(
+              key: const ValueKey('album_sidebar_shared_heading'),
+              padding: EdgeInsets.fromLTRB(
+                tokens.spacingSm + tokens.spacingXs,
+                tokens.spacingMd,
+                tokens.spacingSm + tokens.spacingXs,
+                tokens.spacingXs,
+              ),
+              child: Text(
+                'Shared with me',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.mutedForeground,
+                ),
+              ),
+            );
+          }
+          final album = sharedAlbums[sharedIndex - 1];
+          return AlbumTreeTile(
+            album: album,
+            selectedAlbumId: selectedAlbumId,
+            expandedIds: expandedIds,
+            onSelected: onAlbumSelected,
+            onToggleExpanded: onToggleExpanded,
+            coverBuilder: coverBuilder,
+          );
+        }
         if (row < sharedRows.length) return sharedRows[row];
         final index = row - sharedRows.length;
         if (index >= systemCount && index < systemCount + smartRows.length) {

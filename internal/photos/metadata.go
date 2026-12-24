@@ -217,9 +217,9 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		softErrors = append(softErrors, fmt.Errorf("check favorite for %q: %w", params.RelPath, favErr))
 	}
 
-	albums, albumsErr := params.Queries.ListAlbumsContainingPhoto(
+	albums, albumsErr := params.Queries.ListAccessibleAlbumsContainingPhoto(
 		params.Ctx,
-		db.ListAlbumsContainingPhotoParams{
+		db.ListAccessibleAlbumsContainingPhotoParams{
 			UserID:       params.UserID,
 			DeviceSerial: params.Serial,
 			RelPath:      params.RelPath,
