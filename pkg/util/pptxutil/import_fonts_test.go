@@ -1,11 +1,12 @@
 package pptxutil_test
 
-// cspell:words fntdata sfnt sfont glyf subsetting Lato Montserrat Familjen Grotesk mtxutil
+// cspell:words fntdata sfnt sfont glyf loca hhea maxp cmap subsetting Lato Montserrat Familjen Grotesk mtxutil
 
 import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"math/bits"
 	"os"
 	"reflect"
 	"strings"
@@ -15,19 +16,43 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
 )
 
-// sfntFont is a minimal TrueType font: a table directory with one OS/2 table
-// whose fsType is fsType, then some glyph bytes so the font has a body to
-// stream.
+// sfntFont is a minimal structurally valid TrueType font: a table directory
+// with the required core tables (OS/2 carrying fsType, cmap, glyf, head, hhea,
+// loca, and maxp) and non-overlapping table bodies to stream.
 func sfntFont(fsType uint16) []byte {
-	var b bytes.Buffer
-	b.Write([]byte{0, 1, 0, 0}) // sfnt version 1.0
-	_ = binary.Write(&b, binary.BigEndian, [4]uint16{1, 16, 0, 0})
-	b.WriteString("OS/2")
-	_ = binary.Write(&b, binary.BigEndian, [3]uint32{0, 28, 96})
 	os2 := make([]byte, 96)
 	binary.BigEndian.PutUint16(os2[8:], fsType)
-	b.Write(os2)
-	b.Write(bytes.Repeat([]byte("glyf"), 64))
+	tables := []struct {
+		tag  string
+		body []byte
+	}{
+		{"OS/2", os2},
+		{"cmap", make([]byte, 16)},
+		{"glyf", bytes.Repeat([]byte("glyf"), 64)},
+		{"head", make([]byte, 54)},
+		{"hhea", make([]byte, 36)},
+		{"loca", make([]byte, 8)},
+		{"maxp", make([]byte, 32)},
+	}
+	n := uint16(len(tables))
+	entrySel := uint16(bits.Len16(n) - 1)
+	searchRange := uint16(1<<entrySel) * 16
+	rangeShift := n*16 - searchRange
+	var b bytes.Buffer
+	b.Write([]byte{0, 1, 0, 0}) // sfnt version 1.0
+	_ = binary.Write(&b, binary.BigEndian, [4]uint16{n, searchRange, entrySel, rangeShift})
+	offset := uint32(12 + int(n)*16)
+	for _, tbl := range tables {
+		b.WriteString(tbl.tag)
+		_ = binary.Write(&b, binary.BigEndian, [3]uint32{0, offset, uint32(len(tbl.body))})
+		offset += uint32((len(tbl.body) + 3) &^ 3)
+	}
+	for _, tbl := range tables {
+		b.Write(tbl.body)
+		if rem := len(tbl.body) & 3; rem != 0 {
+			b.Write(make([]byte, 4-rem))
+		}
+	}
 	return b.Bytes()
 }
 
@@ -115,12 +140,20 @@ func TestImportReadsEmbeddingPermissions(t *testing.T) {
 	}{
 		{"installable", 0x0000, true},
 		{"editable", 0x0008, true},
-		{"restricted and editable takes the less restrictive", 0x000A, true},
-		{"no subsetting is fine", 0x0100, true},
+		{"no subsetting installable is fine", 0x0100, true},
+		{"no subsetting editable is fine", 0x0108, true},
 		{"restricted", 0x0002, false},
 		{"preview and print only", 0x0004, false},
-		{"reserved", 0x0001, false},
+		{"restricted and editable is refused", 0x000A, false},
+		{"preview and editable is refused", 0x000C, false},
+		{"reserved bit 0", 0x0001, false},
+		{"reserved bit 0 with editable", 0x0009, false},
+		{"reserved mid nibble", 0x0010, false},
+		{"reserved mid nibble mask", 0x00F0, false},
 		{"bitmap only", 0x0200, false},
+		{"bitmap only with editable", 0x0208, false},
+		{"reserved high bits", 0x0400, false},
+		{"reserved high mask", 0xFC00, false},
 	} {
 		b := deck(``)
 		withFonts(b, [2]string{"Lato", string(sfntFont(tc.fsType))})
