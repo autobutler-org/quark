@@ -3,7 +3,6 @@ package users
 
 import (
 	"errors"
-	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
@@ -14,7 +13,6 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 
 	"github.com/gin-gonic/gin"
-	"io"
 	"net/http"
 	"strconv"
 )
@@ -111,28 +109,6 @@ func (r *router) publishAccountChanged() {
 	}
 }
 
-// filePart returns the stream of the multipart field "file", read straight
-// off the request body rather than parsed into memory or a temporary file.
-func filePart(c *gin.Context) (io.ReadCloser, error) {
-	reader, err := c.Request.MultipartReader()
-	if err != nil {
-		return nil, fmt.Errorf("expected a multipart upload: %w", err)
-	}
-	for {
-		part, err := reader.NextPart()
-		if err == io.EOF {
-			return nil, errors.New(`no "file" field in the upload`)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read upload: %w", err)
-		}
-		if part.FormName() == "file" {
-			return part, nil
-		}
-		part.Close()
-	}
-}
-
 func (r *router) getAvatar(c *gin.Context) *serverutil.Response {
 	userID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || userID <= 0 {
@@ -150,15 +126,7 @@ func (r *router) getAvatar(c *gin.Context) *serverutil.Response {
 	}
 	defer opened.File.Close()
 
-	etag := photos.ETagFromModTime(opened.UpdatedAt)
-	c.Header("ETag", etag)
-	c.Header("Cache-Control", photos.CacheControl(c.Query("v"), photos.AvatarVersion(opened.UpdatedAt)))
-	c.Header("Content-Type", opened.ContentType)
-	if c.GetHeader("If-None-Match") == etag {
-		c.Status(http.StatusNotModified)
-		return nil
-	}
-	http.ServeContent(c.Writer, c.Request, "", opened.UpdatedAt, opened.File)
+	photos.ServeVersioned(c, opened.File, opened.UpdatedAt, opened.ContentType)
 	return nil
 }
 
@@ -167,7 +135,7 @@ func (r *router) setAvatar(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	part, err := filePart(c)
+	part, err := apiutil.FilePart(c)
 	if err != nil {
 		return serverutil.BadRequest(err)
 	}

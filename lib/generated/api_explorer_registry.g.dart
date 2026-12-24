@@ -8023,6 +8023,195 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/chat/emoji',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List the household\'s emoji',
+    description: 'Returns every household emoji (#5366), sorted by name, each with its version, and never who added it. An app downloads the whole set ahead of time and draws from its own copy: fetching one because a message shows it would tell the Quark which emoji that message holds.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListEmojiResult.json"],"format":"uri","readOnly":true,"type":"string"},"emoji":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Emoji.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"},"updatedAt":{"format":"int64","type":"integer"}},"required":["name","updatedAt"],"type":"object"},"type":["array","null"]}},"required":["emoji"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/chat/emoji/{name}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Get a household emoji\'s picture',
+    description: 'Serves the emoji\'s PNG, at most 128x128, with an ETag derived from its version; a matching If-None-Match gets 304. Clients add the emoji\'s updatedAt as the v query parameter: when it is current the response is cacheable as immutable, and without it, or with a stale one, it must be revalidated. A name with no emoji is a 404.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The emoji\'s name',
+      ),
+      ApiParameter(
+        name: 'v',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'The emoji\'s updatedAt; when current, the response is cacheable as immutable',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '304',
+        description: 'Not Modified',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/chat/emoji/{name}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Add a household emoji',
+    description: 'Stores the image in the multipart field "file" (at most 10 MiB and 64 million pixels) as a new emoji. Anyone with Chat may. The name is 2 to 32 of a-z, 0-9, _ and -. The Quark turns the picture upright, shrinks it to fit 128x128 without cropping or enlarging, and keeps only the re-encoded PNG: transparency stays, EXIF and location data are dropped, and an animated image becomes a still. It never overwrites: a taken name is a 409, and so is a 201st emoji. Publishes chat_emoji_changed, which does not say which emoji changed.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The new emoji\'s name',
+      ),
+      ApiParameter(
+        name: 'file',
+        location: ApiParameterLocation.formData,
+        required: true,
+        type: 'file',
+        description: 'The image',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Emoji.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"},"updatedAt":{"format":"int64","type":"integer"}},"required":["name","updatedAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/chat/emoji/{name}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Remove a household emoji',
+    description: 'Deletes an emoji; messages that used it show its :name: as text. Admins with Chat only. A name with no emoji is a 404. Publishes chat_emoji_changed, which does not say which emoji changed.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'The emoji\'s name',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/chat/keys/me',
     inSwagger: true,
     tags: ['chat'],

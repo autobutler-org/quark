@@ -201,11 +201,15 @@ func (r *router) deleteAccount(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	// Account ids can be handed out again, so a picture must not outlive the
-	// account, and none outlives a reset database. The account's own settings
-	// are a row that went with the account, or with the reset.
+	// account, and neither pictures nor chat emoji outlive a reset database.
+	// The account's own settings are a row that went with the account, or
+	// with the reset.
 	dataDir := storageutil.GetDataDir()
 	if result.DatabaseDeleted {
-		err = avatarutil.RemoveAll(avatarutil.RemoveAllParams{DataDir: dataDir})
+		err = errors.Join(
+			avatarutil.RemoveAll(avatarutil.RemoveAllParams{DataDir: dataDir}),
+			chat.RemoveAllEmoji(dataDir),
+		)
 	} else if result.AccountDeleted {
 		_, err = avatarutil.Remove(avatarutil.RemoveParams{DataDir: dataDir, UserID: user.ID})
 		if err == nil {

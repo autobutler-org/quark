@@ -17,6 +17,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/sprocket/pkg/sprocket"
+	"github.com/gin-gonic/gin"
 	"image"
 	"image/jpeg"
 	// Register JPEG decoder with image.Decode.
@@ -27,6 +28,7 @@ import (
 	"log"
 	"log/slog"
 	"mime/multipart"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -58,8 +60,8 @@ func Version(srcModTime time.Time, rotationQuarters int64, keyFrame string) stri
 	return v
 }
 
-// AvatarVersion is a profile picture's version as clients write it in v: its
-// avatarUpdatedAt, the stored file's mtime in Unix milliseconds.
+// AvatarVersion is the version of a profile picture or a household emoji as
+// clients write it in v: its avatarUpdatedAt or updatedAt, the stored file's mtime in Unix milliseconds.
 func AvatarVersion(updatedAt time.Time) string {
 	return strconv.FormatInt(updatedAt.UnixMilli(), 10)
 }
@@ -1553,6 +1555,22 @@ func Dimensions(size Size) (width, height uint) {
 // modification time.
 func ETagFromModTime(t time.Time) string {
 	return fmt.Sprintf(`"%x"`, t.UnixNano())
+}
+
+// ServeVersioned serves a stored picture whose version is its modification
+// time: the ETag comes from it, a matching If-None-Match gets 304, and a v
+// query parameter naming the current version makes the response cacheable as
+// immutable ([CacheControl]).
+func ServeVersioned(c *gin.Context, file io.ReadSeeker, updatedAt time.Time, contentType string) {
+	etag := ETagFromModTime(updatedAt)
+	c.Header("ETag", etag)
+	c.Header("Cache-Control", CacheControl(c.Query("v"), AvatarVersion(updatedAt)))
+	c.Header("Content-Type", contentType)
+	if c.GetHeader("If-None-Match") == etag {
+		c.Status(http.StatusNotModified)
+		return
+	}
+	http.ServeContent(c.Writer, c.Request, "", updatedAt, file)
 }
 
 // ContentType returns the MIME type of a size tier of a thumbnail whose source

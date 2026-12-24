@@ -175,6 +175,7 @@ on-disk path falls into one of two dispositions:
 | Path | Disposition | Durability & rebuild behavior |
 | --- | --- | --- |
 | `<files dir>/` (user files, `.quark-originals/`, `.quark-versions/`) | **Shared mount** | Durable user content and sidecars. All replacing writes commit via `.vfs-write-*` + fsync + rename (F3, F4). |
+| `<files dir>/.quark-emoji/` | **Shared mount** | The household's chat emoji (#5366), one `<name>.png` each. Hidden by `IsInternalName`, backed up (`IsBackedUpInternalName`). An add never overwrites, on any instance; adds racing on two instances can pass the 200 cap by one. |
 | `<files dir>/.quark-avatars/` | **Shared mount** | Durable user profile pictures (F8). Hidden by `IsInternalName`, backed up (`IsBackedUpInternalName`), with transparent read fallback to legacy `<data dir>/avatars/`. |
 | `<files dir>/.quark-client-thumbnails/` | **Shared mount** | Durable client-rendered thumbnails and previews for HEIC, video, 3D models, and PDFs (F7). Hidden by `IsInternalName`, backed up (`IsBackedUpInternalName`), with transparent read fallback to legacy `<data dir>/cache/thumbnails/`. |
 | `<data dir>/trash/` (sibling of `<files dir>`) | **Shared mount** | Durable trashed files and `.meta.json` sidecars with 64-bit random names (F5). |

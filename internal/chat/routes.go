@@ -36,6 +36,45 @@ func NewRouter(deps Deps) serverutil.Router {
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
+	"GET /chat/emoji": {
+		Summary:     "List the household's emoji",
+		Description: "Returns every household emoji (#5366), sorted by name, each with its version, and never who added it. An app downloads the whole set ahead of time and draws from its own copy: fetching one because a message shows it would tell the Quark which emoji that message holds.",
+		Tags:        []string{"chat"},
+		Response:    ListEmojiResult{},
+		Errors:      []int{401, 403, 500},
+	},
+	"GET /chat/emoji/{name}": {
+		Summary:     "Get a household emoji's picture",
+		Description: "Serves the emoji's PNG, at most 128x128, with an ETag derived from its version; a matching If-None-Match gets 304. Clients add the emoji's updatedAt as the v query parameter: when it is current the response is cacheable as immutable, and without it, or with a stale one, it must be revalidated. A name with no emoji is a 404.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "name", In: "path", Required: true, Description: "The emoji's name"},
+			{Name: "v", In: "query", Type: "integer", Description: "The emoji's updatedAt; when current, the response is cacheable as immutable"},
+		},
+		ResponseType: "image/png",
+		Errors:       []int{304, 401, 403, 404, 500},
+	},
+	"PUT /chat/emoji/{name}": {
+		Summary:     "Add a household emoji",
+		Description: "Stores the image in the multipart field \"file\" (at most 10 MiB and 64 million pixels) as a new emoji. Anyone with Chat may. The name is 2 to 32 of a-z, 0-9, _ and -. The Quark turns the picture upright, shrinks it to fit 128x128 without cropping or enlarging, and keeps only the re-encoded PNG: transparency stays, EXIF and location data are dropped, and an animated image becomes a still. It never overwrites: a taken name is a 409, and so is a 201st emoji. Publishes chat_emoji_changed, which does not say which emoji changed.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "name", In: "path", Required: true, Description: "The new emoji's name"},
+			{Name: "file", In: "formData", Type: "file", Required: true, Description: "The image"},
+		},
+		Response: Emoji{},
+		Errors:   []int{400, 401, 403, 409, 413, 500},
+	},
+	"DELETE /chat/emoji/{name}": {
+		Summary:     "Remove a household emoji",
+		Description: "Deletes an emoji; messages that used it show its :name: as text. Admins with Chat only. A name with no emoji is a 404. Publishes chat_emoji_changed, which does not say which emoji changed.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "name", In: "path", Required: true, Description: "The emoji's name"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 403, 404, 500},
+	},
 	"GET /chat/channels": {
 		Summary:     "List the caller's chat channels",
 		Description: "Returns the channels the caller is a member of, directly, through a group, or through everyone, general first and then by name, each with the caller's effective permissions there: the union of every row that reaches them, and unreadCount: the messages after the caller's read marker (PUT /chat/channels/{id}/read) that someone else wrote and nobody deleted, 0 on a channel the caller lacks read_messages on, and lastReadMessageId: the caller's read marker there, so a session that missed chat_read_marker_changed can restore it, 0 before the first read and without read_messages. branchUnreadCount counts the side-conversation replies the caller has not read in branches they wrote the root of or replied in, and otherBranchUnreadCount those in every other branch, both 0 without read_messages. lastMessageId and lastMessageAt name the newest message the caller can read there that is not a side-conversation reply and not deleted, for a preview the caller's device decrypts itself; the Quark sends no text. Both are absent with no such message and without read_messages. A channel on which that set is empty is left out. Admins get only their own channels too, unless they pass all=1: then the channels they are not in follow, in the same order, with an empty set.",
@@ -582,6 +621,10 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/chat/saved", r.listSaved),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
 		serverutil.ApiRoute("GET", "/chat/presence", r.getPresence),
+		serverutil.ApiRoute("GET", "/chat/emoji", r.listEmoji),
+		serverutil.ApiRoute("GET", "/chat/emoji/:name", r.getEmoji, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("PUT", "/chat/emoji/:name", r.putEmoji, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("DELETE", "/chat/emoji/:name", r.deleteEmoji, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/chat/messages/:id/reactions", r.addReaction),
 		serverutil.ApiRoute("DELETE", "/chat/reactions/:id", r.deleteReaction),
 		serverutil.ApiRoute("PUT", "/chat/messages/:id/answer", r.answerPoll),

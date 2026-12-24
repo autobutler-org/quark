@@ -173,6 +173,10 @@ const (
 	// takes one off its saved list (#3562), so its other sessions follow.
 	// Data is a ChatSavedChanged.
 	EventChatSavedChanged EventKind = "chat_saved_changed"
+	// EventChatEmojiChanged fires when a household emoji is added or removed
+	// (#5366). Path and Data are empty: it never says which, only "fetch GET
+	// /chat/emoji again".
+	EventChatEmojiChanged EventKind = "chat_emoji_changed"
 	// EventChatTyping fires when a member says they are typing in a channel
 	// (#2426). Data is a ChatTyping. Nothing about it is stored or logged.
 	EventChatTyping EventKind = "chat_typing"

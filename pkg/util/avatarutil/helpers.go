@@ -20,8 +20,11 @@ func sniffImage(f *os.File) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrNotImage, err)
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
-		return "", fmt.Errorf("%w: %dx%d is too many pixels", ErrNotImage, cfg.Width, cfg.Height)
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return "", fmt.Errorf("%w: it is %dx%d", ErrNotImage, cfg.Width, cfg.Height)
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
+		return "", fmt.Errorf("%w: it is %dx%d", ErrTooManyPixels, cfg.Width, cfg.Height)
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return "", fmt.Errorf("rewind upload: %w", err)

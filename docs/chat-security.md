@@ -435,6 +435,38 @@ does not read (a pack or id that is not lowercase words joined by `-`, or a fiel
 the message opens as its text. There is no endpoint, table or event for stickers, and the Quark can't tell one from
 any other message.
 
+### Household emoji
+
+People can add emoji pictures of their own (#5366). A message holds only the name, `:our-dog:`, as plain text inside
+the ciphertext, and the app draws the picture when the library has that name. The library itself is **not** end-to-end
+encrypted. Like a profile picture, each emoji is a plain PNG on the Quark, in `<files dir>/.quark-emoji/<name>.png`,
+and backups include it.
+
+What the Quark sees:
+
+- **Every emoji's picture, name and when it was added.** So does anyone with the disk or an unencrypted backup, and
+  any account with Chat can fetch them all.
+- **Who adds or removes one, as it happens.** The request comes from a signed-in account. The Quark doesn't store who
+  added an emoji, and the list doesn't say, since that could hint at who is behind an alias in an anonymous channel.
+  The access log records the request's path, which has the name in it, and the address it came from, as it does for
+  every request.
+- **Not which emoji a message uses, or that it uses one.** The name stays in the ciphertext. Fetching a picture
+  because a message or the picker shows it would give it away, so an app downloads the whole set ahead of time, draws
+  from its own copy, and shows a name it has no picture for as text.
+
+The Quark takes an upload of at most 10 MiB and 64 million pixels, shrinks it to fit 128x128 and keeps only the
+re-encoded PNG, so EXIF and location data are dropped. It holds at most 200. Anyone with Chat may add one, which never
+replaces another. Only an admin may remove one. If its name is used again, old messages show the new picture. A
+database reset deletes the library.
+
+`chat_emoji_changed` goes to every signed-in app when an emoji is added or removed. It carries no name, only the cue
+to fetch the list again.
+
+- `GET /api/v0/chat/emoji` lists every emoji's name and version.
+- `GET /api/v0/chat/emoji/:name?v=<version>` serves its PNG.
+- `PUT /api/v0/chat/emoji/:name` adds one from the multipart field `file`.
+- `DELETE /api/v0/chat/emoji/:name` removes one. Admins only.
+
 ### Side conversations
 
 A side conversation (#4345) is a set of replies to one channel message, its root. Unlike a quote-reply, a branch
@@ -1203,7 +1235,8 @@ Quark restarts.
 ### What this protects against
 
 - **Someone with the disk or a backup.** Messages and channel keys are ciphertext, and the identity keys are
-  wrapped under secrets the disk doesn't hold.
+  wrapped under secrets the disk doesn't hold. The pictures and names of [household emoji](#household-emoji) are not
+  encrypted.
 - **Another admin reading the database.** Being an admin, or adding yourself to a channel, gives you no key to
   what was said before. An admin who holds `read_messages` can regenerate the channel key (#3455), which lets
   members write again, and that new version is a `key_created` event the admin's client signs. It does not

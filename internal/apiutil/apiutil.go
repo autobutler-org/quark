@@ -5,6 +5,8 @@ package apiutil
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"path"
 	"strconv"
@@ -184,4 +186,26 @@ func RefuseForDisplay(c *gin.Context, filePath string) *serverutil.Response {
 		return nil
 	}
 	return serverutil.Forbidden(ErrDisplayOnly)
+}
+
+// FilePart returns the stream of the multipart field "file", read straight
+// off the request body rather than parsed into memory or a temporary file.
+func FilePart(c *gin.Context) (io.ReadCloser, error) {
+	reader, err := c.Request.MultipartReader()
+	if err != nil {
+		return nil, fmt.Errorf("expected a multipart upload: %w", err)
+	}
+	for {
+		part, err := reader.NextPart()
+		if err == io.EOF {
+			return nil, errors.New(`no "file" field in the upload`)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read upload: %w", err)
+		}
+		if part.FormName() == "file" {
+			return part, nil
+		}
+		part.Close()
+	}
 }

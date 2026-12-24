@@ -337,6 +337,10 @@ const ProbeTempPrefix = ".quark-probe-"
 // directory that holds durable user profile pictures (#2968).
 const AvatarsDirName = ".quark-avatars"
 
+// EmojiDirName is the hidden directory at the root of the shared files
+// directory that holds the household's chat emoji (#5366).
+const EmojiDirName = ".quark-emoji"
+
 // ClientThumbnailsDirName is the hidden directory at the root of the shared
 // files directory that holds client-rendered thumbnails and previews that the
 // server cannot regenerate (#2968).
@@ -380,17 +384,17 @@ const UploadStagingDirName = ".quark-uploads"
 
 // IsBackedUpInternalName reports whether an internal directory holds files a
 // backup must copy even though every listing hides it: a kept original is the
-// only copy of the camera's bytes (#4163), and avatars and client-rendered
+// only copy of the camera's bytes (#4163), and avatars, chat emoji and client-rendered
 // thumbnails cannot be regenerated from the user's files alone (#2968). A
 // version store is not: it is history that retention prunes anyway.
 func IsBackedUpInternalName(name string) bool {
-	return name == OriginalsDirName || name == AvatarsDirName || name == ClientThumbnailsDirName
+	return name == OriginalsDirName || name == AvatarsDirName || name == EmojiDirName || name == ClientThumbnailsDirName
 }
 
 // IsInternalName reports whether a directory entry is Quark's own bookkeeping
 // rather than user content: the old hidden trash, a file's version store or
-// a folder's version retention, an edited photo's kept original, durable avatars
-// or client-rendered thumbnails, an account's photo presets or saved signature, a
+// a folder's version retention, an edited photo's kept original, durable avatars,
+// chat emoji or client-rendered thumbnails, an account's photo presets or saved signature, a
 // Google Drive import checkpoint, the shared upload staging directory, a disk
 // probe temp, or a write still in flight. The trash itself sits beside FilesDir
 // now (#2173), but trashed items are still addressed as `.trash/...`, so the
@@ -403,6 +407,7 @@ func IsInternalName(name string) bool {
 		name == VersionPolicyFileName ||
 		name == OriginalsDirName ||
 		name == AvatarsDirName ||
+		name == EmojiDirName ||
 		name == ClientThumbnailsDirName ||
 		name == PhotoPresetsFileName ||
 		name == PhotoSignatureFileName ||
