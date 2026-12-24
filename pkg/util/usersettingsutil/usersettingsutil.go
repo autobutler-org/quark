@@ -54,6 +54,13 @@ const (
 	// NotificationTypeOneAdmin means the account is the Quark's only active
 	// admin while another active account has been there a week (#5223).
 	NotificationTypeOneAdmin NotificationType = "one_admin"
+	// NotificationTypeOffsiteBackupFailed means the copy to the off-site
+	// bucket failed twice in a row, or once in a way that needs someone
+	// (#4448).
+	NotificationTypeOffsiteBackupFailed NotificationType = "offsite_backup_failed"
+	// NotificationTypeOffsiteBackupStale means the newest whole off-site copy
+	// is 14 days old, or 35 on a weekly schedule (#4448).
+	NotificationTypeOffsiteBackupStale NotificationType = "offsite_backup_stale"
 )
 
 // NotificationTypes returns every notification type.
@@ -61,6 +68,7 @@ func NotificationTypes() []NotificationType {
 	return []NotificationType{
 		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed, NotificationTypeFeedNewEntries,
 		NotificationTypeCalendarReminder, NotificationTypeOneAdmin,
+		NotificationTypeOffsiteBackupFailed, NotificationTypeOffsiteBackupStale,
 	}
 }
 

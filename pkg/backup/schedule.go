@@ -232,7 +232,8 @@ type StartDueBackupsResult struct {
 // next turn, as does one with a backup already pending or running. A Replace
 // soon drive is skipped: a schedule never stands in for the health
 // acknowledgment a backup onto it needs. A failure on one drive is logged and
-// the next is tried; only failing to list the drives is returned.
+// the next is tried; only failing to list the drives is returned. It then
+// starts the copy to the off-site bucket when that is due (#4448).
 func StartDueBackups(params StartDueBackupsParams) (StartDueBackupsResult, error) {
 	backups, err := backupSerials(params.Ctx, params.Queries)
 	if err != nil {
@@ -247,6 +248,15 @@ func StartDueBackups(params StartDueBackupsParams) (StartDueBackupsResult, error
 		if jobID != "" {
 			result.JobIDs = append(result.JobIDs, jobID)
 		}
+	}
+	// The off-site copy has no drive to wait for: it starts when its own
+	// schedule says so ([offsiteDue]).
+	jobID, err := startOffsiteIfDue(OffsiteParams{Ctx: params.Ctx, Queries: params.Queries, Queue: params.Queue})
+	if err != nil {
+		log.Printf("off-site backup schedule: %v", err)
+	}
+	if jobID != "" {
+		result.JobIDs = append(result.JobIDs, jobID)
 	}
 	return result, nil
 }

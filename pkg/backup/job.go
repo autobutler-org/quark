@@ -57,7 +57,18 @@ type NewHandlerParams struct {
 	EventBus *eventbus.Bus
 	// IOSemaphore throttles file copies to yield to interactive requests.
 	IOSemaphore *iosemutil.Semaphore
+	// Offsite reaches the off-site bucket for a job whose target is
+	// [OffsiteSerial]; nil is [OpenOffsiteRepository].
+	Offsite OffsiteOpener
+	// DataDir is the Quark's data directory, where the off-site access keys'
+	// machine key is; empty is storageutil.GetDataDir().
+	DataDir string
 }
+
+// offsiteLane is the lane a copy to the off-site bucket runs in: a first
+// upload takes nights, and a backup drive plugged in meanwhile must not wait
+// behind it.
+const offsiteLane = "offsite"
 
 // NewHandler returns the jobutil Handler for Kind. Run looks the target and
 // the sources up again, so it sees what is attached to the instance running
@@ -65,11 +76,23 @@ type NewHandlerParams struct {
 // the job row as it goes, where [GetSnapshotBackupStatus] reads them from any
 // instance.
 //
-// ponytail: one lane, so an instance runs one backup at a time and a second
-// target's backup waits behind the first. Give it a lane per target if two
-// backup drives ever need to fill at once.
+// ponytail: one lane for the drives, so an instance runs one backup onto a
+// drive at a time and a second drive's backup waits behind the first. Give it
+// a lane per target if two backup drives ever need to fill at once. The
+// off-site copy has a lane of its own ([offsiteLane]).
 func NewHandler(params NewHandlerParams) jobutil.Handler {
 	return jobutil.Handler{
+		Lanes: map[string]int{"": 1, offsiteLane: 1},
+		Lane: func(_ context.Context, raw json.RawMessage) (string, error) {
+			var job JobParams
+			if err := json.Unmarshal(raw, &job); err != nil {
+				return "", fmt.Errorf("decode backup params: %w", err)
+			}
+			if job.TargetDeviceSerial == OffsiteSerial {
+				return offsiteLane, nil
+			}
+			return "", nil
+		},
 		Run: func(ctx context.Context, raw json.RawMessage, report func(float64)) error {
 			return runSnapshotJob(ctx, params, raw, report)
 		},
@@ -88,10 +111,29 @@ func runSnapshotJob(ctx context.Context, params NewHandlerParams, raw json.RawMe
 	if err := json.Unmarshal(raw, &jobParams); err != nil {
 		return fmt.Errorf("decode backup params: %w", err)
 	}
-	// An empty serial is the internal drive. FilesVFS resolves it.
-	target, err := files.FilesVFS(params.Registry, jobParams.TargetDeviceSerial)
-	if err != nil {
-		return ErrTargetNotManaged
+	// The off-site copy is the same snapshot written to a bucket: its runner
+	// stands in for the drives', and how it ends is recorded for its status.
+	var (
+		target     vfs.VFS
+		runner     ResticRunner
+		targetName string
+		finish     = func(err error) error { return err }
+	)
+	if jobParams.TargetDeviceSerial == OffsiteSerial {
+		offsite, err := beginOffsiteRun(ctx, OffsiteParams{
+			Ctx: ctx, Queries: params.Database.Queries, DataDir: params.DataDir, Open: params.Offsite,
+		})
+		if err != nil {
+			return err
+		}
+		ctx, runner, target, targetName, finish = offsite.ctx, offsite.runner, offsite.target, offsiteTargetName, offsite.finish
+	} else {
+		// An empty serial is the internal drive. FilesVFS resolves it.
+		fsys, err := files.FilesVFS(params.Registry, jobParams.TargetDeviceSerial)
+		if err != nil {
+			return ErrTargetNotManaged
+		}
+		target, targetName = fsys, driveName(driveNames(params.Storage), jobParams.TargetDeviceSerial)
 	}
 	backups, err := backupSerials(ctx, params.Database.Queries)
 	if err != nil {
@@ -125,20 +167,21 @@ func runSnapshotJob(ctx context.Context, params NewHandlerParams, raw json.RawMe
 		}
 	}
 
-	return SnapshotBackup(ctx, SnapshotBackupParams{
+	return finish(SnapshotBackup(ctx, SnapshotBackupParams{
 		TargetDeviceSerial: jobParams.TargetDeviceSerial,
 		Job: &BackupJob{
 			ID:                 strconv.FormatInt(id, 10),
 			Status:             BackupStatusPending,
 			TargetDeviceSerial: jobParams.TargetDeviceSerial,
-			TargetName:         driveName(driveNames(params.Storage), jobParams.TargetDeviceSerial),
+			TargetName:         targetName,
 		},
 		Save:        save,
 		EventBus:    params.EventBus,
 		LiveDB:      params.Database.Db,
 		IOSemaphore: params.IOSemaphore,
 		Queries:     params.Database.Queries,
-	}, sources, target)
+		Runner:      runner,
+	}, sources, target))
 }
 
 // GetSnapshotBackupStatusParams names the backup job to read.

@@ -217,10 +217,22 @@ type ExecResticRunner struct {
 	// DataDir overrides storageutil.GetDataDir() for the managed password file
 	// and the database dump staging folder.
 	DataDir string
+	// Repository, when set, is the restic repository every call uses instead
+	// of the one on the target drive, whose VFS is then never read: the
+	// off-site copy's s3: URL ([OpenOffsiteRepository]).
+	Repository string
+	// Env is added to restic's environment: an off-site repository's access
+	// keys, which reach restic no other way and are never logged.
+	Env []string
+	// GlobalArgs go before every restic command: an off-site repository's
+	// --limit-upload.
+	GlobalArgs []string
 
 	// Injectable hooks for unit tests of ExecResticRunner.
 	lookPath func(string) (string, error)
 	run      func(ctx context.Context, bin string, args []string, env []string, onLine func(string)) ([]byte, error)
+	// runStdin runs restic with stdin fed from a reader ([ExecResticRunner.AddKey]).
+	runStdin func(ctx context.Context, bin string, args []string, env []string, stdin io.Reader) ([]byte, error)
 }
 
 func (r *ExecResticRunner) binaryName() string {
@@ -295,14 +307,17 @@ func (r *ExecResticRunner) EnsurePasswordFile() (string, error) {
 }
 
 func (r *ExecResticRunner) repoHostPath(ctx context.Context, target vfs.VFS) (string, error) {
+	if r.Repository != "" {
+		return r.Repository, nil
+	}
 	return hostDir(ctx, target, ResticRepoDir)
 }
 
 func (r *ExecResticRunner) resticEnv(repoPath, pwFile string) []string {
-	return []string{
+	return append([]string{
 		"RESTIC_REPOSITORY=" + repoPath,
 		"RESTIC_PASSWORD_FILE=" + pwFile,
-	}
+	}, r.Env...)
 }
 
 func (r *ExecResticRunner) execRestic(ctx context.Context, repoPath string, args []string, onLine func(string)) ([]byte, error) {
@@ -315,6 +330,7 @@ func (r *ExecResticRunner) execRestic(ctx context.Context, repoPath string, args
 		return nil, err
 	}
 	env := r.resticEnv(repoPath, pwFile)
+	args = append(slices.Clone(r.GlobalArgs), args...)
 	if r.run != nil {
 		return r.run(ctx, bin, args, env, onLine)
 	}
@@ -356,8 +372,20 @@ func defaultRunCommand(ctx context.Context, bin string, args []string, env []str
 	return stdoutBuf.Bytes(), nil
 }
 
+// defaultRunStdin runs restic with stdin fed from a reader and returns its
+// combined output.
+func defaultRunStdin(ctx context.Context, bin string, args []string, env []string, stdin io.Reader) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdin = stdin
+	return cmd.CombinedOutput()
+}
+
 // Init initializes the encrypted restic repository on target if not present.
 func (r *ExecResticRunner) Init(ctx context.Context, target vfs.VFS) error {
+	if r.Repository != "" {
+		return r.initRemote(ctx)
+	}
 	repoPath, err := r.repoHostPath(ctx, target)
 	if err != nil {
 		return err
@@ -549,7 +577,8 @@ func (r *ExecResticRunner) Snapshots(ctx context.Context, target vfs.VFS) ([]Run
 	if err != nil {
 		return nil, err
 	}
-	if _, err := os.Stat(filepath.Join(repoPath, "config")); errors.Is(err, fs.ErrNotExist) {
+	// An off-site repository is made when it is set up, and has no path to stat.
+	if _, err := os.Stat(filepath.Join(repoPath, "config")); r.Repository == "" && errors.Is(err, fs.ErrNotExist) {
 		return []Run{}, nil
 	}
 	out, err := r.execRestic(ctx, repoPath, []string{"snapshots", "--no-lock", "--json", "--tag", resticTagQuark}, nil)

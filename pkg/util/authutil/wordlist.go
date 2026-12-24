@@ -1,5 +1,7 @@
 package authutil
 
+import "slices"
+
 // wordlist is a curated subset of the BIP39 English wordlist: 256 common,
 // memorable words a recovery phrase is drawn from. Exactly 256, and all
 // distinct, so each word carries 8 bits and a draw is unbiased. TestWordlist
@@ -51,4 +53,12 @@ var wordlist = []string{
 	"clap", "clarify", "claw", "clay", "clean", "clever", "click", "client",
 	"cliff", "climb", "clinic", "clip", "clock", "close", "cloth", "cloud",
 	"clown", "club", "coach", "coast", "coconut", "code", "coffee", "coin",
+}
+
+// IsRecoveryWord reports whether word is one of the 256 words a phrase is
+// drawn from, in lowercase as the list holds them. The off-site backup's
+// Backup Recovery Key is 16 of them too (#4448), and unlike an account's
+// phrase the Quark hands it to restic as typed, so it checks the words.
+func IsRecoveryWord(word string) bool {
+	return slices.Contains(wordlist, word)
 }
