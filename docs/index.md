@@ -31,6 +31,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Offline books](./design/offline-books.md) — proposed: keeping books on this device, offline reading, and syncing progress and notes back
 - [Book catalog for other reading apps](./design/opds-catalog.md) — proposed: browsing and downloading your Quark books from KOReader and other reading apps with scoped device passwords
 - [Keeping your place in step with KOReader](./design/koreader-sync.md) — proposed: syncing reading progress between Quark and KOReader e-ink devices
+- [OpenSubsonic-compatible music API](./design/opensubsonic.md) — proposed: exposing Quark's music library to third-party Subsonic players with per-device app passwords and direct streaming
 - [Public holidays on the calendar](./design/calendar-holidays.md) — proposed: offline holiday data, country/region and observance choices, read-only layer, and follow-up tickets
 - [Phone photo backup status](./design/phone-backup-status.md) — proposed: how phones and the Quark agree photos are safe, unified per-phone and library status, and honesty after deletes and edits
 - [Mounting Quark as a network drive (WebDAV)](./design/webdav.md) — proposed: mounting Quark from Finder, Linux, Android, and Explorer with per-device app passwords, streaming VFS access, and trash/events parity
