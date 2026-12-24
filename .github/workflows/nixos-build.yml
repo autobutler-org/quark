@@ -150,17 +150,7 @@ jobs:
           set -euo pipefail
 
           VERSION="${BUILD_TAG#v}"
-          CHECKSUMS_URL="https://github.com/autobutler-org/quark/releases/download/v${VERSION}/quark_${VERSION}_checksums.txt"
-          TARBALL_SHA256="$(
-            curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "${CHECKSUMS_URL}" \
-              | awk '$2 == "quark_Linux_arm64.tar.gz" { print $1 }'
-          )"
-          if [ -z "${TARBALL_SHA256}" ]; then
-            echo "Failed to resolve SHA-256 for quark_Linux_arm64.tar.gz from ${CHECKSUMS_URL}" >&2
-            exit 1
-          fi
-
-          TARBALL_SRI="$(nix hash convert --hash-algo sha256 --to sri "${TARBALL_SHA256}")"
+          TARBALL_SRI="$(./scripts/release-asset-sri.bash "${VERSION}" quark_Linux_arm64.tar.gz)"
           echo "Embedding quark v${VERSION} (${TARBALL_SRI})"
 
           APPIMAGE_TMP=""
@@ -194,21 +184,14 @@ jobs:
           nix build --impure --out-link result --print-build-logs --expr "
             let
               flake = builtins.getFlake \"path:$(pwd)\";
-              board = flake.nixosConfigurations.\"${BOARD}\";
-              pkgs = board.pkgs;
+              pkgs = flake.nixosConfigurations.\"${BOARD}\".pkgs;
             in
-            (board.extendModules {
-              modules = [
-                {
-                  services.quark-appliance.package = pkgs.lib.mkForce (
-                    pkgs.callPackage ./nix/packages/quark-prebuilt.nix {
-                      version = \"${VERSION}\";
-                      hash = \"${TARBALL_SRI}\";
-                    }
-                  );
-                  ${DESKTOP_OVERRIDE}
-                }
-              ];
+            (import ./nix/release-board.nix {
+              inherit flake;
+              board = \"${BOARD}\";
+              version = \"${VERSION}\";
+              hash = \"${TARBALL_SRI}\";
+              modules = [ { ${DESKTOP_OVERRIDE} } ];
             }).config.system.build.sdImage
           "
 

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: "Release version label (for example: v1.2.3). Defaults to tag or commit SHA"
+        description: "Published Quark release to ship (for example: v1.2.3). Defaults to the tag, or the latest release"
         required: false
         type: string
       board:
@@ -58,6 +58,7 @@ jobs:
         env:
           INPUT_BOARD: ${{ inputs.board }}
           INPUT_VERSION: ${{ inputs.release_version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
 
@@ -77,7 +78,12 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             VERSION="${GITHUB_REF_NAME}"
           else
-            VERSION="dev-${GITHUB_SHA::12}"
+            VERSION="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          fi
+          VERSION="v${VERSION#v}"
+          if [[ ! "${VERSION}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Not a release version: ${VERSION} (expected vX.Y.Z)" >&2
+            exit 1
           fi
 
           echo "boards=${BOARDS}" >> "$GITHUB_OUTPUT"
@@ -119,9 +125,18 @@ jobs:
         id: build
         env:
           BOARD: ${{ matrix.board }}
+          VERSION: ${{ needs.resolve-boards.outputs.version }}
         run: |
           set -euo pipefail
-          TOPLEVEL="$(nix build --no-link --print-out-paths ".#nixosConfigurations.${BOARD}.config.system.build.toplevel")"
+          TARBALL_SRI="$(./scripts/release-asset-sri.bash "${VERSION}" quark_Linux_arm64.tar.gz)"
+          TOPLEVEL="$(nix build --impure --no-link --print-out-paths --expr "
+            (import ./nix/release-board.nix {
+              flake = builtins.getFlake \"path:$(pwd)\";
+              board = \"${BOARD}\";
+              version = \"${VERSION#v}\";
+              hash = \"${TARBALL_SRI}\";
+            }).config.system.build.toplevel
+          ")"
           if [[ ! "${TOPLEVEL}" =~ ^/nix/store/[a-z0-9]{32}-nixos-system- ]]; then
             echo "Unexpected toplevel path: ${TOPLEVEL}" >&2
             exit 1
