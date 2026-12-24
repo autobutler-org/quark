@@ -8,6 +8,7 @@ import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
+import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
@@ -16,6 +17,7 @@ import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
@@ -225,6 +227,11 @@ class ChatPendingSend {
 ///   pictures are never fetched for a pseudonym, and nobody is messaged
 ///   from the member list. A privileged viewer sees each alias's account and
 ///   may rename it with [setAlias].
+/// - Elsewhere people go by the nickname they chose (#5386), from the
+///   [ChatNicknamesController] the app shares: [nameOf], [directNameOf] and
+///   [memberItems] all give it, and [mentionLabels] and [nicknamed] put it in
+///   place of an `@username` when a message is drawn. The message keeps the
+///   username. Whatever warns about an identity key uses [accountNameOf].
 /// - [select] also takes the side conversation the URL names (#4348). The
 ///   open channel gets at most one more [ChatMessagesController], scoped to
 ///   that root, disposed when the branch closes or the channel changes.
@@ -293,6 +300,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatUnreadMentionsController? unreadMentions,
     ChatSearchIndexController? searchIndex,
     ChatChannelPreviewsController? previews,
+    ChatNicknamesController? nicknames,
     String Function()? deviceKey,
     Future<String?> Function(Uint8List bytes, String fileName) saveBytes =
         FilesService.saveBytesToFile,
@@ -363,6 +371,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
            ]),
        _currentUserId =
            currentUserId ?? (() => AppSettings.instance.userId.value),
+       _nicknameSource = nicknames ?? ChatNicknamesController.instance,
        _now = now ?? DateTime.now,
        _unread = unread ?? ChatUnreadController.instance,
        _searchIndex = searchIndex ?? ChatSearchIndexController.instance,
@@ -398,6 +407,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unread.addListener(notifyListeners);
     _unreadMentions.addListener(notifyListeners);
     _previews.addListener(notifyListeners);
+    _nicknameSource.addListener(notifyListeners);
     _searchIndex.addListener(_onSearchIndexChanged);
     _connectionChanges.addListener(notifyListeners);
     final activeOutbox = _outbox;
@@ -555,6 +565,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   final bool Function(int channelId) _isWaitingForKey;
   final Listenable _keyChanges;
   final int? Function() _currentUserId;
+  final ChatNicknamesController _nicknameSource;
   final DateTime Function() _now;
   final ChatUnreadController _unread;
   final ChatSearchIndexController _searchIndex;
@@ -694,7 +705,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       final mismatchNames = [for (final m in keyMismatches) m.name];
       return [
         for (final entry in outbox.entriesFor(channelId))
-          outbox.itemFor(entry, keyMismatchNames: mismatchNames),
+          outbox.itemFor(
+            entry,
+            keyMismatchNames: mismatchNames,
+            shown: nicknamed,
+          ),
       ];
     }
     return [for (final send in outboundSends) _itemFromPending(send)];
@@ -711,25 +726,26 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       final mismatchNames = [for (final m in keyMismatches) m.name];
       return [
         for (final entry in outbox.entriesFor(channelId, rootId: rootId))
-          outbox.itemFor(entry, keyMismatchNames: mismatchNames),
+          outbox.itemFor(
+            entry,
+            keyMismatchNames: mismatchNames,
+            shown: nicknamed,
+          ),
       ];
     }
     return [for (final send in branchOutboundSends) _itemFromPending(send)];
   }
 
-  static ChatOutboxItem _itemFromPending(ChatPendingSend send) =>
-      ChatOutboxItem(
-        id: send.id,
-        text: send.text,
-        state: send.failed
-            ? ChatOutboxItemState.failed
-            : ChatOutboxItemState.sending,
-        statusLabel: Errors.chatOutboxSending,
-        error: send.failed
-            ? Errors.message(send.error, 'send the message')
-            : null,
-        canCopyToDraft: send.sticker == null,
-      );
+  ChatOutboxItem _itemFromPending(ChatPendingSend send) => ChatOutboxItem(
+    id: send.id,
+    text: nicknamed(send.text),
+    state: send.failed
+        ? ChatOutboxItemState.failed
+        : ChatOutboxItemState.sending,
+    statusLabel: Errors.chatOutboxSending,
+    error: send.failed ? Errors.message(send.error, 'send the message') : null,
+    canCopyToDraft: send.sticker == null,
+  );
 
   /// Whether the Quark is currently out of reach according to
   /// `ConnectionController`.
@@ -829,7 +845,14 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         branch.root;
     return held == null
         ? null
-        : itemFor(held, nameOf, me: _selfId, now: _now());
+        : itemFor(
+            held,
+            nameOf,
+            me: _selfId,
+            now: _now(),
+            nicknames: _nicknames,
+            namesInBody: true,
+          );
   }
 
   /// The open side conversation's replies for `QuarkMessageList`, newest
@@ -842,6 +865,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           entry,
           nameOf,
           me: me,
+          nicknames: _nicknames,
           isSaved: _branch?.isSaved,
           deliveryLabel: entry is ChatTimelineMessage
               ? _outbox?.deliveryLabelFor(entry.message.id)
@@ -893,7 +917,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   List<PrincipalItem> get people => [
     for (final u in _principals.users)
       if (u.id != _currentUserId())
-        PrincipalItem(kind: PrincipalKind.user, id: u.id, name: u.username),
+        PrincipalItem(
+          kind: PrincipalKind.user,
+          id: u.id,
+          name: _nicknameSource.nicknames.pickerName(u.id, u.username),
+        ),
   ];
 
   /// Whether [loadPeople] is running.
@@ -972,7 +1000,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       _trustStore.statusFor(userId);
 
   /// Members in the open channel whose identity key changed unexpectedly
-  /// (#2748), sorted by account id. Empty in anonymous channels or while
+  /// (#2748), by username, sorted by account id. Empty in anonymous channels or while
   /// locked.
   List<({int userId, String name})> get keyMismatches {
     final channel = _selected;
@@ -994,7 +1022,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       }
     }
     final sorted = ids.toList()..sort();
-    return [for (final id in sorted) (userId: id, name: nameOf(id))];
+    return [for (final id in sorted) (userId: id, name: accountNameOf(id))];
   }
 
   /// Fetches [userId]'s published public keys, checks them against the local
@@ -1015,7 +1043,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final otherKeys = await _fetchUserKeys(userId);
     if (otherKeys == null) return null;
     if (otherKeys.kemPublicKey == null) {
-      throw MessageException(Errors.chatMemberAppOutdated(nameOf(userId)));
+      throw MessageException(
+        Errors.chatMemberAppOutdated(accountNameOf(userId)),
+      );
     }
     await _trustStore.observePublicKeys(userId, otherKeys);
     final number = crypto.safetyNumber(
@@ -1108,7 +1138,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         _searchQuery.trim().isEmpty) {
       return null;
     }
-    final results = _searchIndex.search(channel.id, _searchQuery);
+    final results = _searchIndex.search(
+      channel.id,
+      _nicknames.toUsernames(_searchQuery),
+    );
     final from = _checkedFrom;
     return from == null ? results : results.where((r) => r.id >= from).toList();
   }
@@ -1140,7 +1173,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   // ponytail: scans the loaded window on each read; cache it if a long channel
   // stutters.
   List<ChatTimelineMessage>? get _searchMatches {
-    final needle = foldForSearch(_searchQuery.trim());
+    final needle = foldForSearch(_nicknames.toUsernames(_searchQuery.trim()));
     if (!_isSearching || needle.isEmpty) return null;
     return [
       for (final entry in _messages?.entries ?? const <ChatTimelineEntry>[])
@@ -1298,6 +1331,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           entry,
           nameOf,
           me: me,
+          nicknames: _nicknames,
           isSaved: messages.isSaved,
           quoted: (id) => byId[id],
           mentionsMeIn: (rootId) =>
@@ -1349,7 +1383,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           permissions: c.permissions,
           unreadCount: _unreadOf(c.id),
           mentionCount: _unreadMentions.countOf(c.id),
-          preview: _previews.previewOf(c.id),
+          preview: _previewOf(c),
           lastActivity: _previews.lastActivityOf(c.id)?.toLocal(),
         ),
   ];
@@ -1366,13 +1400,18 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           isDirect: true,
           unreadCount: _unreadOf(c.id),
           mentionCount: _unreadMentions.countOf(c.id),
-          preview: _previews.previewOf(c.id),
+          preview: _previewOf(c),
           lastActivity: _previews.lastActivityOf(c.id)?.toLocal(),
           isOnline: c.members.any(
             (m) => m.id != _currentUserId() && isOnline(m.id),
           ),
         ),
   ];
+
+  String? _previewOf(ChatChannel channel) {
+    final line = _previews.previewOf(channel.id);
+    return line == null ? null : _nicknamesIn(channel).inText(line);
+  }
 
   /// Channel [channelId]'s badge: its unread messages, the replies in side
   /// conversations this account is involved in, and those in any other that
@@ -1382,7 +1421,56 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// What direct message [channel] is called here: the other people in it.
   String directNameOf(ChatChannel channel) =>
-      channel.directName(_currentUserId());
+      channel.directName(_currentUserId(), _nicknamesIn(channel));
+
+  /// The nicknames shown in [channel]: none in an anonymous one, where text
+  /// like a username may be an alias.
+  ChatNicknames _nicknamesIn(ChatChannel? channel) =>
+      channel?.anonymous ?? false
+      ? ChatNicknames.none
+      : _nicknameSource.nicknames;
+
+  /// The nicknames shown in the open channel.
+  ChatNicknames get _nicknames => _nicknamesIn(_selected);
+
+  /// [text], from a message in the open channel, with each member it mentions
+  /// named as they are shown.
+  String nicknamed(String text) => _nicknames.inText(text);
+
+  /// [nicknamed] for a message in channel [channelId]; unchanged when that
+  /// isn't listed, since it might be anonymous.
+  String nicknamedIn(int channelId, String text) {
+    final channel = _channels.where((c) => c.id == channelId).firstOrNull;
+    return channel == null ? text : _nicknamesIn(channel).inText(text);
+  }
+
+  /// Reads everyone's nickname again. Never throws.
+  Future<void> refreshNicknames() => _nicknameSource.refresh();
+
+  /// The account [memberId] names in [memberItems], under a group or not, or
+  /// null when it isn't there.
+  ChatMemberItem? memberNamed(String memberId) => memberItems
+      .expand((m) => [m, ...m.members])
+      .where((m) => m.id == memberId)
+      .firstOrNull;
+
+  /// Whether the member list offers to clear nicknames: to an admin, and never
+  /// in an anonymous channel, which shows none.
+  bool get canClearNicknames => isAdmin && !isSelectedAnonymous;
+
+  /// Clears the nickname of member [memberId], an id from [memberItems] or an
+  /// account under a group there. Null when it worked, otherwise why it
+  /// didn't, for `Errors.message`.
+  Future<Object?> clearNickname(String memberId) async {
+    final userId = int.tryParse(memberId);
+    if (userId == null) return null;
+    try {
+      await _nicknameSource.clear(userId);
+      return null;
+    } catch (e) {
+      return e;
+    }
+  }
 
   /// What [channel] is called in a sentence: the other people in a direct
   /// message, `#name` for a channel.
@@ -1410,24 +1498,34 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// The members for `QuarkMemberList`: accounts by their id, groups as
   /// `group_<id>` with their accounts under them, each account marked when
-  /// it is online. In an anonymous channel accounts are named by alias, with
-  /// the username beside it for a viewer who sees it, and none is marked
+  /// it is online. An account with a nickname is named by it, with the
+  /// username beside it. In an anonymous channel accounts are named by alias,
+  /// with the username beside it for a viewer who sees it, and none is marked
   /// online.
   List<ChatMemberItem> get memberItems {
     final anonymous = isSelectedAnonymous;
     final selfId = _currentUserId();
+    final names = _nicknames;
     bool online(int? userId) =>
         !anonymous && userId != null && isOnline(userId);
     ChatMemberTrustStatus? trustOf(int? userId) =>
         anonymous || userId == null || userId <= 0 || userId == selfId
         ? null
         : _trustStore.statusFor(userId);
+    ChatMemberUser? account(ChatMember m) =>
+        m.userId == null ? null : m.accounts.first;
     return [
       for (final m in _members)
         ChatMemberItem(
           id: m.userId != null ? '${m.userId}' : 'group_${m.groupId}',
-          name: m.shownName,
-          accountName: m.accountName,
+          name: switch (account(m)) {
+            null => m.name,
+            final a => names.nameOf(a),
+          },
+          accountName: switch (account(m)) {
+            null => null,
+            final a => names.accountNameOf(a),
+          },
           isGroup: m.groupId != null,
           permissions: m.permissions,
           isOnline: online(m.userId),
@@ -1436,8 +1534,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
             for (final u in m.users)
               ChatMemberItem(
                 id: '${u.id}',
-                name: u.shownName,
-                accountName: u.accountName,
+                name: names.nameOf(u),
+                accountName: names.accountNameOf(u),
                 isOnline: online(u.id),
                 trustStatus: trustOf(u.id),
               ),
@@ -1451,6 +1549,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// A mention is only the text `@name` inside the encrypted message, so
   /// this list is all that decides what counts as one.
   List<String> get mentionNames => _members.mentionNames;
+
+  /// The nickname to show for each of [mentionNames] that has one (#5386).
+  Map<String, String> get mentionLabels => _nicknames.mentionLabels(_members);
 
   /// The authors, as `ChatMessageItem.authorId`s, whose `@everyone` mentions
   /// every member of the open channel (#4293): those holding
@@ -1466,13 +1567,21 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   String? get currentUserName => _members.nameOfUser(_selfId);
 
   /// The name to show for account [userId], an account id or, in an
-  /// anonymous channel, a pseudonym: from the members, its alias there, or
-  /// a stand-in for an account no longer in the channel.
-  String nameOf(int userId) {
+  /// anonymous channel, a pseudonym: from the members, its alias there or its
+  /// nickname elsewhere, or a stand-in for an account no longer in the channel.
+  String nameOf(int userId) => _nameOf(userId, _nicknames);
+
+  /// [nameOf] without nicknames: the username, for whatever says whose
+  /// identity key it is about.
+  String accountNameOf(int userId) => _nameOf(userId, ChatNicknames.none);
+
+  String _nameOf(int userId, ChatNicknames nicknames) {
     if (userId == 0) return 'Deleted account';
-    if (_members.nameOfUser(userId) case final name?) return name;
+    if (_members.accountOf(userId) case final account?) {
+      return nicknames.nameOf(account);
+    }
     if (userId == _currentUserId()) {
-      return AppSettings.instance.username ?? 'You';
+      return nicknames.of(userId) ?? AppSettings.instance.username ?? 'You';
     }
     return 'Former member';
   }
@@ -1926,7 +2035,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       rootMessageId: '${root.message.id}',
       rootAuthorName: nameOf(root.message.authorId),
       replyCount: match.replyCount,
-      rootPreview: preview,
+      rootPreview: nicknamed(preview),
       isFromActiveReply: match.isFromActiveReply,
     );
   }
@@ -2062,6 +2171,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           branch,
           nameOf,
           me: me,
+          nicknames: _nicknames,
+          namesInBody: true,
           mentionsMeIn: (rootId) =>
               _unreadMentions.mentionsInBranch(rootId) > 0,
         ),
@@ -2499,8 +2610,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final sticker = replying.sticker;
     return ChatQuoteItem(
       messageId: replying.id,
-      authorName: replying.authorName,
-      text: sticker == null ? replying.body : 'Sticker: ${sticker.name}',
+      authorName: nameOf(int.parse(replying.authorId)),
+      text: sticker == null
+          ? nicknamed(replying.body)
+          : 'Sticker: ${sticker.name}',
       sticker: sticker,
     );
   }
@@ -2995,7 +3108,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// with no text, which reads as unavailable. A side conversation's chip is
   /// unread when it has unread replies and this account is involved in it,
   /// or [mentionsMeIn] says one of them mentions it (#4349). [isSaved] says
-  /// which messages are on this account's saved list (#3562).
+  /// which messages are on this account's saved list (#3562). [nicknames] name
+  /// people in a system line and in a quote, and with [namesInBody], for a
+  /// message shown without its mentions marked, in the text too.
   static ChatMessageItem itemFor(
     ChatTimelineEntry entry,
     String Function(int userId) nameOf, {
@@ -3005,6 +3120,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatTimelineMessage? Function(int messageId)? quoted,
     bool Function(int rootId)? mentionsMeIn,
     String? deliveryLabel,
+    ChatNicknames nicknames = ChatNicknames.none,
+    bool namesInBody = false,
   }) => switch (entry) {
     ChatTimelineMessage(
       :final message,
@@ -3023,7 +3140,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         authorName: nameOf(message.authorId),
         sentAt: message.createdAt.toLocal(),
         body: switch (state) {
-          ChatMessageState.ready => question?.prompt ?? text ?? '',
+          ChatMessageState.ready =>
+            question?.prompt ??
+                (namesInBody ? nicknames.inText(text ?? '') : text ?? ''),
           ChatMessageState.unreadable => unreadableBody,
           _ => '',
         },
@@ -3039,7 +3158,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         isForwarded: state == ChatMessageState.ready && entry.forwarded,
         quote: replyTo == null || state != ChatMessageState.ready
             ? null
-            : quoteFor(replyTo, quoted?.call(replyTo), nameOf),
+            : quoteFor(replyTo, quoted?.call(replyTo), nameOf, nicknames),
         reactions: reactionItems(reactions, me),
         attachments: state == ChatMessageState.ready
             ? [
@@ -3072,7 +3191,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       authorId: '${event.actorId}',
       authorName: nameOf(event.actorId),
       sentAt: event.createdAt.toLocal(),
-      body: systemSentence(event, nameOf),
+      body: systemSentence(event, nameOf, nicknames),
       kind: ChatMessageKind.system,
       isUnverified: isUnverified,
       isEncryptionEvent: event.kind == ChatChannelEvent.keyCreated,
@@ -3103,12 +3222,16 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   static ChatQuoteItem quoteFor(
     int id,
     ChatTimelineMessage? found,
-    String Function(int userId) nameOf,
-  ) {
+    String Function(int userId) nameOf, [
+    ChatNicknames nicknames = ChatNicknames.none,
+  ]) {
     if (found == null) return ChatQuoteItem(messageId: '$id');
     final ready = found.state == ChatMessageState.ready;
     final sticker = ready ? found.sticker : null;
-    final text = sticker?.name ?? found.question?.prompt ?? found.text ?? '';
+    final text =
+        sticker?.name ??
+        found.question?.prompt ??
+        nicknames.inText(found.text ?? '');
     return ChatQuoteItem(
       messageId: '$id',
       authorName: nameOf(found.message.authorId),
@@ -3156,11 +3279,14 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// The sentence a system line reads for [event]: who was given what, who
   /// left or was removed, who made a new channel key, or who changed how
   /// long messages are kept. A set of permissions
-  /// reads as its preset's name, such as "ada gave bob Moderator".
+  /// reads as its preset's name, such as "ada gave bob Moderator". The event
+  /// records the username of whoever it is about; [nicknames] has what they go
+  /// by now.
   static String systemSentence(
     ChatChannelEvent event,
-    String Function(int userId) nameOf,
-  ) {
+    String Function(int userId) nameOf, [
+    ChatNicknames nicknames = ChatNicknames.none,
+  ]) {
     final actor = nameOf(event.actorId);
     Map<String, dynamic> data;
     try {
@@ -3168,8 +3294,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     } on Object {
       data = const {};
     }
-    final name = data['name'] as String? ?? 'someone';
     final userId = (data['userId'] as num?)?.toInt();
+    final name = nicknames.of(userId) ?? data['name'] as String? ?? 'someone';
     switch (event.kind) {
       case ChatChannelEvent.memberSet:
         final preset = ChatPermissionPreset.of(
@@ -3209,6 +3335,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unread.removeListener(notifyListeners);
     _unreadMentions.dispose();
     _previews.dispose();
+    _nicknameSource.removeListener(notifyListeners);
     _searchIndex.removeListener(_onSearchIndexChanged);
     _connectionChanges.removeListener(notifyListeners);
     _outbox?.removeListener(notifyListeners);

@@ -21,6 +21,8 @@ import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import 'fake_chat_nicknames.dart';
+
 /// A [ChatMessagesController] that never touches the network or crypto: its
 /// timeline is [fakeEntries], and [send] records what it was given.
 class FakeChatMessages extends ChatMessagesController {
@@ -284,7 +286,9 @@ class FakeChat {
     Future<ChatPublicKeys?> Function(int userId)? fetchUserKeys,
     ChatPublicKeys? Function()? selfPublicKeys,
     ChatCrypto? Function()? crypto,
-  }) : channels = [...(channels ?? fakeChannels)],
+    FakeChatNicknames? nicknames,
+  }) : nicknames = nicknames ?? FakeChatNicknames(),
+       channels = [...(channels ?? fakeChannels)],
        members =
            members ??
            [ChatMember(userId: 7, name: 'ada', permissions: ownerSet)],
@@ -499,6 +503,7 @@ class FakeChat {
         exported = utf8.decode(bytes);
         return ['$folder/$name'];
       },
+      nicknames: this.nicknames.controller,
       unread: unread,
       unreadMentions: ChatUnreadMentionsController(
         unread: unread,
@@ -534,6 +539,9 @@ class FakeChat {
   /// The newest replies of each side conversation, by root, as
   /// [unreadMessages] (#4349).
   final Map<int, List<ChatMessage>> unreadReplies = {};
+
+  /// The nicknames people chose (#5386); none unless a test gives some.
+  final FakeChatNicknames nicknames;
 
   /// The text of the last poll export, downloaded or uploaded.
   String? exported;

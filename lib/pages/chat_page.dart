@@ -280,6 +280,8 @@ class _ChatPageState extends State<ChatPage>
   Future<void> refresh() {
     // Not waited for: messages show their emoji as text until it lands.
     unawaited(_emoji.refresh());
+    // Nor for nicknames: people go by their username until those do.
+    unawaited(_controller.refreshNicknames());
     return _controller.refresh();
   }
 
@@ -374,6 +376,7 @@ class _ChatPageState extends State<ChatPage>
         saved: saved,
         emoji: _emoji,
         channelName: _controller.channelNameOf,
+        shownLine: _controller.nicknamedIn,
         onOpen: (item) {
           Navigator.of(sheetContext).pop();
           final message = saved.find(int.parse(item.messageId))?.message;
@@ -874,7 +877,8 @@ class _ChatPageState extends State<ChatPage>
   Future<void> _verifyMember(String id) async {
     final userId = int.tryParse(id);
     if (userId == null) return;
-    final name = _controller.nameOf(userId);
+    // The username, never the nickname: this checks whose key it is.
+    final name = _controller.accountNameOf(userId);
     // Not disposed, for the same reason as in _createChannel.
     final loading = ValueNotifier(true);
     final submitting = ValueNotifier(false);
@@ -1136,6 +1140,26 @@ class _ChatPageState extends State<ChatPage>
         ),
       ),
     );
+  }
+
+  /// Clears member [id]'s nickname for them, as an admin may. They can choose
+  /// another.
+  Future<void> _clearNickname(String id) async {
+    final member = _controller.memberNamed(id);
+    if (member == null) return;
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Clear the nickname ${member.name}?',
+      body:
+          '${member.accountName} goes by their username in every chat until '
+          'they choose another nickname.',
+      keyPrefix: 'clear_nickname',
+      confirmLabel: 'Clear',
+    );
+    if (!confirmed) return;
+    final error = await _controller.clearNickname(id);
+    if (error == null || !mounted) return;
+    showMessage(context, Errors.message(error, 'clear the nickname'));
   }
 
   Future<void> _removeMember(String id) async {
@@ -1438,6 +1462,7 @@ class _ChatPageState extends State<ChatPage>
                                       results: saved,
                                       householdEmoji: _emoji.emoji,
                                       nameOf: c.nameOf,
+                                      shownText: c.nicknamed,
                                       onOpen: c.openSearchResult,
                                     )
                                   : QuarkMessageList(
@@ -1467,6 +1492,7 @@ class _ChatPageState extends State<ChatPage>
                                           : c.selectedPermissions,
                                       currentUserId: c.currentUserKey,
                                       mentionNames: c.mentionNames,
+                                      mentionLabels: c.mentionLabels,
                                       mentionEveryoneAuthorIds:
                                           c.mentionEveryoneAuthorIds,
                                       currentUserName: c.currentUserName,
@@ -1590,7 +1616,7 @@ class _ChatPageState extends State<ChatPage>
                                 householdEmoji: _emoji.emoji,
                                 icon: QuarkIcons.edit_outlined,
                                 title: 'Editing message',
-                                text: c.editingText,
+                                text: c.nicknamed(c.editingText),
                                 cancelTooltip: 'Stop editing',
                                 onCancel: c.cancelEdit,
                               ),
@@ -1599,7 +1625,7 @@ class _ChatPageState extends State<ChatPage>
                                 householdEmoji: _emoji.emoji,
                                 icon: QuarkIcons.edit_outlined,
                                 title: 'Editing waiting message',
-                                text: c.editingOutboxText,
+                                text: c.nicknamed(c.editingOutboxText),
                                 cancelTooltip: 'Stop editing',
                                 onCancel: c.cancelEditWaiting,
                               ),
@@ -1674,6 +1700,7 @@ class _ChatPageState extends State<ChatPage>
                                       disabledReason: c.composerDisabledReason,
                                       maxLength: ChatConfig.maxMessageLength,
                                       mentionNames: c.mentionNames,
+                                      mentionLabels: c.mentionLabels,
                                       householdEmoji: _emoji.emoji,
                                       onAddEmoji: onAddEmoji,
                                       onRemoveEmoji: onRemoveEmoji,
@@ -1767,6 +1794,9 @@ class _ChatPageState extends State<ChatPage>
                               ? null
                               : _messageMember,
                           onEditAlias: c.canEditAliases ? _editAlias : null,
+                          onClearNickname: c.canClearNicknames
+                              ? _clearNickname
+                              : null,
                           onVerifyMember: c.canVerifyMembers
                               ? _verifyMember
                               : null,

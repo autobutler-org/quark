@@ -145,6 +145,7 @@ class ChatMessageRow extends StatefulWidget {
     this.onSaveAttachmentToFiles,
     this.thumbnailBuilder,
     this.mentionNames = const [],
+    this.mentionLabels = const {},
     this.selfName,
     this.householdEmoji = const {},
     this.touchMenu = false,
@@ -248,6 +249,9 @@ class ChatMessageRow extends StatefulWidget {
 
   /// The names an `@mention` in the message can resolve to. Empty draws none.
   final List<String> mentionNames;
+
+  /// The nickname drawn for each of [mentionNames] that has one (#5386).
+  final Map<String, String> mentionLabels;
 
   /// The reader's own name. A message that mentions it is highlighted. Null
   /// highlights nothing.
@@ -452,6 +456,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         onOpenLink: row.onOpenLink,
         thumbnailBuilder: row.thumbnailBuilder,
         mentionNames: row.mentionNames,
+        mentionLabels: row.mentionLabels,
         selfName: row.selfName,
         householdEmoji: row.householdEmoji,
         touchMenu: true,
@@ -564,6 +569,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         onOpenLink: reacts && !message.isUnverified ? onOpenLink : null,
         onCopyCode: reacts ? widget.onCopyCode : null,
         mentionNames: mentionNames,
+        mentionLabels: widget.mentionLabels,
         selfName: selfName,
         householdEmoji: widget.householdEmoji,
       ),

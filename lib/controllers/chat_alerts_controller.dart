@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart'
     show LoadMySettingsFn, UpdateMySettingsFn;
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/router.dart' show AppRoutes;
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_alerts_prefs.dart';
@@ -56,6 +58,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
     Future<bool> Function() askPermission = LocalAlerts.requestPermission,
     Future<bool> Function() loadAsked = ChatAlertsPrefs.asked,
     Future<void> Function() saveAsked = ChatAlertsPrefs.setAsked,
+    Future<ChatNicknames> Function() loadNicknames = _appNicknames,
     ChatUnreadController? unread,
     Stream<FileEvent> Function() events = _appEvents,
     ValueListenable<String?> Function() session = _appSession,
@@ -70,6 +73,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
        _askPermission = askPermission,
        _loadAsked = loadAsked,
        _saveAsked = saveAsked,
+       _loadNicknames = loadNicknames,
        _unread = unread ?? ChatUnreadController.instance,
        _events = events,
        _session = session,
@@ -102,6 +106,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   final Future<bool> Function() _askPermission;
   final Future<bool> Function() _loadAsked;
   final Future<void> Function() _saveAsked;
+  final Future<ChatNicknames> Function() _loadNicknames;
   final ChatUnreadController _unread;
   final Stream<FileEvent> Function() _events;
   final ValueListenable<String?> Function() _session;
@@ -260,24 +265,32 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
           ? channel.branchUnreadCount > branchesBefore
           : messageId == null || messageId > channel.lastReadMessageId;
       if (!unread) return;
-      await _showAlert(alertFor(channel, me: _userId(), at: _clock()));
+      final nicknames = channel.isDirect
+          ? await _loadNicknames()
+          : ChatNicknames.none;
+      await _showAlert(
+        alertFor(channel, me: _userId(), at: _clock(), nicknames: nicknames),
+      );
     } catch (e) {
       debugPrint('[chat_alerts_controller.dart] No alert: $e');
     }
   }
 
   /// The alert for a new message in [channel]: its name, or for a direct
-  /// message the other people's as [me] sees them, and nothing of the
-  /// message.
+  /// message the other people's as [me] sees them, by nickname, and nothing
+  /// of the message.
   static LocalAlert alertFor(
     ChatChannel channel, {
     required int? me,
     required DateTime at,
+    ChatNicknames nicknames = ChatNicknames.none,
   }) => LocalAlert(
     id: idBase + channel.id % _idCount,
     at: at,
     title: 'New message',
-    body: channel.isDirect ? channel.directName(me) : '#${channel.name}',
+    body: channel.isDirect
+        ? channel.directName(me, nicknames)
+        : '#${channel.name}',
     link: 'quark://app${AppRoutes.chatChannel('${channel.id}')}',
   );
 
@@ -361,6 +374,9 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
       AppSettings.instance.sessionTokenNotifier;
 
   static int? _appUserId() => AppSettings.instance.userId.value;
+
+  static Future<ChatNicknames> _appNicknames() =>
+      ChatNicknamesController.instance.load();
 
   static Stream<FileEvent> _appEvents() {
     EventsService.instance.start();

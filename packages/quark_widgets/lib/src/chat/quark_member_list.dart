@@ -31,6 +31,10 @@ import 'quark_member_list/chat_member_row.dart';
 /// account, in a group or not, for a caller holding
 /// [ChatPermission.manageMembers], and on [selfId]'s own row for anyone.
 ///
+/// Elsewhere an account with a nickname (#5386) is named by it, with its
+/// username as [ChatMemberItem.accountName]. [onClearNickname] puts Clear
+/// nickname in a menu on those rows, and Remove joins it there.
+///
 /// An account whose [ChatMemberItem.isOnline] is set has a dot on its
 /// avatar, with the tooltip and label "Online" (#4636). The caller leaves it
 /// unset for every account in an anonymous channel.
@@ -45,6 +49,7 @@ import 'quark_member_list/chat_member_row.dart';
 /// button, `member_verify_<id>` on an account's identity verification button,
 /// `member_remove_<id>` on each row's remove button,
 /// `member_message_<id>` on an account's Message button,
+/// `member_more_<id>` on a row's menu and `member_clear_nickname_<id>` in it,
 /// `member_alias_<id>` on an account's alias button, and
 /// `member_online_<id>` on an online account's presence badge.
 ///
@@ -72,6 +77,7 @@ class QuarkMemberList extends StatelessWidget {
     this.onRemove,
     this.onMessage,
     this.onEditAlias,
+    this.onClearNickname,
     this.onVerifyMember,
     this.selfId,
     this.avatarBuilder,
@@ -116,6 +122,11 @@ class QuarkMemberList extends StatelessWidget {
   /// [ChatPermission.manageMembers] gets one only on [selfId]'s row.
   final ValueChanged<String>? onEditAlias;
 
+  /// Called with an account's id to clear its nickname. Null leaves it out.
+  /// The caller passes it only to an admin, and never in an anonymous
+  /// channel, whose [ChatMemberItem.accountName] is no nickname's.
+  final ValueChanged<String>? onClearNickname;
+
   /// Called with an account's id to review or verify its chat identity key
   /// (#2748). Shown on every account row except [selfId]; null leaves the
   /// buttons out.
@@ -148,7 +159,12 @@ class QuarkMemberList extends StatelessWidget {
     final onRemove = manages ? this.onRemove : null;
     final onMessage = this.onMessage;
     final onEditAlias = this.onEditAlias;
+    final onClearNickname = this.onClearNickname;
     final onVerifyMember = this.onVerifyMember;
+    VoidCallback? clearing(ChatMemberItem member) =>
+        onClearNickname == null || member.accountName == null
+        ? null
+        : () => onClearNickname(member.id);
     VoidCallback? renaming(ChatMemberItem member) =>
         onEditAlias == null ||
             member.isGroup ||
@@ -219,6 +235,7 @@ class QuarkMemberList extends StatelessWidget {
               onRemove: onRemove == null ? null : () => onRemove(member.id),
               onMessage: messaging(member),
               onEditAlias: renaming(member),
+              onClearNickname: clearing(member),
               onVerify: verifying(member),
             ),
             if (member.isGroup && expandedIds.contains(member.id))
@@ -231,6 +248,7 @@ class QuarkMemberList extends StatelessWidget {
                   indent: tokens.spacingLg,
                   onMessage: messaging(inner),
                   onEditAlias: renaming(inner),
+                  onClearNickname: clearing(inner),
                   onVerify: verifying(inner),
                 ),
           ],

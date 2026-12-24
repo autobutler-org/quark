@@ -585,9 +585,11 @@ class ChatOutboxController extends ChangeNotifier
   ChatOutboxItem itemFor(
     ChatOutboxEntry entry, {
     List<String> keyMismatchNames = const [],
+    String Function(String text)? shown,
   }) {
     final preview = previewFor(entry);
-    final text = preview?.text ?? '';
+    final written = preview?.text ?? '';
+    final text = shown?.call(written) ?? written;
     final canCopyToDraft =
         preview != null && !preview.isSticker && !entry.hasAttachments;
     final canEdit = preview != null && !preview.isSticker;

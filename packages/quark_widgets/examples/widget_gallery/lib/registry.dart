@@ -9305,6 +9305,7 @@ final List<GalleryEntry> registry = [
           hintText: 'Message #general, @ to mention, everyone included',
           permissions: ChatPermissionPreset.moderator.permissions,
           mentionNames: const ['ada', 'bob', 'eve'],
+          mentionLabels: const {'bob': 'Bobby Lee'},
           householdEmoji: galleryHouseholdEmoji,
           onAddEmoji: () => log('QuarkMessageComposer.onAddEmoji'),
           onRemoveEmoji: (name) =>
@@ -9515,7 +9516,9 @@ final List<GalleryEntry> registry = [
         SizedBox(
           width: 280,
           child: QuarkMentionSuggestions(
-            names: const ['bob'],
+            names: const ['bob', 'cy'],
+            // A nickname, with the username beside it (#5386).
+            labels: const {'bob': 'Bobby Lee'},
             onSelect: (name) => log('QuarkMentionSuggestions.onSelect($name)'),
           ),
         ),
@@ -9631,6 +9634,22 @@ final List<GalleryEntry> registry = [
                 log('QuarkMemberList.onToggleExpanded($id)'),
             onAddMembers: () => log('QuarkMemberList.onAddMembers'),
             onRemove: (id) => log('QuarkMemberList.onRemove($id)'),
+          ),
+        ),
+        // An account with a nickname, as an admin sees it (#5386): its
+        // username under it, and a menu that clears it.
+        SizedBox(
+          width: 280,
+          height: 200,
+          child: QuarkMemberList(
+            members: const [
+              ChatMemberItem(id: '7', name: 'ada'),
+              ChatMemberItem(id: '8', name: 'Bobby Lee', accountName: 'bob'),
+            ],
+            permissions: ChatPermissionPreset.moderator.permissions,
+            onRemove: (id) => log('QuarkMemberList.onRemove($id)'),
+            onClearNickname: (id) =>
+                log('QuarkMemberList.onClearNickname($id)'),
           ),
         ),
         // An anonymous channel as a member manager sees it: aliases, with

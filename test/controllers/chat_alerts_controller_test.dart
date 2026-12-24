@@ -3,6 +3,7 @@ import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark_widgets/quark_widgets.dart' show ChatPermission;
 
@@ -62,6 +63,13 @@ void main() {
     await receive(5);
 
     expect(fake.shown.single.body, 'sam');
+
+    // #5386: by the nickname they chose, once they have.
+    fake.nicknames = ChatNicknames([
+      (userId: 8, username: 'sam', nickname: 'Sammy'),
+    ]);
+    await receive(5, id: 100);
+    expect(fake.shown.last.body, 'Sammy');
   });
 
   test('one alert per channel, apart from every other alert\'s id', () async {

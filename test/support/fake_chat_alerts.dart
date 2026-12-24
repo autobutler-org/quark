@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/local_alerts.dart';
 import 'package:quark_widgets/quark_widgets.dart' show ChatPermission;
@@ -29,6 +30,9 @@ class FakeChatAlerts {
   /// What the phone showed, oldest first.
   final shown = <LocalAlert>[];
 
+  /// The nicknames people chose (#5386).
+  ChatNicknames nicknames = ChatNicknames.none;
+
   static const _member = {ChatPermission.readMessages};
 
   late final unread = ChatUnreadController(
@@ -52,6 +56,7 @@ class FakeChatAlerts {
     },
     loadAsked: () async => asked,
     saveAsked: () async => asked = true,
+    loadNicknames: () async => nicknames,
     unread: unread,
     events: () => events.stream,
     session: () => session,

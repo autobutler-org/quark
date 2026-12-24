@@ -15,6 +15,7 @@ class ChatSearchResults extends StatelessWidget {
   const ChatSearchResults({
     required this.results,
     required this.nameOf,
+    required this.shownText,
     required this.onOpen,
     this.householdEmoji = const {},
     super.key,
@@ -25,6 +26,10 @@ class ChatSearchResults extends StatelessWidget {
 
   /// What an account, or a pseudonym in an anonymous channel, is called.
   final String Function(int userId) nameOf;
+
+  /// A message's text as it is shown: with nicknames for the people it
+  /// mentions.
+  final String Function(String text) shownText;
 
   /// Goes to a message, by id.
   final ValueChanged<int> onOpen;
@@ -47,7 +52,7 @@ class ChatSearchResults extends StatelessWidget {
         return ListTile(
           key: ValueKey('chat_search_result_${entry.id}'),
           title: ChatPreviewText(
-            entry.text,
+            shownText(entry.text),
             maxLines: 3,
             householdEmoji: householdEmoji,
             style: TextStyle(color: tokens.foreground),

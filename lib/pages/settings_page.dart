@@ -47,6 +47,7 @@ import 'package:quark/widgets/settings/calendar_color_setting.dart';
 import 'package:quark/widgets/settings/calendar_alerts_setting_section.dart';
 import 'package:quark/widgets/settings/calendar_holidays_setting_section.dart';
 import 'package:quark/widgets/settings/chat_alerts_setting_section.dart';
+import 'package:quark/widgets/settings/chat_nickname_setting_section.dart';
 import 'package:quark/widgets/settings/change_password/change_password_dialog.dart';
 import 'package:quark/widgets/settings/landing_app_setting.dart';
 import 'package:quark/widgets/settings/pinned_apps_setting.dart';
@@ -637,6 +638,10 @@ class _SettingsPageState extends State<SettingsPage> {
               // toggle (#4887).
               calendarHolidays: hasHost && signedIn
                   ? const CalendarHolidaysSettingSection()
+                  : null,
+              // The name people see in chat (#5386), for an account with Chat.
+              chatNickname: hasHost && signedIn && settings.hasApp(AppId.chat)
+                  ? const ChatNicknameSettingSection()
                   : null,
               // Chat alerts show on phones (#2427), so iOS and Android only,
               // and only for an account that has Chat.

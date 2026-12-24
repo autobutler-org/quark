@@ -102,15 +102,21 @@ class ChatSavedController extends ChangeNotifier with SafeNotifier {
   String? lineOf(int messageId) => _lines[messageId];
 
   /// The saved messages for `QuarkSavedMessageList`, each channel named by
-  /// [channelName].
-  List<ChatSavedItem> items(String Function(int channelId) channelName) => [
+  /// [channelName] and its line as [shown] gives it.
+  List<ChatSavedItem> items(
+    String Function(int channelId) channelName, {
+    String Function(int channelId, String line)? shown,
+  }) => [
     for (final s in _saved)
       ChatSavedItem(
         messageId: '${s.message.id}',
         channelId: '${s.message.channelId}',
         channelName: channelName(s.message.channelId),
         sentAt: s.message.createdAt.toLocal(),
-        line: _lines[s.message.id],
+        line: switch (_lines[s.message.id]) {
+          null => null,
+          final line => shown?.call(s.message.channelId, line) ?? line,
+        },
       ),
   ];
 
