@@ -22,6 +22,7 @@ import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
+import 'package:quark/services/vault_autofill_quicktype.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/chat_search_storage.dart';
@@ -2171,6 +2172,7 @@ class AppSettings {
         host: _hosts[idx].hostAddress,
         username: hostUsername,
       );
+      await forgetVaultAutofillQuickType();
       // Forgetting a Quark forgets the session with it. Only touches storage
       // when there was actually a token — a host nobody signed into must not
       // drag the secure-storage plugin into the call.

@@ -565,6 +565,11 @@ lib/widgets/
     shared_library_setting.dart the General tab's Shared library section
                                 (#4181), admins only: the switch and Choose
                                 who; drives SharedLibraryController
+    vault_autofill_quicktype_setting.dart
+                                the Apps tab's opt-in iOS keyboard login
+                                suggestions switch (#3599); drives
+                                VaultAutofillQuickTypeController and words
+                                failures with Errors
     photo_cache_setting.dart    the General tab's photo cache section
                                 (#4221): its size, the preview budget and
                                 "Clear cached photos"; reads PhotoDiskCache

@@ -1616,6 +1616,35 @@ abstract final class Errors {
   static String vaultAutofillStale(String formattedDate) =>
       'Last updated $formattedDate. Open Quark to refresh.';
 
+  /// Updating iOS QuickType login suggestions failed (#3599).
+  static const String vaultAutofillQuickTypeUpdateFailed =
+      "Couldn't list your logins above the keyboard on this phone. Try again "
+      'later.';
+
+  /// Removing iOS QuickType login suggestions failed (#3599).
+  static const String vaultAutofillQuickTypeClearFailed =
+      "Couldn't remove your logins from above the keyboard right now. Try "
+      'turning the switch off again.';
+
+  /// Plain-language error for turning iOS keyboard login suggestions on or
+  /// off (#3599).
+  static String vaultAutofillQuickType(
+    Object? error, {
+    required bool enabling,
+  }) {
+    if (error is MessageException) {
+      return message(
+        error,
+        enabling
+            ? 'show your logins above the keyboard'
+            : 'remove your logins from above the keyboard',
+      );
+    }
+    return enabling
+        ? vaultAutofillQuickTypeUpdateFailed
+        : vaultAutofillQuickTypeClearFailed;
+  }
+
   /// A vault request's failure: [vaultItemTooLarge] for a 413,
   /// [vaultItemChanged] for a 412, else [message].
   static String vault(Object? error, String action) => switch (error) {
