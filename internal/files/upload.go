@@ -103,6 +103,10 @@ var (
 	// other part does not count. The text is the 400 POST /files/upload
 	// returns.
 	ErrNoFiles error = serverutil.NewHttpError(http.StatusBadRequest, "no files in upload; send each file as a multipart part named files")
+
+	// ErrBaseNeedsOneFile marks a multipart body with a BaseSHA256 and more
+	// than the one file it describes.
+	ErrBaseNeedsOneFile error = serverutil.NewHttpError(http.StatusBadRequest, "baseSha256 takes a request with a single file and no other parts")
 )
 
 // ContentRange is a parsed Content-Range request header: `bytes 0-262143/1000000`.
@@ -260,6 +264,11 @@ type WriteMultipartParams struct {
 	RootDir string
 	// Overwrite lets a part replace a file that is already there.
 	Overwrite bool
+	// BaseSHA256, when set with Overwrite, is the SHA-256 in hex of the copy
+	// the body's one file replaces. A file that no longer holds it, or is
+	// gone, is [vfs.ErrPreconditionFailed] and stays as it is (#5388). A body
+	// with any part after that file is [ErrBaseNeedsOneFile].
+	BaseSHA256 string
 	// KeepBoth lands a part whose name is taken under a free numbered name.
 	KeepBoth bool
 	// GroupNames are the names of files that belong together, a Live Photo's
@@ -667,7 +676,8 @@ func WriteMultipartVFS(params WriteMultipartParams) (WriteMultipartResult, error
 				return result, err
 			}
 		}
-		if !dirReady && params.RootDir != "" {
+		// A missing directory cannot hold the copy BaseSHA256 names.
+		if !dirReady && params.RootDir != "" && params.BaseSHA256 == "" {
 			if err := params.FS.MkdirAll(params.Ctx, params.RootDir); err != nil {
 				part.Close()
 				return result, err
@@ -693,6 +703,9 @@ func WriteMultipartVFS(params WriteMultipartParams) (WriteMultipartResult, error
 		}
 		landed.SourceName = sourceName
 		result.Written = append(result.Written, landed)
+		if params.BaseSHA256 != "" {
+			return result, nil
+		}
 	}
 }
 
@@ -701,6 +714,10 @@ func WriteMultipartVFS(params WriteMultipartParams) (WriteMultipartResult, error
 // passed over holds the same bytes.
 func writeMultipartPart(params WriteMultipartParams, part io.Reader, name string, minNumber int) (UploadedFile, error) {
 	opts := writeOptions(params.Overwrite)
+	if params.BaseSHA256 != "" {
+		opts.IfMatch = params.BaseSHA256
+		part = &onlyPartReader{part: part, body: params.Reader}
+	}
 	digest := sha256.New()
 	counted := &countingReader{r: io.TeeReader(part, digest)}
 	var created bool
@@ -946,6 +963,29 @@ func takenNames(ctx context.Context, fsys vfs.VFS, dir string) map[string]vfs.Fi
 		taken[storageutil.FoldName(entry.Name)] = entry
 	}
 	return taken
+}
+
+// onlyPartReader reads a part that has to be its body's last. It looks for
+// another at the part's end, before the write reading it has put the file in
+// place, so a body with one lands nothing.
+type onlyPartReader struct {
+	part io.Reader
+	body *multipart.Reader
+}
+
+func (r *onlyPartReader) Read(p []byte) (int, error) {
+	n, err := r.part.Read(p)
+	if !errors.Is(err, io.EOF) {
+		return n, err
+	}
+	_, next := r.body.NextPart()
+	switch {
+	case next == nil:
+		return n, ErrBaseNeedsOneFile
+	case !errors.Is(next, io.EOF):
+		return n, fmt.Errorf("%w: %w", ErrInvalidBody, next)
+	}
+	return n, io.EOF
 }
 
 // countingReader counts the bytes read through it.

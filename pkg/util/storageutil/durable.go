@@ -28,6 +28,15 @@ func WriteFileAtomicPerm(absPath string, r io.Reader, perm os.FileMode) error {
 	return writeFileAtomic(absPath, r, perm, renameFile)
 }
 
+// WriteFileAtomicCommit is [WriteFileAtomic] with the rename handed to commit,
+// which runs it once the bytes are on disk, or returns an error to leave
+// absPath as it was.
+func WriteFileAtomicCommit(absPath string, r io.Reader, commit func(rename func() error) error) error {
+	return writeFileAtomic(absPath, r, 0o644, func(tmpName, absPath string) error {
+		return commit(func() error { return renameFile(tmpName, absPath) })
+	})
+}
+
 // WriteFileAtomicExclusive is [WriteFileAtomic] for a name that must not be
 // taken: when absPath already exists it returns an error matching
 // fs.ErrExist and leaves the existing file alone. The check and the commit are

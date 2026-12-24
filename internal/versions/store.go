@@ -460,6 +460,10 @@ type BeforeSaveParams struct {
 	// Force bypasses AutoSnapshotInterval so every distinct edit records a
 	// restorable snapshot (identical bytes are still deduplicated).
 	Force bool
+	// IfMatch is the SHA-256, in hex, a conditional save expects the file to
+	// have. A file with other content is not snapshotted, because the write
+	// that follows refuses to replace it.
+	IfMatch string
 }
 
 // BeforeSave returns the hook an upload runs before it saves over the file at
@@ -486,6 +490,11 @@ func (s *Store) BeforeSave(params BeforeSaveParams) func(p string) (release func
 			return func() {}
 		}
 		unlock := s.sidecar.Lock(clean)
+		if params.IfMatch != "" {
+			if sum, err := hashFile(params.Ctx, params.FS, clean); err != nil || !strings.EqualFold(sum, params.IfMatch) {
+				return unlock
+			}
+		}
 		if _, err := s.snapshotLocked(snapshotRequest{
 			ctx: params.Ctx, fsys: params.FS, path: clean, kind: KindAuto, authorID: params.AuthorID, force: params.Force,
 		}); err != nil {

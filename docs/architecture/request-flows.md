@@ -62,7 +62,9 @@ sequenceDiagram
     Bus-->>App: event over WebSocket
 ```
 
-Small files take `POST /files/upload`, which streams the multipart body straight into `vfs.Write`. An abandoned
+Small files take `POST /files/upload`, which streams the multipart body straight into `vfs.Write`. With
+`baseSha256` it replaces a file only while it still holds that content, and answers `412` otherwise (see
+[A save from a known copy](versions.md#a-save-from-a-known-copy)). An abandoned
 session is swept by the upload-session sweeper.
 
 A session may be opened with the file's `sha256`. The last chunk then streams the staging file through SHA-256

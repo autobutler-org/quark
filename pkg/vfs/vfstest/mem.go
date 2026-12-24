@@ -204,6 +204,10 @@ func (m *MemVFS) Write(ctx context.Context, path string, r io.Reader, opts vfs.W
 		if _, ok := m.files[p]; ok {
 			return vfs.ErrConflict
 		}
+	} else if opts.IfMatch != "" {
+		if entry, ok := m.files[p]; !ok || !strings.EqualFold(hashBytes(entry.data), opts.IfMatch) {
+			return vfs.ErrPreconditionFailed
+		}
 	}
 
 	data, err := readBounded(r)

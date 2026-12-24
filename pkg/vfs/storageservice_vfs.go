@@ -248,13 +248,14 @@ func (v *StorageServiceVFS) Open(_ context.Context, path string) (File, error) {
 // The bytes stream into a temp file beside the destination and are renamed
 // into place: writing straight to the real name put a growing, half-written
 // file in every listing for the length of an upload (#1828). With IfNoneMatch
-// "*" a taken name is refused in the same step (#2640).
+// "*" a taken name is refused in the same step (#2640), and with IfMatch a
+// file whose content is not the one expected (#5388).
 func (v *StorageServiceVFS) Write(_ context.Context, path string, r io.Reader, opts WriteOptions) error {
 	absPath, err := v.resolve(path)
 	if err != nil {
 		return err
 	}
-	return hostfs.Write(absPath, r, opts.IfNoneMatch)
+	return hostfs.Write(absPath, r, opts.IfNoneMatch, opts.IfMatch)
 }
 
 // MoveFileIn places the host file at srcAbs at path, renaming it rather than
@@ -264,7 +265,7 @@ func (v *StorageServiceVFS) MoveFileIn(ctx context.Context, srcAbs string, path 
 	if err != nil {
 		return err
 	}
-	return hostfs.MoveFileIn(srcAbs, absPath, opts.IfNoneMatch, func(r io.Reader) error {
+	return hostfs.MoveFileIn(srcAbs, absPath, opts.IfNoneMatch, opts.IfMatch, func(r io.Reader) error {
 		return v.Write(ctx, path, r, opts)
 	})
 }
