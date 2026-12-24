@@ -4,6 +4,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/quark_tappable.dart';
 import '../models/panorama_kind.dart';
 import '../models/photo_item.dart';
+import 'guest_upload_badge.dart';
 import 'live_badge.dart';
 import 'panorama_badge.dart';
 import 'shared_library_badge.dart';
@@ -150,6 +151,7 @@ class PhotoGridTile extends StatelessWidget {
           projection == PanoramaKind.sphere ? '360 photo' : 'Panorama',
         item.name,
         if (item.inSharedLibrary) SharedLibraryBadge.label,
+        if (item.addedByGuest) GuestUploadBadge.label(item.guestName),
       ].join(', '),
       selected: selectionMode ? isSelected : null,
       // The pointer gestures below stay out of the semantics tree: their
@@ -206,7 +208,10 @@ class PhotoGridTile extends StatelessWidget {
                     onTap: onStackTap,
                   ),
                 ),
-              if (projection != null || item.inSharedLibrary || star)
+              if (projection != null ||
+                  item.inSharedLibrary ||
+                  item.addedByGuest ||
+                  star)
                 Positioned(
                   bottom: 4,
                   right: 4,
@@ -226,6 +231,12 @@ class PhotoGridTile extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         spacing: 4,
                         children: [
+                          if (item.addedByGuest)
+                            ExcludeSemantics(
+                              child: GuestUploadBadge(
+                                guestName: item.guestName,
+                              ),
+                            ),
                           if (item.inSharedLibrary)
                             const ExcludeSemantics(child: SharedLibraryBadge()),
                           if (star)

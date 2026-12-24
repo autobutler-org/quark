@@ -53,8 +53,21 @@ type CreateShareLinkParams struct {
 	ExpiresAt    sql.NullTime
 }
 
+type CreateShareLinkRow struct {
+	ID             int64
+	Token          string
+	DeviceSerial   string
+	RelPath        string
+	CreatedBy      int64
+	PasswordHash   string
+	ExpiresAt      sql.NullTime
+	CreatedAt      time.Time
+	LastAccessedAt sql.NullTime
+	AccessCount    int64
+}
+
 // Expiring public share links served at /s/<token> (#1338).
-func (q *Queries) CreateShareLink(ctx context.Context, arg CreateShareLinkParams) (ShareLink, error) {
+func (q *Queries) CreateShareLink(ctx context.Context, arg CreateShareLinkParams) (CreateShareLinkRow, error) {
 	row := q.db.QueryRowContext(ctx, createShareLink,
 		arg.Token,
 		arg.DeviceSerial,
@@ -63,7 +76,7 @@ func (q *Queries) CreateShareLink(ctx context.Context, arg CreateShareLinkParams
 		arg.PasswordHash,
 		arg.ExpiresAt,
 	)
-	var i ShareLink
+	var i CreateShareLinkRow
 	err := row.Scan(
 		&i.ID,
 		&i.Token,
@@ -170,6 +183,7 @@ const getShareLinkByID = `-- name: GetShareLinkByID :one
 SELECT
     sl.id,
     sl.token,
+    sl.kind,
     sl.device_serial,
     sl.rel_path,
     sl.created_by,
@@ -189,6 +203,7 @@ WHERE
 type GetShareLinkByIDRow struct {
 	ID                int64
 	Token             string
+	Kind              string
 	DeviceSerial      string
 	RelPath           string
 	CreatedBy         int64
@@ -206,6 +221,7 @@ func (q *Queries) GetShareLinkByID(ctx context.Context, id int64) (GetShareLinkB
 	err := row.Scan(
 		&i.ID,
 		&i.Token,
+		&i.Kind,
 		&i.DeviceSerial,
 		&i.RelPath,
 		&i.CreatedBy,
@@ -223,6 +239,7 @@ const getShareLinkByToken = `-- name: GetShareLinkByToken :one
 SELECT
     id,
     token,
+    kind,
     device_serial,
     rel_path,
     created_by,
@@ -237,12 +254,27 @@ WHERE
     token = $1
 `
 
-func (q *Queries) GetShareLinkByToken(ctx context.Context, token string) (ShareLink, error) {
+type GetShareLinkByTokenRow struct {
+	ID             int64
+	Token          string
+	Kind           string
+	DeviceSerial   string
+	RelPath        string
+	CreatedBy      int64
+	PasswordHash   string
+	ExpiresAt      sql.NullTime
+	CreatedAt      time.Time
+	LastAccessedAt sql.NullTime
+	AccessCount    int64
+}
+
+func (q *Queries) GetShareLinkByToken(ctx context.Context, token string) (GetShareLinkByTokenRow, error) {
 	row := q.db.QueryRowContext(ctx, getShareLinkByToken, token)
-	var i ShareLink
+	var i GetShareLinkByTokenRow
 	err := row.Scan(
 		&i.ID,
 		&i.Token,
+		&i.Kind,
 		&i.DeviceSerial,
 		&i.RelPath,
 		&i.CreatedBy,
@@ -271,6 +303,8 @@ SELECT
 FROM
     share_links sl
     JOIN users u ON u.id = sl.created_by
+WHERE
+    sl.kind = 'download'
 ORDER BY
     sl.created_at DESC,
     sl.id DESC
@@ -342,7 +376,8 @@ FROM
     share_links sl
     JOIN users u ON u.id = sl.created_by
 WHERE
-    sl.device_serial = $1
+    sl.kind = 'download'
+    AND sl.device_serial = $1
     AND sl.rel_path = $2
 ORDER BY
     sl.created_at DESC,
@@ -420,7 +455,8 @@ FROM
     share_links sl
     JOIN users u ON u.id = sl.created_by
 WHERE
-    sl.created_by = $1
+    sl.kind = 'download'
+    AND sl.created_by = $1
 ORDER BY
     sl.created_at DESC,
     sl.id DESC
@@ -545,9 +581,22 @@ type UpdateShareLinkExpiryParams struct {
 	ID        int64
 }
 
-func (q *Queries) UpdateShareLinkExpiry(ctx context.Context, arg UpdateShareLinkExpiryParams) (ShareLink, error) {
+type UpdateShareLinkExpiryRow struct {
+	ID             int64
+	Token          string
+	DeviceSerial   string
+	RelPath        string
+	CreatedBy      int64
+	PasswordHash   string
+	ExpiresAt      sql.NullTime
+	CreatedAt      time.Time
+	LastAccessedAt sql.NullTime
+	AccessCount    int64
+}
+
+func (q *Queries) UpdateShareLinkExpiry(ctx context.Context, arg UpdateShareLinkExpiryParams) (UpdateShareLinkExpiryRow, error) {
 	row := q.db.QueryRowContext(ctx, updateShareLinkExpiry, arg.ExpiresAt, arg.ID)
-	var i ShareLink
+	var i UpdateShareLinkExpiryRow
 	err := row.Scan(
 		&i.ID,
 		&i.Token,

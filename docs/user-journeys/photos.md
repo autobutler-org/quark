@@ -3532,3 +3532,35 @@ uploading photos from a device.
   on trash purge) without modifying or duplicating the RAW file.
 - **Save as copy** streams a full-size `<name> (edited).jpg` copy into the folder, leaving the original RAW file
   byte-for-byte untouched.
+
+---
+
+### JN-PH-097: Collect photos from guests with an upload link
+
+**Preconditions:** Signed in (JN-AUTH-002), with an ordinary photo album you own (JN-PH-010).
+
+**Steps:**
+
+1. Open the album's menu in the sidebar (or tap **Guest upload link** in the top bar while viewing the album) and
+   select **Guest upload link…**.
+2. Leave the default album folder (`users/<you>/Photos/Guest uploads/<album>`), expiry (**7 days**), and photo limit
+   (**200 photos**) or adjust them, then tap **Create upload link**.
+3. Copy the `/u/<token>` link and open it in a browser without signing in to Quark.
+4. Enter an optional name (for example, `Aunt Linda`), choose one or more photos or videos, and tap **Add photos**.
+5. Return to the album in Quark as the owner and reopen **Guest upload link…**.
+6. Tap **Extend** (or **Renew** after expiry) to change the expiry, or tap **Remove** and confirm to revoke the link.
+
+**Expected result:**
+
+- The guest page reads **"Add photos to \<album\>"** with no account or sign-in prompt and never lists, previews, or
+  exposes any existing photos, other guests' uploads, or owner folder paths.
+- Only photos and videos (verified by both file extension and file header bytes) are accepted; non-media or spoofed
+  files are refused with **415** and leave nothing on disk.
+- Uploads stream straight to the owner's chosen album folder without buffering in memory, never overwrite an existing
+  file (renaming collisions to `name_(1).ext`), and enforce per-file, per-link count/size, and rate limits.
+- Each uploaded photo appears in the album attributed **"Added by a guest"** (with the guest's typed name when given),
+  and the owner sees total upload counts and per-guest breakdowns in **Guest upload link…**.
+- Expired links answer **410 Gone** with a plain-language page and refuse uploads; revoked links answer **404**
+  immediately while keeping every photo already uploaded in the album and folder.
+- Favorites, To-Do, rule-based collections, and shared-with-me albums refuse guest upload links (**403**), and
+  non-members (including admins) receive **404**.

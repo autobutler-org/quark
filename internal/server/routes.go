@@ -139,6 +139,25 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	// Expiring public share links are served outside /api, to recipients with no session (#1338).
 	shares.Register(engine, shareDeps)
 
+	var beginDirectUpload func() func()
+	if deps.UploadSessions != nil {
+		beginDirectUpload = deps.UploadSessions.BeginDirectUpload
+	}
+	albumDeps := albums.Deps{
+		AuthRateLimiter:        deps.AuthRateLimiter,
+		BeginDirectUpload:      beginDirectUpload,
+		Database:               deps.Database,
+		EventBus:               deps.EventBus,
+		FileIndex:              deps.FileIndex,
+		GuestUploadRateLimiter: deps.GuestUploadRateLimiter,
+		JobQueue:               deps.JobQueue,
+		PhotoUnlocks:           deps.PhotoUnlocks,
+		Storage:                deps.StorageService,
+		VFSRegistry:            deps.VFSRegistry,
+	}
+	// Write-only album guest upload links are served outside /api at /u/:token (#4183).
+	albums.RegisterGuestUploads(engine, albumDeps)
+
 	// WebDAV network-drive access is served outside /api with its own dedicated
 	// Basic-auth and transport middleware chain (#3700).
 	webdav.Register(engine, webdav.Deps{
@@ -373,15 +392,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:       deps.StorageService,
 			Thumbnails:    thumbnailsRouter,
 		}),
-		albums.NewRouter(albums.Deps{
-			Database:     deps.Database,
-			EventBus:     deps.EventBus,
-			FileIndex:    deps.FileIndex,
-			JobQueue:     deps.JobQueue,
-			PhotoUnlocks: deps.PhotoUnlocks,
-			Storage:      deps.StorageService,
-			VFSRegistry:  deps.VFSRegistry,
-		}),
+		albums.NewRouter(albumDeps),
 		favorites.NewRouter(favorites.Deps{
 			Database:     deps.Database,
 			PhotoUnlocks: deps.PhotoUnlocks,

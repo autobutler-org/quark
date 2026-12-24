@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/indexutil"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
+	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sqlutil"
@@ -24,15 +25,37 @@ import (
 	"time"
 )
 
-// Deps holds the dependencies for the /api/v0/albums router.
+// Deps holds the dependencies for the /api/v0/albums router and the public
+// /u/:token guest upload routes.
 type Deps struct {
-	Database     *db.DatabaseSqlc
-	EventBus     *eventbus.Bus
-	FileIndex    *indexutil.FileIndex
-	JobQueue     *jobutil.Queue
+	AuthRateLimiter        *ratelimitutil.Limiter
+	BeginDirectUpload      func() func()
+	Database               *db.DatabaseSqlc
+	EventBus               *eventbus.Bus
+	FileIndex              *indexutil.FileIndex
+	GuestUploadRateLimiter *ratelimitutil.Limiter
+	JobQueue               *jobutil.Queue
+	// MaxGuestFileBytes overrides DefaultMaxGuestFileBytes when positive (for tests).
+	MaxGuestFileBytes int64
+	// Now overrides time.Now in tests. Nil uses time.Now().UTC().
+	Now          func() time.Time
 	PhotoUnlocks *visibilityutil.UnlockStore
 	Storage      *storageutil.StorageService
 	VFSRegistry  vfs.Registry
+}
+
+func (d Deps) now() time.Time {
+	if d.Now != nil {
+		return d.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (d Deps) maxGuestFileBytes() int64 {
+	if d.MaxGuestFileBytes > 0 {
+		return d.MaxGuestFileBytes
+	}
+	return DefaultMaxGuestFileBytes
 }
 
 // NewRouter returns the router for /api/v0/albums.
@@ -314,6 +337,55 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: AlbumSharesResponse{},
 		Errors:   []int{400, 403, 404, 500},
 	},
+	"GET /albums/{id}/guest-upload-links": {
+		Summary:     "List guest upload links for a photo album",
+		Description: "Returns every expiring write-only guest upload link on an ordinary album owned by the caller (#4183), newest first, together with the default folder path and per-guest upload counts. Only the album owner may list links; recipients, system albums, and collections get 403, and non-members (including admins) get 404.",
+		Tags:        []string{"albums"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
+		},
+		Response: GuestUploadLinksResponse{},
+		Errors:   []int{400, 403, 404, 500},
+	},
+	"POST /albums/{id}/guest-upload-links": {
+		Summary:     "Create a guest upload link for a photo album",
+		Description: "Creates an expiring write-only guest upload link for one ordinary photo album owned by the caller (#4183), served without sign-in at /u/<token>. Reuses the share_links expiry default (7 days when expiresInSeconds is omitted; 0 for never). Guests can only upload photos and videos into the chosen album folder and can never list, view, or delete anything. Publishes share_links_changed.",
+		Tags:        []string{"albums"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
+		},
+		Request:         createGuestUploadLinkRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Optional album folder, expiry duration, and per-link photo/size caps",
+		ResponseStatus:  201,
+		Response:        GuestUploadLinkJSON{},
+		Errors:          []int{400, 403, 404, 500},
+	},
+	"PATCH /albums/{id}/guest-upload-links/{linkId}": {
+		Summary:     "Change or extend a guest upload link's expiry",
+		Description: "Sets a new expiry on an existing album guest upload link, including reviving an expired link before cleanup removes it (#4183). Pass positive expiresInSeconds for a new deadline from now, or 0 for never expires. Only the album owner may update the link. Publishes share_links_changed.",
+		Tags:        []string{"albums"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
+			{Name: "linkId", In: "path", Type: "integer", Required: true, Description: "Guest upload link ID"},
+		},
+		Request:         updateGuestUploadLinkRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The new expiry duration in seconds (0 for never)",
+		Response:        GuestUploadLinkJSON{},
+		Errors:          []int{400, 403, 404, 500},
+	},
+	"DELETE /albums/{id}/guest-upload-links/{linkId}": {
+		Summary:     "Revoke a guest upload link",
+		Description: "Deletes an album guest upload link immediately so it stops accepting uploads at once (#4183). Photos already added stay in the album and folder. Only the album owner may revoke the link. Publishes share_links_changed.",
+		Tags:        []string{"albums"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Album ID"},
+			{Name: "linkId", In: "path", Type: "integer", Required: true, Description: "Guest upload link ID"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{400, 403, 404, 500},
+	},
 }
 
 // AlbumJSON is the JSON representation of a photo album.
@@ -389,6 +461,11 @@ type AlbumItemJSON struct {
 	// AutoAdded is true for a photo the album's auto-add rule put in it
 	// (#3568). The items carrying it are the rule's log.
 	AutoAdded bool `json:"autoAdded,omitempty"`
+	// AddedByGuest is true when the photo was uploaded through a write-only
+	// guest upload link (#4183), shown as "Added by a guest".
+	AddedByGuest bool `json:"addedByGuest,omitempty"`
+	// GuestName is the optional display name the guest typed when uploading.
+	GuestName string `json:"guestName,omitempty"`
 }
 
 type addPhotoRequest struct {
@@ -424,6 +501,10 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/albums/:id/shares", r.listAlbumShares),
 		serverutil.ApiRoute("PUT", "/albums/:id/shares", r.setAlbumShare),
 		serverutil.ApiRoute("DELETE", "/albums/:id/shares/:userId", r.revokeAlbumShare),
+		serverutil.ApiRoute("GET", "/albums/:id/guest-upload-links", r.listGuestUploadLinks),
+		serverutil.ApiRoute("POST", "/albums/:id/guest-upload-links", r.createGuestUploadLink),
+		serverutil.ApiRoute("PATCH", "/albums/:id/guest-upload-links/:linkId", r.updateGuestUploadLink),
+		serverutil.ApiRoute("DELETE", "/albums/:id/guest-upload-links/:linkId", r.deleteGuestUploadLink),
 	}, routeOps)
 }
 

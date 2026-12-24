@@ -38,7 +38,7 @@ VALUES
 ON CONFLICT (album_id, device_serial, rel_path) DO UPDATE
 SET
     added_at = photo_album_items.added_at -- no-op; keeps RETURNING from returning nothing
-RETURNING id, album_id, device_serial, rel_path, added_at, auto_added, sort_position
+RETURNING id, album_id, device_serial, rel_path, added_at, auto_added, sort_position, added_by_guest, guest_name
 `
 
 type AddPhotoToAlbumParams struct {
@@ -58,6 +58,8 @@ func (q *Queries) AddPhotoToAlbum(ctx context.Context, arg AddPhotoToAlbumParams
 		&i.AddedAt,
 		&i.AutoAdded,
 		&i.SortPosition,
+		&i.AddedByGuest,
+		&i.GuestName,
 	)
 	return i, err
 }
@@ -562,7 +564,7 @@ func (q *Queries) GetAlbumBySmartType(ctx context.Context, arg GetAlbumBySmartTy
 
 const getAlbumCoverItem = `-- name: GetAlbumCoverItem :one
 SELECT
-    id, album_id, device_serial, rel_path, added_at, auto_added, sort_position
+    id, album_id, device_serial, rel_path, added_at, auto_added, sort_position, added_by_guest, guest_name
 FROM
     photo_album_items
 WHERE
@@ -599,13 +601,15 @@ func (q *Queries) GetAlbumCoverItem(ctx context.Context, albumID int64) (PhotoAl
 		&i.AddedAt,
 		&i.AutoAdded,
 		&i.SortPosition,
+		&i.AddedByGuest,
+		&i.GuestName,
 	)
 	return i, err
 }
 
 const getAlbumItem = `-- name: GetAlbumItem :one
 SELECT
-    id, album_id, device_serial, rel_path, added_at, auto_added, sort_position
+    id, album_id, device_serial, rel_path, added_at, auto_added, sort_position, added_by_guest, guest_name
 FROM
     photo_album_items
 WHERE
@@ -634,6 +638,8 @@ func (q *Queries) GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (Pho
 		&i.AddedAt,
 		&i.AutoAdded,
 		&i.SortPosition,
+		&i.AddedByGuest,
+		&i.GuestName,
 	)
 	return i, err
 }
@@ -845,7 +851,7 @@ func (q *Queries) ListAlbumExclusions(ctx context.Context, albumID int64) ([]Pho
 
 const listAlbumItems = `-- name: ListAlbumItems :many
 SELECT
-    id, album_id, device_serial, rel_path, added_at, auto_added, sort_position
+    id, album_id, device_serial, rel_path, added_at, auto_added, sort_position, added_by_guest, guest_name
 FROM
     photo_album_items
 WHERE
@@ -871,6 +877,8 @@ func (q *Queries) ListAlbumItems(ctx context.Context, albumID int64) ([]PhotoAlb
 			&i.AddedAt,
 			&i.AutoAdded,
 			&i.SortPosition,
+			&i.AddedByGuest,
+			&i.GuestName,
 		); err != nil {
 			return nil, err
 		}

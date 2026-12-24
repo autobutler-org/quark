@@ -475,6 +475,14 @@ type GroupMember struct {
 	UserID  int64
 }
 
+type GuestUploadContribution struct {
+	LinkID         int64
+	GuestName      string
+	PhotoCount     int64
+	TotalBytes     int64
+	LastUploadedAt time.Time
+}
+
 type Install struct {
 	ID        int64
 	InstallID string
@@ -648,6 +656,8 @@ type PhotoAlbumItem struct {
 	AddedAt      time.Time
 	AutoAdded    bool
 	SortPosition sql.NullInt64
+	AddedByGuest bool
+	GuestName    string
 }
 
 type PhotoAlbumShare struct {
@@ -869,6 +879,12 @@ type ShareLink struct {
 	CreatedAt      time.Time
 	LastAccessedAt sql.NullTime
 	AccessCount    int64
+	Kind           string
+	AlbumID        sql.NullInt64
+	MaxUploads     int64
+	MaxBytes       int64
+	UploadedCount  int64
+	UploadedBytes  int64
 }
 
 type UploadGroupReservation struct {

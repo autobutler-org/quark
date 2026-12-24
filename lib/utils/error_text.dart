@@ -810,6 +810,22 @@ abstract final class Errors {
         PhoneBackupFailureReason.expired => 'Its upload kept being cut off',
       };
 
+  /// Guest upload link refusal copy (#4183): plain language for owners
+  /// managing write-only album upload links, falling back to [message].
+  static String guestUpload(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 403) =>
+      'Only the owner of a regular photo album can manage guest upload links.',
+    ApiException(statusCode: 410) =>
+      'This upload link has expired. Extend it or create a new one.',
+    ApiException(statusCode: 413) =>
+      'This upload link has reached its photo or storage limit.',
+    ApiException(statusCode: 415) =>
+      'Only photos and videos can be added through a guest upload link.',
+    ApiException(statusCode: 429) =>
+      'Too many requests right now. Wait a moment and try again.',
+    _ => message(error, action),
+  };
+
   /// Why checking or updating photo backup status failed (#3701): plain copy
   /// for bounded hash requests (413) and bad requests (400), else [message].
   static String backupStatus(Object? error, String action) => switch (error) {

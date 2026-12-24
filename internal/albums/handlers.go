@@ -91,6 +91,8 @@ func (r *router) addPhotoToAlbum(c *gin.Context) *serverutil.Response {
 		RelPath:      item.RelPath,
 		AddedAt:      sqlutil.FormatTime(item.AddedAt),
 		AutoAdded:    item.AutoAdded,
+		AddedByGuest: item.AddedByGuest,
+		GuestName:    item.GuestName,
 	})
 }
 
@@ -419,6 +421,8 @@ func (r *router) listAlbumItems(c *gin.Context) *serverutil.Response {
 			StackID:      listResult.Stacks[item.ID].ID,
 			StackKind:    listResult.Stacks[item.ID].Kind,
 			AutoAdded:    item.AutoAdded,
+			AddedByGuest: item.AddedByGuest,
+			GuestName:    item.GuestName,
 		})
 	}
 

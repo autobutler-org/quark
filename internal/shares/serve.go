@@ -64,8 +64,8 @@ func (r *router) serveShare(c *gin.Context) {
 	ctx := c.Request.Context()
 	token := c.Param("token")
 	link, err := r.deps.Database.Queries.GetShareLinkByToken(ctx, token)
-	if errors.Is(err, sql.ErrNoRows) {
-		renderStatus(c, http.StatusNotFound, "Link not found",
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && link.Kind != LinkKindDownload) {
+		RenderStatus(c, http.StatusNotFound, "Link not found",
 			"This share link could not be found. It may have been removed.",
 			gin.H{"error": "This share link could not be found."})
 		return
@@ -81,7 +81,7 @@ func (r *router) serveShare(c *gin.Context) {
 	// Enforce expiry before password check and before touching disk so an
 	// expired link always answers 410 Gone and never reveals file data.
 	now := r.deps.now()
-	if isExpiredAt(now, link.ExpiresAt) {
+	if IsExpiredAt(now, link.ExpiresAt) {
 		payload := gin.H{
 			"error":   "This share link has expired.",
 			"expired": true,
@@ -202,7 +202,7 @@ func (r *router) serveShare(c *gin.Context) {
 func (r *router) serveSharedFolder(
 	ctx context.Context,
 	c *gin.Context,
-	link db.ShareLink,
+	link db.GetShareLinkByTokenRow,
 	fsys vfs.VFS,
 	info vfs.FileInfo,
 	marked []string,
@@ -272,13 +272,18 @@ func attachmentHeader(filename string) string {
 	return "attachment"
 }
 
-func wantsJSON(c *gin.Context) bool {
+// WantsJSON reports whether the caller explicitly asked for JSON rather than
+// HTML, used by public link endpoints to serve plain HTML to browsers and JSON
+// to API clients.
+func WantsJSON(c *gin.Context) bool {
 	accept := strings.ToLower(c.GetHeader("Accept"))
 	return strings.Contains(accept, "application/json") && !strings.Contains(accept, "text/html")
 }
 
-func renderStatus(c *gin.Context, status int, title, body string, jsonPayload gin.H) {
-	if wantsJSON(c) {
+// RenderStatus writes a plain, self-contained HTML status page (or JSON when
+// WantsJSON is true) with locked-down security headers.
+func RenderStatus(c *gin.Context, status int, title, body string, jsonPayload gin.H) {
+	if WantsJSON(c) {
 		c.JSON(status, jsonPayload)
 		return
 	}
@@ -286,8 +291,12 @@ func renderStatus(c *gin.Context, status int, title, body string, jsonPayload gi
 	c.Data(status, "text/html; charset=utf-8", []byte(buildStatusHTML(title, body)))
 }
 
+func renderStatus(c *gin.Context, status int, title, body string, jsonPayload gin.H) {
+	RenderStatus(c, status, title, body, jsonPayload)
+}
+
 func renderPasswordPrompt(c *gin.Context, errorMsg string) {
-	if wantsJSON(c) {
+	if WantsJSON(c) {
 		msg := "This share link requires a password."
 		if errorMsg != "" {
 			msg = errorMsg

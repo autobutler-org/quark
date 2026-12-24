@@ -5516,6 +5516,24 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'GuestUploadBadge',
+    group: 'Photos',
+    build: (context, log) => Container(
+      width: 300,
+      color: const Color(0xFF7C8AA0),
+      alignment: Alignment.topLeft,
+      padding: const EdgeInsets.all(4),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          GuestUploadBadge(),
+          GuestUploadBadge(guestName: 'Aunt Linda'),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'StackBadge',
     group: 'Photos',
     build: (context, log) => Container(
@@ -6575,6 +6593,48 @@ final List<GalleryEntry> registry = [
         onShare: (person, role) =>
             log('AlbumShareSheet.onShare(${person.username}, ${role.label})'),
         onRevoke: (entry) => log('AlbumShareSheet.onRevoke(${entry.username})'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'GuestUploadSheet',
+    group: 'Albums',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: GuestUploadSheet(
+        defaultFolder: "users/alice/Photos/Guest uploads/Grandma's birthday",
+        links: const [
+          GuestUploadLinkItem(
+            id: 10,
+            url: 'https://quark.local/u/demo-token-active',
+            folderPath: "users/alice/Photos/Guest uploads/Grandma's birthday",
+            expiryText: 'Expires in 6 days',
+            isExpired: false,
+            uploadedCount: 5,
+            maxUploads: 200,
+            contributors: [
+              GuestUploadContributor(name: 'Aunt Linda', photoCount: 3),
+              GuestUploadContributor(photoCount: 2),
+            ],
+          ),
+          GuestUploadLinkItem(
+            id: 11,
+            url: 'https://quark.local/u/demo-token-expired',
+            folderPath: "users/alice/Photos/Guest uploads/Grandma's birthday",
+            expiryText: 'Expired',
+            isExpired: true,
+            uploadedCount: 1,
+            maxUploads: 50,
+            contributors: [GuestUploadContributor(name: 'Sam', photoCount: 1)],
+          ),
+        ],
+        onCreate: (expiry, folder, limit) async => log(
+          'GuestUploadSheet.onCreate(${expiry.label}, $folder, ${limit.label})',
+        ),
+        onCopy: (url) async => log('GuestUploadSheet.onCopy($url)'),
+        onExtend: (id, expiry) =>
+            log('GuestUploadSheet.onExtend($id, ${expiry.label})'),
+        onRevoke: (id) => log('GuestUploadSheet.onRevoke($id)'),
       ),
     ),
   ),
