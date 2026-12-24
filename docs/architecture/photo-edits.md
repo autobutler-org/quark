@@ -497,10 +497,10 @@ geometry, retouch or markup. An account's presets are one JSON file, `users/<use
 internal drive, rather than rows in a table (`AGENTS.md`, "Minimizing Database Usage"). The per-account settings
 row was not used because a new account starts from a copy of an admin's settings (#1914), which would hand it the
 admin's presets. `storageutil.IsInternalName` hides the file from every listing, the way it hides
-`.quark-originals`. The handlers name the file from the signed-in caller's username, so no request reaches
-another account's. `photopresetutil.Store` writes it under one lock, through `vfs.Write`, so two clients saving at
-once keep both presets. An account keeps at most 200 presets, each named in 1 to 64 characters, unique without
-regard to case.
+`.quark-originals`, and a [backup](backup.md) carries it with the rest of the home. The handlers name the file from
+the signed-in caller's username, so no request reaches another account's. `photos.PresetStore` writes it under one
+lock, through `vfs.Write`, so two clients saving at once keep both presets. An account keeps at most 200 presets,
+each named in 1 to 64 characters, unique without regard to case.
 
 **Apply preset** on a selection queues one job of kind `photo_apply_preset`. It stores the adjustments themselves,
 not the preset's id, so renaming or deleting the preset while it runs changes nothing. For each photo in turn, the
@@ -632,4 +632,3 @@ original, and nobody else can.
 | A redacted photo saved over                                         | Its kept original still shows what was hidden, to anyone who can read the folder, until **Revert** or the photo is deleted |
 | An account's home is renamed or missing                             | Its presets go with the home, or saving one is refused until the home is repaired |
 | Two Quark instances save presets for one account at the same moment | One of the two presets can be lost: the lock is per process |
-| A backup                                                            | Does not carry the presets file, which sits beside the person's files but is hidden like the version store |
