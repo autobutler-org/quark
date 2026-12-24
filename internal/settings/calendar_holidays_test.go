@@ -27,12 +27,13 @@ func TestCalendarHolidays_RoundTripAndEvent(t *testing.T) {
 		t.Fatalf("initial = %+v, want empty countries and horizon through >=2034", initial)
 	}
 
-	// Admin updates household selection and publishes calendar_changed.
+	// Admin updates household selection (including observances and standalone
+	// religious/cultural calendars) and publishes calendar_changed.
 	w = h.do(
 		"admin",
 		http.MethodPut,
 		"/api/v0/settings/calendar-holidays",
-		`{"countries":[{"code":"us","subdivision":"CA"},{"code":"GB","subdivision":"SCT"}]}`,
+		`{"countries":[{"code":"us","subdivision":"CA","observances":true},{"code":"GB","subdivision":"SCT"}],"calendars":["jewish","islamic"]}`,
 	)
 	if w.Code != http.StatusOK {
 		t.Fatalf("PUT as admin = %d: %s", w.Code, w.Body.String())
@@ -41,8 +42,11 @@ func TestCalendarHolidays_RoundTripAndEvent(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &updated); err != nil {
 		t.Fatal(err)
 	}
-	if len(updated.Countries) != 2 || updated.Countries[0].Code != "US" || updated.Countries[0].Subdivision != "CA" {
-		t.Fatalf("updated = %+v, want normalized US/CA and GB/SCT", updated)
+	if len(updated.Countries) != 2 || updated.Countries[0].Code != "US" || updated.Countries[0].Subdivision != "CA" || !updated.Countries[0].Observances {
+		t.Fatalf("updated = %+v, want normalized US/CA (observances=true) and GB/SCT", updated)
+	}
+	if len(updated.Calendars) != 2 || updated.Calendars[0] != "jewish" || updated.Calendars[1] != "islamic" {
+		t.Fatalf("updated calendars = %+v, want [jewish islamic]", updated.Calendars)
 	}
 	select {
 	case ev := <-h.events:
@@ -81,6 +85,7 @@ func TestCalendarHolidays_RefusalsAndHideHolidays(t *testing.T) {
 		{"too many countries", "admin", http.MethodPut, `{"countries":[{"code":"US"},{"code":"CA"},{"code":"GB"},{"code":"DE"},{"code":"AU"},{"code":"FR"}]}`, http.StatusBadRequest},
 		{"duplicate pair", "admin", http.MethodPut, `{"countries":[{"code":"US"},{"code":"us"}]}`, http.StatusBadRequest},
 		{"unknown calendar", "admin", http.MethodPut, `{"countries":[],"calendars":["bogus"]}`, http.StatusBadRequest},
+		{"duplicate calendar", "admin", http.MethodPut, `{"countries":[],"calendars":["jewish","jewish"]}`, http.StatusBadRequest},
 	} {
 		if w := h.do(tc.user, tc.method, "/api/v0/settings/calendar-holidays", tc.body); w.Code != tc.want {
 			t.Errorf("%s: %d, want %d: %s", tc.name, w.Code, tc.want, w.Body.String())

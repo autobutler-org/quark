@@ -38,6 +38,7 @@ Future<pw.ThemeData> loadCalendarPrintTheme() async {
   return pw.ThemeData.withFont(
     base: await font('Regular'),
     bold: await font('Bold'),
+    italic: await font('Italic'),
   );
 }
 
@@ -81,12 +82,15 @@ class _CalendarPrintDialogHostState extends State<CalendarPrintDialogHost> {
       ? CalendarPrintLayout.month
       : CalendarPrintLayout.list;
   bool _large = false;
+  late bool _includeHolidays = _canIncludeHolidays;
   bool _printing = false;
   Object? _error;
 
   CalendarController get _calendar => widget.calendar;
 
   bool get _canPrintMonth => _calendar.view == CalendarView.month;
+
+  bool get _canIncludeHolidays => _calendar.holidays.visible;
 
   List<CalendarDayEvents> get _days =>
       calendarPrintDays(_calendar.view, _calendar.anchor, _calendar.agenda);
@@ -106,6 +110,9 @@ class _CalendarPrintDialogHostState extends State<CalendarPrintDialogHost> {
     final use24Hour = MediaQuery.alwaysUse24HourFormatOf(context);
     final layout = _layout;
     final large = _large;
+    final holidays = _canIncludeHolidays && _includeHolidays
+        ? _calendar.viewHolidays
+        : const <CalendarHolidayItem>[];
     final anchor = _calendar.anchor;
     final days = layout == CalendarPrintLayout.month ? _calendar.agenda : _days;
     final owner = _owner;
@@ -120,6 +127,7 @@ class _CalendarPrintDialogHostState extends State<CalendarPrintDialogHost> {
           layout: layout,
           anchor: anchor,
           days: days,
+          holidays: holidays,
           owner: owner,
           format: format,
           firstWeekday: firstWeekday,
@@ -150,10 +158,14 @@ class _CalendarPrintDialogHostState extends State<CalendarPrintDialogHost> {
       layout: _layout,
       largePrint: _large,
       canPrintMonth: _canPrintMonth,
+      canIncludeHolidays: _canIncludeHolidays,
+      includeHolidays: _includeHolidays,
       isPrinting: _printing,
       error: error == null ? null : Errors.message(error, 'print the calendar'),
       onLayoutChanged: (value) => setState(() => _layout = value),
       onLargePrintChanged: (value) => setState(() => _large = value),
+      onIncludeHolidaysChanged: (value) =>
+          setState(() => _includeHolidays = value),
       onPrint: _print,
       onCancel: () => Navigator.of(context).pop(),
     );

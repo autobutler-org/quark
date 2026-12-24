@@ -5,21 +5,24 @@ import '../models/calendar_print_layout.dart';
 import '../theme/quark_tokens.dart';
 
 /// Asks how to print the calendar on show (#4867): as a month grid or as a
-/// list by day, and whether in large print.
+/// list by day, whether in large print, and — when holidays are enabled and
+/// visible — whether to include holidays on the printout (#4887).
 ///
-/// The choice lives in the caller: it passes [layout] and [largePrint] and
-/// gets each change back through [onLayoutChanged] and [onLargePrintChanged].
-/// Month is offered only while [canPrintMonth], which the caller sets when
-/// the whole month is on show; otherwise the list is the only layout and the
-/// choice is not shown. [subject] names what prints, "February 2026" or
-/// "Sam's calendar, Feb 9 – 15, 2026".
+/// The choice lives in the caller: it passes [layout], [largePrint], and
+/// [includeHolidays] and gets each change back through [onLayoutChanged],
+/// [onLargePrintChanged], and [onIncludeHolidaysChanged]. Month is offered
+/// only while [canPrintMonth], which the caller sets when the whole month is
+/// on show; otherwise the list is the only layout and the choice is not shown.
+/// [subject] names what prints, "February 2026" or "Sam's calendar, Feb 9 –
+/// 15, 2026".
 ///
 /// It does not close itself or print: [onPrint] fires, and the caller builds
 /// the page and opens the platform's print dialog. [isPrinting] disables
 /// both buttons while it does, and a failure comes back in as [error].
 ///
 /// Key prefixes: `calendar_print_layout_month`, `calendar_print_layout_list`,
-/// `calendar_print_large`, `calendar_print_cancel` and `calendar_print_go`.
+/// `calendar_print_large`, `calendar_print_holidays`, `calendar_print_cancel`
+/// and `calendar_print_go`.
 ///
 /// ```dart
 /// CalendarPrintDialog(
@@ -27,8 +30,11 @@ import '../theme/quark_tokens.dart';
 ///   canPrintMonth: true,
 ///   layout: layout,
 ///   largePrint: large,
+///   canIncludeHolidays: true,
+///   includeHolidays: includeHolidays,
 ///   onLayoutChanged: (value) => setState(() => layout = value),
 ///   onLargePrintChanged: (value) => setState(() => large = value),
+///   onIncludeHolidaysChanged: (value) => setState(() => includeHolidays = value),
 ///   onPrint: print,
 ///   onCancel: () => Navigator.of(context).pop(),
 /// )
@@ -44,6 +50,9 @@ class CalendarPrintDialog extends StatelessWidget {
     required this.onPrint,
     required this.onCancel,
     this.canPrintMonth = true,
+    this.canIncludeHolidays = false,
+    this.includeHolidays = true,
+    this.onIncludeHolidaysChanged,
     this.isPrinting = false,
     this.error,
     super.key,
@@ -62,11 +71,21 @@ class CalendarPrintDialog extends StatelessWidget {
   /// Whether the month grid is offered.
   final bool canPrintMonth;
 
+  /// Whether the **Include holidays** switch is offered (true when holidays
+  /// are turned on for the household and visible on screen).
+  final bool canIncludeHolidays;
+
+  /// Whether read-only holidays are printed on the PDF.
+  final bool includeHolidays;
+
   /// Called with the layout picked.
   final ValueChanged<CalendarPrintLayout> onLayoutChanged;
 
   /// Called when the Large print switch is flipped.
   final ValueChanged<bool> onLargePrintChanged;
+
+  /// Called when the Include holidays switch is flipped.
+  final ValueChanged<bool>? onIncludeHolidaysChanged;
 
   /// Called when **Print** is tapped.
   final VoidCallback onPrint;
@@ -129,6 +148,14 @@ class CalendarPrintDialog extends StatelessWidget {
               onChanged: isPrinting ? null : onLargePrintChanged,
               title: const Text('Large print'),
             ),
+            if (canIncludeHolidays && onIncludeHolidaysChanged != null)
+              SwitchListTile(
+                key: const ValueKey('calendar_print_holidays'),
+                contentPadding: EdgeInsets.zero,
+                value: includeHolidays,
+                onChanged: isPrinting ? null : onIncludeHolidaysChanged,
+                title: const Text('Include holidays'),
+              ),
             if (error != null) ...[
               SizedBox(height: tokens.spacingSm),
               Text(error, style: TextStyle(color: tokens.error)),

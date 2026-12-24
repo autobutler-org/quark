@@ -9,6 +9,8 @@ void main() {
   CalendarPrintDialog dialog(
     List<String> events, {
     bool canPrintMonth = true,
+    bool canIncludeHolidays = false,
+    bool includeHolidays = true,
     bool isPrinting = false,
     String? error,
   }) => CalendarPrintDialog(
@@ -16,10 +18,15 @@ void main() {
     layout: CalendarPrintLayout.month,
     largePrint: false,
     canPrintMonth: canPrintMonth,
+    canIncludeHolidays: canIncludeHolidays,
+    includeHolidays: includeHolidays,
     isPrinting: isPrinting,
     error: error,
     onLayoutChanged: (value) => events.add('layout ${value.name}'),
     onLargePrintChanged: (value) => events.add('large $value'),
+    onIncludeHolidaysChanged: canIncludeHolidays
+        ? (value) => events.add('holidays $value')
+        : null,
     onPrint: () => events.add('print'),
     onCancel: () => events.add('cancel'),
   );
@@ -73,4 +80,27 @@ void main() {
     await tester.pump();
     expect(events, isEmpty);
   });
+
+  testBothViewports(
+    'offers Include holidays switch only when holidays are visible',
+    (tester, size) async {
+      await pumpAt(tester, dialog([]), size: size);
+      expect(
+        find.byKey(const ValueKey('calendar_print_holidays')),
+        findsNothing,
+      );
+
+      final events = <String>[];
+      await pumpAt(
+        tester,
+        dialog(events, canIncludeHolidays: true, includeHolidays: true),
+        size: size,
+      );
+      expect(find.text('Include holidays'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('calendar_print_holidays')));
+      await tester.pump();
+      expect(events, ['holidays false']);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

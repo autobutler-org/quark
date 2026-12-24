@@ -3,14 +3,17 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../../core/quark_dropdown_field.dart';
 import '../../models/calendar_holiday_country_option.dart';
+import '../../settings/settings_row.dart';
 import '../../theme/quark_tokens.dart';
 
 /// One enabled country row inside `CalendarHolidaysSettings` (#4887), with an
-/// optional **State, province, or region** dropdown for admins and a plain
-/// read-only summary for household members.
+/// optional **State, province, or region** dropdown and **Include non-public
+/// observances** toggle for admins, and a plain read-only summary for household
+/// members.
 ///
 /// Key prefixes: `calendar_holidays_row_<index>`,
-/// `calendar_holidays_region_<index>`, and `calendar_holidays_remove_<index>`.
+/// `calendar_holidays_region_<index>`, `calendar_holidays_observances_<index>`,
+/// and `calendar_holidays_remove_<index>`.
 class HolidayCountryRow extends StatelessWidget {
   /// Creates a row for [entry] at [index].
   const HolidayCountryRow({
@@ -20,6 +23,7 @@ class HolidayCountryRow extends StatelessWidget {
     required this.canEdit,
     required this.busy,
     this.onSubdivisionChanged,
+    this.onObservancesChanged,
     this.onRemove,
     super.key,
   });
@@ -42,8 +46,16 @@ class HolidayCountryRow extends StatelessWidget {
   /// Called with the chosen subdivision code (`''` for whole country only).
   final ValueChanged<String>? onSubdivisionChanged;
 
+  /// Called when an admin switches **Include non-public observances**.
+  final ValueChanged<bool>? onObservancesChanged;
+
   /// Called when the admin removes this country.
   final VoidCallback? onRemove;
+
+  String _memberSummary() {
+    final region = _subdivisionName();
+    return entry.observances ? '$region · Includes observances' : region;
+  }
 
   String _subdivisionName() {
     if (entry.subdivision.isEmpty) return 'Whole country only';
@@ -59,6 +71,7 @@ class HolidayCountryRow extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final countryName = country?.name ?? entry.code;
     final subdivisions = country?.subdivisions ?? const [];
+    final hasObservances = country?.hasObservances == true || entry.observances;
     final hasValidSub =
         entry.subdivision.isEmpty ||
         subdivisions.any((s) => s.code == entry.subdivision);
@@ -85,7 +98,7 @@ class HolidayCountryRow extends StatelessWidget {
                     ),
                     if (!canEdit)
                       Text(
-                        _subdivisionName(),
+                        _memberSummary(),
                         style: TextStyle(
                           fontSize: 13,
                           color: tokens.secondaryForeground,
@@ -127,6 +140,14 @@ class HolidayCountryRow extends StatelessWidget {
               ),
             ),
           ],
+          if (canEdit && hasObservances && onObservancesChanged != null)
+            SettingsRow.toggle(
+              key: ValueKey('calendar_holidays_observances_$index'),
+              title: const Text('Include non-public observances'),
+              subtitle: const Text('Optional cultural and seasonal days.'),
+              value: entry.observances,
+              onChanged: busy ? null : onObservancesChanged,
+            ),
         ],
       ),
     );

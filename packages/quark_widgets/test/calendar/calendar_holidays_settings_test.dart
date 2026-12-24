@@ -9,6 +9,7 @@ void main() {
     CalendarHolidayCountryOption(
       code: 'US',
       name: 'United States',
+      hasObservances: true,
       subdivisions: [
         CalendarHolidaySubdivisionOption(code: 'CA', name: 'California'),
         CalendarHolidaySubdivisionOption(code: 'NY', name: 'New York'),
@@ -21,6 +22,21 @@ void main() {
         CalendarHolidaySubdivisionOption(code: 'ENG', name: 'England'),
         CalendarHolidaySubdivisionOption(code: 'SCT', name: 'Scotland'),
       ],
+    ),
+  ];
+
+  const calendars = [
+    CalendarHolidayCalendarOption(
+      id: 'christian_western',
+      name: 'Christian (Western)',
+    ),
+    CalendarHolidayCalendarOption(id: 'jewish', name: 'Jewish'),
+    CalendarHolidayCalendarOption(
+      id: 'islamic',
+      name: 'Islamic',
+      lunarNote:
+          'Dates follow the standard lunar calendar and may shift by a day '
+          'based on local moon sighting.',
     ),
   ];
 
@@ -157,6 +173,87 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(added, 'GB');
+    },
+  );
+
+  testBothViewports(
+    'CalendarHolidaysSettings renders observances and religious/cultural calendars',
+    (tester, viewport) async {
+      (int, bool)? obsChange;
+      (String, bool)? calChange;
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: CalendarHolidaysSettings(
+            canEdit: true,
+            catalog: catalog,
+            selected: const [
+              CalendarHolidayEntry(code: 'US', subdivision: 'CA'),
+            ],
+            calendars: calendars,
+            selectedCalendars: const ['jewish'],
+            showHolidays: true,
+            onObservancesChanged: (i, on) => obsChange = (i, on),
+            onCalendarToggled: (id, on) => calChange = (id, on),
+            onShowHolidaysChanged: (_) {},
+          ),
+        ),
+        size: viewport,
+      );
+
+      expect(find.text('Include non-public observances'), findsOneWidget);
+      expect(find.text('Religious and cultural calendars'), findsOneWidget);
+      expect(find.text('Jewish'), findsOneWidget);
+      expect(
+        find.text(
+          'Dates follow the standard lunar calendar and may shift by a day '
+          'based on local moon sighting.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey('calendar_holidays_observances_0')),
+      );
+      expect(obsChange, (0, true));
+
+      final islamicToggle = find.byKey(
+        const ValueKey('calendar_holidays_calendar_islamic'),
+      );
+      await tester.ensureVisible(islamicToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(islamicToggle);
+      expect(calChange, ('islamic', true));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testBothViewports(
+    'CalendarHolidaysSettings shows Show holidays when only a religious calendar is enabled',
+    (tester, viewport) async {
+      bool? toggled;
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: CalendarHolidaysSettings(
+            canEdit: false,
+            catalog: catalog,
+            selected: const [],
+            calendars: calendars,
+            selectedCalendars: const ['islamic'],
+            showHolidays: true,
+            onShowHolidaysChanged: (on) => toggled = on,
+          ),
+        ),
+        size: viewport,
+      );
+      expect(find.text('Islamic'), findsOneWidget);
+      expect(find.text('Jewish'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('calendar_holidays_show_toggle')),
+      );
+      expect(toggled, isFalse);
+      expect(tester.takeException(), isNull);
     },
   );
 }

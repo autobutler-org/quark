@@ -30,9 +30,10 @@ type Catalog struct {
 
 // Country is one ISO 3166-1 country in the embedded holiday catalog.
 type Country struct {
-	Code         string        `json:"code"`
-	Name         string        `json:"name"`
-	Subdivisions []Subdivision `json:"subdivisions,omitempty"`
+	Code           string        `json:"code"`
+	Name           string        `json:"name"`
+	Subdivisions   []Subdivision `json:"subdivisions,omitempty"`
+	HasObservances bool          `json:"hasObservances,omitempty"`
 }
 
 // Subdivision is one ISO 3166-2 state, province, or region with regional
@@ -78,4 +79,10 @@ func LoadCatalog() (Catalog, error) {
 // OpenCountry opens the embedded gzipped TSV stream for ISO country code.
 func OpenCountry(code string) (io.ReadCloser, error) {
 	return files.Open("data/" + code + ".tsv.gz")
+}
+
+// OpenCalendar opens the embedded gzipped TSV stream for a standalone
+// religious or cultural calendar ID.
+func OpenCalendar(id string) (io.ReadCloser, error) {
+	return files.Open("data/rel_" + id + ".tsv.gz")
 }

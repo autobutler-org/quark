@@ -73,6 +73,8 @@ class _CalendarHolidaysSettingSectionState
           canEdit: canEdit,
           catalog: _controller.catalogCountries,
           selected: _controller.selectedEntries,
+          calendars: _controller.catalogCalendars,
+          selectedCalendars: _controller.selectedCalendars,
           suggestedCountry: _controller.suggestedCountry,
           showHolidays: _controller.showHolidays,
           isLoading: _controller.isLoading,
@@ -84,8 +86,12 @@ class _CalendarHolidaysSettingSectionState
           onAddCountry: (code) => unawaited(_controller.addCountry(code)),
           onSubdivisionChanged: (index, sub) =>
               unawaited(_controller.setSubdivision(index, sub)),
+          onObservancesChanged: (index, on) =>
+              unawaited(_controller.setObservances(index, on)),
           onRemoveCountry: (index) =>
               unawaited(_controller.removeCountryAt(index)),
+          onCalendarToggled: (id, on) =>
+              unawaited(_controller.setCalendarEnabled(id, on)),
           onShowHolidaysChanged: (on) => unawaited(_toggleVisibility(on)),
           onRetry: () => unawaited(_controller.load(includeCatalog: true)),
         );

@@ -341,6 +341,7 @@ export 'src/models/calendar_event_draft.dart';
 export 'src/models/comic_layout.dart';
 export 'src/models/calendar_event_item.dart';
 export 'src/models/calendar_event_kind.dart';
+export 'src/models/calendar_holiday_calendar_option.dart';
 export 'src/models/calendar_holiday_country_option.dart';
 export 'src/models/calendar_holiday_item.dart';
 export 'src/models/calendar_holiday_search_item.dart';

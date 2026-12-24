@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,9 @@ const (
 	// holidayCategoryExclude marks a national holiday omitted in a specific
 	// subdivision (for example, Washington's Birthday in US-CA).
 	holidayCategoryExclude = "exclude"
+	// holidayCategoryExcludeObservance marks a national observance omitted in a
+	// specific subdivision.
+	holidayCategoryExcludeObservance = "exclude_observance"
 
 	// MaxHolidaySearchResults caps how many holiday matches calendar search
 	// returns so holidays never crowd out household events (#4887).
@@ -63,18 +67,20 @@ type rawHolidayRow struct {
 	name        string
 }
 
-// HolidayStore lazily loads and caches per-country holiday data embedded in
-// internal/calendar/holidaysdata/. Only the countries a household enables are
-// ever decompressed into memory.
+// HolidayStore lazily loads and caches per-country and standalone calendar
+// holiday data embedded in internal/calendar/holidaysdata/. Only the countries
+// and calendars a household enables are ever decompressed into memory.
 type HolidayStore struct {
-	mu           sync.RWMutex
-	countryCache map[string][]rawHolidayRow
+	mu            sync.RWMutex
+	countryCache  map[string][]rawHolidayRow
+	calendarCache map[string][]rawHolidayRow
 }
 
 // NewHolidayStore returns a store backed by the embedded holiday dataset.
 func NewHolidayStore() *HolidayStore {
 	return &HolidayStore{
-		countryCache: make(map[string][]rawHolidayRow),
+		countryCache:  make(map[string][]rawHolidayRow),
+		calendarCache: make(map[string][]rawHolidayRow),
 	}
 }
 
@@ -122,7 +128,7 @@ func (s *HolidayStore) HolidaysInRange(sel settingsutil.CalendarHolidays, from, 
 	if err != nil {
 		return []Holiday{}
 	}
-	countryNames, subNames := catalogNameMaps(cat)
+	countryNames, subNames, calendars := catalogNameMaps(cat)
 
 	fromDate, toDate := holidayDateBounds(from, to)
 	if fromDate >= toDate {
@@ -130,9 +136,8 @@ func (s *HolidayStore) HolidaysInRange(sel settingsutil.CalendarHolidays, from, 
 	}
 
 	type mergeKey struct {
-		date     string
-		title    string
-		category string
+		date  string
+		title string
 	}
 	type mergedEntry struct {
 		holiday Holiday
@@ -140,6 +145,34 @@ func (s *HolidayStore) HolidaysInRange(sel settingsutil.CalendarHolidays, from, 
 	}
 	merged := make(map[mergeKey]*mergedEntry)
 	order := make([]mergeKey, 0)
+
+	addMerged := func(date, title, category, source, lunarNote string) {
+		key := mergeKey{date: date, title: title}
+		entry, exists := merged[key]
+		if !exists {
+			entry = &mergedEntry{
+				holiday: Holiday{
+					Date:      date,
+					Title:     title,
+					Category:  category,
+					LunarNote: lunarNote,
+				},
+				sources: []string{source},
+			}
+			merged[key] = entry
+			order = append(order, key)
+			return
+		}
+		if category == HolidayCategoryPublic {
+			entry.holiday.Category = HolidayCategoryPublic
+		}
+		if entry.holiday.LunarNote == "" && lunarNote != "" {
+			entry.holiday.LunarNote = lunarNote
+		}
+		if !slices.Contains(entry.sources, source) {
+			entry.sources = append(entry.sources, source)
+		}
+	}
 
 	for _, country := range sel.Countries {
 		code := strings.ToUpper(strings.TrimSpace(country.Code))
@@ -163,22 +196,30 @@ func (s *HolidayStore) HolidaysInRange(sel settingsutil.CalendarHolidays, from, 
 
 		// Collect subdivision exclusions in the requested window first so
 		// renamed/omitted national holidays (such as US-CA) never duplicate.
-		type dateTitle struct {
-			date  string
-			title string
+		type dateTitleCat struct {
+			date     string
+			title    string
+			category string
 		}
-		var excluded map[dateTitle]struct{}
+		var excluded map[dateTitleCat]struct{}
 		if sub != "" {
 			for _, row := range rows {
-				if row.date < fromDate || row.date >= toDate {
+				if row.date < fromDate || row.date >= toDate || row.subdivision != sub {
 					continue
 				}
-				if row.subdivision == sub && row.category == holidayCategoryExclude {
-					if excluded == nil {
-						excluded = make(map[dateTitle]struct{})
-					}
-					excluded[dateTitle{date: row.date, title: row.name}] = struct{}{}
+				var targetCat string
+				switch row.category {
+				case holidayCategoryExclude:
+					targetCat = HolidayCategoryPublic
+				case holidayCategoryExcludeObservance:
+					targetCat = HolidayCategoryObservance
+				default:
+					continue
 				}
+				if excluded == nil {
+					excluded = make(map[dateTitleCat]struct{})
+				}
+				excluded[dateTitleCat{date: row.date, title: row.name, category: targetCat}] = struct{}{}
 			}
 		}
 
@@ -186,7 +227,7 @@ func (s *HolidayStore) HolidaysInRange(sel settingsutil.CalendarHolidays, from, 
 			if row.date < fromDate || row.date >= toDate {
 				continue
 			}
-			if row.category == holidayCategoryExclude {
+			if row.category == holidayCategoryExclude || row.category == holidayCategoryExcludeObservance {
 				continue
 			}
 			if row.category == HolidayCategoryObservance && !country.Observances {
@@ -199,7 +240,7 @@ func (s *HolidayStore) HolidaysInRange(sel settingsutil.CalendarHolidays, from, 
 			var source string
 			if row.subdivision == "" {
 				if excluded != nil {
-					if _, skip := excluded[dateTitle{date: row.date, title: row.name}]; skip {
+					if _, skip := excluded[dateTitleCat{date: row.date, title: row.name, category: row.category}]; skip {
 						continue
 					}
 				}
@@ -210,22 +251,25 @@ func (s *HolidayStore) HolidaysInRange(sel settingsutil.CalendarHolidays, from, 
 				continue
 			}
 
-			key := mergeKey{date: row.date, title: row.name, category: row.category}
-			entry, exists := merged[key]
-			if !exists {
-				entry = &mergedEntry{
-					holiday: Holiday{
-						Date:     row.date,
-						Title:    row.name,
-						Category: row.category,
-					},
-					sources: []string{source},
-				}
-				merged[key] = entry
-				order = append(order, key)
-			} else if !slices.Contains(entry.sources, source) {
-				entry.sources = append(entry.sources, source)
+			addMerged(row.date, row.name, row.category, source, "")
+		}
+	}
+
+	for _, rawID := range sel.Calendars {
+		id := strings.TrimSpace(rawID)
+		cal, ok := calendars[id]
+		if !ok {
+			continue
+		}
+		rows, err := s.loadCalendar(id)
+		if err != nil {
+			continue
+		}
+		for _, row := range rows {
+			if row.date < fromDate || row.date >= toDate {
+				continue
 			}
+			addMerged(row.date, row.name, HolidayCategoryObservance, cal.Name, cal.LunarNote)
 		}
 	}
 
@@ -348,22 +392,38 @@ func (s *HolidayStore) SearchHolidays(
 }
 
 func (s *HolidayStore) loadCountry(code string) ([]rawHolidayRow, error) {
+	return s.loadCached(s.countryCache, code, func() (io.ReadCloser, error) {
+		return holidaysdata.OpenCountry(code)
+	})
+}
+
+func (s *HolidayStore) loadCalendar(id string) ([]rawHolidayRow, error) {
+	return s.loadCached(s.calendarCache, id, func() (io.ReadCloser, error) {
+		return holidaysdata.OpenCalendar(id)
+	})
+}
+
+func (s *HolidayStore) loadCached(
+	cache map[string][]rawHolidayRow,
+	key string,
+	open func() (io.ReadCloser, error),
+) ([]rawHolidayRow, error) {
 	s.mu.RLock()
-	if cached, ok := s.countryCache[code]; ok {
+	if cached, ok := cache[key]; ok {
 		s.mu.RUnlock()
 		return cached, nil
 	}
 	s.mu.RUnlock()
 
-	f, err := holidaysdata.OpenCountry(code)
+	f, err := open()
 	if err != nil {
-		return nil, fmt.Errorf("open holidays for %s: %w", code, err)
+		return nil, fmt.Errorf("open holidays for %s: %w", key, err)
 	}
 	defer func() { _ = f.Close() }()
 
 	gz, err := gzip.NewReader(f)
 	if err != nil {
-		return nil, fmt.Errorf("decompress holidays for %s: %w", code, err)
+		return nil, fmt.Errorf("decompress holidays for %s: %w", key, err)
 	}
 	defer func() { _ = gz.Close() }()
 
@@ -383,11 +443,11 @@ func (s *HolidayStore) loadCountry(code string) ([]rawHolidayRow, error) {
 		})
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, fmt.Errorf("scan holidays for %s: %w", code, err)
+		return nil, fmt.Errorf("scan holidays for %s: %w", key, err)
 	}
 
 	s.mu.Lock()
-	s.countryCache[code] = rows
+	cache[key] = rows
 	s.mu.Unlock()
 	return rows, nil
 }
@@ -407,14 +467,22 @@ func holidayDateBounds(from, to time.Time) (string, string) {
 	return fromDate, toDay.Format("2006-01-02")
 }
 
-func catalogNameMaps(cat holidaysdata.Catalog) (countries map[string]string, subs map[string]string) {
+func catalogNameMaps(cat holidaysdata.Catalog) (
+	countries map[string]string,
+	subs map[string]string,
+	calendars map[string]holidaysdata.CalendarOption,
+) {
 	countries = make(map[string]string, len(cat.Countries))
 	subs = make(map[string]string)
+	calendars = make(map[string]holidaysdata.CalendarOption, len(cat.Calendars))
 	for _, c := range cat.Countries {
 		countries[c.Code] = c.Name
 		for _, sub := range c.Subdivisions {
 			subs[c.Code+"\x00"+sub.Code] = sub.Name
 		}
 	}
-	return countries, subs
+	for _, cal := range cat.Calendars {
+		calendars[cal.ID] = cal
+	}
+	return countries, subs, calendars
 }

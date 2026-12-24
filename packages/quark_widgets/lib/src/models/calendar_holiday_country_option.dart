@@ -29,11 +29,13 @@ class CalendarHolidaySubdivisionOption {
 /// One country option in `CalendarHolidaysSettings` (#4887).
 @immutable
 class CalendarHolidayCountryOption {
-  /// Creates a country option with optional regional [subdivisions].
+  /// Creates a country option with optional regional [subdivisions] and
+  /// whether it carries non-public [hasObservances].
   const CalendarHolidayCountryOption({
     required this.code,
     required this.name,
     this.subdivisions = const [],
+    this.hasObservances = false,
   });
 
   /// ISO 3166-1 alpha-2 country code (such as `'US'`, `'GB'`, `'CA'`).
@@ -45,22 +47,32 @@ class CalendarHolidayCountryOption {
   /// Optional states, provinces, or regions with regional public holidays.
   final List<CalendarHolidaySubdivisionOption> subdivisions;
 
+  /// Whether the embedded dataset includes non-public cultural or optional
+  /// observances for this country.
+  final bool hasObservances;
+
   @override
   bool operator ==(Object other) =>
       other is CalendarHolidayCountryOption &&
       other.code == code &&
       other.name == name &&
+      other.hasObservances == hasObservances &&
       listEquals(other.subdivisions, subdivisions);
 
   @override
-  int get hashCode => Object.hash(code, name, Object.hashAll(subdivisions));
+  int get hashCode =>
+      Object.hash(code, name, hasObservances, Object.hashAll(subdivisions));
 }
 
 /// One country/region currently turned on for the household (#4887).
 @immutable
 class CalendarHolidayEntry {
   /// Creates a selected country entry.
-  const CalendarHolidayEntry({required this.code, this.subdivision = ''});
+  const CalendarHolidayEntry({
+    required this.code,
+    this.subdivision = '',
+    this.observances = false,
+  });
 
   /// ISO 3166-1 alpha-2 country code.
   final String code;
@@ -68,12 +80,17 @@ class CalendarHolidayEntry {
   /// Optional subdivision code, or empty for whole-country holidays only.
   final String subdivision;
 
+  /// Whether non-public observances (such as cultural/optional days) are
+  /// included for this country.
+  final bool observances;
+
   @override
   bool operator ==(Object other) =>
       other is CalendarHolidayEntry &&
       other.code == code &&
-      other.subdivision == subdivision;
+      other.subdivision == subdivision &&
+      other.observances == observances;
 
   @override
-  int get hashCode => Object.hash(code, subdivision);
+  int get hashCode => Object.hash(code, subdivision, observances);
 }

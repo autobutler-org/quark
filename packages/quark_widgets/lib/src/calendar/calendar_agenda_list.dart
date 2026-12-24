@@ -9,6 +9,7 @@ import 'calendar_agenda_list/agenda_day_header.dart';
 import 'calendar_agenda_list/agenda_empty_week.dart';
 import 'calendar_agenda_list/agenda_event_row.dart';
 import 'calendar_agenda_list/agenda_week_strip.dart';
+import 'calendar_agenda_list/holiday_agenda_toggle.dart';
 import 'calendar_dates.dart';
 import 'calendar_holiday_chip.dart';
 
@@ -26,6 +27,11 @@ import 'calendar_holiday_chip.dart';
 /// and with [nextEvent] a link under it, "Next: Dentist, Tue Jan 12", that
 /// calls [onNextEventTap] so the caller can go to that week.
 ///
+/// When [canToggleHolidays] is true and [onShowHolidaysChanged] is supplied, a
+/// compact **Show holidays** switch sits right beneath the week strip so the
+/// signed-in person can hide or show holidays without leaving the agenda
+/// (#4887).
+///
 /// The list opens scrolled to today when [days] holds it, and again whenever
 /// [days] moves to another span; any other span opens at its first date. It
 /// always scrolls, so a `RefreshIndicator` around it can pull to refresh.
@@ -35,6 +41,7 @@ import 'calendar_holiday_chip.dart';
 /// list are what a sideways swipe or the bar's arrows move.
 ///
 /// Key prefixes: `calendar_strip_<dateKey>` on each date in the strip,
+/// `calendar_agenda_show_holidays` on the holiday visibility toggle,
 /// `calendar_agenda_day_<dateKey>` on each heading,
 /// `calendar_agenda_empty_<dateKey>` on a date's "No events",
 /// `calendar_agenda_<item.key>` on each event row, `calendar_agenda_empty_week`
@@ -54,6 +61,9 @@ class CalendarAgendaList extends StatefulWidget {
     required this.days,
     required this.today,
     this.holidays = const [],
+    this.canToggleHolidays = false,
+    this.showHolidays = true,
+    this.onShowHolidaysChanged,
     this.isLoading = false,
     this.onEventTap,
     this.onHolidayTap,
@@ -72,6 +82,16 @@ class CalendarAgendaList extends StatefulWidget {
   /// Read-only public holidays in this span (#4887). Never adds event dots to
   /// the strip and never suppresses "No events" or "Nothing this week".
   final List<CalendarHolidayItem> holidays;
+
+  /// Whether the household has holidays enabled so the agenda offers a
+  /// personal **Show holidays** toggle (#4887).
+  final bool canToggleHolidays;
+
+  /// Whether holidays are currently shown for the signed-in person.
+  final bool showHolidays;
+
+  /// Called when the user flips the agenda's **Show holidays** switch.
+  final ValueChanged<bool>? onShowHolidaysChanged;
 
   /// Whether events are being fetched, which holds back "No events".
   final bool isLoading;
@@ -177,6 +197,11 @@ class _CalendarAgendaListState extends State<CalendarAgendaList> {
           today: widget.today,
           onDayTap: (day) => _reveal(day, animate: true),
         ),
+        if (widget.canToggleHolidays && widget.onShowHolidaysChanged != null)
+          HolidayAgendaToggle(
+            showHolidays: widget.showHolidays,
+            onChanged: widget.onShowHolidaysChanged!,
+          ),
         Expanded(
           child: SingleChildScrollView(
             controller: _scroll,

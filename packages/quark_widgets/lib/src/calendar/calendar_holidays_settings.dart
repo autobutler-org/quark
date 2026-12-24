@@ -3,9 +3,11 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../core/quark_loader.dart';
 import '../layout/quark_section.dart';
+import '../models/calendar_holiday_calendar_option.dart';
 import '../models/calendar_holiday_country_option.dart';
 import '../settings/settings_row.dart';
 import '../theme/quark_tokens.dart';
+import 'calendar_holidays_settings/holiday_calendars_list.dart';
 import 'calendar_holidays_settings/holiday_country_picker_dialog.dart';
 import 'calendar_holidays_settings/holiday_country_row.dart';
 
@@ -14,9 +16,11 @@ import 'calendar_holidays_settings/holiday_country_row.dart';
 ///
 /// Lets an admin turn public holidays on in one tap for [suggestedCountry] or
 /// pick up to [maxCountries] countries (each with an optional **State,
-/// province, or region**), while household members see the active list
-/// read-only. Every signed-in person gets their own **Show holidays** switch
-/// once at least one country is enabled.
+/// province, or region** and optional **Include non-public observances**
+/// switch), plus optional standalone **Religious and cultural calendars**.
+/// Household members see the active choices read-only. Every signed-in person
+/// gets their own **Show holidays** switch once at least one country or
+/// standalone calendar is enabled.
 ///
 /// Data in, callbacks out: loading, error, saving state, catalog options, and
 /// household selection are all inputs.
@@ -24,20 +28,25 @@ import 'calendar_holidays_settings/holiday_country_row.dart';
 /// Key prefixes: `calendar_holidays_turn_on_suggested`,
 /// `calendar_holidays_choose_country`, `calendar_holidays_add_country`,
 /// `calendar_holidays_row_<index>`, `calendar_holidays_region_<index>`,
-/// `calendar_holidays_remove_<index>`, `calendar_holidays_show_toggle`,
-/// `calendar_holidays_update_notice`, `calendar_holidays_error`, and
-/// `calendar_holidays_retry`.
+/// `calendar_holidays_observances_<index>`, `calendar_holidays_remove_<index>`,
+/// `calendar_holidays_calendars_heading`, `calendar_holidays_calendar_<id>`,
+/// `calendar_holidays_show_toggle`, `calendar_holidays_update_notice`,
+/// `calendar_holidays_error`, and `calendar_holidays_retry`.
 ///
 /// ```dart
 /// CalendarHolidaysSettings(
 ///   canEdit: isAdmin,
 ///   catalog: controller.catalogCountries,
 ///   selected: controller.selectedEntries,
+///   calendars: controller.catalogCalendars,
+///   selectedCalendars: controller.selectedCalendars,
 ///   suggestedCountry: controller.suggestedCountry,
 ///   showHolidays: controller.showHolidays,
 ///   onAddCountry: controller.addCountry,
 ///   onSubdivisionChanged: controller.setSubdivision,
+///   onObservancesChanged: controller.setObservances,
 ///   onRemoveCountry: controller.removeCountryAt,
+///   onCalendarToggled: controller.setCalendarEnabled,
 ///   onShowHolidaysChanged: controller.setShowHolidays,
 /// );
 /// ```
@@ -48,6 +57,8 @@ class CalendarHolidaysSettings extends StatelessWidget {
     required this.catalog,
     required this.selected,
     required this.showHolidays,
+    this.calendars = const [],
+    this.selectedCalendars = const [],
     this.suggestedCountry,
     this.isLoading = false,
     this.busy = false,
@@ -56,14 +67,16 @@ class CalendarHolidaysSettings extends StatelessWidget {
     this.maxCountries = 5,
     this.onAddCountry,
     this.onSubdivisionChanged,
+    this.onObservancesChanged,
     this.onRemoveCountry,
+    this.onCalendarToggled,
     this.onShowHolidaysChanged,
     this.onRetry,
     super.key,
   });
 
   /// Whether the signed-in person is an admin who can change household
-  /// countries and regions.
+  /// countries, regions, observances, and religious/cultural calendars.
   final bool canEdit;
 
   /// All countries supported by the embedded holiday dataset.
@@ -71,6 +84,13 @@ class CalendarHolidaysSettings extends StatelessWidget {
 
   /// The household's currently enabled countries and optional regions.
   final List<CalendarHolidayEntry> selected;
+
+  /// Standalone religious and cultural observance calendars offered by the
+  /// embedded catalog.
+  final List<CalendarHolidayCalendarOption> calendars;
+
+  /// Currently enabled standalone calendar IDs for the household.
+  final List<String> selectedCalendars;
 
   /// Whether the signed-in person currently shows holidays on their calendar.
   final bool showHolidays;
@@ -100,8 +120,16 @@ class CalendarHolidaysSettings extends StatelessWidget {
   /// Called with `(index, subdivisionCode)` when a country's region changes.
   final void Function(int index, String subdivision)? onSubdivisionChanged;
 
+  /// Called with `(index, includeObservances)` when a country's non-public
+  /// observances switch changes.
+  final void Function(int index, bool observances)? onObservancesChanged;
+
   /// Called with the index of a country removed by an admin.
   final ValueChanged<int>? onRemoveCountry;
+
+  /// Called with `(calendarId, enabled)` when an admin turns a standalone
+  /// religious or cultural calendar on or off.
+  final void Function(String calendarId, bool enabled)? onCalendarToggled;
 
   /// Called when the signed-in person toggles their own **Show holidays**
   /// switch.
@@ -157,6 +185,8 @@ class CalendarHolidaysSettings extends StatelessWidget {
       );
     }
 
+    final hasAnyEnabled = selected.isNotEmpty || selectedCalendars.isNotEmpty;
+
     return QuarkSection(
       title: 'Public holidays',
       child: Column(
@@ -168,6 +198,8 @@ class CalendarHolidaysSettings extends StatelessWidget {
                   ? 'Show national and regional public holidays on '
                         "everyone's calendar. Everything works offline on "
                         'your Quark.'
+                  : hasAnyEnabled
+                  ? 'No country public holidays are turned on.'
                   : 'Public holidays are turned off. An admin can turn them '
                         'on in Settings.',
               style: TextStyle(color: tokens.secondaryForeground),
@@ -229,6 +261,9 @@ class CalendarHolidaysSettings extends StatelessWidget {
                 onSubdivisionChanged: onSubdivisionChanged == null
                     ? null
                     : (sub) => onSubdivisionChanged!(index, sub),
+                onObservancesChanged: onObservancesChanged == null
+                    ? null
+                    : (on) => onObservancesChanged!(index, on),
                 onRemove: onRemoveCountry == null
                     ? null
                     : () => onRemoveCountry!(index),
@@ -248,14 +283,24 @@ class CalendarHolidaysSettings extends StatelessWidget {
                 ),
               ),
             ],
+          ],
+          if (calendars.isNotEmpty)
+            HolidayCalendarsList(
+              calendars: calendars,
+              selectedIds: selectedCalendars,
+              canEdit: canEdit,
+              busy: busy,
+              onToggled: onCalendarToggled,
+            ),
+          if (hasAnyEnabled) ...[
             SizedBox(height: tokens.spacingSm),
             Divider(height: 1, color: tokens.border),
             SettingsRow.toggle(
               key: const ValueKey('calendar_holidays_show_toggle'),
               title: const Text('Show holidays'),
               subtitle: const Text(
-                'Show public holidays on your calendar across all your '
-                'devices.',
+                'Show public holidays and observances on your calendar '
+                'across all your devices.',
               ),
               value: showHolidays,
               onChanged: onShowHolidaysChanged,
