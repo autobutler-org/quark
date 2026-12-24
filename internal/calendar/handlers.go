@@ -6,7 +6,9 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"net/url"
@@ -323,11 +325,13 @@ func (r *router) searchEvents(c *gin.Context) *serverutil.Response {
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp
 	}
+	now := time.Now().UTC()
+	caller := apiutil.OptionalCallerID(c)
 	result, err := SearchEvents(c.Request.Context(), SearchEventsParams{
 		Queries:  r.deps.Database.Queries,
 		Query:    c.Query("q"),
-		ViewerID: apiutil.OptionalCallerID(c),
-		Now:      time.Now().UTC(),
+		ViewerID: caller,
+		Now:      now,
 	})
 	if err != nil {
 		return eventError(err)
@@ -336,7 +340,6 @@ func (r *router) searchEvents(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	caller := apiutil.OptionalCallerID(c)
 	out := make([]SearchResultJSON, 0, len(result.Results))
 	for _, item := range result.Results {
 		entry := SearchResultJSON{
@@ -352,7 +355,90 @@ func (r *router) searchEvents(c *gin.Context) *serverutil.Response {
 		}
 		out = append(out, entry)
 	}
-	return serverutil.Ok().WithData(SearchResultsJSON{Results: out})
+
+	var holidayOut []HolidaySearchResultJSON
+	if r.deps.Holidays != nil {
+		sel := r.holidaySelection()
+		if sel.Enabled() && !r.callerHidesHolidays(c, caller) {
+			matches := r.deps.Holidays.SearchHolidays(sel, c.Query("q"), now, MaxHolidaySearchResults)
+			if len(matches) > 0 {
+				holidayOut = make([]HolidaySearchResultJSON, 0, len(matches))
+				for _, m := range matches {
+					holidayOut = append(holidayOut, HolidaySearchResultJSON(m))
+				}
+			}
+		}
+	}
+	return serverutil.Ok().WithData(SearchResultsJSON{
+		Results:  out,
+		Holidays: holidayOut,
+	})
+}
+
+func (r *router) holidayCatalog(_ *gin.Context) *serverutil.Response {
+	cat, err := r.deps.Holidays.Catalog()
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(HolidayCatalogJSON{
+		FirstYear: cat.FirstYear,
+		LastYear:  cat.LastYear,
+		Countries: cat.Countries,
+		Calendars: cat.Calendars,
+	})
+}
+
+func (r *router) listHolidays(c *gin.Context) *serverutil.Response {
+	from, err := parseHolidayBound("from", c.Query("from"))
+	if err != nil {
+		return serverutil.BadRequest(err)
+	}
+	to, err := parseHolidayBound("to", c.Query("to"))
+	if err != nil {
+		return serverutil.BadRequest(err)
+	}
+	if err := checkRange(from, to); err != nil {
+		return eventError(err)
+	}
+	sel := r.holidaySelection()
+	items := r.deps.Holidays.HolidaysInRange(sel, from, to)
+	out := make([]HolidayJSON, 0, len(items))
+	for _, h := range items {
+		out = append(out, HolidayJSON(h))
+	}
+	return serverutil.Ok().WithData(HolidayListJSON{Holidays: out})
+}
+
+// parseHolidayBound reads an RFC 3339 instant or a YYYY-MM-DD calendar date.
+func parseHolidayBound(field, raw string) (time.Time, error) {
+	if t, err := time.Parse("2006-01-02", raw); err == nil {
+		return t.UTC(), nil
+	}
+	return parseInstant(field, raw)
+}
+
+func (r *router) holidaySelection() settingsutil.CalendarHolidays {
+	if r.deps.Settings != nil {
+		return r.deps.Settings.GetCalendarHolidays()
+	}
+	if r.deps.Database != nil && r.deps.Database.Queries != nil {
+		return settingsutil.NewStore(r.deps.Database.Queries).GetCalendarHolidays()
+	}
+	return settingsutil.CalendarHolidays{}
+}
+
+func (r *router) callerHidesHolidays(c *gin.Context, caller int64) bool {
+	if caller == 0 || r.deps.Database == nil || r.deps.Database.Queries == nil {
+		return false
+	}
+	loaded, err := usersettingsutil.Load(c.Request.Context(), usersettingsutil.LoadParams{
+		Queries: r.deps.Database.Queries,
+		UserID:  caller,
+	})
+	if err != nil {
+		return false
+	}
+	return loaded.Settings.HideHolidays
 }
 
 func (r *router) listPeople(c *gin.Context) *serverutil.Response {

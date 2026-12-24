@@ -49,6 +49,8 @@ func TestEveryCalendarRouteDeclaresPrivatePolicy(t *testing.T) {
 		"POST /calendar/followed":                "follows external calendar; followed calendars have no private events",
 		"PATCH /calendar/followed/:id":           "updates followed calendar metadata; followed calendars have no private events",
 		"DELETE /calendar/followed/:id":          "removes followed calendar; followed calendars have no private events",
+		"GET /calendar/holidays/catalog":         "returns embedded offline public holiday catalog only; touches no calendar events",
+		"GET /calendar/holidays":                 "returns read-only public holidays from embedded dataset for household settings only; touches no calendar events",
 	}
 
 	seen := map[string]bool{}

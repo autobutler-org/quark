@@ -44,6 +44,9 @@ final QuarkTokens _markerTokens = QuarkTokens.dark.copyWith(
     Color(0xFF111D1D),
   ],
   householdEventColor: const Color(0xFF111E1E),
+  holidaySurface: const Color(0xFF112323),
+  holidayBorder: const Color(0xFF112424),
+  holidayForeground: const Color(0xFF112525),
 );
 
 /// Distinct marker colors for [QuarkReaderHighlightColors], matching no shipped
@@ -139,6 +142,9 @@ Set<int> _allowedRgb(QuarkTokens tokens, ThemeData theme) {
       tokens.success,
       ...tokens.eventColors,
       tokens.householdEventColor,
+      tokens.holidaySurface,
+      tokens.holidayBorder,
+      tokens.holidayForeground,
       ...?theme.extension<QuarkReaderHighlightColors>()?.highlights,
       scheme.primary,
       scheme.onPrimary,

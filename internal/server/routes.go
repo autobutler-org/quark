@@ -376,6 +376,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		calendar.NewRouter(calendar.Deps{
 			Database: deps.Database,
 			EventBus: deps.EventBus,
+			Settings: deps.Settings,
 		}),
 	)
 

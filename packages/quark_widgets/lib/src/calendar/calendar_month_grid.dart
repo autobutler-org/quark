@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/calendar_event_item.dart';
+import '../models/calendar_holiday_item.dart';
 import '../theme/quark_tokens.dart';
 import 'calendar_dates.dart';
 import 'calendar_empty_notice.dart';
@@ -63,6 +64,7 @@ class CalendarMonthGrid extends StatelessWidget {
     required this.month,
     required this.today,
     required this.events,
+    this.holidays = const [],
     this.selectedDay,
     this.firstWeekday = CalendarDates.defaultFirstWeekday,
     this.isLoading = false,
@@ -70,6 +72,7 @@ class CalendarMonthGrid extends StatelessWidget {
     this.onDayLongPress,
     this.onAddTap,
     this.onEventTap,
+    this.onHolidayTap,
     this.onAddEvent,
     this.showEmptyNotice = true,
     super.key,
@@ -83,6 +86,10 @@ class CalendarMonthGrid extends StatelessWidget {
 
   /// The occurrences to place, in any order. Those off the grid are ignored.
   final List<CalendarEventItem> events;
+
+  /// Read-only public holidays to show quietly above household events (#4887).
+  /// Never counted toward empty states or phone event dots.
+  final List<CalendarHolidayItem> holidays;
 
   /// The date drawn as selected, or null for none.
   final DateTime? selectedDay;
@@ -107,6 +114,10 @@ class CalendarMonthGrid extends StatelessWidget {
   /// when [onDayTap] is given, where a tap on a chip is a tap on its date.
   final ValueChanged<CalendarEventItem>? onEventTap;
 
+  /// Called with the holiday whose chip was tapped. Not on a touch platform
+  /// when [onDayTap] is given, where a tap on a chip is a tap on its date.
+  final ValueChanged<CalendarHolidayItem>? onHolidayTap;
+
   /// Called by the empty month's "Add an event". Null hides the button.
   final VoidCallback? onAddEvent;
 
@@ -125,6 +136,7 @@ class CalendarMonthGrid extends StatelessWidget {
     final days = CalendarDates.monthGrid(month, firstWeekday: firstWeekday);
     final rows = days.length ~/ 7;
     final byDay = eventsByDay(events);
+    final byHolidayDay = holidaysByDay(holidays);
     final empty =
         showEmptyNotice &&
         !isLoading &&
@@ -188,6 +200,11 @@ class CalendarMonthGrid extends StatelessWidget {
                           events:
                               byDay[CalendarDates.key(days[row * 7 + col])] ??
                               const [],
+                          holidays:
+                              byHolidayDay[CalendarDates.key(
+                                days[row * 7 + col],
+                              )] ??
+                              const [],
                           inMonth:
                               days[row * 7 + col].month == month.month &&
                               days[row * 7 + col].year == month.year,
@@ -215,6 +232,7 @@ class CalendarMonthGrid extends StatelessWidget {
                               ? null
                               : () => onAddTap!(days[row * 7 + col]),
                           onEventTap: onEventTap,
+                          onHolidayTap: onHolidayTap,
                         ),
                       ),
                   ],

@@ -132,6 +132,21 @@ final List<ColorField> colorFields = [
     read: (t) => t.householdEventColor,
     write: (t, v) => t.copyWith(householdEventColor: v),
   ),
+  (
+    name: 'holidaySurface',
+    read: (t) => t.holidaySurface,
+    write: (t, v) => t.copyWith(holidaySurface: v),
+  ),
+  (
+    name: 'holidayBorder',
+    read: (t) => t.holidayBorder,
+    write: (t, v) => t.copyWith(holidayBorder: v),
+  ),
+  (
+    name: 'holidayForeground',
+    read: (t) => t.holidayForeground,
+    write: (t, v) => t.copyWith(holidayForeground: v),
+  ),
 ];
 
 /// Every radius, spacing and focus ring token, in the order the theme panel shows them.

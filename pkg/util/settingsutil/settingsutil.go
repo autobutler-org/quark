@@ -107,6 +107,9 @@ type Settings struct {
 	// SharedLibraryGroup is the id of the group whose folder holds the
 	// household's shared photo library (#4181). Zero means it is off.
 	SharedLibraryGroup int64 `json:"photos.sharedLibrary,omitempty"`
+	// CalendarHolidays holds the household's public holiday countries and
+	// optional standalone calendars (#4887). Nil or empty means holidays are off.
+	CalendarHolidays *CalendarHolidays `json:"calendar.holidays,omitempty"`
 }
 
 // DefaultAutoUpdateQuietHour is the default local hour (3:00 AM) when

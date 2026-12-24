@@ -137,6 +137,13 @@ void main() {
           ...content,
           'chrome': tokens.chrome,
         }, _boundary);
+        // Holiday outline clears 3:1 on content surfaces; holiday text clears
+        // 4.5:1 on its own surface and content surfaces (#4887).
+        expectRatio('holidayBorder', tokens.holidayBorder, content, _boundary);
+        expectRatio('holidayForeground', tokens.holidayForeground, {
+          ...content,
+          'holidaySurface': tokens.holidaySurface,
+        }, _text);
         // `border` and `chromeBorder` are decorative hairlines, which 1.4.11
         // exempts: a bar button is told apart by its glyph, not its edge.
       });

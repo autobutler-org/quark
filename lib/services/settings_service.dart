@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/models/calendar_holiday.dart';
 import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_folders.dart';
 import 'package:quark/models/photo_map.dart';
@@ -283,6 +284,38 @@ class SettingsService with AuthenticatedService {
   }
 
   static const _photoMapPath = '/api/v0/settings/photo-map';
+
+  /// The household's enabled public holiday countries/regions and the bundled
+  /// year horizon (#4887). Open to any signed-in account.
+  ///
+  /// api: GET /api/v0/settings/calendar-holidays
+  static Future<CalendarHolidaySettings> getCalendarHolidays() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve(_calendarHolidaysPath),
+    );
+    return CalendarHolidaySettings.fromJson(
+      _readSettings(response, 'Failed to fetch public holiday settings'),
+    );
+  }
+
+  /// Replaces the household's public holiday countries/regions (#4887).
+  /// Admin-only.
+  ///
+  /// api: PUT /api/v0/settings/calendar-holidays
+  static Future<CalendarHolidaySettings> setCalendarHolidays(
+    CalendarHolidaySettings settings,
+  ) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve(_calendarHolidaysPath),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(settings.toRequestJson()),
+    );
+    return CalendarHolidaySettings.fromJson(
+      _readSettings(response, 'Failed to save public holiday settings'),
+    );
+  }
+
+  static const _calendarHolidaysPath = '/api/v0/settings/calendar-holidays';
 
   /// Fetches the photo map the signed-in account gets into [AppSettings]
   /// (#4277), which gates Locations, the viewer's preview, and every tile

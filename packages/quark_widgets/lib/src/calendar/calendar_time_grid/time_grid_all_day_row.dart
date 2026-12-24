@@ -1,9 +1,13 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/calendar_event_item.dart';
+import '../../models/calendar_holiday_item.dart';
 import '../../theme/quark_tokens.dart';
 import '../calendar_dates.dart';
 import '../calendar_event_chip.dart';
+import '../calendar_holiday_chip.dart';
 import '../calendar_labels.dart';
 import '../calendar_month_grid.dart';
 
@@ -23,11 +27,13 @@ class TimeGridAllDayRow extends StatelessWidget {
   const TimeGridAllDayRow({
     required this.days,
     required this.events,
+    this.holidays = const [],
     required this.gutterWidth,
     required this.narrow,
     this.snug = false,
     this.maxPerDay = 2,
     this.onEventTap,
+    this.onHolidayTap,
     this.onMoreTap,
     super.key,
   });
@@ -37,6 +43,9 @@ class TimeGridAllDayRow extends StatelessWidget {
 
   /// Occurrences to place; only the all-day ones are shown.
   final List<CalendarEventItem> events;
+
+  /// Read-only public holidays shown quietly above all-day events (#4887).
+  final List<CalendarHolidayItem> holidays;
 
   /// The width of the hour gutter to its left, which holds the row's label.
   final double gutterWidth;
@@ -55,6 +64,9 @@ class TimeGridAllDayRow extends StatelessWidget {
   /// Called with the event whose chip was tapped.
   final ValueChanged<CalendarEventItem>? onEventTap;
 
+  /// Called with the holiday whose chip was tapped.
+  final ValueChanged<CalendarHolidayItem>? onHolidayTap;
+
   /// Called with the date whose "+N" line was tapped.
   final ValueChanged<DateTime>? onMoreTap;
 
@@ -62,6 +74,7 @@ class TimeGridAllDayRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final byDay = eventsByDay(events.where((e) => e.allDay));
+    final byHolidayDay = holidaysByDay(holidays);
     final muted = TextStyle(fontSize: 11, color: tokens.secondaryForeground);
     final touch = wantsTouchTargets(context);
 
@@ -116,8 +129,14 @@ class TimeGridAllDayRow extends StatelessWidget {
                     vertical: 6,
                   ),
                   alignment: Alignment.centerLeft,
-                  child: switch (byDay[CalendarDates.key(day)] ?? const []) {
-                    final List<CalendarEventItem> none when none.isEmpty =>
+                  child: switch ((
+                    byHolidayDay[CalendarDates.key(day)] ??
+                        const <CalendarHolidayItem>[],
+                    byDay[CalendarDates.key(day)] ??
+                        const <CalendarEventItem>[],
+                  )) {
+                    (final dayHolidays, final dayEvents)
+                        when dayHolidays.isEmpty && dayEvents.isEmpty =>
                       days.length == 1
                           ? Padding(
                               padding: const EdgeInsets.only(left: 6),
@@ -127,62 +146,85 @@ class TimeGridAllDayRow extends StatelessWidget {
                               ),
                             )
                           : const SizedBox.shrink(),
-                    final List<CalendarEventItem> dayEvents => Column(
-                      spacing: 2,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final item in dayEvents.take(
-                          dayEvents.length > maxPerDay
-                              ? maxPerDay - 1
-                              : maxPerDay,
-                        ))
-                          CalendarEventChip(
-                            item: item,
-                            dense: narrow,
-                            onTap: onEventTap == null
-                                ? null
-                                : () => onEventTap!(item),
-                          ),
-                        if (dayEvents.length > maxPerDay)
-                          Semantics(
-                            button: onMoreTap != null,
-                            label:
-                                '${dayEvents.length - maxPerDay + 1} more, '
-                                'show ${CalendarLabels.dayTitle(day)}',
-                            excludeSemantics: true,
-                            // Excluding the child's semantics drops its tap
-                            // too, so the node carries its own (#2603).
-                            onTap: onMoreTap == null
-                                ? null
-                                : () => onMoreTap!(day),
-                            child: InkWell(
-                              key: ValueKey(
-                                'calendar_all_day_more_${CalendarDates.key(day)}',
+                    (final dayHolidays, final dayEvents) => Builder(
+                      builder: (context) {
+                        final total = dayHolidays.length + dayEvents.length;
+                        final visibleSlots = total > maxPerDay
+                            ? maxPerDay - 1
+                            : maxPerDay;
+                        final shownHolidays = math.min(
+                          dayHolidays.length,
+                          visibleSlots,
+                        );
+                        final shownEvents = math.max(
+                          0,
+                          visibleSlots - shownHolidays,
+                        );
+                        final remaining = total - shownHolidays - shownEvents;
+                        return Column(
+                          spacing: 2,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final holiday in dayHolidays.take(
+                              shownHolidays,
+                            ))
+                              CalendarHolidayChip(
+                                holiday: holiday,
+                                dense: narrow,
+                                onTap: onHolidayTap == null
+                                    ? null
+                                    : () => onHolidayTap!(holiday),
                               ),
-                              onTap: onMoreTap == null
-                                  ? null
-                                  : () => onMoreTap!(day),
-                              child: Container(
-                                constraints: BoxConstraints(
-                                  minHeight: touch
-                                      ? kMinInteractiveDimension
-                                      : 0,
-                                ),
-                                alignment: Alignment.centerLeft,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 1,
-                                ),
-                                child: Text(
-                                  '+${dayEvents.length - maxPerDay + 1}',
-                                  style: muted.copyWith(
-                                    fontWeight: FontWeight.w500,
+                            for (final item in dayEvents.take(shownEvents))
+                              CalendarEventChip(
+                                item: item,
+                                dense: narrow,
+                                onTap: onEventTap == null
+                                    ? null
+                                    : () => onEventTap!(item),
+                              ),
+                            if (remaining > 0)
+                              Semantics(
+                                button: onMoreTap != null,
+                                label:
+                                    '$remaining more, '
+                                    'show ${CalendarLabels.dayTitle(day)}',
+                                excludeSemantics: true,
+                                // Excluding the child's semantics drops its tap
+                                // too, so the node carries its own (#2603).
+                                onTap: onMoreTap == null
+                                    ? null
+                                    : () => onMoreTap!(day),
+                                child: InkWell(
+                                  key: ValueKey(
+                                    'calendar_all_day_more_${CalendarDates.key(day)}',
+                                  ),
+                                  onTap: onMoreTap == null
+                                      ? null
+                                      : () => onMoreTap!(day),
+                                  child: Container(
+                                    constraints: BoxConstraints(
+                                      minHeight: touch
+                                          ? kMinInteractiveDimension
+                                          : 0,
+                                    ),
+                                    alignment: Alignment.centerLeft,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 1,
+                                    ),
+                                    child: Text(
+                                      '+$remaining',
+                                      style: muted.copyWith(
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
-                      ],
+                          ],
+                        );
+                      },
                     ),
                   },
                 ),

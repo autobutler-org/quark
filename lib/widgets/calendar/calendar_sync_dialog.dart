@@ -92,6 +92,19 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
 
   FollowedCalendarsController get _followed => widget.calendar.followed;
 
+  Future<void> _setShowHolidays(bool visible) async {
+    try {
+      await widget.calendar.holidays.setShowHolidays(visible);
+    } catch (e) {
+      if (mounted) {
+        showMessage(
+          context,
+          Errors.message(e, visible ? 'show holidays' : 'hide holidays'),
+        );
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -327,6 +340,34 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
                   child: _importing
                       ? const QuarkLoader(size: 20)
                       : const Text('Import .ics file'),
+                ),
+                ListenableBuilder(
+                  listenable: widget.calendar.holidays,
+                  builder: (context, _) =>
+                      !widget.calendar.holidays.isAvailable ||
+                          !widget.calendar.holidays.enabled
+                      ? const SizedBox.shrink()
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(height: tokens.spacingLg),
+                            Text('Public holidays', style: heading),
+                            SizedBox(height: tokens.spacingSm),
+                            SettingsRow.toggle(
+                              key: const ValueKey(
+                                'calendar_sync_show_holidays',
+                              ),
+                              title: const Text('Show holidays'),
+                              subtitle: const Text(
+                                'Show or hide public holidays on your calendar '
+                                'across all your devices.',
+                              ),
+                              value: widget.calendar.holidays.showHolidays,
+                              onChanged: _setShowHolidays,
+                            ),
+                          ],
+                        ),
                 ),
                 ListenableBuilder(
                   listenable: _followed,

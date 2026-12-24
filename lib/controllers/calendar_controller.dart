@@ -5,9 +5,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:quark/controllers/calendar_alerts_controller.dart';
+import 'package:quark/controllers/calendar_holidays_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart';
 import 'package:quark/controllers/new_event_reminders_controller.dart';
 import 'package:quark/models/calendar_event.dart';
+import 'package:quark/models/calendar_holiday.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_person.dart';
@@ -22,6 +24,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 typedef ListCalendarEventsFn =
     Future<List<CalendarEvent>> Function(DateTime from, DateTime to);
+typedef ListCalendarHolidaysFn =
+    Future<List<CalendarHoliday>> Function(DateTime from, DateTime to);
 typedef SaveCalendarEventFn =
     Future<CalendarEvent> Function(
       CalendarEventDraft draft, {
@@ -130,6 +134,7 @@ int firstWeekdayForLocale(Locale locale) {
 class CalendarController extends ChangeNotifier with SafeNotifier {
   CalendarController({
     this.listEvents = CalendarService.listEvents,
+    this.listHolidays = CalendarService.listHolidays,
     this.saveEvent = CalendarService.saveEvent,
     this.moveEvent = CalendarService.moveEvent,
     this.deleteEvent = CalendarService.deleteEvent,
@@ -148,13 +153,18 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
     this.clock = DateTime.now,
     this.syncAlerts = _syncAlerts,
     FollowedCalendarsController? followed,
+    CalendarHolidaysController? holidays,
     NewEventRemindersController? newEventReminders,
   }) : followed = followed ?? FollowedCalendarsController(),
+       holidays = holidays ?? CalendarHolidaysController(),
        newEventReminders = newEventReminders ?? NewEventRemindersController(),
        _anchor = CalendarDates.dateOnly(clock()),
        _now = clock() {
     this.followed
       ..onEventsChanged = _reloadEvents
+      ..addListener(notifyListeners);
+    this.holidays
+      ..onHolidaysChanged = _loadHolidays
       ..addListener(notifyListeners);
     // Whose reminders the bar shows follows the account's choice (#4857).
     this.newEventReminders.addListener(notifyListeners);
@@ -164,12 +174,17 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   /// hides (#4885). Their events leave every view while hidden.
   final FollowedCalendarsController followed;
 
+  /// Household public holiday selection and this account's personal
+  /// **Show holidays** toggle (#4887).
+  final CalendarHolidaysController holidays;
+
   /// The account's calendar reminder choices: the reminder a new event
   /// starts with (#4850), and whether the reminder bar covers everyone's
   /// events (#4857).
   final NewEventRemindersController newEventReminders;
 
   final ListCalendarEventsFn listEvents;
+  final ListCalendarHolidaysFn listHolidays;
   final SaveCalendarEventFn saveEvent;
   final MoveCalendarEventFn moveEvent;
   final DeleteCalendarEventFn deleteEvent;
@@ -239,6 +254,8 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
 
   List<CalendarEvent> _viewEvents = const [];
   List<CalendarEvent> _reminderEvents = const [];
+  List<CalendarHoliday> _viewHolidays = const [];
+  List<CalendarHoliday> _upcomingHolidays = const [];
   _Lookahead? _upcoming;
   int _upcomingLimit = upcomingPageSize;
   bool _loadingMore = false;
@@ -386,6 +403,17 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       CalendarDates.addDays(span.last, 1),
     );
   }
+
+  /// Read-only public holidays in the view's span (#4887). Empty when the
+  /// household turned holidays off or this account hid them.
+  List<CalendarHolidayItem> get viewHolidays =>
+      holidays.visible ? [for (final h in _viewHolidays) h.toItem()] : const [];
+
+  /// Read-only public holidays for annotating day headers in Upcoming (#4887).
+  /// Empty when holidays are off or hidden.
+  List<CalendarHolidayItem> get upcomingHolidays => holidays.visible
+      ? [for (final h in _upcomingHolidays) h.toItem()]
+      : const [];
 
   /// The next occurrences from now, at most [upcomingPageSize] of them per
   /// page shown, under the dates they fall on; dates with nothing are left
@@ -594,6 +622,7 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
       _loadReminders(),
       _loadPeople(),
       followed.load(),
+      holidays.load(),
       newEventReminders.load(),
       syncAlerts(),
     ]);
@@ -700,9 +729,39 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
         notifyListeners();
       }
     }
+    if (generation == _generation) {
+      unawaited(_loadHolidays());
+    }
     if (generation == _generation && _view == CalendarView.list) {
       _next = null;
       await _lookFurther();
+    }
+  }
+
+  /// Loads read-only public holidays for the current view span (or Upcoming's
+  /// lookahead window). Failures stay silent so holidays never block the
+  /// household's own events.
+  Future<void> _loadHolidays() async {
+    if (!holidays.isAvailable) return;
+    try {
+      if (_view == CalendarView.upcoming) {
+        final loaded = await listHolidays(
+          today,
+          CalendarDates.addDays(today, lookaheadDays),
+        );
+        _upcomingHolidays = loaded;
+      } else {
+        final span = days;
+        final loaded = await listHolidays(
+          span.first,
+          CalendarDates.addDays(span.last, 1),
+        );
+        _viewHolidays = loaded;
+      }
+      notifyListeners();
+    } catch (_) {
+      // Holidays are quiet background context; keep what was shown and never
+      // surface a holiday fetch error over household events.
     }
   }
 
@@ -1506,6 +1565,9 @@ class CalendarController extends ChangeNotifier with SafeNotifier {
   void dispose() {
     _ticker?.cancel();
     followed
+      ..removeListener(notifyListeners)
+      ..dispose();
+    holidays
       ..removeListener(notifyListeners)
       ..dispose();
     newEventReminders.dispose();

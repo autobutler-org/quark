@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/calendar_day_events.dart';
 import '../models/calendar_event_item.dart';
+import '../models/calendar_holiday_item.dart';
 import '../theme/quark_tokens.dart';
 import '../theme/reduce_motion.dart';
 import 'calendar_agenda_list/agenda_day_header.dart';
@@ -9,6 +10,7 @@ import 'calendar_agenda_list/agenda_empty_week.dart';
 import 'calendar_agenda_list/agenda_event_row.dart';
 import 'calendar_agenda_list/agenda_week_strip.dart';
 import 'calendar_dates.dart';
+import 'calendar_holiday_chip.dart';
 
 /// A week as a list by day under a strip of its dates: the calendar's List
 /// view, and what a phone opens on (#4231).
@@ -51,8 +53,10 @@ class CalendarAgendaList extends StatefulWidget {
   const CalendarAgendaList({
     required this.days,
     required this.today,
+    this.holidays = const [],
     this.isLoading = false,
     this.onEventTap,
+    this.onHolidayTap,
     this.nextEvent,
     this.onNextEventTap,
     super.key,
@@ -65,11 +69,18 @@ class CalendarAgendaList extends StatefulWidget {
   /// Today's date, filled in the strip and named in its heading.
   final DateTime today;
 
+  /// Read-only public holidays in this span (#4887). Never adds event dots to
+  /// the strip and never suppresses "No events" or "Nothing this week".
+  final List<CalendarHolidayItem> holidays;
+
   /// Whether events are being fetched, which holds back "No events".
   final bool isLoading;
 
   /// Called with the event whose row was tapped. Null leaves rows inert.
   final ValueChanged<CalendarEventItem>? onEventTap;
+
+  /// Called with the holiday whose banner was tapped. Null leaves it inert.
+  final ValueChanged<CalendarHolidayItem>? onHolidayTap;
 
   /// The first event after these dates, named under an empty week's "Nothing
   /// this week". Null leaves the link out.
@@ -148,6 +159,12 @@ class _CalendarAgendaListState extends State<CalendarAgendaList> {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final onEventTap = widget.onEventTap;
+    final onHolidayTap = widget.onHolidayTap;
+    final byHolidayDay = holidaysByDay(widget.holidays);
+    final weekHolidays = [
+      for (final group in widget.days)
+        ...?byHolidayDay[CalendarDates.key(group.day)],
+    ];
     final next = widget.nextEvent;
     final onNextEventTap = widget.onNextEventTap;
     final emptyWeek =
@@ -177,6 +194,8 @@ class _CalendarAgendaListState extends State<CalendarAgendaList> {
                     onNextTap: next == null || onNextEventTap == null
                         ? null
                         : () => onNextEventTap(next),
+                    holidays: weekHolidays,
+                    onHolidayTap: onHolidayTap,
                   ),
                 if (!emptyWeek)
                   for (final group in widget.days) ...[
@@ -193,6 +212,21 @@ class _CalendarAgendaListState extends State<CalendarAgendaList> {
                         today: widget.today,
                       ),
                     ),
+                    for (final holiday
+                        in byHolidayDay[CalendarDates.key(group.day)] ??
+                            const <CalendarHolidayItem>[])
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: tokens.spacingMd,
+                          vertical: tokens.spacingXs / 2,
+                        ),
+                        child: CalendarHolidayChip(
+                          holiday: holiday,
+                          onTap: onHolidayTap == null
+                              ? null
+                              : () => onHolidayTap(holiday),
+                        ),
+                      ),
                     for (final item in group.events)
                       AgendaEventRow(
                         key: ValueKey('calendar_agenda_${item.key}'),
