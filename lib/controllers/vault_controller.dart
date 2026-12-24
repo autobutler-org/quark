@@ -10,6 +10,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -89,6 +90,7 @@ class VaultController extends ChangeNotifier {
     Future<void> Function(int id)? deleteItem,
     Future<Uint8List> Function()? authSalt,
     VaultBiometricKeystore? biometricKeystore,
+    VaultAutofillCacheStore? autofillCacheStore,
     String? Function()? accountKey,
     bool Function()? isSignedIn,
     Stream<FileEvent>? events,
@@ -106,6 +108,7 @@ class VaultController extends ChangeNotifier {
        _deleteItem = deleteItem ?? VaultService.deleteItem,
        _authSalt = authSalt ?? _accountAuthSalt,
        _biometricKeystore = biometricKeystore ?? vaultBiometricKeystore,
+       _autofillCacheStore = autofillCacheStore ?? vaultAutofillCacheStore,
        _accountKey = accountKey ?? _currentAccountKey,
        _isSignedIn =
            isSignedIn ??
@@ -148,6 +151,7 @@ class VaultController extends ChangeNotifier {
   final Future<void> Function(int id) _deleteItem;
   final Future<Uint8List> Function() _authSalt;
   final VaultBiometricKeystore _biometricKeystore;
+  final VaultAutofillCacheStore _autofillCacheStore;
   final String? Function() _accountKey;
   final bool Function() _isSignedIn;
   final Stream<FileEvent>? _eventStream;
@@ -182,6 +186,12 @@ class VaultController extends ChangeNotifier {
   Object? _biometricNotice;
   bool _shouldAutoPromptBiometric = false;
   bool _lockedManually = false;
+  int _autofillRevision = 0;
+
+  /// Monotonic counter incremented when the vault's stored items or biometric
+  /// key state changes, so `VaultAutofillController` refreshes or wipes its
+  /// ciphertext cache without reacting to UI-only filter edits (#3596).
+  int get autofillRevision => _autofillRevision;
 
   /// Where the vault stands.
   VaultStatus get status {
@@ -510,6 +520,7 @@ class VaultController extends ChangeNotifier {
         _biometricNotice = null;
         _lockedManually = false;
         _shouldAutoPromptBiometric = false;
+        _autofillRevision++;
         _adopt(key, const []);
       });
 
@@ -695,6 +706,7 @@ class VaultController extends ChangeNotifier {
         case VaultBiometricStoreOk():
           _biometricEnabled = true;
           _biometricOfferDismissed = false;
+          _autofillRevision++;
           return true;
         case VaultBiometricStoreFailed(reason: final reason):
           switch (reason) {
@@ -741,6 +753,7 @@ class VaultController extends ChangeNotifier {
       }
       _biometricEnabled = false;
       _shouldAutoPromptBiometric = false;
+      _autofillRevision++;
     } finally {
       _biometricBusy = false;
       notifyListeners();
@@ -798,6 +811,7 @@ class VaultController extends ChangeNotifier {
     _lockedManually = false;
     _stored = null;
     _formError = null;
+    _autofillRevision++;
     notifyListeners();
   }
 
@@ -836,6 +850,7 @@ class VaultController extends ChangeNotifier {
         if (item.id != savedId) item,
       VaultItem(id: savedId, data: data, etag: saved.etag),
     ];
+    _autofillRevision++;
     touch();
     notifyListeners();
     return savedId;
@@ -860,6 +875,7 @@ class VaultController extends ChangeNotifier {
         if (item.id != id) item,
     ];
     if (_folderId == id) _folderId = null;
+    _autofillRevision++;
     touch();
     notifyListeners();
   }
@@ -1005,6 +1021,7 @@ class VaultController extends ChangeNotifier {
       }
     }
     _items = items;
+    _autofillRevision++;
     return (supportedCount: supportedCount, decryptedCount: items.length);
   }
 
@@ -1085,6 +1102,11 @@ class VaultController extends ChangeNotifier {
   Future<void> _clearBiometricKey(String accountKey) async {
     try {
       await _biometricKeystore.deleteKey(accountKey);
+    } catch (_) {
+      // Best-effort cleanup; never block locking or session changes.
+    }
+    try {
+      await _autofillCacheStore.delete(accountKey);
     } catch (_) {
       // Best-effort cleanup; never block locking or session changes.
     }

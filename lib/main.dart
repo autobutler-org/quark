@@ -26,6 +26,8 @@ import 'package:quark/controllers/upload_sessions_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/vault_autofill_controller.dart';
+import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
@@ -151,6 +153,9 @@ Future<void> _startServices() async {
   ChatIdentityTrustStore.instance.start();
   // Shares channel keys with members who are waiting for them (#2417).
   ChatChannelKeysController.instance.start();
+  // Keeps the encrypted vault ciphertext cache current for native autofill
+  // on iOS and Android (#3596).
+  VaultAutofillController.instance.start(vault: VaultController.instance);
   // Resumes downloading the albums kept on this phone (#4222). Not awaited:
   // a sync runs as long as its downloads do.
   if (!kIsWeb) unawaited(KeptAlbumsController.instance.start());
