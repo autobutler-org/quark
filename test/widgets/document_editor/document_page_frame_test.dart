@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
@@ -275,26 +276,152 @@ void main() {
   });
 
   // With semantics on, the web engine routes typing only into the DOM element
-  // of a focused, enabled text-field semantics node (#3743).
+  // of a focused, enabled text-field semantics node (#3743, #4674).
   testWidgets('exposes a focused text field to semantics while editing', (
     WidgetTester tester,
   ) async {
     final semantics = tester.ensureSemantics();
-    await pumpFrame(tester, isReadOnly: false);
-    editorFocus.requestFocus();
-    // Focus lands in a microtask after the first frame; the second shows it.
-    await tester.pump();
-    await tester.pump();
+    try {
+      await pumpFrame(tester, isReadOnly: false);
+      editorFocus.requestFocus();
+      // Focus lands in a microtask after the first frame; the second shows it.
+      await tester.pump();
+      await tester.pump();
 
-    expect(
-      tester.getSemantics(find.byType(QuillEditor)),
-      isSemantics(
-        isTextField: true,
-        isMultiline: true,
-        isFocused: true,
-        isEnabled: true,
-      ),
-    );
-    semantics.dispose();
+      expect(
+        tester.getSemantics(find.byType(QuillEditor)),
+        isSemantics(
+          isTextField: true,
+          isMultiline: true,
+          isFocused: true,
+          isEnabled: true,
+          hasFocusAction: true,
+        ),
+      );
+
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'hello\n',
+          selection: TextSelection.collapsed(offset: 5),
+        ),
+      );
+      await tester.pump();
+      expect(controller.document.toPlainText(), 'hello\n');
+    } finally {
+      semantics.dispose();
+    }
   });
+
+  // flutter_quill skips attaching its focus listener when mounted read-only.
+  // Leaving edit mode without closing the connection left the next edit
+  // reusing a stale connection with an empty web textarea (#4674).
+  testWidgets(
+    'closes and reopens text input across read-only toggles with semantics on',
+    (WidgetTester tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        controller.document = Document.fromJson([
+          {'insert': 'Hello doc\n'},
+        ]);
+        await pumpFrame(tester, isReadOnly: true);
+
+        // Enter edit mode the way DocumentEditorPage._enterEditMode does:
+        // request focus before the frame that updates QuillRawEditor to
+        // readOnly: false, and verify the attached client is editable.
+        controller.readOnly = false;
+        editorFocus.requestFocus();
+        await pumpFrame(tester, isReadOnly: false);
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+        expect(tester.testTextInput.setClientArgs?['readOnly'], isFalse);
+
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'AHello doc\n',
+            selection: TextSelection.collapsed(offset: 1),
+          ),
+        );
+        await tester.pump();
+        expect(controller.document.toPlainText(), 'AHello doc\n');
+
+        // Exit edit mode: the connection must close so the next edit sends a
+        // fresh editing state to the new web textarea.
+        editorFocus.unfocus();
+        await pumpFrame(tester, isReadOnly: true);
+        expect(tester.testTextInput.hasAnyClients, isFalse);
+
+        // Re-enter edit mode (with focus landing after the frame) and type
+        // again.
+        await pumpFrame(tester, isReadOnly: false);
+        editorFocus.requestFocus();
+        await tester.pump();
+        await tester.pump();
+        expect(tester.testTextInput.hasAnyClients, isTrue);
+        expect(tester.testTextInput.setClientArgs?['readOnly'], isFalse);
+        expect(tester.testTextInput.editingState?['text'], 'AHello doc\n');
+
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'BAHello doc\n',
+            selection: TextSelection.collapsed(offset: 1),
+          ),
+        );
+        await tester.pump();
+        expect(controller.document.toPlainText(), 'BAHello doc\n');
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  // On web, a DOM blur (e.g. clicking a toolbar button) deactivates
+  // SemanticsTextEditingStrategy while editorFocus stays focused. Refocusing
+  // the textarea fires SemanticsAction.focus, which must refresh the text
+  // input connection so the engine can re-activate it (#4674).
+  testWidgets(
+    'refreshes text input when semantics focus lands on an already-focused editor',
+    (WidgetTester tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        controller.document = Document.fromJson([
+          {'insert': 'Hello\n'},
+        ]);
+        await pumpFrame(tester, isReadOnly: false);
+        editorFocus.requestFocus();
+        await tester.pump();
+        await tester.pump();
+        expect(editorFocus.hasFocus, isTrue);
+
+        final beforeShows = tester.testTextInput.log
+            .where((call) => call.method == 'TextInput.show')
+            .length;
+
+        final textFieldNode = find.semantics
+            .byFlag(SemanticsFlag.isTextField)
+            .evaluate()
+            .single;
+        textFieldNode.owner!.performAction(
+          textFieldNode.id,
+          SemanticsAction.focus,
+        );
+        await tester.pump();
+
+        final afterShows = tester.testTextInput.log
+            .where((call) => call.method == 'TextInput.show')
+            .length;
+        expect(afterShows, greaterThan(beforeShows));
+        expect(tester.testTextInput.isVisible, isTrue);
+
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'Hello!\n',
+            selection: TextSelection.collapsed(offset: 6),
+          ),
+        );
+        await tester.pump();
+        expect(controller.document.toPlainText(), 'Hello!\n');
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
 }

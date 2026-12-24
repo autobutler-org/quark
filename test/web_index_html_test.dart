@@ -35,23 +35,17 @@ void main() {
       expect(flattened(), contains('<html lang="en">'));
     });
 
-    // Turning the semantics tree on at startup stopped typing in Docs and
-    // Slides on web (#3743). main() loads settings and starts controllers
-    // before runApp, so it cannot run under a test; this guards the call
-    // against coming back for release builds. Audit builds pass
-    // FLIGHTHOUSE_SEMANTICS, because Lighthouse and axe read the DOM and see
-    // nothing without the tree.
-    test('do not get the semantics tree forced on at startup', () {
+    // Without ensureSemantics(), Flutter web leaves screen readers facing an
+    // opaque canvas until they activate a hidden placeholder (#2599, #4674).
+    // main() loads settings and starts controllers before runApp, so it cannot
+    // run under a test; this guards the call against accidental removal.
+    test('get the semantics tree on web without hunting for a placeholder', () {
       final main = File('lib/main.dart').readAsStringSync();
 
       expect('ensureSemantics()'.allMatches(main), hasLength(1));
       expect(
         main,
-        contains(
-          "if (kIsWeb && const bool.fromEnvironment('FLIGHTHOUSE_SEMANTICS')) {\n"
-          '    SemanticsBinding.instance.ensureSemantics();\n'
-          '  }',
-        ),
+        contains('if (kIsWeb) SemanticsBinding.instance.ensureSemantics();'),
       );
     });
   });

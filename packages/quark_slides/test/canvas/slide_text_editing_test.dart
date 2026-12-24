@@ -136,19 +136,97 @@ void main() {
 
   group('typing', () {
     // With semantics on, the web engine types only into the DOM field of a
-    // focused, enabled text-field node (#3743).
+    // focused, enabled text-field node that handles SemanticsAction.focus
+    // (#3743, #4674).
     testWidgets('the edited field is a focused text field to semantics', (
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
-      await pump(tester);
-      await editTitle(tester);
-      expect(
-        find.semantics.byFlag(SemanticsFlag.isTextField).evaluate().single,
-        isSemantics(isTextField: true, isFocused: true, isEnabled: true),
-      );
-      semantics.dispose();
+      try {
+        await pump(tester);
+        await editTitle(tester);
+        expect(
+          find.semantics.byFlag(SemanticsFlag.isTextField).evaluate().single,
+          isSemantics(
+            isTextField: true,
+            isFocused: true,
+            isEnabled: true,
+            hasFocusAction: true,
+          ),
+        );
+        await typeText(tester, '!');
+        expect(editing.draft!.plainText, 'Quarterly review!');
+      } finally {
+        semantics.dispose();
+      }
     });
+
+    testWidgets(
+      'a semantics focus action focuses an unfocused paragraph and takes typing',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          await pump(tester);
+          await editTitle(tester);
+          final fieldNode = focusedField(tester).focusNode;
+          fieldNode.unfocus();
+          await tester.pump();
+          await tester.pump();
+          expect(fieldNode.hasFocus, isFalse);
+
+          final textFieldSemantics = find.semantics
+              .byFlag(SemanticsFlag.isTextField)
+              .evaluate()
+              .single;
+          textFieldSemantics.owner!.performAction(
+            textFieldSemantics.id,
+            SemanticsAction.focus,
+          );
+          await tester.pump();
+          await tester.pump();
+
+          expect(fieldNode.hasFocus, isTrue);
+          expect(tester.testTextInput.isVisible, isTrue);
+          await typeText(tester, '!');
+          expect(editing.draft!.plainText, 'Quarterly review!');
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'a semantics focus action on an already-focused paragraph requests the keyboard',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          await pump(tester);
+          await editTitle(tester);
+          final beforeShows = tester.testTextInput.log
+              .where((call) => call.method == 'TextInput.show')
+              .length;
+
+          final textFieldSemantics = find.semantics
+              .byFlag(SemanticsFlag.isTextField)
+              .evaluate()
+              .single;
+          textFieldSemantics.owner!.performAction(
+            textFieldSemantics.id,
+            SemanticsAction.focus,
+          );
+          await tester.pump();
+
+          final afterShows = tester.testTextInput.log
+              .where((call) => call.method == 'TextInput.show')
+              .length;
+          expect(afterShows, greaterThan(beforeShows));
+          await typeText(tester, '!');
+          expect(editing.draft!.plainText, 'Quarterly review!');
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
 
     testWidgets('a whole session commits as one undo step', (tester) async {
       await pump(tester);

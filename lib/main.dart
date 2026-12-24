@@ -81,9 +81,7 @@ Future<void> _run() async {
   // One app-log line per launch says where the time before the first frame
   // went, and each step is a Timeline task in a profile trace (#2066).
   unawaited(trace.finish(binding.waitUntilFirstFrameRasterized));
-  if (kIsWeb && const bool.fromEnvironment('FLIGHTHOUSE_SEMANTICS')) {
-    SemanticsBinding.instance.ensureSemantics();
-  }
+  if (kIsWeb) SemanticsBinding.instance.ensureSemantics();
   // Linux has no video_player backend of its own (#3151).
   installVideoPlaybackBackend();
   await trace.step('probe agent', maybeStartProbeAgent);
