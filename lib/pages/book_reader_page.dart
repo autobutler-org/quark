@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_lookup_controller.dart';
 import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
+import 'package:quark/controllers/read_aloud_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_offline_record.dart';
 import 'package:quark/models/reading_annotation.dart';
@@ -103,6 +104,10 @@ class BookReaderPage extends StatefulWidget {
   /// services (#4879).
   final BookLookupController? lookupController;
 
+  /// Optional Read Aloud controller; a test passes one with fake speech
+  /// services.
+  final ReadAloudController? readAloudController;
+
   /// Opens a web address outside the app; a test passes a fake.
   final void Function(Uri uri) openExternal;
 
@@ -115,6 +120,7 @@ class BookReaderPage extends StatefulWidget {
     this.deviceSerial = '',
     this.controller,
     this.lookupController,
+    this.readAloudController,
     this.openExternal = _launchExternal,
     this.imageBuilder,
     super.key,
@@ -137,9 +143,32 @@ class _BookReaderPageState extends State<BookReaderPage>
       );
   late final BookLookupController _lookupController =
       widget.lookupController ?? BookLookupController();
+  late final ReadAloudController _readAloud =
+      widget.readAloudController ??
+      ReadAloudController(
+        chapterCount: () => _controller.chapterCount,
+        blocksOf: _controller.blocksOf,
+        chapterError: _controller.chapterError,
+        bookLanguage: () => _controller.bookLanguage,
+        currentStartLocator: () =>
+            _controller.visibleRange?.start ?? _controller.currentLocator,
+        onRequestChapter: (chapter) => _controller.keepChapters(
+          chapter,
+          chapter + 1 < _controller.chapterCount ? chapter + 1 : chapter,
+        ),
+        onRetryChapter: _controller.retryChapter,
+        onFollowLocator: _followReadAloudLocator,
+        onSaveLocator: _saveReadAloudLocator,
+        onStopAutoAdvance: _controller.stopAutoAdvance,
+        onWakelockChanged: _controller.setReadAloudAwake,
+        onAnnounce: _announceReadAloud,
+        onReachedEnd: _controller.reachEnd,
+      );
   bool _barsVisible = true;
   bool _hasSelection = false;
   int _lastAnnouncementId = 0;
+  bool _internalReadAloudMove = false;
+  BookLocator? _lastObservedLocator;
 
   String get _name => widget.filePath.split('/').last;
 
@@ -150,6 +179,40 @@ class _BookReaderPageState extends State<BookReaderPage>
     HardwareKeyboard.instance.addHandler(_onKey);
     _controller.addListener(_onControllerChanged);
     _controller.load();
+    unawaited(_readAloud.initialize());
+  }
+
+  void _followReadAloudLocator(BookLocator locator) {
+    _internalReadAloudMove = true;
+    try {
+      _controller.view.ensureLocatorVisible(
+        locator,
+        reducedMotion: mounted && reduceMotionOf(context),
+      );
+    } finally {
+      _internalReadAloudMove = false;
+    }
+  }
+
+  void _saveReadAloudLocator(BookLocator locator, {bool flushNow = false}) {
+    _internalReadAloudMove = true;
+    try {
+      _controller.saveReadAloudPosition(locator, flushNow: flushNow);
+      _lastObservedLocator = _controller.currentLocator;
+    } finally {
+      _internalReadAloudMove = false;
+    }
+  }
+
+  void _announceReadAloud(String message) {
+    if (!mounted || !MediaQuery.accessibleNavigationOf(context)) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message,
+        Directionality.of(context),
+      ),
+    );
   }
 
   bool _onKey(KeyEvent event) {
@@ -180,6 +243,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _controller.onAppLifecycleStateChanged(state);
+    _readAloud.onAppLifecycleStateChanged(state);
   }
 
   @override
@@ -187,6 +251,11 @@ class _BookReaderPageState extends State<BookReaderPage>
     WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _controller.removeListener(_onControllerChanged);
+    if (widget.readAloudController == null) {
+      _readAloud.dispose();
+    } else {
+      unawaited(_readAloud.stop());
+    }
     if (widget.controller == null) _controller.dispose();
     if (widget.lookupController == null) _lookupController.dispose();
     super.dispose();
@@ -198,11 +267,64 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _onControllerChanged() {
+    _readAloud.onChaptersUpdated();
+    if (_controller.autoAdvanceActive && _readAloud.active) {
+      _readAloud.onAutoAdvanceStarted();
+    }
+    final observed = _controller.currentLocator;
+    if (_lastObservedLocator != null &&
+        observed != _lastObservedLocator &&
+        !_internalReadAloudMove &&
+        !_readAloud.isFollowingView) {
+      _readAloud.onManualNavigation();
+    }
+    _lastObservedLocator = observed;
     _handleAnnouncement();
     final message = _controller.annotationError;
     if (message == null || !mounted) return;
     _controller.clearAnnotationError();
     showMessage(context, message);
+  }
+
+  Future<void> _openReadAloudVoices(ThemeData readerTheme) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => Theme(
+        data: readerTheme,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.7,
+          ),
+          child: ListenableBuilder(
+            listenable: _readAloud,
+            builder: (_, _) => QuarkBookReadAloudVoiceSheet(
+              voices: [
+                for (final voice in _readAloud.visibleVoices)
+                  ReadAloudVoiceItem(
+                    id: voice.id,
+                    name: voice.displayName,
+                    locale: voice.locale,
+                    detail: voice.isEnhanced ? 'Enhanced' : null,
+                  ),
+              ],
+              selectedVoiceId: _readAloud.selectedVoice?.id,
+              samplingVoiceId: _readAloud.samplingVoiceId,
+              showAllLanguages: _readAloud.showAllLanguages,
+              onSelectVoice: (id) {
+                unawaited(_readAloud.selectVoiceById(id));
+                Navigator.of(sheetContext).pop();
+              },
+              onPlaySample: (id) => unawaited(_readAloud.playSampleById(id)),
+              onShowAllLanguagesChanged: _readAloud.setShowAllLanguages,
+              onClose: () => Navigator.of(sheetContext).pop(),
+              emptyMessage: Errors.readAloudNoOfflineVoice(),
+              systemVoiceTip: Errors.readAloudVoiceTip(),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _handleAnnouncement() {
@@ -444,7 +566,11 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([_controller, _lookupController]),
+      listenable: Listenable.merge([
+        _controller,
+        _lookupController,
+        _readAloud,
+      ]),
       builder: (context, _) {
         final appTheme = Theme.of(context);
         final palettes = QuarkReaderPalettes.of(context);
@@ -474,6 +600,19 @@ class _BookReaderPageState extends State<BookReaderPage>
                     ? _controller.goBack
                     : null,
                 actions: [
+                  if (_controller.refusal == null &&
+                      _controller.error == null &&
+                      _readAloud.isAvailable)
+                    QuarkBarIconButton(
+                      key: const ValueKey('reader_read_aloud'),
+                      icon: QuarkIcons.reader_read_aloud,
+                      tooltip: _readAloud.active
+                          ? 'Stop reading aloud'
+                          : 'Read aloud',
+                      selected: _readAloud.active,
+                      onPressed: () =>
+                          unawaited(_readAloud.toggleFromToolbar()),
+                    ),
                   if (_controller.refusal == null && _controller.error == null)
                     QuarkBarIconButton(
                       key: const ValueKey('reader_auto_advance'),
@@ -781,101 +920,105 @@ class _BookReaderPageState extends State<BookReaderPage>
                                       ),
                                 onRetry: _controller.reloadAnnotations,
                                 maxNoteLength: ReadingAnnotation.maxNoteChars,
-                                page:
-                                    NotificationListener<
-                                      ScrollUpdateNotification
-                                    >(
-                                      onNotification: (_) {
-                                        _controller.recordReadingActivity();
-                                        return false;
-                                      },
-                                      child: BookReaderBody(
-                                        controller: _controller,
-                                        barsVisible: barsVisible,
-                                        hasSelection: _hasSelection,
-                                        onToggleBars: _toggleBars,
-                                        // A panel, note sheet, or active auto-advance takes
-                                        // the scrubber's place.
-                                        showScrubber:
-                                            barsVisible &&
-                                            !_controller.settingsOpen &&
-                                            !_controller.contentsOpen &&
-                                            !_controller.searchOpen &&
-                                            !_controller.notebookOpen &&
-                                            _controller.openNoteData == null &&
-                                            !_lookupController.isOpen &&
-                                            !_controller.autoAdvanceActive,
-                                        onOpenLink: _openLink,
-                                        onOpenImage: (image) =>
-                                            _openImage(image, readerTheme),
-                                        imageBuilder: widget.imageBuilder,
-                                        onDownload: _download,
-                                        onOpenWith: kIsWeb ? null : _openWith,
-                                        onOpenNext: _openNext,
-                                        onMarkFinished: _markFinished,
-                                        onBackToBooks: _backToBooks,
-                                        onSelectionChanged:
-                                            _handleSelectionChanged,
-                                        selectionActionsBuilder: (selection) =>
-                                            buildBookSelectionActions(
+                                page: NotificationListener<ScrollUpdateNotification>(
+                                  onNotification: (_) {
+                                    _controller.recordReadingActivity();
+                                    return false;
+                                  },
+                                  child: BookReaderBody(
+                                    controller: _controller,
+                                    barsVisible: barsVisible,
+                                    hasSelection: _hasSelection,
+                                    onToggleBars: _toggleBars,
+                                    // A panel, note sheet, active auto-advance,
+                                    // lookup sheet, or active Read Aloud takes
+                                    // the scrubber's place.
+                                    showScrubber:
+                                        barsVisible &&
+                                        !_controller.settingsOpen &&
+                                        !_controller.contentsOpen &&
+                                        !_controller.searchOpen &&
+                                        !_controller.notebookOpen &&
+                                        _controller.openNoteData == null &&
+                                        !_lookupController.isOpen &&
+                                        !_controller.autoAdvanceActive &&
+                                        !_readAloud.active,
+                                    onOpenLink: _openLink,
+                                    onOpenImage: (image) =>
+                                        _openImage(image, readerTheme),
+                                    imageBuilder: widget.imageBuilder,
+                                    onDownload: _download,
+                                    onOpenWith: kIsWeb ? null : _openWith,
+                                    onOpenNext: _openNext,
+                                    onMarkFinished: _markFinished,
+                                    onBackToBooks: _backToBooks,
+                                    onSelectionChanged: _handleSelectionChanged,
+                                    selectionActionsBuilder: (selection) =>
+                                        buildBookSelectionActions(
+                                          themedContext,
+                                          selection: selection,
+                                          onAfterAction:
+                                              _controller.view.clearSelection,
+                                          onLookUp: (text) => unawaited(
+                                            _lookupController.openLookup(
+                                              text,
+                                              bookLanguage: _controller
+                                                  .manifest
+                                                  ?.language,
+                                            ),
+                                          ),
+                                          onSearchInBook:
+                                              _controller.searchForSelection,
+                                          onHighlight: (sel) => unawaited(
+                                            _controller.addHighlight(sel),
+                                          ),
+                                          onNote: (sel) => unawaited(
+                                            _addNoteOnSelection(
                                               themedContext,
-                                              selection: selection,
-                                              onAfterAction: _controller
-                                                  .view
-                                                  .clearSelection,
-                                              onLookUp: (text) => unawaited(
-                                                _lookupController.openLookup(
-                                                  text,
-                                                  bookLanguage: _controller
-                                                      .manifest
-                                                      ?.language,
-                                                ),
-                                              ),
-                                              onSearchInBook: _controller
-                                                  .searchForSelection,
-                                              onHighlight: (sel) => unawaited(
-                                                _controller.addHighlight(sel),
-                                              ),
-                                              onNote: (sel) => unawaited(
-                                                _addNoteOnSelection(
-                                                  themedContext,
-                                                  sel,
-                                                ),
-                                              ),
+                                              sel,
                                             ),
-                                        onEditHighlightNote: (highlight) =>
-                                            unawaited(
-                                              _editHighlightNote(
-                                                themedContext,
-                                                highlight,
-                                              ),
-                                            ),
-                                        onCopyHighlight: (highlight) =>
-                                            unawaited(
-                                              copySelectedBookText(
-                                                themedContext,
-                                                highlight.text,
-                                              ),
-                                            ),
-                                        dimPictures:
-                                            settings.dimPictures && darkPage,
-                                        onGoBack: _goBackToPreviousPlace,
-                                        onDismissResumeNotice:
-                                            _controller.dismissResumeNotice,
-                                        palette: palette,
-                                        lookupController: _lookupController,
-                                        onLookupSearchInBook:
-                                            _controller.searchForSelection,
-                                        onLookupSearchWeb: (word) => unawaited(
-                                          searchBookTextOnWeb(
+                                          ),
+                                          onReadFromHere: _readAloud.isAvailable
+                                              ? (sel) => unawaited(
+                                                  _readAloud.start(
+                                                    fromLocator:
+                                                        sel.range.start,
+                                                  ),
+                                                )
+                                              : null,
+                                        ),
+                                    onEditHighlightNote: (highlight) =>
+                                        unawaited(
+                                          _editHighlightNote(
                                             themedContext,
-                                            word,
+                                            highlight,
                                           ),
                                         ),
-                                        onLookupOpenSettings:
-                                            _openLookupSettings,
+                                    onCopyHighlight: (highlight) => unawaited(
+                                      copySelectedBookText(
+                                        themedContext,
+                                        highlight.text,
                                       ),
                                     ),
+                                    dimPictures:
+                                        settings.dimPictures && darkPage,
+                                    onGoBack: _goBackToPreviousPlace,
+                                    onDismissResumeNotice:
+                                        _controller.dismissResumeNotice,
+                                    palette: palette,
+                                    lookupController: _lookupController,
+                                    onLookupSearchInBook:
+                                        _controller.searchForSelection,
+                                    onLookupSearchWeb: (word) => unawaited(
+                                      searchBookTextOnWeb(themedContext, word),
+                                    ),
+                                    onLookupOpenSettings: _openLookupSettings,
+                                    readAloud: _readAloud,
+                                    onOpenReadAloudVoices: () => unawaited(
+                                      _openReadAloudVoices(readerTheme),
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),

@@ -332,6 +332,17 @@ class BookSelectionController extends ChangeNotifier {
     return union;
   }
 
+  /// Computes the caret rect for [locator] in [overlayBox] coordinates, or
+  /// null if [locator]'s slice is not currently mounted.
+  Rect? computeLocatorRect(RenderBox overlayBox, BookLocator locator) {
+    if (!overlayBox.hasSize || !overlayBox.attached) return null;
+    for (final slice in _orderedSlices()) {
+      final caret = slice.caretRectIn(overlayBox, locator, isStart: true);
+      if (caret != null) return caret;
+    }
+    return null;
+  }
+
   /// Computes margin note marker positions for every visible highlight carrying
   /// a note.
   List<BookNoteMarkerGeometry> computeNoteMarkers(

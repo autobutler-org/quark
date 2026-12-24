@@ -91,7 +91,18 @@ List<BookSelectionAction> buildBookSelectionActions(
   ValueChanged<String>? onSearchInBook,
   ValueChanged<BookSelection>? onHighlight,
   ValueChanged<BookSelection>? onNote,
+  ValueChanged<BookSelection>? onReadFromHere,
 }) => [
+  if (onReadFromHere != null)
+    BookSelectionAction(
+      id: 'read_from_here',
+      label: 'Read from here',
+      icon: QuarkIcons.reader_read_aloud,
+      onPressed: () {
+        onAfterAction();
+        onReadFromHere(selection);
+      },
+    ),
   if (onHighlight != null)
     BookSelectionAction(
       id: 'highlight',

@@ -53,6 +53,20 @@ void main() {
         }
       });
 
+      test('Read Aloud sentence and word highlights stay readable', () {
+        for (final (label, tint) in [
+          ('sentence', palette.readAloudSentenceColor),
+          ('word', palette.readAloudWordColor),
+        ]) {
+          final marked = Color.alphaBlend(tint, palette.page);
+          expect(
+            contrastRatio(palette.text, marked),
+            greaterThanOrEqualTo(minimum),
+            reason: '${palette.id} read aloud $label',
+          );
+        }
+      });
+
       test(
         'reading ruler tint stays readable for every color and strength',
         () {
@@ -145,6 +159,18 @@ void main() {
             greaterThanOrEqualTo(minimum),
             reason:
                 '${textChoice.name} on ${pageChoice.name} with ${color.name}',
+          );
+        }
+        for (final (label, tint) in [
+          ('sentence', custom.readAloudSentenceColor),
+          ('word', custom.readAloudWordColor),
+        ]) {
+          final marked = Color.alphaBlend(tint, custom.page);
+          expect(
+            contrastRatio(custom.text, marked),
+            greaterThanOrEqualTo(minimum),
+            reason:
+                '${textChoice.name} on ${pageChoice.name} read aloud $label',
           );
         }
       }

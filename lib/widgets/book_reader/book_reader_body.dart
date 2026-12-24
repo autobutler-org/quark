@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/book_lookup_controller.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
+import 'package:quark/controllers/read_aloud_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/read_aloud_config.dart';
 import 'package:quark/utils/reader_config.dart';
 import 'package:quark/widgets/book_reader/book_lookup_overlay.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
@@ -125,6 +129,13 @@ class BookReaderBody extends StatelessWidget {
   /// Called when an admin taps **Open Settings** inside the lookup sheet.
   final VoidCallback? onLookupOpenSettings;
 
+  /// Optional Read Aloud controller driving live highlights and the bottom bar
+  /// (#4912).
+  final ReadAloudController? readAloud;
+
+  /// Opens the Read Aloud voice picker sheet; null hides the Voice button.
+  final VoidCallback? onOpenReadAloudVoices;
+
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
@@ -151,6 +162,8 @@ class BookReaderBody extends StatelessWidget {
     this.onLookupSearchInBook,
     this.onLookupSearchWeb,
     this.onLookupOpenSettings,
+    this.readAloud,
+    this.onOpenReadAloudVoices,
     super.key,
   });
 
@@ -188,6 +201,8 @@ class BookReaderBody extends StatelessWidget {
     final reading =
         !controller.isLoading && error == null && controller.chapterCount > 0;
     final autoAdvance = controller.autoAdvanceActive;
+    final readAloudController = readAloud;
+    final readAloudActive = readAloudController?.active == true;
     final backTo = controller.backChapterName;
     final notice = controller.isLoading || error != null
         ? null
@@ -218,6 +233,14 @@ class BookReaderBody extends StatelessWidget {
       onTap: reading && autoAdvance && !hasSelection
           ? controller.toggleAutoAdvancePause
           : null,
+      onTapAt: reading && readAloudActive && !hasSelection
+          ? (globalPos) {
+              final locator = controller.view.locatorAtGlobalOffset(globalPos);
+              if (locator != null) {
+                unawaited(readAloudController!.jumpToLocator(locator));
+              }
+            }
+          : null,
       child: MediaQuery.withNoTextScaling(
         child: QuarkBookView(
           // The view reads where it opens only when it is made, so each book
@@ -226,8 +249,8 @@ class BookReaderBody extends StatelessWidget {
           chapterCount: controller.chapterCount,
           chapterBuilder: _chapter,
           mode: controller.readingMode,
-          showPageControls: barsVisible && !autoAdvance,
-          tapToTurn: !autoAdvance,
+          showPageControls: barsVisible && !autoAdvance && !readAloudActive,
+          tapToTurn: !autoAdvance && !readAloudActive,
           tapLayout: controller.readerSettings.tapLayout,
           tapEdgeFraction: ReaderConfig.tapEdgeFraction,
           pageAnimation: controller.readerSettings.pageAnimation,
@@ -252,6 +275,7 @@ class BookReaderBody extends StatelessWidget {
           onSelectionChanged: onSelectionChanged,
           selectionActionsBuilder: selectionActionsBuilder,
           highlightedRange: controller.highlightedRange,
+          readAloudHighlight: readAloudController?.highlight,
           highlights: controller.highlights,
           bookmarks: controller.bookmarks,
           onHighlightColorChanged: (highlight, color) =>
@@ -294,7 +318,8 @@ class BookReaderBody extends StatelessWidget {
                   backTo != null &&
                   openNote == null &&
                   !(lookupController?.isOpen ?? false) &&
-                  !autoAdvance)
+                  !autoAdvance &&
+                  !readAloudActive)
                 Positioned(
                   left: tokens.spacingMd,
                   right: tokens.spacingMd,
@@ -377,6 +402,44 @@ class BookReaderBody extends StatelessWidget {
                           : null,
                       onTogglePause: controller.toggleAutoAdvancePause,
                       onStop: controller.stopAutoAdvance,
+                    ),
+                  ),
+                ),
+              if (reading && readAloudActive)
+                Positioned(
+                  left: tokens.spacingMd,
+                  right: tokens.spacingMd,
+                  bottom: tokens.spacingMd,
+                  child: Center(
+                    child: QuarkBookReadAloudBar(
+                      isPlaying: readAloudController!.isPlaying,
+                      speed: readAloudController.speed,
+                      speeds: ReadAloudConfig.speeds,
+                      sleepAfter: ReadAloudConfig.sleepDurations,
+                      sleepRemaining: readAloudController.sleepRemaining,
+                      sleepAtChapterEnd: readAloudController.sleepAtChapterEnd,
+                      onPreviousSentence: readAloudController.canGoPrevious
+                          ? () => unawaited(
+                              readAloudController.previousSentence(),
+                            )
+                          : null,
+                      onTogglePlayPause: () =>
+                          unawaited(readAloudController.togglePlayPause()),
+                      onNextSentence: readAloudController.canGoNext
+                          ? () => unawaited(readAloudController.nextSentence())
+                          : null,
+                      onSpeedSelected: (s) =>
+                          unawaited(readAloudController.setSpeed(s)),
+                      onSleepAfter: readAloudController.setSleepAfter,
+                      onSleepAtChapterEnd:
+                          readAloudController.setSleepAtChapterEnd,
+                      onSleepOff: readAloudController.cancelSleepTimer,
+                      onOpenVoices: onOpenReadAloudVoices,
+                      onStop: () => unawaited(readAloudController.stop()),
+                      error: readAloudController.error,
+                      onRetry: readAloudController.canRetryChapter
+                          ? () => unawaited(readAloudController.retryChapter())
+                          : null,
                     ),
                   ),
                 ),

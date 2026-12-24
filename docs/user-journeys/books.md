@@ -2460,3 +2460,56 @@ least one EPUB, PDF, or comic book in `/books`.
 `book_offline_data_extraction_rules.xml`). Core download and merge logic are `BookOfflineDownloadManager` and
 `BookOfflineSyncManager`; UI widgets are `BookOfflineBadge`, `BookOfflineBanner`, and `BookOfflineStorageBar`
 ([design](../design/offline-books.md), #4920).
+
+---
+
+### JN-BK-083: Read a book aloud with the words highlighted
+
+**Preconditions:** JN-BK-043 passes, with an EPUB open in `/read/<path>` on iOS, Android, or a browser that provides at
+least one on-device (local) speech voice.
+
+**Steps:**
+
+1. Tap **Read aloud** (`reader_read_aloud`) in the reader's top bar.
+2. Watch the sentence and word highlights follow the voice as it reads, and let it cross a page boundary (both in
+   paged mode and in scrolling mode, with reduced motion off and on).
+3. Tap **Previous sentence**, **Next sentence**, **Pause**, and **Play** in the bottom Read Aloud bar.
+4. Open the speed menu (`book_read_aloud_speed`) and switch speed (for example `1.5x`).
+5. Open the sleep timer (`book_read_aloud_sleep`), pick `15 minutes` or **End of chapter**, and confirm **Turn off
+   timer** clears it.
+6. Open the voice picker (`book_read_aloud_voice`), tap **Play sample** beside a voice, toggle **Show all languages**,
+   and pick a voice.
+7. Tap a word elsewhere on the page while Read Aloud is open, or select text during normal reading and tap **Read from
+   here**.
+8. Unplug headphones (or receive a call interruption), or manually swipe to a different page, or start Music, then close
+   the book reader.
+
+**Expected result:**
+
+- Only strictly on-device voices are used (`localService == true` on Web, `network_required == false` on Android,
+  `AVSpeechSynthesisVoice` on iOS); no book text ever leaves the device. On Linux, or in a browser with zero local
+  voices, the **Read aloud** button is hidden.
+- Tapping **Read aloud** stops Auto-advance and pauses Music if either was running, starts reading from the top of the
+  current page in the best local voice matching the book's language (`metadata.language`), keeps the screen awake while
+  speaking, and replaces the bottom scrubber with `QuarkBookReadAloudBar`.
+- Each spoken sentence gets a soft behind-text highlight immediately; when the platform emits word boundaries, the
+  current word gets a crisper highlight on top (without re-laying out the page or flashing). On devices or voices
+  without word-boundary events, the sentence highlight leads cleanly on its own.
+- Pages turn (or scroll into the upper third) automatically to follow the voice, switching immediately with no slide
+  or scroll animation when reduced motion is enabled.
+- Inline footnote markers, footnote body blocks, and scene breaks are handled cleanly without reading superscript
+  numbers or shifting word highlights.
+- Speed (`0.5x`–`3.0x`) takes effect immediately and is remembered on this device separately from audiobook speed;
+  chosen voices are remembered per language on this device.
+- A timed sleep timer finishes the current sentence before pausing; **End of chapter** pauses cleanly after the last
+  sentence of the current chapter.
+- Unplugging headphones, an OS audio interruption, starting Music, or manually navigating pauses Read Aloud cleanly and
+  saves the current sentence locator. Leaving the reader stops speech immediately and releases the wakelock.
+
+**Notes:** Built from [docs/design/read-aloud.md](../design/read-aloud.md) (#4912): pure-Dart segmentation in
+`lib/utils/read_aloud_plan.dart`, platform-split `ReadAloudEngine` (`flutter_tts` MIT on iOS/Android + `package:web`
+local-only on Web), `audio_session` interruption handling, repaint-only `BookReadAloudHighlight` in `QuarkBookView`,
+`QuarkBookReadAloudBar` (`book_read_aloud_bar`, `book_read_aloud_previous`, `book_read_aloud_play_pause`,
+`book_read_aloud_next`, `book_read_aloud_speed`, `book_read_aloud_sleep`, `book_read_aloud_voice`,
+`book_read_aloud_stop`, `book_read_aloud_retry`), and `QuarkBookReadAloudVoiceSheet` (`book_read_aloud_voice_sheet`).
+Phase 2 (screen-off background playback and lock-screen controls via shared `MediaSession`) follows in its own ticket.
