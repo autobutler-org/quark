@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
@@ -10,6 +11,7 @@ import 'package:quark/models/music_playlist.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/music_track_tags.dart';
+import 'package:quark/models/playlist_io.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -397,6 +399,59 @@ class MusicService with AuthenticatedService {
     if (response.statusCode != 204 && response.statusCode != 200) {
       throw ApiException(response.statusCode, 'delete playlist');
     }
+  }
+
+  /// Downloads one of the signed-in user's playlists serialized in [format]
+  /// (`m3u8`, `m3u`, `pls`, or `xspf`).
+  ///
+  /// api: GET /api/v0/music/playlists/{name}/export
+  static Future<Uint8List> exportPlaylist(
+    String name, {
+    PlaylistExportFormat format = PlaylistExportFormat.m3u8,
+  }) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        pathSegments: ['api', 'v0', 'music', 'playlists', name, 'export'],
+        queryParameters: {'format': format.id},
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'export playlist');
+    }
+    return response.bodyBytes;
+  }
+
+  /// Imports an M3U, M3U8, PLS, or XSPF playlist file, matches its songs
+  /// against the signed-in user's readable library, saves it as `.m3u8`, and
+  /// returns match counts and any unmatched tracks.
+  ///
+  /// api: POST /api/v0/music/playlists/import
+  static Future<PlaylistImportResult> importPlaylist(
+    Uint8List bytes, {
+    String? name,
+    String? filename,
+    String? format,
+    bool keepMissing = true,
+  }) async {
+    final query = <String, String>{
+      if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
+      if (filename != null && filename.trim().isNotEmpty)
+        'filename': filename.trim(),
+      if (format != null && format.trim().isNotEmpty) 'format': format.trim(),
+      'keepMissing': '$keepMissing',
+    };
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(
+        path: '/api/v0/music/playlists/import',
+        queryParameters: query,
+      ),
+      headers: const {'Content-Type': 'text/plain; charset=utf-8'},
+      body: bytes,
+    );
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'import playlist');
+    }
+    return PlaylistImportResult.fromJson(_decodeMap(response.body));
   }
 
   static Uri _playlistUri(String name) => apiBaseUri.replace(

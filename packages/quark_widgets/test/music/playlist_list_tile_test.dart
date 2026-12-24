@@ -11,6 +11,7 @@ void main() {
     size,
   ) async {
     final tapped = <String>[];
+    final exported = <String>[];
     final renamed = <String>[];
     final deleted = <String>[];
 
@@ -23,6 +24,7 @@ void main() {
         duration: const Duration(minutes: 42, seconds: 5),
         coverBuilder: (_) => const Text('cover'),
         onTap: tapped.add,
+        onExport: exported.add,
         onRename: renamed.add,
         onDelete: deleted.add,
       ),
@@ -36,6 +38,16 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('music_playlist_Road Trip')));
     await tester.pump();
     expect(tapped, ['Road Trip']);
+
+    await tester.tap(
+      find.byKey(const ValueKey('music_playlist_menu_Road Trip')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('music_playlist_export_Road Trip')),
+    );
+    await tester.pumpAndSettle();
+    expect(exported, ['Road Trip']);
 
     await tester.tap(
       find.byKey(const ValueKey('music_playlist_menu_Road Trip')),

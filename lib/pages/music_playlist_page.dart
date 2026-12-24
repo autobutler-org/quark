@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_playlist_controller.dart';
@@ -7,12 +9,14 @@ import 'package:quark/models/music_queue_models.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/music_cover.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
 import 'package:quark/widgets/music/music_playlist_header.dart';
+import 'package:quark/widgets/music/playlist_io_export_dialog_host.dart';
 import 'package:quark/widgets/music/playlist_name_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -22,14 +26,17 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// greyed-out missing tracks, and playback through [PlayQueueController].
 ///
 /// Key prefixes: `music_back` on the bar's way back to Playlists,
-/// `music_playlist_play`, `music_playlist_rename`, `music_playlist_delete`,
-/// and `music_playlist_track_<index>` on each track row.
+/// `music_playlist_play`, `music_playlist_export`, `music_playlist_rename`,
+/// `music_playlist_delete`, and `music_playlist_track_<index>` on each track
+/// row.
 class MusicPlaylistPage extends StatefulWidget {
-  /// Creates the detail page for playlist [name]. [controller] is for tests.
+  /// Creates the detail page for playlist [name]. [controller], [queue], and
+  /// [onSaveBytesToFile] are injectable for tests.
   const MusicPlaylistPage({
     required this.name,
     this.controller,
     this.queue,
+    this.onSaveBytesToFile,
     super.key,
   });
 
@@ -41,6 +48,10 @@ class MusicPlaylistPage extends StatefulWidget {
 
   /// The play queue used on playback; the app's own when null.
   final PlayQueueController? queue;
+
+  /// Saves exported playlist bytes; defaults to [FilesService.saveBytesToFile].
+  final Future<String?> Function(Uint8List bytes, String fileName)?
+  onSaveBytesToFile;
 
   @override
   State<MusicPlaylistPage> createState() => _MusicPlaylistPageState();
@@ -159,6 +170,19 @@ class _MusicPlaylistPageState extends State<MusicPlaylistPage>
     }
   }
 
+  Future<void> _export() async {
+    final savedFile = await showPlaylistIoExportDialog(
+      context,
+      playlistName: _controller.name,
+      onFetchBytes: (format) => _controller.export(format: format),
+      onSaveBytes: widget.onSaveBytesToFile ?? FilesService.saveBytesToFile,
+    );
+    if (savedFile == null || !mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Exported $savedFile')));
+  }
+
   Future<void> _delete() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -242,6 +266,7 @@ class _MusicPlaylistPageState extends State<MusicPlaylistPage>
                         MusicPlaylistHeader(
                           playlist: playlist,
                           onPlay: playable.isEmpty ? null : _playAll,
+                          onExport: _export,
                           onRename: _rename,
                           onDelete: _delete,
                           disabled: _controller.isSaving,

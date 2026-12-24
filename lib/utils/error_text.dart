@@ -926,7 +926,31 @@ abstract final class Errors {
   static String playlist(Object? error, String action) => switch (error) {
     ApiException(statusCode: 409) => playlistNameTaken,
     ApiException(statusCode: 400) => playlistNameInvalid,
+    ApiException(statusCode: 413) => playlistTooLarge,
     _ => message(error, action),
+  };
+
+  /// A playlist file larger than Quark's 4 MiB playlist limit (#3001).
+  static const String playlistTooLarge =
+      'That playlist file is too large. Playlist files can be at most 4 MB.';
+
+  /// A playlist import file that could not be parsed or had no songs (#3001).
+  static const String playlistImportInvalid =
+      "Couldn't read that playlist file. Pick an M3U, M3U8, PLS, or XSPF "
+      'file.';
+
+  /// Importing a playlist file failed (#3001).
+  static String playlistImport(Object? error) => switch (error) {
+    ApiException(statusCode: 409) => playlistNameTaken,
+    ApiException(statusCode: 413) => playlistTooLarge,
+    ApiException(statusCode: 400) => playlistImportInvalid,
+    _ => message(error, 'import the playlist'),
+  };
+
+  /// Exporting a playlist file failed (#3001).
+  static String playlistExport(Object? error) => switch (error) {
+    ApiException(statusCode: 413) => playlistTooLarge,
+    _ => message(error, 'export the playlist'),
   };
 
   /// Saving the play queue as a playlist when nothing is playing or queued

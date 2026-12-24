@@ -5,18 +5,22 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Scrolling list of the signed-in user's `.m3u8` playlists on `/music/playlists`,
-/// with a "New playlist" action at the top (#4371).
+/// with "New playlist" and "Import" actions at the top (#4371, #3001).
 ///
-/// Key prefixes: `music_new_playlist` on the create button and
+/// Key prefixes: `music_new_playlist` on the create button,
+/// `music_import_playlist` on the import button, and
 /// `music_playlist_<name>` on each row from [PlaylistListTile].
 class MusicPlaylistList extends StatelessWidget {
-  /// Lists [playlists] in order with create, open, rename, and delete callbacks.
+  /// Lists [playlists] in order with create, import, export, open, rename,
+  /// and delete callbacks.
   const MusicPlaylistList({
     required this.playlists,
     required this.onTap,
     required this.onCreate,
     required this.onRename,
     required this.onDelete,
+    this.onImport,
+    this.onExport,
     super.key,
   });
 
@@ -28,6 +32,12 @@ class MusicPlaylistList extends StatelessWidget {
 
   /// Called when the user taps "New playlist".
   final VoidCallback onCreate;
+
+  /// Called when the user taps "Import". Null hides the button.
+  final VoidCallback? onImport;
+
+  /// Called with the playlist name to export. Null omits "Export" in the menu.
+  final ValueChanged<String>? onExport;
 
   /// Called with the playlist name to rename.
   final ValueChanged<String> onRename;
@@ -43,23 +53,39 @@ class MusicPlaylistList extends StatelessWidget {
         horizontal: tokens.spacingMd,
         vertical: tokens.spacingSm,
       ),
-      child: Row(
+      child: Wrap(
+        spacing: tokens.spacingSm,
+        runSpacing: tokens.spacingSm,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
         children: [
-          Expanded(
-            child: Text(
-              '${playlists.length} '
-              '${playlists.length == 1 ? 'playlist' : 'playlists'}',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: tokens.mutedForeground),
-            ),
+          Text(
+            '${playlists.length} '
+            '${playlists.length == 1 ? 'playlist' : 'playlists'}',
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: tokens.mutedForeground),
           ),
-          QuarkBarChip(
-            key: const ValueKey('music_new_playlist'),
-            icon: QuarkIcons.add,
-            label: 'New playlist',
-            tooltip: 'Create a new playlist',
-            onPressed: onCreate,
+          Wrap(
+            spacing: tokens.spacingSm,
+            runSpacing: tokens.spacingSm,
+            children: [
+              if (onImport != null)
+                QuarkBarChip(
+                  key: const ValueKey('music_import_playlist'),
+                  icon: QuarkIcons.upload_rounded,
+                  label: 'Import',
+                  tooltip: 'Import a playlist file',
+                  onPressed: onImport,
+                ),
+              QuarkBarChip(
+                key: const ValueKey('music_new_playlist'),
+                icon: QuarkIcons.add,
+                label: 'New playlist',
+                tooltip: 'Create a new playlist',
+                onPressed: onCreate,
+              ),
+            ],
           ),
         ],
       ),
@@ -117,6 +143,7 @@ class MusicPlaylistList extends StatelessWidget {
               ? MusicCover.builder(playlist.coverPath, playlist.coverSerial)
               : null,
           onTap: onTap,
+          onExport: onExport,
           onRename: onRename,
           onDelete: onDelete,
         );
