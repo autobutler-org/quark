@@ -673,7 +673,7 @@ func encode(ctx context.Context, w io.Writer, p *LoadedPhoto, out Output) error 
 		err = png.Encode(w, img)
 	} else {
 		bw := bufio.NewWriter(w)
-		if err = jpeg.Encode(spliceAfterSOI(bw, p.metadata), img, &jpeg.Options{Quality: jpegQuality}); err == nil {
+		if err = jpeg.Encode(spliceAfterSOI(bw, stampSize(p.metadata, sw, sh)), img, &jpeg.Options{Quality: jpegQuality}); err == nil {
 			err = bw.Flush()
 		}
 	}
@@ -879,6 +879,13 @@ const (
 	tagStripByteCounts = 0x0117
 )
 
+// EXIF tags stampSize writes in IFD0, beside the Exif IFD's
+// tagPixelXDimension and tagPixelYDimension.
+const (
+	tagImageWidth  = 0x0100
+	tagImageLength = 0x0101
+)
+
 // scrubExif blanks, in place, the pictures an EXIF block (a TIFF structure)
 // carries of the photo as it was: the thumbnail in IFD1, which is unlinked,
 // and the maker note, where cameras keep a preview of their own. Left in,
@@ -886,16 +893,8 @@ const (
 // else, the date taken and the orientation among it, is kept. A block it
 // cannot follow is left as it is past the point it stopped.
 func scrubExif(tiff []byte) {
-	if len(tiff) < 8 {
-		return
-	}
-	var order binary.ByteOrder
-	switch string(tiff[:2]) {
-	case "II":
-		order = binary.LittleEndian
-	case "MM":
-		order = binary.BigEndian
-	default:
+	order, ok := tiffOrder(tiff)
+	if !ok {
 		return
 	}
 	ifd0 := int(order.Uint32(tiff[4:8]))
@@ -933,6 +932,82 @@ func scrubExif(tiff []byte) {
 		blank(tiff, int(values[tagStripOffsets]), int(values[tagStripByteCounts]))
 	}
 	order.PutUint32(tiff[next:next+4], 0)
+}
+
+// stampSize returns a copy of the segments jpegMetadata kept, with the size
+// their EXIF gives set to width × height, the edited photo's size as stored.
+// A size the EXIF does not carry is not added. The segments passed in are
+// left alone, because every output of one photo shares them.
+func stampSize(metadata []byte, width, height int) []byte {
+	stamped := bytes.Clone(metadata)
+	for rest := stamped; len(rest) >= 4; {
+		end := 2 + int(binary.BigEndian.Uint16(rest[2:4]))
+		if end < 4 || end > len(rest) {
+			break
+		}
+		if payload := rest[4:end]; rest[1] == 0xe1 && bytes.HasPrefix(payload, []byte(renderExifHeader)) {
+			stampExifSize(payload[len(renderExifHeader):], uint32(width), uint32(height))
+		}
+		rest = rest[end:]
+	}
+	return stamped
+}
+
+// stampExifSize sets, in place, the size an EXIF block (a TIFF structure)
+// gives the photo, in the Exif IFD and in IFD0.
+func stampExifSize(tiff []byte, width, height uint32) {
+	order, ok := tiffOrder(tiff)
+	if !ok {
+		return
+	}
+	ifd0 := int(order.Uint32(tiff[4:8]))
+	entries, _, ok := readIFD(tiff, order, ifd0)
+	if !ok {
+		return
+	}
+	setIFDValues(tiff, order, ifd0, map[uint16]uint32{tagImageWidth: width, tagImageLength: height})
+	for _, e := range entries {
+		if e.tag == tagExifIFD {
+			setIFDValues(tiff, order, int(e.value),
+				map[uint16]uint32{tagPixelXDimension: width, tagPixelYDimension: height})
+		}
+	}
+}
+
+// setIFDValues overwrites, in place, the single SHORT or LONG values that the
+// directory at off holds for the tags in values.
+func setIFDValues(tiff []byte, order binary.ByteOrder, off int, values map[uint16]uint32) {
+	entries, _, ok := readIFD(tiff, order, off)
+	if !ok {
+		return
+	}
+	for i, e := range entries {
+		value, ok := values[e.tag]
+		if !ok || e.count != 1 {
+			continue
+		}
+		field := tiff[off+2+12*i:][:12]
+		switch order.Uint16(field[2:4]) {
+		case 3:
+			order.PutUint16(field[8:10], uint16(value))
+		case 4:
+			order.PutUint32(field[8:12], value)
+		}
+	}
+}
+
+// tiffOrder reads the byte order a TIFF structure declares.
+func tiffOrder(tiff []byte) (binary.ByteOrder, bool) {
+	if len(tiff) < 8 {
+		return nil, false
+	}
+	switch string(tiff[:2]) {
+	case "II":
+		return binary.LittleEndian, true
+	case "MM":
+		return binary.BigEndian, true
+	}
+	return nil, false
 }
 
 // renderIFDEntry is one entry of a TIFF directory. value is the entry's value when

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
+	"github.com/bep/imagemeta"
 )
 
 // copyRenderer draws the photo unchanged, through LoadedPhoto.At.
@@ -233,6 +235,76 @@ func TestScrubExifUnlinksTheThumbnail(t *testing.T) {
 	// A block it cannot follow is left alone rather than read out of range.
 	for _, bad := range [][]byte{nil, []byte("II*\x00\xff\xff\xff\xff"), []byte("XX*\x00\x08\x00\x00\x00")} {
 		scrubExif(bad)
+	}
+}
+
+// sizeExif is an EXIF block with an orientation and a stored size, as a
+// camera writes it in the Exif IFD (typ 3 is a SHORT, 4 a LONG).
+func sizeExif(order binary.AppendByteOrder, orientation, typ uint16, w, h uint32) []byte {
+	block := []byte("II*\x00")
+	if order == binary.BigEndian {
+		block = []byte("MM\x00*")
+	}
+	block = order.AppendUint32(block, 8)
+	entry := func(tag, typ uint16, value uint32) {
+		block = order.AppendUint16(order.AppendUint16(block, tag), typ)
+		block = order.AppendUint32(block, 1)
+		if typ == 3 {
+			block = order.AppendUint16(order.AppendUint16(block, uint16(value)), 0)
+			return
+		}
+		block = order.AppendUint32(block, value)
+	}
+	block = order.AppendUint16(block, 2)
+	entry(tagOrientation, 3, uint32(orientation))
+	entry(tagExifIFD, 4, 38)
+	block = order.AppendUint32(block, 0)
+	block = order.AppendUint16(block, 2)
+	entry(tagPixelXDimension, typ, w)
+	entry(tagPixelYDimension, typ, h)
+	return order.AppendUint32(block, 0)
+}
+
+// TestCropUpdatesTheExifSize crops a photo and reads the size its EXIF
+// gives, which is the size as stored, in both byte orders and both types a
+// camera writes it in.
+func TestCropUpdatesTheExifSize(t *testing.T) {
+	for _, order := range []binary.AppendByteOrder{binary.LittleEndian, binary.BigEndian} {
+		for _, typ := range []uint16{3, 4} {
+			for _, orientation := range []uint16{1, 6} {
+				t.Run(fmt.Sprintf("%v/type %d/orientation %d", order, typ, orientation), func(t *testing.T) {
+					var plain bytes.Buffer
+					if err := jpeg.Encode(&plain, gradient(64, 40), nil); err != nil {
+						t.Fatal(err)
+					}
+					var data bytes.Buffer
+					payload := append([]byte(renderExifHeader), sizeExif(order, orientation, typ, 64, 40)...)
+					segment := binary.BigEndian.AppendUint16([]byte{0xff, 0xe1}, uint16(len(payload)+2))
+					if _, err := spliceAfterSOI(&data, append(segment, payload...)).Write(plain.Bytes()); err != nil {
+						t.Fatal(err)
+					}
+					p, err := Decode(bytes.NewReader(data.Bytes()), "a.jpg")
+					if err != nil {
+						t.Fatal(err)
+					}
+					var first, second bytes.Buffer
+					res, err := Encode(EncodeParams{LoadedPhoto: p, Dest: &first, Output: Output{Width: 30, Height: 20, Renderer: copyRenderer{p}}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := Encode(EncodeParams{LoadedPhoto: p, Dest: &second, Output: Output{Width: 10, Height: 8, Renderer: copyRenderer{p}}}); err != nil {
+						t.Fatal(err)
+					}
+					block, err := ReadExif(bytes.NewReader(first.Bytes()), imagemeta.JPEG)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if want := sizeExif(order, orientation, typ, uint32(res.Width), uint32(res.Height)); !bytes.Equal(block, want) {
+						t.Fatalf("EXIF = %x, want %x for a stored %d × %d", block, want, res.Width, res.Height)
+					}
+				})
+			}
+		}
 	}
 }
 

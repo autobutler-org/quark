@@ -67,7 +67,8 @@ and writes a photo the same way, and only the pixels differ.
   up to a multiple of 16 rows, the height of the blocks `image/jpeg` encodes: a band edge inside a block would make
   the encoder ask for the bands either side of it in turn for every block across, rendering each again and again.
 - **What is written.** A JPEG stays a JPEG in its stored frame, so its EXIF orientation still applies. It keeps its
-  EXIF, ICC profile, JFIF and comments. The EXIF's embedded thumbnail (IFD1) and maker note are zeroed and IFD1 is
+  EXIF, ICC profile, JFIF and comments. The size the EXIF gives (`PixelXDimension` and `PixelYDimension`, and
+  `ImageWidth` and `ImageLength` when the camera wrote them) is set to the new one. The EXIF's embedded thumbnail (IFD1) and maker note are zeroed and IFD1 is
   unlinked, because both are pictures of the photo before the edit. XMP, the multi-picture index and Adobe's
   transform are dropped. A PNG stays a PNG with no metadata. Anything else is written as a JPEG, so only **Save as
   copy** can hold it (`422` on Save).
@@ -332,10 +333,6 @@ sliders and the lensfun `poly3`, `poly5`, `ptlens`, and `pa` models — in Go (`
 photograph a grid of straight lines through each lens model and a tilted view, correct it through the whole save path,
 and require every line to come out straight within 1 px on a 600 × 400 photo; they also compare a preview with the
 full render shrunk.
-
-### Not yet
-
-- A JPEG's EXIF pixel dimensions are copied as they were, so after a crop they describe the photo before it.
 
 ## Retouch: blur, pixelate, red eye, clone and heal
 
