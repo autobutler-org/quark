@@ -11,12 +11,18 @@ INSERT INTO music_tracks (
     serial, rel_path, size, mtime, scanner_version,
     title, artist, album_artist, album, album_key, genre,
     track_no, disc_no, year, duration_ms, duration_exact,
-    cover_source, cover_key
+    cover_source, cover_key,
+    composer, composer_sort, work_title, work_key, work_source,
+    grouping, mb_work_id, catalog_no, movement_name, movement_no,
+    movement_total, recording_key, conductor, ensemble, soloist
 ) VALUES (
     sqlc.arg(serial), sqlc.arg(rel_path), sqlc.arg(size), sqlc.arg(mtime), sqlc.arg(scanner_version),
     sqlc.arg(title), sqlc.arg(artist), sqlc.arg(album_artist), sqlc.arg(album), sqlc.arg(album_key), sqlc.arg(genre),
     sqlc.arg(track_no), sqlc.arg(disc_no), sqlc.arg(year), sqlc.arg(duration_ms), sqlc.arg(duration_exact),
-    sqlc.arg(cover_source), sqlc.arg(cover_key)
+    sqlc.arg(cover_source), sqlc.arg(cover_key),
+    sqlc.arg(composer), sqlc.arg(composer_sort), sqlc.arg(work_title), sqlc.arg(work_key), sqlc.arg(work_source),
+    sqlc.arg(grouping), sqlc.arg(mb_work_id), sqlc.arg(catalog_no), sqlc.arg(movement_name), sqlc.arg(movement_no),
+    sqlc.arg(movement_total), sqlc.arg(recording_key), sqlc.arg(conductor), sqlc.arg(ensemble), sqlc.arg(soloist)
 )
 ON CONFLICT (serial, rel_path) DO UPDATE SET
     size            = excluded.size,
@@ -34,7 +40,22 @@ ON CONFLICT (serial, rel_path) DO UPDATE SET
     duration_ms     = excluded.duration_ms,
     duration_exact  = excluded.duration_exact,
     cover_source    = excluded.cover_source,
-    cover_key       = excluded.cover_key
+    cover_key       = excluded.cover_key,
+    composer        = excluded.composer,
+    composer_sort   = excluded.composer_sort,
+    work_title      = excluded.work_title,
+    work_key        = excluded.work_key,
+    work_source     = excluded.work_source,
+    grouping        = excluded.grouping,
+    mb_work_id      = excluded.mb_work_id,
+    catalog_no      = excluded.catalog_no,
+    movement_name   = excluded.movement_name,
+    movement_no     = excluded.movement_no,
+    movement_total  = excluded.movement_total,
+    recording_key   = excluded.recording_key,
+    conductor       = excluded.conductor,
+    ensemble        = excluded.ensemble,
+    soloist         = excluded.soloist
 RETURNING *;
 
 -- DeleteMusicTracksUnder drops the track at rel_path, and every track under
@@ -241,6 +262,19 @@ WHERE
     (CAST(sqlc.arg(filter_album_key) AS BIGINT) = 0 OR music_tracks.album_key = CAST(sqlc.arg(album_key) AS TEXT))
     AND (CAST(sqlc.arg(filter_artist) AS BIGINT) = 0 OR LOWER(music_tracks.album_artist) = LOWER(CAST(sqlc.arg(artist) AS TEXT)))
     AND (CAST(sqlc.arg(filter_genre) AS BIGINT) = 0 OR LOWER(music_tracks.genre) = LOWER(CAST(sqlc.arg(genre) AS TEXT)))
+    AND (CAST(sqlc.arg(filter_work_key) AS BIGINT) = 0 OR music_tracks.work_key = CAST(sqlc.arg(work_key) AS TEXT))
+    AND (CAST(sqlc.arg(filter_recording_key) AS BIGINT) = 0 OR music_tracks.recording_key = CAST(sqlc.arg(recording_key) AS TEXT))
+    AND (
+        CAST(sqlc.arg(filter_composer) AS BIGINT) = 0
+        OR EXISTS (
+            SELECT 1
+            FROM music_track_credits AS c
+            WHERE
+                c.track_id = music_tracks.id
+                AND c.role = 'composer'
+                AND LOWER(c.name) = LOWER(CAST(sqlc.arg(composer) AS TEXT))
+        )
+    )
 ORDER BY
     sort_text_asc ASC,
     sort_text_desc DESC,
@@ -259,7 +293,20 @@ FROM music_tracks
 WHERE
     (CAST(sqlc.arg(filter_album_key) AS BIGINT) = 0 OR album_key = CAST(sqlc.arg(album_key) AS TEXT))
     AND (CAST(sqlc.arg(filter_artist) AS BIGINT) = 0 OR LOWER(album_artist) = LOWER(CAST(sqlc.arg(artist) AS TEXT)))
-    AND (CAST(sqlc.arg(filter_genre) AS BIGINT) = 0 OR LOWER(genre) = LOWER(CAST(sqlc.arg(genre) AS TEXT)));
+    AND (CAST(sqlc.arg(filter_genre) AS BIGINT) = 0 OR LOWER(genre) = LOWER(CAST(sqlc.arg(genre) AS TEXT)))
+    AND (CAST(sqlc.arg(filter_work_key) AS BIGINT) = 0 OR work_key = CAST(sqlc.arg(work_key) AS TEXT))
+    AND (CAST(sqlc.arg(filter_recording_key) AS BIGINT) = 0 OR recording_key = CAST(sqlc.arg(recording_key) AS TEXT))
+    AND (
+        CAST(sqlc.arg(filter_composer) AS BIGINT) = 0
+        OR EXISTS (
+            SELECT 1
+            FROM music_track_credits AS c
+            WHERE
+                c.track_id = music_tracks.id
+                AND c.role = 'composer'
+                AND LOWER(c.name) = LOWER(CAST(sqlc.arg(composer) AS TEXT))
+        )
+    );
 
 -- ListMusicTracksAfter is every track in id order, one batch at a time: the
 -- stream a non-admin's browse aggregates in Go.
@@ -273,7 +320,7 @@ LIMIT CAST(sqlc.arg('limit') AS BIGINT);
 -- ListMusicTracksUnder is the track at rel_path and every track under it,
 -- what a move rekeys after MoveMusicTracks.
 -- name: ListMusicTracksUnder :many
-SELECT id, rel_path, album_artist, album
+SELECT id, rel_path, album_artist, album, disc_no, work_key, conductor, ensemble, soloist
 FROM music_tracks
 WHERE
     serial = sqlc.arg(serial)

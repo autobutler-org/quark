@@ -543,6 +543,30 @@ type MusicTrack struct {
 	DurationExact  int64
 	CoverSource    string
 	CoverKey       string
+	Composer       string
+	ComposerSort   string
+	WorkTitle      string
+	WorkKey        string
+	WorkSource     string
+	Grouping       string
+	MbWorkID       string
+	CatalogNo      string
+	MovementName   string
+	MovementNo     sql.NullInt64
+	MovementTotal  sql.NullInt64
+	RecordingKey   string
+	Conductor      string
+	Ensemble       string
+	Soloist        string
+}
+
+type MusicTrackCredit struct {
+	TrackID    int64
+	Role       string
+	Name       string
+	SortName   string
+	Instrument string
+	Position   int64
 }
 
 type PathAccess struct {

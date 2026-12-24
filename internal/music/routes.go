@@ -329,10 +329,10 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /music/search": {
 		Summary:     "Search the music library",
-		Description: "Matches the query against title, artist, album artist, album and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in <b>\u2026</b>; escape it before rendering it as HTML.",
+		Description: "Matches the query against title, work, movement, composer, artist, album artist, conductor, ensemble, soloist, album, catalog number, and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in <b>\u2026</b>; escape it before rendering it as HTML.",
 		Tags:        []string{"music"},
 		Params: []serverutil.ParamSpec{
-			{Name: "q", In: "query", Required: true, Description: "Search text; FTS5 column filters such as artist:nina pass through"},
+			{Name: "q", In: "query", Required: true, Description: "Search text; column filters such as artist:nina, composer:beethoven, work:symphony, conductor:karajan, or catalog:op67 pass through"},
 			{Name: "limit", In: "query", Type: "integer", Description: "Most results: 50 when absent, at most 200"},
 		},
 		Response: SearchResponse{},
@@ -340,7 +340,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /music/status": {
 		Summary:     "Get the music library's status",
-		Description: "Returns how many tracks the caller can read, when the last full scan finished, and the scan pending or running now, so an empty Music page can say \"scanning\" rather than \"no music\".",
+		Description: "Returns how many tracks the caller can read, whether any readable tracks carry classical composer or work metadata (hasClassical), when the last full scan finished, and the scan pending or running now, so an empty Music page can say \"scanning\" rather than \"no music\".",
 		Tags:        []string{"music"},
 		Response:    StatusResult{},
 		Errors:      []int{500},
@@ -353,6 +353,9 @@ var routeOps = map[string]serverutil.OperationSpec{
 			{Name: "albumKey", In: "query", Description: "Keep one album's tracks"},
 			{Name: "artist", In: "query", Description: "Keep one album artist's tracks, compared without case; empty names the untagged artist"},
 			{Name: "genre", In: "query", Description: "Keep one genre's tracks, compared without case; empty names the untagged genre"},
+			{Name: "workKey", In: "query", Description: "Keep one classical work's tracks"},
+			{Name: "recordingKey", In: "query", Description: "Keep one classical recording's tracks"},
+			{Name: "composer", In: "query", Description: "Keep one composer's tracks, compared without case"},
 			{Name: "sort", In: "query", Description: "Sort key; album order when absent", Enum: []string{"title", "artist", "album", "added", "year"}},
 			{Name: "order", In: "query", Description: "Sort direction", Enum: []string{"asc", "desc"}},
 			{Name: "offset", In: "query", Type: "integer", Description: "Tracks to skip"},
@@ -461,11 +464,22 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
+	ops := make(map[string]serverutil.OperationSpec, len(routeOps)+len(classicalRouteOps))
+	for k, v := range routeOps {
+		ops[k] = v
+	}
+	for k, v := range classicalRouteOps {
+		ops[k] = v
+	}
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/music/tracks", r.listTracks),
 		serverutil.ApiRoute("GET", "/music/albums", r.listAlbums),
 		serverutil.ApiRoute("GET", "/music/artists", r.listArtists),
 		serverutil.ApiRoute("GET", "/music/genres", r.listGenres),
+		serverutil.ApiRoute("GET", "/music/composers", r.listComposers),
+		serverutil.ApiRoute("GET", "/music/works", r.listWorks),
+		serverutil.ApiRoute("GET", "/music/works/:workKey", r.getWork),
+		serverutil.ApiRoute("GET", "/music/people/:name", r.getPerson),
 		serverutil.ApiRoute("GET", "/music/history", r.listHistory),
 		serverutil.ApiRoute("POST", "/music/plays", r.recordPlay),
 		serverutil.ApiRoute("GET", "/music/search", r.searchMusic),
@@ -487,7 +501,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/music/playlists/:name", r.updatePlaylist),
 		serverutil.ApiRoute("DELETE", "/music/playlists/:name", r.deletePlaylist),
 		serverutil.ApiRoute("POST", "/music/playlists/:name/tracks", r.addPlaylistTracks),
-	}, routeOps)
+	}, ops)
 }
 
 // adminRouter holds the route that queues a library scan.
@@ -643,16 +657,19 @@ func (r *router) listTracks(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	result, err := ListTracks(ListTracksParams{
-		Ctx:        c.Request.Context(),
-		DB:         r.deps.Database.Db,
-		Access:     access,
-		AlbumKey:   c.Query("albumKey"),
-		Artist:     optionalQuery(c, "artist"),
-		Genre:      optionalQuery(c, "genre"),
-		Sort:       TrackSort(c.Query("sort")),
-		Descending: descending,
-		Offset:     offset,
-		Limit:      limit,
+		Ctx:          c.Request.Context(),
+		DB:           r.deps.Database.Db,
+		Access:       access,
+		AlbumKey:     c.Query("albumKey"),
+		Artist:       optionalQuery(c, "artist"),
+		Genre:        optionalQuery(c, "genre"),
+		WorkKey:      c.Query("workKey"),
+		RecordingKey: c.Query("recordingKey"),
+		Composer:     optionalQuery(c, "composer"),
+		Sort:         TrackSort(c.Query("sort")),
+		Descending:   descending,
+		Offset:       offset,
+		Limit:        limit,
 	})
 	if errors.Is(err, ErrInvalidSort) {
 		return serverutil.BadRequest(err)

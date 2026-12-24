@@ -420,6 +420,11 @@ type Querier interface {
 	// DeleteMusicTrack drops the one row for a file, nothing under it: a
 	// backfill's unseen rows.
 	DeleteMusicTrack(ctx context.Context, arg DeleteMusicTrackParams) error
+	// Classical music credits, work grouping, and browse queries (#2995).
+	// Admin requests run the SQL aggregates below directly; non-admin requests
+	// stream readable tracks in Go and batch-load credits via
+	// ListMusicTrackCreditsByTrackIDs so private folders never leak counts or names.
+	DeleteMusicTrackCredits(ctx context.Context, trackID int64) error
 	// DeleteMusicTracksBySerial drops a device's tracks when the drive goes away.
 	// serial '' is the internal drive.
 	DeleteMusicTracksBySerial(ctx context.Context, serial string) error
@@ -805,6 +810,7 @@ type Querier interface {
 	// Grants apps, a JSON array of app ids, to every account that follows the
 	// default apps (#5132), leaving out pending requests, which approval grants.
 	GrantDefaultApps(ctx context.Context, apps string) error
+	HasClassicalMusic(ctx context.Context) (bool, error)
 	// HasPhotoImports reports whether any photo reached the account by an
 	// automatic import, which is when its To-Do collection is made.
 	HasPhotoImports(ctx context.Context, userID int64) (bool, error)
@@ -834,6 +840,7 @@ type Querier interface {
 	// InsertFeedEntryImage records a rewritten remote image URL under an entry's
 	// deterministic proxy key.
 	InsertFeedEntryImage(ctx context.Context, arg InsertFeedEntryImageParams) error
+	InsertMusicTrackCredit(ctx context.Context, arg InsertMusicTrackCreditParams) error
 	// InsertUploadSession records a newly opened resumable upload session.
 	InsertUploadSession(ctx context.Context, arg InsertUploadSessionParams) error
 	InsertUserAppGrant(ctx context.Context, arg InsertUserAppGrantParams) error
@@ -882,6 +889,7 @@ type Querier interface {
 	// shared with, for scoping real-time album events (#1952).
 	ListAlbumAudience(ctx context.Context, albumID int64) ([]sql.NullInt64, error)
 	ListAlbumExclusions(ctx context.Context, albumID int64) ([]PhotoAlbumExclusion, error)
+	ListAlbumGroupingTracks(ctx context.Context, albumKey string) ([]ListAlbumGroupingTracksRow, error)
 	ListAlbumItems(ctx context.Context, albumID int64) ([]PhotoAlbumItem, error)
 	// ListAlbumItemsAt lists every album row on one path with the account that
 	// owns the album, for a duplicate merge to carry each onto the copy that is
@@ -1197,9 +1205,12 @@ type Querier interface {
 	// it, otherwise the first path.
 	ListMusicAlbums(ctx context.Context, arg ListMusicAlbumsParams) ([]ListMusicAlbumsRow, error)
 	ListMusicArtists(ctx context.Context) ([]ListMusicArtistsRow, error)
+	ListMusicComposers(ctx context.Context) ([]ListMusicComposersRow, error)
 	ListMusicGenres(ctx context.Context) ([]ListMusicGenresRow, error)
+	ListMusicPersonTrackCredits(ctx context.Context, name string) ([]ListMusicPersonTrackCreditsRow, error)
 	ListMusicPlayHistoryMost(ctx context.Context, userID int64) ([]ListMusicPlayHistoryMostRow, error)
 	ListMusicPlayHistoryRecent(ctx context.Context, userID int64) ([]ListMusicPlayHistoryRecentRow, error)
+	ListMusicTrackCreditsByTrackIDs(ctx context.Context, trackIds string) ([]MusicTrackCredit, error)
 	ListMusicTrackScanStates(ctx context.Context, serial string) ([]ListMusicTrackScanStatesRow, error)
 	// Track listing. filter_* are 0 or 1; with 0 the matching value is ignored.
 	// sort is 'title', 'artist', 'album', 'year', 'added', or '' for album order;
@@ -1215,9 +1226,11 @@ type Querier interface {
 	// ListMusicTracksByAlbumKey lists every indexed track in an album in disc,
 	// track, and title order (used by OpenSubsonic getAlbum, #3003).
 	ListMusicTracksByAlbumKey(ctx context.Context, albumKey string) ([]MusicTrack, error)
+	ListMusicTracksByWorkKey(ctx context.Context, workKey string) ([]MusicTrack, error)
 	// ListMusicTracksUnder is the track at rel_path and every track under it,
 	// what a move rekeys after MoveMusicTracks.
 	ListMusicTracksUnder(ctx context.Context, arg ListMusicTracksUnderParams) ([]ListMusicTracksUnderRow, error)
+	ListMusicWorks(ctx context.Context, arg ListMusicWorksParams) ([]ListMusicWorksRow, error)
 	ListNearDuplicates(ctx context.Context) ([]ListNearDuplicatesRow, error)
 	// ListPathAccessForUser returns every row that applies to a user: their own,
 	// their groups', and the built-in everyone group's. accessutil resolves
@@ -1759,6 +1772,7 @@ type Querier interface {
 	// earlier grant to that group on that path carried.
 	SetGroupPathAccess(ctx context.Context, arg SetGroupPathAccessParams) error
 	SetMusicTrackAlbumKey(ctx context.Context, arg SetMusicTrackAlbumKeyParams) error
+	SetMusicTrackKeys(ctx context.Context, arg SetMusicTrackKeysParams) error
 	SetPhotoBackupLastUpload(ctx context.Context, arg SetPhotoBackupLastUploadParams) error
 	// SetPhotoBackupStatus updates the unified per-phone status snapshot reported
 	// by a device (#3701). Optional identity fields (label, backup_enabled,
@@ -1874,6 +1888,7 @@ type Querier interface {
 	// The owner guard keeps an instance whose job was reclaimed from writing to a
 	// run that is no longer its own.
 	UpdateJobProgress(ctx context.Context, arg UpdateJobProgressParams) (int64, error)
+	UpdateMusicTrackWorkGrouping(ctx context.Context, arg UpdateMusicTrackWorkGroupingParams) error
 	UpdateShareLinkExpiry(ctx context.Context, arg UpdateShareLinkExpiryParams) (ShareLink, error)
 	// UpdateUploadSessionOffset advances a session's committed byte offset after
 	// appending a chunk.

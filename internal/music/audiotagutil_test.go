@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -56,7 +57,7 @@ func TestReadMP3(t *testing.T) {
 	want := Tags{Title: "Song", Artist: "Artist", AlbumArtist: "Album Artist", Album: "Album", Genre: "Rock", TrackNo: 3, DiscNo: 2, Year: 2004}
 	got := tags
 	got.Duration, got.DurationExact, got.Picture = 0, false, nil
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tags = %+v, want %+v", got, want)
 	}
 	// 100 frames of 1152 samples at 44.1 kHz, from the Info header.
@@ -181,7 +182,7 @@ func TestReadWMA(t *testing.T) {
 	want := Tags{Title: "Song", Artist: "Artist", AlbumArtist: "Album Artist", Album: "Album", Genre: "Folk", TrackNo: 7, DiscNo: 2, Year: 1999}
 	got := tags
 	got.Duration, got.DurationExact, got.Picture = 0, false, nil
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("tags = %+v, want %+v", got, want)
 	}
 	// 6 s of play duration less 3 s of preroll.
