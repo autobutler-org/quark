@@ -15,6 +15,7 @@ import 'chat_mentions.dart';
 import 'quark_message_list/chat_day_separator.dart';
 import 'quark_message_list/chat_load_older_row.dart';
 import 'quark_message_list/chat_message_row.dart';
+import 'quark_message_list/chat_selection_area.dart';
 import 'quark_message_list/chat_system_line.dart';
 
 /// A channel's messages, newest at the bottom, built lazily so a long history
@@ -92,7 +93,8 @@ import 'quark_message_list/chat_system_line.dart';
 ///
 /// On macOS, Windows and Linux, in a browser or not, the list is a
 /// `SelectionArea`: dragging selects message text, across messages, and the
-/// platform's copy shortcut copies it. There a long press is the selection's,
+/// platform's copy shortcut copies it. A double-click selects the word under
+/// it, and on blank space selects nothing. There a long press is the selection's,
 /// and the actions are a menu, opened by a right-click or by the three-dot
 /// button at a message's end, which the keyboard reaches.
 ///
@@ -128,7 +130,9 @@ import 'quark_message_list/chat_system_line.dart';
 ///
 /// With [onOpenLink] set, each `http://`, `https://` or `www.` address in a
 /// text message is drawn as a link, and a tap fires [onOpenLink] with its
-/// [Uri]; the caller opens it. An unverified sender's message, and every
+/// [Uri]; the caller opens it. Tapping the same link again within
+/// [linkRepeatWindow] fires nothing, so a double-click opens it once. An
+/// unverified sender's message, and every
 /// system line, stays plain text.
 ///
 /// A text message's Markdown is drawn formatted (#4408; see `ChatMessageBody`
@@ -255,6 +259,10 @@ class QuarkMessageList extends StatefulWidget {
 
   /// How long a message gone to from a quote stays tinted.
   static const Duration highlightDuration = Duration(seconds: 2);
+
+  /// How soon after a link is opened another tap on it counts as part of the
+  /// same double-click. The usual double-click time of a desktop system.
+  static const Duration linkRepeatWindow = Duration(milliseconds: 500);
 
   /// How close together one author's messages have to be to share a header.
   static const Duration groupWindow = Duration(minutes: 5);
@@ -469,6 +477,10 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
   String? _highlighted;
   Timer? _highlightTimer;
 
+  /// The link last tapped, until [_linkTimer] fires.
+  Uri? _openedLink;
+  Timer? _linkTimer;
+
   /// A quoted message older than what is loaded, gone to once it arrives.
   String? _seeking;
 
@@ -518,8 +530,22 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
   @override
   void dispose() {
     _highlightTimer?.cancel();
+    _linkTimer?.cancel();
     _owned?.dispose();
     super.dispose();
+  }
+
+  /// Opens [uri], unless this tap is a repeat of the last one on it. Opening
+  /// on the first tap keeps a single click immediate.
+  void _openLink(Uri uri) {
+    final isRepeat = uri == _openedLink;
+    _openedLink = uri;
+    _linkTimer?.cancel();
+    _linkTimer = Timer(
+      QuarkMessageList.linkRepeatWindow,
+      () => _openedLink = null,
+    );
+    if (!isRepeat) widget.onOpenLink?.call(uri);
   }
 
   /// Scrolls to message [id] and tints it, asking for older pages first
@@ -834,7 +860,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                     pickMoreEmoji: onReact == null
                         ? null
                         : widget.pickMoreEmoji,
-                    onOpenLink: widget.onOpenLink,
+                    onOpenLink: widget.onOpenLink == null ? null : _openLink,
                     onCopyCode: widget.onCopyCode,
                     onAnswerPoll: onAnswerPoll == null
                         ? null
@@ -896,15 +922,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
         ),
       ),
     );
-    // An empty selection toolbar: a right-click belongs to the message's
-    // menu, and the copy shortcut works without one. The builder cannot be
-    // null, which a touch long press on a desktop platform dereferences.
-    final body = selectable
-        ? SelectionArea(
-            contextMenuBuilder: (_, _) => const SizedBox.shrink(),
-            child: list,
-          )
-        : list;
+    final body = selectable ? ChatSelectionArea(child: list) : list;
     // The list stays the stack's first child whether or not the pill is
     // showing. Swapping it in only when a message arrives rebuilds the
     // scrollable and drops a reversed list back at the newest message.

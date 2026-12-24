@@ -27,6 +27,7 @@ void main() {
     String body = 'hello',
     ChatMessageKind kind = ChatMessageKind.text,
     bool isUnverified = false,
+    ChatLinkPreviewItem? linkPreview,
   }) => ChatMessageItem(
     id: id,
     authorId: author,
@@ -35,6 +36,7 @@ void main() {
     body: body,
     kind: kind,
     isUnverified: isUnverified,
+    linkPreview: linkPreview,
   );
 
   // Newest first.
@@ -1015,6 +1017,147 @@ void main() {
 
         expect(opened, [Uri.parse('https://a.com/x')]);
       }, variant: desktop);
+
+      testWidgets('a double-click opens a link once', (tester) async {
+        final opened = <Uri>[];
+        final link = Uri.parse('https://a.com/x');
+        await pumpAt(
+          tester,
+          QuarkMessageList(
+            messages: [
+              msg(
+                'm1',
+                day1,
+                body: 'see https://a.com/x',
+                linkPreview: ChatLinkPreviewItem(url: link, title: 'A page'),
+              ),
+            ],
+            onOpenLink: opened.add,
+          ),
+        );
+        final text = tester.getRect(key('message_body_m1')).centerRight;
+
+        for (final at in [
+          text - const Offset(20, 0),
+          tester.getCenter(find.text('A page')),
+        ]) {
+          opened.clear();
+          await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+          expect(opened, [link], reason: 'the first click opens it at once');
+          // As slow as a system's double-click gets.
+          await tester.pump(const Duration(milliseconds: 450));
+          await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+          await tester.pump(const Duration(milliseconds: 450));
+          await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+          expect(opened, [link]);
+
+          await tester.pump(const Duration(seconds: 1));
+          await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+          expect(opened, [link, link]);
+          await tester.pump(const Duration(seconds: 1));
+        }
+      }, variant: desktop);
+
+      group('selecting with clicks', () {
+        final items = [
+          msg('m3', day1, body: 'third words'),
+          msg('m2', day1, body: 'a much longer first line\nshort'),
+          msg('m1', day1, body: 'first words'),
+        ];
+
+        /// The selected text of every paragraph, top to bottom.
+        List<String> selection(WidgetTester tester) => [
+          for (final paragraph in tester.renderObjectList<RenderParagraph>(
+            find.byType(RichText),
+          ))
+            for (final range in paragraph.selections)
+              if (!range.isCollapsed)
+                paragraph.text.toPlainText().substring(range.start, range.end),
+        ];
+
+        Future<void> clicks(WidgetTester tester, Offset at, int count) async {
+          for (var i = 0; i < count; i++) {
+            await tester.tapAt(at, kind: PointerDeviceKind.mouse);
+            await tester.pump(const Duration(milliseconds: 80));
+          }
+        }
+
+        Future<void> settle(WidgetTester tester) =>
+            tester.pump(const Duration(seconds: 1));
+
+        testWidgets('a double-click on blank space selects nothing', (
+          tester,
+        ) async {
+          await pumpAt(tester, QuarkMessageList(messages: items));
+          final first = tester.getRect(key('message_body_m1'));
+          final second = tester.getRect(key('message_body_m2'));
+          final blanks = {
+            'beside the text': first.centerRight + const Offset(40, 0),
+            'just under the text': first.bottomCenter + const Offset(0, 4),
+            'between messages': Offset(first.left + 5, second.top - 3),
+            'beside a short line': second.bottomRight - const Offset(8, 5),
+            'above the messages': const Offset(200, 20),
+          };
+          for (final MapEntry(key: where, value: at) in blanks.entries) {
+            for (final count in [2, 3]) {
+              await clicks(tester, at, count);
+              expect(selection(tester), isEmpty, reason: '$count, $where');
+              await settle(tester);
+            }
+          }
+        }, variant: desktop);
+
+        testWidgets('a double-click selects a word and a click clears it', (
+          tester,
+        ) async {
+          await pumpAt(tester, QuarkMessageList(messages: items));
+          final body = tester.getRect(key('message_body_m1'));
+
+          for (final (at, word) in [
+            (body.centerLeft + const Offset(3, 0), 'first'),
+            // The far half of the last letter.
+            (body.centerRight - const Offset(2, 0), 'words'),
+          ]) {
+            await clicks(tester, at, 2);
+            expect(selection(tester), [word]);
+            await settle(tester);
+
+            await clicks(tester, body.centerRight + const Offset(40, 0), 1);
+            expect(selection(tester), isEmpty);
+            await settle(tester);
+          }
+
+          await clicks(tester, body.center, 3);
+          expect(selection(tester), ['first words']);
+        }, variant: desktop);
+
+        testWidgets('a drag from blank space selects across messages', (
+          tester,
+        ) async {
+          await pumpAt(tester, QuarkMessageList(messages: items));
+          final gesture = await tester.startGesture(
+            tester.getRect(key('message_body_m1')).topLeft - const Offset(9, 0),
+            kind: PointerDeviceKind.mouse,
+          );
+          await tester.pump();
+          final end = tester.getRect(key('message_body_m3')).centerRight;
+          for (var i = 0; i < 2; i++) {
+            await gesture.moveTo(end + Offset(30.0 + i, 0));
+            await tester.pump();
+          }
+          await gesture.up();
+          await tester.pump();
+
+          expect(
+            selection(tester),
+            containsAll([
+              'first words',
+              'a much longer first line\nshort',
+              'third words',
+            ]),
+          );
+        }, variant: desktop);
+      });
     });
 
     group('on a touch platform (#4052)', () {
