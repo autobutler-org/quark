@@ -11956,6 +11956,46 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/music/composers',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'List classical music composers',
+    description: 'Returns a page of credited composers derived from embedded file tags, sorted by composer sort name when tagged and by display name otherwise. Counts and covers reflect only tracks the caller can read.',
+    parameters: [
+      ApiParameter(
+        name: 'offset',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Composers to skip',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Page size: 50 when absent, at most 200',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_ComposersResponse.json"],"format":"uri","readOnly":true,"type":"string"},"composers":{"items":{"additionalProperties":false,"properties":{"coverPath":{"type":"string"},"coverSerial":{"type":"string"},"name":{"type":"string"},"recordingCount":{"format":"int64","type":"integer"},"sortName":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"workCount":{"format":"int64","type":"integer"}},"required":["name","sortName","workCount","recordingCount","trackCount","coverSerial","coverPath"],"type":"object"},"type":["array","null"]},"total":{"format":"int64","type":"integer"}},"required":["composers","total"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.listComposers'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/music/gain',
     inSwagger: true,
     tags: ['music'],
@@ -12046,7 +12086,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_HistoryResponse.json"],"format":"uri","readOnly":true,"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"lastPlayedAt":{"format":"date-time","type":"string"},"playCount":{"format":"int64","type":"integer"},"track":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"}},"required":["track","playCount","lastPlayedAt"],"type":"object"},"type":["array","null"]}},"required":["tracks"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_HistoryResponse.json"],"format":"uri","readOnly":true,"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"lastPlayedAt":{"format":"date-time","type":"string"},"playCount":{"format":"int64","type":"integer"},"track":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"conductor":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"movementName":{"type":"string"},"movementNo":{"format":"int64","type":"integer"},"movementTotal":{"format":"int64","type":"integer"},"recordingKey":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"soloist":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"}},"required":["track","playCount","lastPlayedAt"],"type":"object"},"type":["array","null"]}},"required":["tracks"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -12246,6 +12286,41 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/music/people/{name}',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Get a musician\'s roles, works, recordings, and albums',
+    description: 'Returns a multi-role view for one person across composer, conductor, ensemble, soloist, performer, and album artist credits over the tracks the caller can read. Returns 404 when the caller can read nothing crediting this person.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Musician or ensemble name, matched without case',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_PersonDetail.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"additionalProperties":false,"properties":{"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"coverPath":{"type":"string"},"coverSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"title":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["albumKey","title","albumArtist","year","trackCount","durationMs","coverSerial","coverPath"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"recordingsPerformed":{"items":{"additionalProperties":false,"properties":{"albumKey":{"type":"string"},"albumTitle":{"type":"string"},"composer":{"type":"string"},"coverPath":{"type":"string"},"coverSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"instrument":{"type":"string"},"recordingKey":{"type":"string"},"role":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["role","workKey","workTitle","composer","recordingKey","albumKey","albumTitle","year","trackCount","durationMs","coverSerial","coverPath"],"type":"object"},"type":["array","null"]},"roles":{"items":{"type":"string"},"type":["array","null"]},"worksComposed":{"items":{"additionalProperties":false,"properties":{"catalogNo":{"type":"string"},"composer":{"type":"string"},"coverPath":{"type":"string"},"coverSerial":{"type":"string"},"recordingCount":{"format":"int64","type":"integer"},"title":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"workKey":{"type":"string"}},"required":["workKey","title","composer","catalogNo","recordingCount","trackCount","coverSerial","coverPath"],"type":"object"},"type":["array","null"]}},"required":["name","roles","worksComposed","recordingsPerformed","albums"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.getPerson'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -12751,14 +12826,14 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['music'],
     summary: 'Search the music library',
-    description: 'Matches the query against title, artist, album artist, album and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in <b>…</b>; escape it before rendering it as HTML.',
+    description: 'Matches the query against title, work, movement, composer, artist, album artist, conductor, ensemble, soloist, album, catalog number, and genre, best ranked first, and returns only tracks the caller can read. The snippet is tag text with the matched terms in <b>…</b>; escape it before rendering it as HTML.',
     parameters: [
       ApiParameter(
         name: 'q',
         location: ApiParameterLocation.query,
         required: true,
         type: 'string',
-        description: 'Search text; FTS5 column filters such as artist:nina pass through',
+        description: 'Search text; column filters such as artist:nina, composer:beethoven, work:symphony, conductor:karajan, or catalog:op67 pass through',
       ),
       ApiParameter(
         name: 'limit',
@@ -12771,7 +12846,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SearchResponse.json"],"format":"uri","readOnly":true,"type":"string"},"results":{"items":{"additionalProperties":false,"properties":{"snippet":{"type":"string"},"track":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"}},"required":["track","snippet"],"type":"object"},"type":["array","null"]}},"required":["results"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SearchResponse.json"],"format":"uri","readOnly":true,"type":"string"},"results":{"items":{"additionalProperties":false,"properties":{"snippet":{"type":"string"},"track":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"conductor":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"movementName":{"type":"string"},"movementNo":{"format":"int64","type":"integer"},"movementTotal":{"format":"int64","type":"integer"},"recordingKey":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"soloist":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"}},"required":["track","snippet"],"type":"object"},"type":["array","null"]}},"required":["results"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -12792,12 +12867,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['music'],
     summary: 'Get the music library\'s status',
-    description: 'Returns how many tracks the caller can read, when the last full scan finished, and the scan pending or running now, so an empty Music page can say "scanning" rather than "no music".',
+    description: 'Returns how many tracks the caller can read, whether any readable tracks carry classical composer or work metadata (hasClassical), when the last full scan finished, and the scan pending or running now, so an empty Music page can say "scanning" rather than "no music".',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_StatusResult.json"],"format":"uri","readOnly":true,"type":"string"},"lastScanAt":{"format":"date-time","type":["string","null"]},"scanJobId":{"format":"int64","type":"integer"},"trackCount":{"format":"int64","type":"integer"}},"required":["trackCount","lastScanAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_StatusResult.json"],"format":"uri","readOnly":true,"type":"string"},"hasClassical":{"type":"boolean"},"lastScanAt":{"format":"date-time","type":["string","null"]},"scanJobId":{"format":"int64","type":"integer"},"trackCount":{"format":"int64","type":"integer"}},"required":["trackCount","lastScanAt","hasClassical"],"type":"object"}',
       ),
       ApiResponse(
         status: '500',
@@ -12879,7 +12954,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_UpdateTagsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"updated":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["updated"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_UpdateTagsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"updated":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"conductor":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"movementName":{"type":"string"},"movementNo":{"format":"int64","type":"integer"},"movementTotal":{"format":"int64","type":"integer"},"recordingKey":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"soloist":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["updated"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -12936,6 +13011,24 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'Keep one genre\'s tracks, compared without case; empty names the untagged genre',
       ),
       ApiParameter(
+        name: 'workKey',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep one classical work\'s tracks',
+      ),
+      ApiParameter(
+        name: 'recordingKey',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep one classical recording\'s tracks',
+      ),
+      ApiParameter(
+        name: 'composer',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep one composer\'s tracks, compared without case',
+      ),
+      ApiParameter(
         name: 'sort',
         location: ApiParameterLocation.query,
         type: 'string',
@@ -12964,7 +13057,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_TracksResponse.json"],"format":"uri","readOnly":true,"type":"string"},"total":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["tracks","total"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_TracksResponse.json"],"format":"uri","readOnly":true,"type":"string"},"total":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"conductor":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"movementName":{"type":"string"},"movementNo":{"format":"int64","type":"integer"},"movementTotal":{"format":"int64","type":"integer"},"recordingKey":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"soloist":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["tracks","total"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -12978,6 +13071,87 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['MusicService.listTracks'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/music/works',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'List classical musical works',
+    description: 'Returns a page of musical works grouped from embedded WORK or shared GROUPING tags, optionally filtered to one composer. Counts and covers reflect only tracks the caller can read.',
+    parameters: [
+      ApiParameter(
+        name: 'composer',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep works credited to one composer, compared without case',
+      ),
+      ApiParameter(
+        name: 'offset',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Works to skip',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Page size: 50 when absent, at most 200',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_WorksResponse.json"],"format":"uri","readOnly":true,"type":"string"},"total":{"format":"int64","type":"integer"},"works":{"items":{"additionalProperties":false,"properties":{"catalogNo":{"type":"string"},"composer":{"type":"string"},"coverPath":{"type":"string"},"coverSerial":{"type":"string"},"recordingCount":{"format":"int64","type":"integer"},"title":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"workKey":{"type":"string"}},"required":["workKey","title","composer","catalogNo","recordingCount","trackCount","coverSerial","coverPath"],"type":"object"},"type":["array","null"]}},"required":["works","total"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.listWorks'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/music/works/{workKey}',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Get a classical work and its recordings',
+    description: 'Returns one musical work together with every recording the caller can read, each containing its movement tracks in playback order. Returns 404 when no readable tracks exist for workKey.',
+    parameters: [
+      ApiParameter(
+        name: 'workKey',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Canonical work key from GET /music/works or a track\'s workKey',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_WorkDetail.json"],"format":"uri","readOnly":true,"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"mbWorkId":{"type":"string"},"recordings":{"items":{"additionalProperties":false,"properties":{"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"albumTitle":{"type":"string"},"conductor":{"type":"string"},"coverPath":{"type":"string"},"coverSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"movements":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"conductor":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"movementName":{"type":"string"},"movementNo":{"format":"int64","type":"integer"},"movementTotal":{"format":"int64","type":"integer"},"recordingKey":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"soloist":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]},"recordingKey":{"type":"string"},"soloist":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["recordingKey","albumKey","albumTitle","year","conductor","ensemble","soloist","albumArtist","durationMs","coverSerial","coverPath","movements"],"type":"object"},"type":["array","null"]},"title":{"type":"string"},"workKey":{"type":"string"}},"required":["workKey","title","composer","catalogNo","recordings"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.getWork'],
   ),
   ApiEndpoint(
     method: 'GET',

@@ -962,6 +962,20 @@ abstract final class Errors {
     _ => message(error, 'export the playlist'),
   };
 
+  /// A classical work was not found or is no longer readable (#2995).
+  static const String classicalWorkNotFound =
+      'That work is no longer in your music library.';
+
+  /// Loading a classical work or composer view failed (#2995).
+  static String classicalWork(Object? error) => switch (error) {
+    ApiException(statusCode: 404) => classicalWorkNotFound,
+    _ => message(error, 'load the work'),
+  };
+
+  /// Loading a composer page failed (#2995).
+  static String classicalComposer(Object? error) =>
+      message(error, 'load the composer');
+
   /// Saving the play queue as a playlist when nothing is playing or queued
   /// (#3000).
   static const String musicQueueEmptyToSave =

@@ -37,6 +37,8 @@ import 'package:quark/pages/login_page.dart';
 import 'package:quark/pages/markdown_viewer_page.dart';
 import 'package:quark/pages/gcode_viewer_page.dart';
 import 'package:quark/pages/model_viewer_page.dart';
+import 'package:quark/pages/classical_composer_page.dart';
+import 'package:quark/pages/classical_work_page.dart';
 import 'package:quark/pages/music_album_page.dart';
 import 'package:quark/pages/music_artist_page.dart';
 import 'package:quark/pages/music_page.dart';
@@ -213,6 +215,17 @@ class AppRoutes {
   /// musicPlaylist('Road Trip') → '/music/playlists/Road%20Trip'.
   static String musicPlaylist(String name) =>
       '$music/playlists/${Uri.encodeComponent(name)}';
+
+  /// One classical composer's page (#2995), e.g.
+  /// musicComposer('Ludwig van Beethoven') →
+  /// '/music/composers/Ludwig%20van%20Beethoven'.
+  static String musicComposer(String name) =>
+      '$music/composers/${Uri.encodeComponent(name)}';
+
+  /// One classical work's recordings page (#2995), e.g.
+  /// musicWork('mb:...') → '/music/works/mb%3A...'.
+  static String musicWork(String workKey) =>
+      '$music/works/${Uri.encodeComponent(workKey)}';
 
   /// The household calendar (#1144). Its views have their own URLs, see
   /// [calendarView]; this bare path redirects to the one chosen in Settings,
@@ -788,14 +801,16 @@ abstract interface class RouteTab {
   String get slug;
 }
 
-/// The Music page's tabs (#3283, #4371). Songs is the whole library, so it
-/// comes first.
+/// The Music page's tabs (#3283, #4371, #2995). Songs is the whole library,
+/// so it comes first; Composers and Works appear once classical tags exist.
 enum MusicTab implements RouteTab {
   songs('songs'),
   albums('albums'),
   artists('artists'),
   genres('genres'),
-  playlists('playlists');
+  playlists('playlists'),
+  composers('composers'),
+  works('works');
 
   const MusicTab(this.slug);
 
@@ -1214,6 +1229,16 @@ final router = GoRouter(
       path: '${AppRoutes.music}/playlists/:name',
       builder: (context, state) =>
           MusicPlaylistPage(name: state.pathParameters['name']!),
+    ),
+    GoRoute(
+      path: '${AppRoutes.music}/composers/:name',
+      builder: (context, state) =>
+          ClassicalComposerPage(name: state.pathParameters['name']!),
+    ),
+    GoRoute(
+      path: '${AppRoutes.music}/works/:workKey',
+      builder: (context, state) =>
+          ClassicalWorkPage(workKey: state.pathParameters['workKey']!),
     ),
     // Before the tabs, whose `/videos/:tab` would take "show" for a tab.
     GoRoute(

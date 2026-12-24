@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:quark/models/classical_music.dart';
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_gain.dart';
@@ -44,19 +45,25 @@ class MusicService with AuthenticatedService {
   ];
 
   /// Lists the tracks, every page of them, in album order: album, disc,
-  /// then track. [albumKey], [artist] (the album artist) and [genre] keep
-  /// only the matching ones.
+  /// then track. [albumKey], [artist] (the album artist), [genre], [workKey],
+  /// [recordingKey], and [composer] keep only the matching ones.
   ///
   /// api: GET /api/v0/music/tracks
   static Future<List<MusicTrack>> listTracks({
     String? albumKey,
     String? artist,
     String? genre,
+    String? workKey,
+    String? recordingKey,
+    String? composer,
   }) async => [
     for (final track in await _pages('/api/v0/music/tracks', 'tracks', {
       'albumKey': ?albumKey,
       'artist': ?artist,
       'genre': ?genre,
+      'workKey': ?workKey,
+      'recordingKey': ?recordingKey,
+      'composer': ?composer,
     }, 'list music tracks'))
       MusicTrack.fromJson(track),
   ];
@@ -89,6 +96,61 @@ class MusicService with AuthenticatedService {
     return [
       for (final genre in _list(json['genres'])) MusicGenre.fromJson(genre),
     ];
+  }
+
+  /// Lists credited classical composers, every page of them, sorted by sort
+  /// name when tagged and by display name otherwise (#2995).
+  ///
+  /// api: GET /api/v0/music/composers
+  static Future<List<MusicComposer>> listComposers() async => [
+    for (final composer in await _pages(
+      '/api/v0/music/composers',
+      'composers',
+      const {},
+      'list composers',
+    ))
+      MusicComposer.fromJson(composer),
+  ];
+
+  /// Lists grouped classical works, every page of them, optionally filtered
+  /// to one [composer] (#2995).
+  ///
+  /// api: GET /api/v0/music/works
+  static Future<List<MusicWork>> listWorks({String? composer}) async => [
+    for (final work in await _pages('/api/v0/music/works', 'works', {
+      'composer': ?composer,
+    }, 'list works'))
+      MusicWork.fromJson(work),
+  ];
+
+  /// Returns one classical work together with every recording the caller can
+  /// read, each with its movement tracks in playback order (#2995).
+  ///
+  /// api: GET /api/v0/music/works/{workKey}
+  static Future<MusicWorkDetail> getWork(String workKey) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(
+        pathSegments: ['api', 'v0', 'music', 'works', workKey],
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load classical work');
+    }
+    return MusicWorkDetail.fromJson(_decodeMap(response.body));
+  }
+
+  /// Returns a multi-role view for one musician across composer, conductor,
+  /// ensemble, soloist, performer, and album artist credits (#2995).
+  ///
+  /// api: GET /api/v0/music/people/{name}
+  static Future<MusicPersonDetail> getPerson(String name) async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(pathSegments: ['api', 'v0', 'music', 'people', name]),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load musician');
+    }
+    return MusicPersonDetail.fromJson(_decodeMap(response.body));
   }
 
   /// Lists the signed-in user's played tracks ordered by [sort].

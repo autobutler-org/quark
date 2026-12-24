@@ -338,6 +338,8 @@ class _MusicPageState extends State<MusicPage>
             onDeletePlaylist: _deletePlaylist,
             onAddTrackToPlaylist: _addTrackToPlaylist,
             onAddAlbumToPlaylist: _addAlbumToPlaylist,
+            onComposerTap: (name) => context.go(AppRoutes.musicComposer(name)),
+            onWorkTap: (workKey) => context.go(AppRoutes.musicWork(workKey)),
             onScan: AppSettings.instance.isAdmin.value ? _scan : null,
           ),
         ),

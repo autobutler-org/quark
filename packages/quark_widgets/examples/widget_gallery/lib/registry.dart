@@ -1,4 +1,4 @@
-// cspell:ignore gcode toolpath EFGH IJKL MNOP Atuan Earthsea Atheneum Hainish
+// cspell:ignore gcode toolpath EFGH IJKL MNOP Atuan Earthsea Atheneum Hainish Philharmoniker moto
 // @dart=3.11
 // cspell:words reallocated
 import 'dart:typed_data';
@@ -7701,6 +7701,93 @@ final List<GalleryEntry> registry = [
       albumCount: 8,
       trackCount: 74,
       onTap: (name) => log('ArtistListTile.onTap($name)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ClassicalBreadcrumb',
+    group: 'Music',
+    build: (context, log) => ClassicalBreadcrumb(
+      segments: const [
+        'Composers',
+        'Ludwig van Beethoven',
+        'Symphony No. 5 in C minor, Op. 67',
+      ],
+      onSelect: (index) => log('ClassicalBreadcrumb.onSelect($index)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ClassicalComposerTile',
+    group: 'Music',
+    build: (context, log) => ClassicalComposerTile(
+      item: const ClassicalComposerItem(
+        name: 'Ludwig van Beethoven',
+        sortName: 'Beethoven, Ludwig van',
+        workCount: 9,
+        recordingCount: 14,
+        trackCount: 36,
+      ),
+      onTap: (name) => log('ClassicalComposerTile.onTap($name)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ClassicalWorkTile',
+    group: 'Music',
+    build: (context, log) => ClassicalWorkTile(
+      item: const ClassicalWorkItem(
+        workKey: 'mb:sym5',
+        title: 'Symphony No. 5 in C minor, Op. 67',
+        composer: 'Ludwig van Beethoven',
+        catalogNo: 'Op. 67',
+        recordingCount: 3,
+        trackCount: 12,
+      ),
+      onTap: (workKey) => log('ClassicalWorkTile.onTap($workKey)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ClassicalRecordingCard',
+    group: 'Music',
+    build: (context, log) => ClassicalRecordingCard(
+      recording: const ClassicalRecordingItem(
+        recordingKey: 'rec-karajan-1963',
+        albumKey: 'alb-sym5',
+        albumTitle: 'Beethoven: Symphonies 5 & 7',
+        year: 1963,
+        conductor: 'Herbert von Karajan',
+        ensemble: 'Berliner Philharmoniker',
+        duration: Duration(minutes: 33, seconds: 13),
+        movements: [
+          ClassicalMovementItem(
+            path: 'beethoven/01.flac',
+            title: 'I. Allegro con brio',
+            movementName: 'I. Allegro con brio',
+            movementNo: 1,
+            duration: Duration(minutes: 7, seconds: 21),
+          ),
+          ClassicalMovementItem(
+            path: 'beethoven/02.flac',
+            title: 'II. Andante con moto',
+            movementName: 'II. Andante con moto',
+            movementNo: 2,
+            duration: Duration(minutes: 9, seconds: 48),
+          ),
+        ],
+      ),
+      onPlayWork: () => log('ClassicalRecordingCard.onPlayWork()'),
+      onMovementTap: (m) =>
+          log('ClassicalRecordingCard.onMovementTap(${m.path})'),
+      onOpenAlbum: () => log('ClassicalRecordingCard.onOpenAlbum()'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ClassicalWorkGroupHeader',
+    group: 'Music',
+    build: (context, log) => ClassicalWorkGroupHeader(
+      workKey: 'mb:sym5',
+      title: 'Symphony No. 5 in C minor, Op. 67',
+      composer: 'Ludwig van Beethoven',
+      onPlayWork: () => log('ClassicalWorkGroupHeader.onPlayWork()'),
+      onOpenWork: () => log('ClassicalWorkGroupHeader.onOpenWork()'),
     ),
   ),
   GalleryEntry(

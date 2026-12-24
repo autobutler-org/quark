@@ -15,6 +15,17 @@ class MusicTrack {
     this.year = 0,
     this.durationMs = 0,
     this.hasCover = false,
+    this.composer = '',
+    this.workKey = '',
+    this.recordingKey = '',
+    this.workTitle = '',
+    this.catalogNo = '',
+    this.movementName = '',
+    this.movementNo = 0,
+    this.movementTotal = 0,
+    this.conductor = '',
+    this.ensemble = '',
+    this.soloist = '',
   });
 
   /// Reads one entry of `GET /api/v0/music/tracks`' `tracks`.
@@ -32,6 +43,17 @@ class MusicTrack {
     year: (json['year'] as num?)?.toInt() ?? 0,
     durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
     hasCover: json['hasCover'] == true,
+    composer: json['composer']?.toString() ?? '',
+    workKey: json['workKey']?.toString() ?? '',
+    recordingKey: json['recordingKey']?.toString() ?? '',
+    workTitle: json['workTitle']?.toString() ?? '',
+    catalogNo: json['catalogNo']?.toString() ?? '',
+    movementName: json['movementName']?.toString() ?? '',
+    movementNo: (json['movementNo'] as num?)?.toInt() ?? 0,
+    movementTotal: (json['movementTotal'] as num?)?.toInt() ?? 0,
+    conductor: json['conductor']?.toString() ?? '',
+    ensemble: json['ensemble']?.toString() ?? '',
+    soloist: json['soloist']?.toString() ?? '',
   );
 
   /// The track as [MusicTrack.fromJson] reads it, for the play queue saved
@@ -50,6 +72,17 @@ class MusicTrack {
     'year': year,
     'durationMs': durationMs,
     'hasCover': hasCover,
+    if (composer.isNotEmpty) 'composer': composer,
+    if (workKey.isNotEmpty) 'workKey': workKey,
+    if (recordingKey.isNotEmpty) 'recordingKey': recordingKey,
+    if (workTitle.isNotEmpty) 'workTitle': workTitle,
+    if (catalogNo.isNotEmpty) 'catalogNo': catalogNo,
+    if (movementName.isNotEmpty) 'movementName': movementName,
+    if (movementNo > 0) 'movementNo': movementNo,
+    if (movementTotal > 0) 'movementTotal': movementTotal,
+    if (conductor.isNotEmpty) 'conductor': conductor,
+    if (ensemble.isNotEmpty) 'ensemble': ensemble,
+    if (soloist.isNotEmpty) 'soloist': soloist,
   };
 
   /// The file's path within its device's files.
@@ -91,6 +124,39 @@ class MusicTrack {
   /// Whether the file has embedded or folder cover art.
   final bool hasCover;
 
+  /// Credited composer(s), empty when untagged.
+  final String composer;
+
+  /// Canonical cross-album work key, empty when untagged.
+  final String workKey;
+
+  /// Canonical recording key grouping movements of one performance.
+  final String recordingKey;
+
+  /// Work title from `WORK` or confirmed `GROUPING`.
+  final String workTitle;
+
+  /// Extracted work catalog number (e.g. `Op. 67`, `BWV 1007`).
+  final String catalogNo;
+
+  /// Movement name when tagged.
+  final String movementName;
+
+  /// Movement number, 0 when untagged.
+  final int movementNo;
+
+  /// Total movements in the work, 0 when untagged.
+  final int movementTotal;
+
+  /// Credited conductor(s), empty when untagged.
+  final String conductor;
+
+  /// Credited orchestra or ensemble(s), empty when untagged.
+  final String ensemble;
+
+  /// Credited soloist(s), empty when untagged.
+  final String soloist;
+
   /// This track once its file has moved to [newRelPath] on the same drive
   /// (#4930). A title that was only the file's name, with or without its
   /// extension, follows the new name; a tagged one stays.
@@ -122,6 +188,17 @@ class MusicTrack {
       year: year,
       durationMs: durationMs,
       hasCover: hasCover,
+      composer: composer,
+      workKey: workKey,
+      recordingKey: recordingKey,
+      workTitle: workTitle,
+      catalogNo: catalogNo,
+      movementName: movementName,
+      movementNo: movementNo,
+      movementTotal: movementTotal,
+      conductor: conductor,
+      ensemble: ensemble,
+      soloist: soloist,
     );
   }
 }

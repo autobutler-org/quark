@@ -92,6 +92,7 @@ enum MusicQueueContextKind {
   history,
   smartPlaylist,
   files,
+  work,
 }
 
 /// Identifies the source list behind the queue's upcoming tracks (#3000),

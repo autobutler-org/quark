@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/models/classical_music.dart';
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
 import 'package:quark/models/music_genre.dart';
@@ -60,6 +61,9 @@ typedef ImportMusicPlaylistFn =
       bool keepMissing,
     });
 
+/// Lists grouped classical works, optionally filtered to one [composer].
+typedef ListMusicWorksFn = Future<List<MusicWork>> Function({String? composer});
+
 /// State behind the Music pages (#3283): the library's songs, albums,
 /// artists and genres, its scan status, a genre filter on the songs, and
 /// search.
@@ -83,6 +87,9 @@ class MusicController extends ChangeNotifier with SafeNotifier {
     ListMusicAlbumsFn listAlbums = MusicService.listAlbums,
     Future<List<MusicArtist>> Function() listArtists = MusicService.listArtists,
     Future<List<MusicGenre>> Function() listGenres = MusicService.listGenres,
+    Future<List<MusicComposer>> Function() listComposers =
+        MusicService.listComposers,
+    ListMusicWorksFn listWorks = MusicService.listWorks,
     Future<List<MusicSearchHit>> Function(String query) search =
         MusicService.search,
     Future<MusicStatus> Function() status = MusicService.status,
@@ -102,6 +109,8 @@ class MusicController extends ChangeNotifier with SafeNotifier {
        _listAlbums = listAlbums,
        _listArtists = listArtists,
        _listGenres = listGenres,
+       _listComposers = listComposers,
+       _listWorks = listWorks,
        _search = search,
        _status = status,
        _rescan = rescan,
@@ -135,6 +144,8 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   final ListMusicAlbumsFn _listAlbums;
   final Future<List<MusicArtist>> Function() _listArtists;
   final Future<List<MusicGenre>> Function() _listGenres;
+  final Future<List<MusicComposer>> Function() _listComposers;
+  final ListMusicWorksFn _listWorks;
   final Future<List<MusicSearchHit>> Function(String query) _search;
   final Future<MusicStatus> Function() _status;
   final Future<void> Function() _rescan;
@@ -152,6 +163,8 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   List<MusicAlbum> _albums = const [];
   List<MusicArtist> _artists = const [];
   List<MusicGenre> _genres = const [];
+  List<MusicComposer> _composers = const [];
+  List<MusicWork> _works = const [];
   List<MusicPlaylistSummary> _playlists = const [];
   List<MusicHistoryEntry> _recentlyPlayed = const [];
   List<MusicHistoryEntry> _mostPlayed = const [];
@@ -177,6 +190,21 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   /// The genres, without blank-named ones. Listed only for the whole
   /// library.
   List<MusicGenre> get genres => _genres;
+
+  /// Credited classical composers. Populated only when the readable library
+  /// carries classical tags (`hasClassical`).
+  List<MusicComposer> get composers => _composers;
+
+  /// Grouped classical works. Populated only when the readable library
+  /// carries classical tags (`hasClassical`).
+  List<MusicWork> get works => _works;
+
+  /// Whether the library has classical tags to show the Composers and Works
+  /// tabs (#2995).
+  bool get hasClassical =>
+      (_statusValue?.hasClassical ?? false) ||
+      _composers.isNotEmpty ||
+      _works.isNotEmpty;
 
   /// The signed-in user's `.m3u8` playlists. Listed only for the whole
   /// library.
@@ -258,6 +286,32 @@ class MusicController extends ChangeNotifier with SafeNotifier {
       ];
       _statusValue = results[4] as MusicStatus?;
       _error = null;
+      if (_isLibrary && (_statusValue?.hasClassical ?? false)) {
+        final classicalResults = await Future.wait<Object?>([
+          _listComposers().then<List<MusicComposer>?>(
+            (v) => v,
+            onError: (_) => null,
+          ),
+          _listWorks().then<List<MusicWork>?>((v) => v, onError: (_) => null),
+        ]);
+        final composers = classicalResults[0] as List<MusicComposer>?;
+        final works = classicalResults[1] as List<MusicWork>?;
+        if (composers != null) {
+          _composers = [
+            for (final c in composers)
+              if (c.name.trim().isNotEmpty) c,
+          ];
+        }
+        if (works != null) {
+          _works = [
+            for (final w in works)
+              if (w.title.trim().isNotEmpty) w,
+          ];
+        }
+      } else if (_isLibrary) {
+        _composers = const [];
+        _works = const [];
+      }
     } catch (e) {
       _error = e;
     }
