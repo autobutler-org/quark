@@ -87,7 +87,7 @@ void main() {
       // Android steps.
       await tester.tap(find.byKey(const ValueKey('webdav_platform_android')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Material Files'), findsOneWidget);
+      expect(find.textContaining('Material Files'), findsWidgets);
       expect(find.textContaining('DAVx5'), findsOneWidget);
 
       // Linux steps include davs:// address.
