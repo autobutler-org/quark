@@ -22,6 +22,7 @@ import (
 	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/internal/videos"
+	"github.com/autobutler-org/quark/internal/webdav"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/doctorutil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
@@ -104,14 +105,16 @@ type Deps struct {
 	Remote *settings.Manager
 	// Shutdown is closed when StartServer begins graceful shutdown so open
 	// /api/v0/events WebSockets close with StatusServiceRestart (1012).
-	Shutdown       chan struct{}
-	Settings       *settingsutil.Store
-	SSHSystem      system.SSHSystem
-	StorageService *storageutil.StorageService
-	UploadSessions *files.SessionStore
-	VFSRegistry    vfs.Registry
-	VideoEdits     *videos.EditStore
-	ZipSlots       *downloadutil.ZipSlots
+	Shutdown          chan struct{}
+	Settings          *settingsutil.Store
+	SSHSystem         system.SSHSystem
+	StorageService    *storageutil.StorageService
+	UploadSessions    *files.SessionStore
+	VFSRegistry       vfs.Registry
+	VideoEdits        *videos.EditStore
+	WebDAVCredentials webdav.CredentialVerifier
+	WebDAVLocks       *webdav.LockManager
+	ZipSlots          *downloadutil.ZipSlots
 }
 
 // NewDeps creates a Deps struct with in-memory stores, rate limiters, and host
@@ -128,6 +131,7 @@ func NewDeps() *Deps {
 		PhotoEdits:            photos.NewEditStore(),
 		PhotoPresets:          photos.NewPresetStore(),
 		VideoEdits:            videos.NewEditStore(),
+		WebDAVLocks:           webdav.NewLockManager(),
 		AuthRateLimiter:       ratelimitutil.New(),
 		LoginGuard:            ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{}),
 		AccessCache:           accessutil.NewCache(accessutil.CacheParams{}),

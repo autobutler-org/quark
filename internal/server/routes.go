@@ -43,6 +43,7 @@ import (
 	"github.com/autobutler-org/quark/internal/vault"
 	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/internal/videos"
+	"github.com/autobutler-org/quark/internal/webdav"
 
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -134,6 +135,21 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	}
 	// Expiring public share links are served outside /api, to recipients with no session (#1338).
 	shares.Register(engine, shareDeps)
+
+	// WebDAV network-drive access is served outside /api with its own dedicated
+	// Basic-auth and transport middleware chain (#3700).
+	webdav.Register(engine, webdav.Deps{
+		Background:   &deps.Background,
+		Credentials:  deps.WebDAVCredentials,
+		Database:     deps.Database,
+		EventBus:     deps.EventBus,
+		FileVersions: deps.FileVersions,
+		Locks:        deps.WebDAVLocks,
+		LoginGuard:   deps.LoginGuard,
+		Settings:     deps.Settings,
+		Storage:      deps.StorageService,
+		VFSRegistry:  deps.VFSRegistry,
+	})
 
 	group := engine.Group("/api/v0")
 	// Routes not tied to a single drawer app stay accessible to every signed-in
