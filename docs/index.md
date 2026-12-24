@@ -22,6 +22,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Accounts and sharing](./guides/accounts-and-sharing.md) — members vs admins, homes and groups, sharing, sessions, account requests
 - [Household handover](./design/household-handover.md) — proposed: how a family gets in when the admin cannot
 - [Correcting a book's details](./design/book-corrections.md) — fixing a title, author, series or cover without changing the file
+- [How Quark renders a book](./design/book-reader.md) — rendering engine, locator, block model, pagination, and follow-up hardening
 - [Taking over a smart frame or tablet](./guides/frame-owner-safety.md) — the risks you take on: warranty, bricking, backups, privacy, updates and your home network
 - [Authentication](./auth.md) — local auth setup, login, recovery
 - [Chat Security](./chat-security.md) — end-to-end encrypted chat: identity keys and the threat model
@@ -32,5 +33,4 @@ Looking for setup instructions? Start with the [README](../README.md).
 ## Reference
 
 - [API (Swagger)](./swagger/index.html) — Auto-generated API docs (start the backend first)
-- [ePub Viewer](./epub/index.md) — Notes on the epub.js integration
 - [Competitive Analysis](./competitive-analysis.md) — how Quark compares to consumer NAS software and file managers
