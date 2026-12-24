@@ -1104,6 +1104,9 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 
 - Step 1 opens `/privacy` with a plain-language summary covering zero telemetry, local-only storage, OS permissions, household security, and optional external requests.
 - Step 2 jumps directly to each section without leaving the page.
+- **External** says that device updates are off by default, come from `quark.releases.autobutler.org` through an outside
+  CDN, and what that network can see. It lists Google Drive import and casting to a TV as well. The page and
+  `docs/privacy-policy.md` say the same things and carry the same **Last updated** date.
 - Step 3 opens `/privacy` even before Terms are accepted or the user has signed in, and Back returns to `/terms`.
 - Step 4 opens `/privacy?section=permissions` positioned at the **Permissions** disclosure section.
 - Step 5 opens `/privacy?section=security` positioned at the **Household Security** disclosure section.

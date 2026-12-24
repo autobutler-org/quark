@@ -1,6 +1,6 @@
 # Privacy Policy and Household Security Disclosures
 
-*Last updated: December 17, 2026*
+*Last updated: December 23, 2026*
 
 Quark is a self-hosted personal cloud that runs on hardware in your home. This document describes what data Quark handles, what stays on your devices, every operating-system permission the Quark app declares, how household accounts and encryption work, and when optional network requests leave your home network.
 
@@ -9,7 +9,7 @@ Quark is a self-hosted personal cloud that runs on hardware in your home. This d
 - **Your files stay on your Quark.** Every photo, document, calendar event, message, and password vault entry lives on the Quark device you control. AutoButler does not host, copy, or store household files in an AutoButler cloud.
 - **Zero telemetry, analytics, or advertising SDKs.** Neither the Quark server nor the Quark app (iOS, Android, web, or desktop) collects usage analytics, crash telemetry, advertising identifiers, or cross-app tracking data.
 - **Permissions are used only for the features you turn on.** Quark never runs hidden background tracking. Every mobile permission maps to an explicit feature you choose to use.
-- **Optional external connections are under your control.** Features that talk to external hosts — such as Remote Access, map tiles, chat link previews, RSS/Atom feeds, or offline map downloads — only run when enabled or requested by you or your Quark's admin.
+- **Optional external connections are under your control.** Features that talk to external hosts — such as device updates, Remote Access, map tiles, chat link previews, RSS/Atom feeds, Google Drive import, or offline map downloads — only run when enabled or requested by you or your Quark's admin. Automatic updates are off until an admin turns them on.
 
 ---
 
@@ -30,14 +30,15 @@ If you visit an AutoButler website (such as `autobutler.org` or `quark.autobutle
 
 ### On your Quark device
 
-Your household's Quark stores your files, photos, videos, albums, calendar events, feeds, encrypted chat ciphertext, encrypted vault ciphertext, account credentials (stored as salted SHA-256 digests of client-derived auth keys, never raw passwords), and app preferences on drives attached to or built into that Quark.
+Your household's Quark stores your files, photos, videos, albums, calendar events, feeds, encrypted chat ciphertext, encrypted vault ciphertext, account credentials (stored as SHA-256 digests of auth keys the app derives from your password with a per-account salt, never raw passwords), and app preferences on drives attached to or built into that Quark.
 
 ### On your phone, computer, or browser
 
 - **Preferences and saved Quarks:** Saved Quark addresses, theme, and local UI preferences are stored in platform preferences (`NSUserDefaults` on iOS, `SharedPreferences` on Android, local storage on web/desktop).
 - **Credentials and keys:** On mobile and desktop apps, your active session token and unwrapped chat identity seeds are stored in the platform secure keystore (iOS Keychain / Android Keystore via `flutter_secure_storage`) while signed in, and cleared on sign-out. On the web, unwrapped chat keys are never persisted to disk and are dropped on reload. Password vault keys and decrypted vault entries live in memory only and lock automatically after 15 minutes idle, on manual lock, or at sign-out.
+- **Saved chat messages for search:** On phones and desktops, the app keeps the text, author, and time of the channel messages it opens in one encrypted file, so you can search them. It can only be opened with a key in the platform secure keystore together with your unlocked chat identity. The file never leaves the device, is left out of iCloud and Android backups, and is deleted when you sign out. If the device has no secure keystore, nothing is saved. The web app saves no chat messages.
 - **Local caches and certificate pins:** Thumbnail caches, offline kept albums, phone backup ledgers, and SHA-256 pins of self-signed local Quark TLS certificates are kept locally in app storage on your device.
-- **Account deletion:** Any user can delete their own account in **Settings > Account > Account and data > Delete account** (leaving files and other accounts intact). An admin can wipe a Quark in **Quark admin > Maintenance > Reset this Quark**.
+- **Account deletion:** Any user can delete their own account in **Settings > Account > Account and data > Delete account** (leaving files and other accounts intact). An admin can wipe a Quark in **Settings > Updates and maintenance > Reset this Quark**.
 
 ---
 
@@ -72,21 +73,21 @@ Quark is designed for a household sharing one device (see [Accounts and sharing]
 
 Full cryptographic specifications live in [Chat Security](./chat-security.md). In summary:
 
-- **What is protected:** Chat messages, attachments, reactions, poll answers, and Vault entries are encrypted on your device using libsodium (`XChaCha20-Poly1305`) before leaving your device. Account identity keys (`X25519`/`Ed25519`) and Vault keys are wrapped using keys derived from your login password and 16-word recovery phrase via `Argon2id` and `HKDF-SHA256` split keys — your Quark never receives the wrapping keys. Someone with disk access, a backup, or database access reads only ciphertext.
+- **What is protected:** Chat messages, attachments, reactions, poll answers, and Vault entries are encrypted on your device using libsodium (`XChaCha20-Poly1305`) before leaving your device. The key to each chat channel is shared between members using `X-Wing`, a hybrid of `X25519` and `ML-KEM-768` designed so that a copy of the data taken today cannot be opened later by a quantum computer. The signatures that show who shared a key use `Ed25519`, which is not quantum-safe. Your chat identity keys and Vault keys are wrapped using keys derived from your login password and 16-word recovery phrase via `Argon2id` and `HKDF-SHA256` split keys — your Quark never receives the wrapping keys. Someone with disk access, a backup, or database access reads only ciphertext.
 - **Metadata visible to the Quark:** The Quark still observes chat metadata needed to deliver messages: who belongs to a channel or DM, channel names/topics, when messages are sent/edited/deleted, ciphertext sizes, reactions/poll timing, read markers, typing indicators, online presence (within shared non-anonymous channels), and which messages an account saved.
 - **Threat-model limits:**
   - *Web app trust:* In a browser, the Quark server serves the web client code itself. Only the native iOS, Android, and desktop apps execute cryptography independently of the server.
-  - *Public-key distribution:* The Quark distributes members' public keys; out-of-band key verification (safety numbers) is not implemented yet.
+  - *Public-key distribution:* The Quark distributes members' public keys. Your app remembers each member's keys the first time it sees them and stops sharing chat keys with that member if theirs later change, until you review the change. To confirm the keys were right from the start, two members can compare their **safety number** in person or over another channel they trust. Until they do, a compromised Quark that swapped a key before first contact would not be noticed. Safety numbers do not cover anonymous channels.
   - *Unlocked devices and prior copies:* On mobile/desktop, unwrapped chat seeds stay in the platform keystore while signed in. Removing a channel member rotates keys for future messages, but cannot revoke copies or screenshots a member already saved.
   - *No admin recovery for Vault or lost keys:* If you lose both your password and your recovery phrase, neither an admin nor AutoButler can decrypt your Vault or chat history.
 
-### Optional Remote Access (Tailscale / Headscale and relay behavior)
+### Optional Remote Access and relay behavior
 
 Remote Access is **off by default** and must be enabled by a Quark admin:
 
-- **How it connects:** Enabling Remote Access enrolls your Quark (`tailscaled`) and, when signed in at home, your native mobile/Linux apps (embedded userspace `tsnet` node) into a private household network coordinated by AutoButler's Headscale control server (`https://quark.ts.autobutler.org`, configurable via `QUARK_HEADSCALE_URL`) and provisioning endpoint (`https://quark.ts.autobutler.org/provision`).
-- **Encryption and relays:** All traffic between your devices and your Quark is end-to-end encrypted with WireGuard. Devices connect directly peer-to-peer whenever network firewalls allow; when NAT traversal requires a relay, encrypted WireGuard packets pass through a DERP relay. **Neither the Headscale coordination server nor any relay can decrypt your traffic**, and no files or photos are stored on AutoButler servers.
-- **What the coordination server sees:** Device enrollment metadata (household ID, node public keys, node hostnames, and connection/IP endpoints required to coordinate WireGuard peers). Signing out on a phone stops and forgets that device's pairing, and an admin can disable Remote Access for the whole household at any time.
+- **How it connects:** Enabling Remote Access enrolls your Quark and, when signed in at home, your native mobile/Linux apps into a private household network. AutoButler runs the coordination service that connects them (`https://quark.ts.autobutler.org`).
+- **Encryption and relays:** All traffic between your devices and your Quark is end-to-end encrypted. Devices connect directly to each other whenever network firewalls allow. To find that direct path, and to carry traffic when there isn't one, your devices use relay servers run by a third party. **Neither the coordination service nor any relay can decrypt your traffic**, but the relays do see IP addresses. No files or photos are stored on AutoButler servers.
+- **What the coordination service sees:** Household ID, public keys, a generated name for each device, basic device details such as the operating system, IP addresses, when each device is online, and pairing requests. Signing out on a phone stops and forgets that device's pairing, and an admin can disable Remote Access for the whole household at any time.
 
 ### Local certificate pinning
 
@@ -96,11 +97,15 @@ On mobile and desktop apps, Quark pins the SHA-256 fingerprint of your Quark's s
 
 ## 5. Optional External Requests
 
-Outside of talking to your own Quark, the app and server contact third-party or external hosts only in these specific cases:
+Outside of talking to your own Quark, and of Remote Access (section 4), the app and server contact other hosts only in these specific cases:
 
+- **Device updates:** A Quark device looks for updates only when an admin turns on **Automatic updates**, which are **off by default**, or taps **Check for updates**. It then downloads signed update files from AutoButler's release server (`https://quark.releases.autobutler.org`), which is served by DigitalOcean's content delivery network (CDN). DigitalOcean can see your home's IP address, the time, and which files were requested. The address of the request names the type of device you have. The request carries no account, device ID, or file details, and none of your data is uploaded to or stored on the CDN. A Quark that runs in a container does not do this: you update it by replacing the container image.
+- **Web app files:** The web app loads its code, drawing engine, and fonts from your Quark, not from a CDN.
 - **Chat link previews (native apps only):** When you paste a URL into the chat composer on iOS, Android, or desktop, **your sending device** (never the Quark server and never recipients) performs a plain HTTP `GET` (no cookies, no credentials, no referrer, capped at 256 KiB HTML and a 5-second timeout) to extract `<title>`, Open Graph tags, and a small downscaled preview thumbnail (at most 96×96 PNG, 6 KiB), then encrypts the preview inside the message. You can dismiss the preview with **×** before sending. The web app never fetches link previews, and recipients never contact the linked site to display them.
 - **Photo map tiles and offline map packs:** By default, the photo map draws tiles from your Quark's own offline map pack with **no external requests**. An admin can optionally download a regional offline map pack by region name (never using photo coordinates) from GitHub Releases (`https://github.com/autobutler-org/quark/releases/download/map-packs/catalog.json`). Each user can also optionally switch to OpenStreetMap's public tile servers (`https://tile.openstreetmap.org/{z}/{x}/{y}.png`, unless disallowed by the Quark admin) or to their own custom tile server URL.
-- **Release notes and updates:** On Quark appliances, OS and Quark updates are managed by NixOS rather than an in-app updater. Tapping the app version or **"What's in this release"** opens the corresponding GitHub release page (`https://github.com/autobutler-org/quark/releases/tag/...`) in your browser.
+- **Google Drive import:** If you choose to import from Google Drive, you sign in with Google and your Quark downloads your files from Google with read-only access. Your Quark keeps the Google access token only for the import, then revokes and deletes it when the import finishes or you cancel it. Google handles the request under its own terms.
+- **Showing photos on a TV:** When you cast photos, your Quark looks for TVs on your home network and the TV you pick loads those photos from your Quark. This stays on your home network, but it is not encrypted, because TVs do not support it. The link the TV uses opens only the photos being cast and stops working when the cast ends, or after six hours.
+- **Release notes:** Tapping the app version or **"What's in this release"** opens the corresponding GitHub release page (`https://github.com/autobutler-org/quark/releases/tag/...`) in your browser.
 - **Lensfun lens correction database:** Camera and lens correction profiles from the [lensfun](https://lensfun.github.io/) project (licensed under CC-BY-SA 3.0) are stored locally on the Quark device (`data/lensfun`) and matched offline against photo EXIF data. No runtime requests are sent to lensfun; tapping the attribution row in **Settings > About** opens `https://lensfun.github.io/` in your browser.
 - **RSS/Atom Feeds and Followed Calendars:** When you explicitly subscribe to a web feed or follow an external iCalendar (`https://`) URL, your Quark fetches those user-chosen URLs on schedule. In Feeds, remote images in articles are blocked or proxied through your Quark so external servers do not receive your browser's IP directly.
 - **Support and issue tracker links:** Tapping **Visit support page** (`https://quark.autobutler.org/support`) or **Report an issue** (GitHub) in **Settings > About** opens those pages in your device's browser.
