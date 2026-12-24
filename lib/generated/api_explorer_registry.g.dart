@@ -14696,6 +14696,286 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['FilesService.downloadPhotoMarkupBase'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/photos/edit/raw-develop',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Read a camera RAW photo\'s saved development recipe',
+    description: 'Returns the non-destructive RAW development recipe stored beside a camera RAW photo in .quark-originals/<name>.json (#4208), whether a saved recipe exists, and which sensor decoder is active on the Quark (dcraw_emu, dcraw, or preview fallback). The RAW file itself is never modified. Needs read access on the photo; non-RAW files answer 422.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Relative path to the camera RAW photo',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_RawDevelopStateResponse.json"],"format":"uri","readOnly":true,"type":"string"},"decoder":{"type":"string"},"hasRecipe":{"type":"boolean"},"recipe":{"additionalProperties":false,"properties":{"exposure":{"format":"double","type":"number"},"highlights":{"format":"double","type":"number"},"tint":{"format":"double","type":"number"},"warmth":{"format":"double","type":"number"},"whiteBalance":{"type":"string"}},"type":"object"}},"required":["recipe","hasRecipe","decoder"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['RawDevelopService.getState'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/photos/edit/raw-develop',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Save or clear a camera RAW photo\'s development recipe',
+    description: 'Stores the small JSON development recipe (exposure, warmth, tint, highlights, whiteBalance) beside the camera RAW photo in .quark-originals/<name>.json (#4208). An identity recipe removes the stored file. The original RAW file is never modified or duplicated. Needs write access on the photo; non-RAW files answer 422.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The RAW photo and development recipe',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_SaveRawDevelopRecipeRequest.json"],"format":"uri","readOnly":true,"type":"string"},"recipe":{"additionalProperties":false,"properties":{"exposure":{"format":"double","type":"number"},"highlights":{"format":"double","type":"number"},"tint":{"format":"double","type":"number"},"warmth":{"format":"double","type":"number"},"whiteBalance":{"type":"string"}},"type":"object"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath","serial","recipe"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_SaveRawDevelopRecipeResponse.json"],"format":"uri","readOnly":true,"type":"string"},"hasRecipe":{"type":"boolean"},"recipe":{"additionalProperties":false,"properties":{"exposure":{"format":"double","type":"number"},"highlights":{"format":"double","type":"number"},"tint":{"format":"double","type":"number"},"warmth":{"format":"double","type":"number"},"whiteBalance":{"type":"string"}},"type":"object"}},"required":["recipe","hasRecipe"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['RawDevelopService.saveRecipe'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/edit/raw-develop/auto',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Compute automatic development settings for a camera RAW photo',
+    description: 'Streams half-size linear sensor data (or the embedded preview fallback) in a single pass to compute deterministic Brightness (exposure), Warmth, and Bring back bright areas (highlights) settings (#4208). Nothing is saved. Needs read access on the photo.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The RAW photo',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_AutoRawDevelopRequest.json"],"format":"uri","readOnly":true,"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath","serial"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_AutoRawDevelopResponse.json"],"format":"uri","readOnly":true,"type":"string"},"recipe":{"additionalProperties":false,"properties":{"exposure":{"format":"double","type":"number"},"highlights":{"format":"double","type":"number"},"tint":{"format":"double","type":"number"},"warmth":{"format":"double","type":"number"},"whiteBalance":{"type":"string"}},"type":"object"},"source":{"type":"string"}},"required":["recipe","source"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['RawDevelopService.auto'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/edit/raw-develop/export',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Export a full-size developed JPEG copy from a camera RAW photo',
+    description: 'Streams full-size 16-bit linear sensor data with white balance, exposure and highlight recovery applied into a new JPEG copy (<name> (edited).jpg) beside the RAW photo or in destDir (#4208). Peak Go heap stays bounded to one 16-row JPEG band, and the original RAW file is never modified. Needs read access on the RAW photo and write access on the destination folder.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The RAW photo, optional destination folder, and development recipe',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_ExportRawDevelopRequest.json"],"format":"uri","readOnly":true,"type":"string"},"destDir":{"type":"string"},"recipe":{"additionalProperties":false,"properties":{"exposure":{"format":"double","type":"number"},"highlights":{"format":"double","type":"number"},"tint":{"format":"double","type":"number"},"warmth":{"format":"double","type":"number"},"whiteBalance":{"type":"string"}},"type":"object"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath","serial","destDir","recipe"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_ExportRawDevelopResponse.json"],"format":"uri","readOnly":true,"type":"string"},"relPath":{"type":"string"},"source":{"type":"string"}},"required":["relPath","source"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['RawDevelopService.exportCopy'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/photos/edit/raw-develop/preview',
+    inSwagger: true,
+    tags: ['photos'],
+    summary: 'Draw a small developed JPEG preview from a camera RAW photo',
+    description: 'Develops a camera RAW photo with white balance, exposure and highlight recovery (#4208), streaming half-size 16-bit linear sensor data through dcraw_emu or dcraw when installed (or falling back to the embedded preview) into a JPEG no larger than maxSide on its long side. Enforces MaxDecodePixels and MaxDecodeBytes and serializes heavy sensor decodes. Needs read access on the photo.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The RAW photo, preview size, and development recipe',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_PreviewRawDevelopRequest.json"],"format":"uri","readOnly":true,"type":"string"},"maxSide":{"format":"int64","maximum":2048,"minimum":0,"type":"integer"},"recipe":{"additionalProperties":false,"properties":{"exposure":{"format":"double","type":"number"},"highlights":{"format":"double","type":"number"},"tint":{"format":"double","type":"number"},"warmth":{"format":"double","type":"number"},"whiteBalance":{"type":"string"}},"type":"object"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath","serial","maxSide","recipe"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'The developed preview',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['RawDevelopService.preview'],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/photos/edit/retouch',
     inSwagger: true,

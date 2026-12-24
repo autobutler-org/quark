@@ -16,7 +16,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// original" (#4163).
 /// A photo whose Download can lose its location offers the other location
 /// choice for one download, [locationDownload] (#4496).
-/// A photo on the Quark offers "Adjust light and color" through [onAdjust]
+/// A photo on the Quark offers "Develop RAW" through [onDevelopRaw] (#4208)
+/// for camera RAW files, "Adjust light and color" through [onAdjust]
 /// (#4204), "Fix perspective and lens" through [onFixGeometry] (#4206), and
 /// "Retouch" through [onRetouch] (#4207, #4512), and "Markup" through
 /// [onMarkup] (#4196). One an adjust save went over offers "Copy edits"
@@ -64,6 +65,7 @@ class ImageViewerMoreMenu {
     this.onExportClip,
     this.onChooseKeyPhoto,
     this.keyPhotoUnavailable = false,
+    this.onDevelopRaw,
     this.onAdjust,
     this.onFixGeometry,
     this.onRetouch,
@@ -138,6 +140,10 @@ class ImageViewerMoreMenu {
   /// Whether the clip cannot be read here, which disables
   /// [onChooseKeyPhoto]'s entry rather than hiding it.
   final bool keyPhotoUnavailable;
+
+  /// Opens the camera RAW development editor on a RAW photo (#4208). Null
+  /// leaves the entry out, as for non-RAW photos and videos.
+  final VoidCallback? onDevelopRaw;
 
   /// Opens the light and color editor on the photo (#4204). Null leaves the
   /// entry out, as for a video.
@@ -223,6 +229,8 @@ class ImageViewerMoreMenu {
         if (includeBarActions) const QuarkMenuEntry.divider(),
         if (onSaveToPhone != null)
           entry('save_to_phone', 'Save to phone', onSaveToPhone),
+        if (onDevelopRaw != null)
+          entry('raw_develop', 'Develop RAW', onDevelopRaw),
         if (onAdjust != null)
           entry('adjust', 'Adjust light and color', onAdjust),
         if (onFixGeometry != null)

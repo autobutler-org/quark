@@ -453,6 +453,143 @@ func rawTool(ctx context.Context, name string, args ...string) *exec.Cmd {
 	return cmd
 }
 
+// FindRawSensorDecoder searches PATH for a camera RAW sensor decoder that
+// streams 16-bit linear PPM from sensor data (#4208): LibRaw's dcraw_emu
+// first, then legacy dcraw.
+func FindRawSensorDecoder() (name, binPath string, ok bool) {
+	for _, cmd := range []string{"dcraw_emu", "dcraw"} {
+		if p, err := exec.LookPath(cmd); err == nil {
+			return cmd, p, true
+		}
+	}
+	return "", "", false
+}
+
+// rawSensorDecodeOptions controls how the external RAW sensor decoder runs.
+type rawSensorDecodeOptions struct {
+	// HalfSize asks for half-resolution demosaicing (-h), cutting CPU and
+	// pixel volume by 4x for fast previews and auto-develop analysis.
+	HalfSize bool
+	// AutoWB uses whole-image white balance averaging (-a) instead of the
+	// camera's as-shot multipliers (-w).
+	AutoWB bool
+	// RebuildHighlights enables highlight channel reconstruction (-H 5)
+	// instead of highlight blending (-H 2).
+	RebuildHighlights bool
+}
+
+// limitedBytes captures at most limit bytes of stderr for diagnostics without
+// letting a noisy child process allocate unbounded memory.
+type limitedBytes struct {
+	buf   bytes.Buffer
+	limit int
+}
+
+func (l *limitedBytes) Write(p []byte) (int, error) {
+	if rem := l.limit - l.buf.Len(); rem > 0 {
+		_, _ = l.buf.Write(p[:min(len(p), rem)])
+	}
+	return len(p), nil
+}
+
+// rawSensorProcess streams 16-bit linear PPM output from dcraw_emu or dcraw.
+type rawSensorProcess struct {
+	tool   string
+	cmd    *exec.Cmd
+	cancel context.CancelFunc
+	stdout io.ReadCloser
+	stderr limitedBytes
+}
+
+// startRawSensorDecode launches dcraw_emu (or dcraw) to demosaic hostPath
+// into a streaming 16-bit linear sRGB PPM on stdout. The caller must call
+// Close when finished reading or on any early error.
+func startRawSensorDecode(ctx context.Context, hostPath string, opts rawSensorDecodeOptions) (*rawSensorProcess, error) {
+	tool, binPath, ok := FindRawSensorDecoder()
+	if !ok {
+		return nil, errNoRawConverter
+	}
+	args := rawSensorArgs(tool, hostPath, opts)
+	procCtx, cancel := context.WithCancel(ctx)
+	cmd := rawTool(procCtx, binPath, args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("%s stdout pipe: %w", tool, err)
+	}
+	proc := &rawSensorProcess{
+		tool:   tool,
+		cmd:    cmd,
+		cancel: cancel,
+		stdout: stdout,
+		stderr: limitedBytes{limit: 4096},
+	}
+	cmd.Stderr = &proc.stderr
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return nil, fmt.Errorf("start %s: %w", tool, err)
+	}
+	return proc, nil
+}
+
+// rawSensorArgs builds the CLI flags for streaming 16-bit linear PPM out of
+// dcraw_emu or dcraw. Kept pure so unit tests can verify flag choices directly.
+func rawSensorArgs(tool, hostPath string, opts rawSensorDecodeOptions) []string {
+	wbFlag := "-w"
+	if opts.AutoWB {
+		wbFlag = "-a"
+	}
+	highlightMode := "2"
+	if opts.RebuildHighlights {
+		highlightMode = "5"
+	}
+	args := []string{"-4", wbFlag, "-H", highlightMode, "-o", "1"}
+	if opts.HalfSize {
+		args = append(args, "-h")
+	} else {
+		args = append(args, "-q", "3")
+	}
+	if tool == "dcraw_emu" {
+		args = append(args, "-Z", "-", hostPath)
+	} else {
+		args = append(args, "-c", hostPath)
+	}
+	return args
+}
+
+// Stdout returns the streaming PPM output pipe.
+func (p *rawSensorProcess) Stdout() io.Reader {
+	return p.stdout
+}
+
+// Abort kills the external decoder early (for example on a decode-budget
+// refusal) and reaps the child process.
+func (p *rawSensorProcess) Abort() {
+	if p == nil {
+		return
+	}
+	p.cancel()
+	_ = p.stdout.Close()
+	_ = p.cmd.Wait()
+}
+
+// Wait drains completion of the decoder process and returns any exit error.
+func (p *rawSensorProcess) Wait() error {
+	if p == nil {
+		return nil
+	}
+	defer p.cancel()
+	_ = p.stdout.Close()
+	if err := p.cmd.Wait(); err != nil {
+		msg := string(bytes.TrimSpace(p.stderr.buf.Bytes()))
+		if msg != "" {
+			return fmt.Errorf("%s: %w (%s)", p.tool, err, msg)
+		}
+		return fmt.Errorf("%s: %w", p.tool, err)
+	}
+	return nil
+}
+
 // ErrNoRawPreview reports a camera RAW in which no embedded JPEG preview
 // could be found: an unknown container, a malformed one, or one that carries
 // no preview Go can decode.

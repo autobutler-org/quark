@@ -153,6 +153,9 @@ type EditInstructions struct {
 	// Adjustments are the light and color adjustments rendered from the kept
 	// original (#4656), which Copy edits copies onto other photos.
 	Adjustments *Adjustments `json:"adjustments,omitempty"`
+	// RawDevelop is the non-destructive RAW development recipe kept beside a
+	// camera RAW photo (#4208). The RAW file itself is never modified.
+	RawDevelop *RawDevelopRecipe `json:"rawDevelop,omitempty"`
 }
 
 // InstructionsPhoto is a photo's size and modified time.
