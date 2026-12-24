@@ -310,6 +310,13 @@ abstract final class Errors {
       "Ask $name to update the Quark app. Until then you can't verify them "
       'or share encrypted chats with them.';
 
+  /// The document editor's status while a failed save waits to try again
+  /// (#5389). Short: a phone shows it under the document's name.
+  static const String documentWaitingForQuark = 'Waiting for Quark';
+
+  /// The document editor's status once the Quark has refused a save (#5389).
+  static const String documentNotSaved = "Couldn't save";
+
   /// The fallback: what the app was doing, and that it didn't work.
   static String couldNot(String action) => "Couldn't $action.";
 

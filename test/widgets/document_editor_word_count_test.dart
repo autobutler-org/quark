@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/document_save.dart';
 import 'package:quark/widgets/document_editor/document_editor_body.dart';
 
 /// #1816: the word count was page state, so every recount rebuilt the editor
@@ -37,7 +38,7 @@ void main() {
               onEditorKey: (_, _) => null,
               onDone: () {},
               wordCount: wordCount,
-              dirty: false,
+              saveStatus: DocumentSaveStatus.saved,
             ),
           ),
         ),

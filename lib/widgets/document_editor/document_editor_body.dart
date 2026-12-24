@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_quill/flutter_quill.dart';
+import 'package:quark/models/document_save.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
@@ -44,7 +45,12 @@ class DocumentEditorBody extends StatelessWidget {
   final VoidCallback onDone;
 
   final ValueListenable<int> wordCount;
-  final bool dirty;
+
+  /// Where the document's edits stand, for the status bar.
+  final DocumentSaveStatus saveStatus;
+
+  /// Why the last save did not land. Null when it did.
+  final String? saveProblem;
 
   const DocumentEditorBody({
     required this.loading,
@@ -63,7 +69,8 @@ class DocumentEditorBody extends StatelessWidget {
     required this.onEditorKey,
     required this.onDone,
     required this.wordCount,
-    required this.dirty,
+    required this.saveStatus,
+    this.saveProblem,
     super.key,
   });
 
@@ -119,7 +126,8 @@ class DocumentEditorBody extends StatelessWidget {
               onToggleDarkPage: onToggleDarkPage,
               wordCount: count,
               isReadOnly: isReadOnly,
-              dirty: dirty,
+              saveStatus: saveStatus,
+              saveProblem: saveProblem,
             ),
           ),
           formatBar: isReadOnly

@@ -10,6 +10,8 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill_to_pdf/flutter_quill_to_pdf.dart';
 import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
+import 'package:quark/controllers/document_save_controller.dart';
+import 'package:quark/models/document_save.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/files_service.dart';
@@ -82,8 +84,6 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   final ScrollController _scrollController = ScrollController();
 
   bool _loading = true;
-  bool _saving = false;
-  bool _dirty = false;
   bool _exporting = false;
   bool _renaming = false;
 
@@ -101,11 +101,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   // Dark page mode (#938) and auto-save follow the account (#1914).
   bool get _editorDarkPage => AppSettings.instance.documentDarkPage.value;
   bool get _autoSaveEnabled => AppSettings.instance.documentAutoSave.value;
-  static const _autoSaveDelay = Duration(seconds: 2);
-  late final AutoSaveScheduler _autoSave = AutoSaveScheduler(
-    delay: _autoSaveDelay,
-    onFire: _autoSaveSilently,
-  );
+
+  // Saving, retrying and the save status (#5389).
+  late final DocumentSaveController _saves;
 
   // Word count. `toPlainText()` walks the whole document, so it is recomputed
   // on a debounce and published through a notifier — the count changing
@@ -129,6 +127,11 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     WidgetsBinding.instance.addObserver(this);
     _controller = QuillController.basic();
     _prepareController(_controller);
+    _saves = DocumentSaveController(
+      encode: _encodeDocument,
+      save: _upload,
+      autoSave: AppSettings.instance.documentAutoSave,
+    )..addListener(_onSavesChanged);
     AppSettings.instance.documentDarkPage.addListener(_onPrefsChanged);
     AppSettings.instance.documentAutoSave.addListener(_onPrefsChanged);
     _loadDocument();
@@ -139,7 +142,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     WidgetsBinding.instance.removeObserver(this);
     AppSettings.instance.documentDarkPage.removeListener(_onPrefsChanged);
     AppSettings.instance.documentAutoSave.removeListener(_onPrefsChanged);
-    _autoSave.dispose();
+    _saves.dispose();
     _hintTimer?.cancel();
     _wordCountTimer?.cancel();
     _docChanges?.cancel();
@@ -175,12 +178,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     );
   }
 
-  void _onPrefsChanged() {
-    if (!_autoSaveEnabled) {
-      _autoSave.cancel();
-    }
-    setState(() {});
-  }
+  void _onPrefsChanged() => setState(() {});
+
+  void _onSavesChanged() => setState(() {});
 
   Future<void> _setAutoSaveEnabled(bool value) =>
       SettingsService.logFailure(SettingsService.setMyDocumentAutoSave(value));
@@ -203,10 +203,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     _controller.readOnly = true;
     setState(() => _isReadOnly = true);
     _editorFocus.unfocus();
-    if (_dirty) {
-      _autoSave.cancel();
-      await _autoSaveSilently();
-    }
+    if (_saves.hasUnsavedEdits) await _saves.saveNow();
   }
 
   /// Tapping the page starts editing, the way any text editor behaves.
@@ -262,10 +259,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       if (!mounted) return;
 
       if (bytes == null || bytes.isEmpty) {
-        setState(() {
-          _loading = false;
-          _dirty = false;
-        });
+        setState(() => _loading = false);
         _listenForEdits();
         if (!_isReadOnly) _focusEditor();
         return;
@@ -290,7 +284,6 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       setState(() {
         _controller = controller;
         _loading = false;
-        _dirty = false;
       });
       _wordCount.value = _countWords(doc.toPlainText());
       _listenForEdits();
@@ -337,12 +330,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     if (!mounted) return;
     // Do not mark dirty or schedule auto-save in read-only mode
     if (_isReadOnly) return;
-    if (!_dirty) setState(() => _dirty = true);
+    _saves.markEdited();
     _wordCountTimer?.cancel();
     _wordCountTimer = Timer(_wordCountDelay, _recountWords);
-    if (_autoSaveEnabled) {
-      _autoSave.schedule();
-    }
   }
 
   void _recountWords() {
@@ -350,81 +340,49 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     _wordCount.value = _countWords(_controller.document.toPlainText());
   }
 
-  Future<void> _autoSaveSilently() async {
-    if (!_dirty || _saving || !mounted) return;
-    try {
-      await _doSave();
-    } catch (e) {
-      if (!mounted) return;
-      showMessage(
-        context,
-        Errors.message(e, 'auto-save'),
-        duration: const Duration(seconds: 3),
-      );
-    }
-  }
-
   Future<void> _saveDocument() async {
-    _autoSave.cancel();
-    try {
-      await _doSave();
-      if (!mounted) return;
+    final failure = await _saves.saveNow();
+    if (!mounted) return;
+    if (failure != null) {
+      showMessage(context, _saveProblem(failure));
+    } else if (!_saves.hasUnsavedEdits) {
       showMessage(context, 'Saved');
-    } catch (e) {
-      if (!mounted) return;
-      showMessage(context, Errors.message(e, 'save the document'));
     }
   }
 
-  /// Saves, tracked so a leave prompt waits for it to land (#4110).
-  Future<void> _doSave() => _autoSave.track(_save());
+  String _saveProblem(DocumentSaveFailure failure) =>
+      Errors.message(failure.error, 'save the document');
 
-  Future<void> _save() async {
-    if (_saving) return;
-    setState(() => _saving = true);
-    try {
-      final ops = _controller.document.toDelta().toJson();
-      final bytes = utf8.encode(jsonEncode({'ops': ops}));
-      final fileName = '$_displayName.qdoc';
-      final parentDir = parentPath(widget.filePath);
-      final serial = serialOrNull(widget.deviceSerial);
-      await FilesService.uploadBytes(
-        parentDir,
-        fileName,
-        bytes,
-        serial: serial,
-        overwrite: true,
-      );
-      if (!mounted) return;
-      setState(() {
-        _saving = false;
-        _dirty = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _saving = false);
-      rethrow;
-    }
+  Uint8List _encodeDocument() {
+    final ops = _controller.document.toDelta().toJson();
+    return utf8.encode(jsonEncode({'ops': ops}));
   }
+
+  Future<void> _upload(Uint8List bytes) => FilesService.uploadBytes(
+    parentPath(widget.filePath),
+    '$_displayName.qdoc',
+    bytes,
+    serial: serialOrNull(widget.deviceSerial),
+    overwrite: true,
+  );
 
   /// Renames the document file from the title.
   ///
-  /// A dirty document is saved first, and a failed save stops here instead of
-  /// renaming. Cancelling the dialog leaves the document where it is.
+  /// A document with unsaved edits is saved first, and a failed save stops
+  /// here instead of renaming. Cancelling the dialog leaves the document where
+  /// it is.
   Future<void> _renameDocument() async {
     if (_renaming) return;
     _renaming = true;
     try {
-      if (_dirty) {
-        _autoSave.cancel();
-        try {
-          await _doSave();
-        } catch (e) {
-          if (!mounted) return;
-          showMessage(context, Errors.message(e, 'save the document'));
+      if (_saves.hasUnsavedEdits) {
+        final failure = await _saves.saveNow();
+        if (!mounted) return;
+        if (failure != null) {
+          showMessage(context, _saveProblem(failure));
           return;
         }
-        if (!mounted || _dirty) return;
+        if (_saves.hasUnsavedEdits) return;
       }
 
       final List<FileNode> siblings;
@@ -456,7 +414,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         siblings: siblings,
       );
       if (renamed == null || !mounted) return;
-      _autoSave.cancel();
+      _saves.cancelAutoSave();
       context.go(
         AppRoutes.docFile(
           renamed,
@@ -519,15 +477,20 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     }
   }
 
-  /// The one-word state a phone's title shows under the name.
-  String get _statusWord {
-    if (_isReadOnly) return 'Read-only';
-    if (_saving) return 'Saving';
-    return _dirty ? 'Unsaved' : 'Saved';
-  }
+  /// The short state a phone's title shows under the name.
+  String get _statusWord =>
+      _isReadOnly && _saves.status == DocumentSaveStatus.saved
+      ? 'Read-only'
+      : _saves.status.label;
+
+  /// Whether to offer Save: while editing, and after Done when the save it
+  /// made did not land.
+  bool get _offersSave => !_isReadOnly || _saves.status.isProblem;
 
   @override
   Widget build(BuildContext context) {
+    final failure = _saves.failure;
+    final dirty = _saves.hasUnsavedEdits;
     final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
     final compact = !embedded && QuarkAppBar.isCompact(context);
     final body = DocumentEditorBody(
@@ -547,7 +510,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       onEditorKey: _handleEditorKey,
       onDone: _exitEditMode,
       wordCount: _wordCount,
-      dirty: _dirty,
+      saveStatus: _saves.status,
+      saveProblem: failure == null ? null : _saveProblem(failure),
     );
 
     final shortcuts = CallbackShortcuts(
@@ -572,7 +536,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   EmbeddedFileViewerHeader(
-                    title: _dirty ? '$_displayName •' : _displayName,
+                    title: dirty ? '$_displayName •' : _displayName,
                     fileNameForIcon: widget.filePath.split('/').last,
                     actions: _desktopActions(context, compact: false),
                   ),
@@ -582,16 +546,23 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
             : Scaffold(
                 appBar: ChromeAppBar(
                   leading: _backButton(),
-                  title: QuarkBarTitle(
-                    key: const ValueKey('doc_rename_title'),
-                    // A phone has no status strip, so its title carries the
-                    // mode and save state instead of a trailing dot (#4228).
-                    title: _dirty && !compact
-                        ? '$_displayName •'
-                        : _displayName,
-                    status: compact ? _statusWord : null,
-                    tooltip: 'Rename',
-                    onTap: _loading || _error != null ? null : _renameDocument,
+                  // Screen readers announce a save that did not land.
+                  title: Semantics(
+                    container: true,
+                    liveRegion: compact && _saves.status.isProblem,
+                    child: QuarkBarTitle(
+                      key: const ValueKey('doc_rename_title'),
+                      // A phone has no status strip, so its title carries the
+                      // mode and save state instead of a trailing dot (#4228).
+                      title: dirty && !compact
+                          ? '$_displayName •'
+                          : _displayName,
+                      status: compact ? _statusWord : null,
+                      tooltip: 'Rename',
+                      onTap: _loading || _error != null
+                          ? null
+                          : _renameDocument,
+                    ),
                   ),
                   actions: _buildAppBarActions(context, compact),
                 ),
@@ -603,7 +574,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     if (embedded) return shortcuts;
     return LeavePopScope(
       onLeave: _leave,
-      dirty: _dirty,
+      dirty: dirty,
       mayLeave: _mayLeave,
       child: shortcuts,
     );
@@ -611,6 +582,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
 
   List<Widget> _desktopActions(BuildContext context, {required bool compact}) {
     final tokens = QuarkTokens.of(context);
+    final saving = _saves.status == DocumentSaveStatus.saving;
     final find = QuarkBarIconButton(
       key: const ValueKey('document_editor_find'),
       icon: _showFindBar ? QuarkIcons.close : QuarkIcons.search,
@@ -636,12 +608,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
           onPressed: () => _setAutoSaveEnabled(!_autoSaveEnabled),
         ),
       more,
-      if (!_isReadOnly)
+      if (_offersSave)
         QuarkBarChip(
           key: const ValueKey('document_editor_save'),
           icon: QuarkIcons.save,
-          label: _saving ? 'Saving...' : 'Save',
-          onPressed: _dirty && !_saving ? _saveDocument : null,
+          label: saving ? 'Saving...' : 'Save',
+          onPressed: _saves.hasUnsavedEdits && !saving ? _saveDocument : null,
         ),
       // Edit / Done toggle button (#939) with glow hint (#940)
       AnimatedContainer(
@@ -714,7 +686,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       title: compact ? 'More' : 'Export or print',
       builder: (_) => DocumentMoreSheet(
         showDocumentDetails: compact,
-        onSave: _isReadOnly ? null : _saveDocument,
+        onSave: _offersSave ? _saveDocument : null,
         autoSave: AppSettings.instance.documentAutoSave,
         onAutoSaveChanged: _setAutoSaveEnabled,
         darkPage: AppSettings.instance.documentDarkPage,
@@ -765,11 +737,8 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
 
   /// Asks before leaving unsaved edits, with auto-save held while the
   /// prompt is open (#4110).
-  Future<bool> _mayLeave() => _autoSave.confirmLeave(
-    isDirty: () => _dirty,
-    ask: () => confirmLeaveUnsaved(context),
-    resume: _autoSaveEnabled,
-  );
+  Future<bool> _mayLeave() =>
+      _saves.confirmLeave(() => confirmLeaveUnsaved(context));
 }
 
 // Produces "#AARRGGBB" matching flutter_quill's BackgroundAttribute storage format.
