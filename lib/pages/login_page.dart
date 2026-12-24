@@ -325,6 +325,9 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
   /// leave the address bar reading /login.
   void _goToRequestAccount() => context.go(AppRoutes.requestAccount);
 
+  /// Opens the family-member invitation onboarding screen (#4450).
+  void _goToInvite() => context.go(AppRoutes.invite);
+
   /// Navigates rather than pushes, like [_goToSetup]: a pushed route leaves
   /// the address bar reading /login and gives browser Back no entry to leave
   /// (#2063).
@@ -417,6 +420,9 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                         onRequestAccess: _accessRequestsEnabled
                             ? _goToRequestAccount
                             : null,
+                        onHaveInvitation: _setupComplete == false
+                            ? null
+                            : _goToInvite,
                         setupComplete: _setupComplete,
                         actionsKey: _actionsKey,
                         onFieldTap: _revealActions,

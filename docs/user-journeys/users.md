@@ -580,3 +580,52 @@ changes there apply to the whole household (#5166). Folder access is still set f
   `household_sheet_quark_location`, `household_sheet_backup_drives`, `household_sheet_recovery_phrase`,
   `household_sheet_internet_contract`, `household_sheet_internet_box`, `household_sheet_custom_domain`,
   `household_sheet_cancel`, `household_sheet_print`, `household_sheet_retry`.
+
+---
+
+### JN-USR-026: Join a household Quark from an invitation and turn on photo backup
+
+**Preconditions:** An admin is signed in on the household Quark and invites a new family member (`grandma`) from
+Settings › People by tapping **Invite**. The family member has the Quark app on their phone, is on the home Wi-Fi,
+and has no account session yet.
+
+**Steps:**
+
+1. Point the phone's camera at the invitation QR code the admin showed (or open the shared invitation link, or tap
+   **Have an invitation?** on the sign-in screen and paste the link or code).
+2. Wait while the phone connects to the household Quark automatically and greets you with **Welcome, grandma**.
+3. Choose a password of at least 8 characters, enter it a second time to confirm, and tap **Continue**.
+4. Write down the 16 recovery words shown on screen, check **I have written down or saved my recovery words.**, and
+   tap **Continue**.
+5. On **Back up your phone's photos?**, read that your photos and videos stay on your Quark at home, and tap
+   **Turn on photo backup**.
+6. Allow photo library access when the phone asks, read the plain progress line (such as "Checking the photos on this
+   phone" or "Backing up 12 of 480"), and tap **Go to Photos**.
+
+**Expected result:**
+
+- After step 1, the app finds the Quark on the home network, pins its certificate, and checks the invitation without
+  asking the family member to type an address or username.
+- After step 3, the account `grandma` is created with a home folder `users/grandma`, and the admin never sees the
+  password or the recovery words.
+- After step 4, the phone is signed in and starts automatic per-device remote access setup in the background (#2876)
+  so Quark keeps working away from home when remote access is on.
+- After step 5 and 6, phone photo backup is on (#4162), shows a plain progress message, and tapping **Go to Photos**
+  lands in **Photos** (`/photos`), not Settings.
+- Tapping **Not now** on step 5 skips photo backup for now and still lands in **Photos**.
+- Opening an invitation that is older than 7 days, was canceled by an admin, or has already been used shows
+  "This invitation has expired or has already been used. Ask the person who invited you to send a new invitation." with
+  a **Sign in** button.
+
+**Notes:**
+
+- Invitations last 7 days, are single use, and work even when **Allow account requests** (JN-USR-010) is turned off.
+- While an invitation is waiting, admins see it under **Pending invitations** in Settings › People with its remaining
+  time and a **Cancel** button. Canceling frees the username immediately and makes the link stop working.
+- Only the SHA-256 hash of the invitation code is stored on the Quark, so the QR code and link are shown once when
+  created; if lost, an admin cancels the pending invitation and sends a new one.
+- Keys: `users_invite`, `invite_user_username`, `invite_user_submit`, `share_invitation_qr`,
+  `share_invitation_copy_link`, `share_invitation_copy_code`, `pending_invitation_<id>`,
+  `pending_invitation_cancel_<id>`, `sign_in_have_invitation`, `invite_code_input`, `invite_password_field`,
+  `invite_confirm_password_field`, `invite_password_submit`, `invite_phrase_ack`, `invite_phrase_continue`,
+  `invite_backup_enable`, `invite_backup_skip`, `invite_backup_progress`, `invite_open_photos`.

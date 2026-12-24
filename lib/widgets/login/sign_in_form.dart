@@ -48,6 +48,9 @@ class SignInForm extends StatelessWidget {
   /// passes it only while the Quark says it takes account requests (#1908).
   final VoidCallback? onRequestAccess;
 
+  /// Opens the invitation onboarding page (#4450).
+  final VoidCallback? onHaveInvitation;
+
   /// Whether the Quark is known to have an owner already.
   ///
   /// Null means nobody has answered yet — a probe still in flight, a failed
@@ -83,6 +86,7 @@ class SignInForm extends StatelessWidget {
     required this.onForgotPassword,
     required this.onSetUpQuark,
     this.onRequestAccess,
+    this.onHaveInvitation,
     this.setupComplete,
     this.actionsKey,
     this.onFieldTap,
@@ -231,6 +235,14 @@ class SignInForm extends StatelessWidget {
                   key: const ValueKey('sign_in_request_access'),
                   onPressed: loading ? null : onRequestAccess,
                   child: const Text('Need an account? Request one'),
+                ),
+
+              // An invited family member pastes their link or code (#4450).
+              if (onHaveInvitation != null)
+                TextButton(
+                  key: const ValueKey('sign_in_have_invitation'),
+                  onPressed: loading ? null : onHaveInvitation,
+                  child: const Text('Have an invitation?'),
                 ),
 
               // Escape hatch to the setup wizard for an unclaimed Quark

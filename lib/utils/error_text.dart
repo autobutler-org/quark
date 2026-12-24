@@ -1433,6 +1433,28 @@ abstract final class Errors {
   static const String connectNeedsApp =
       'Open this code with the Quark app on your phone.';
 
+  /// A family-member invitation that has expired, was canceled, or has already
+  /// been used (#4450). Names what to do next in plain words.
+  static const String invitationExpired =
+      'This invitation has expired or has already been used. Ask the person '
+      'who invited you to send a new invitation.';
+
+  /// Text pasted or opened as an invitation that is neither a Quark invitation
+  /// link nor a valid invitation code (#4450).
+  static const String invitationLinkInvalid =
+      "That doesn't look like a Quark invitation link or code. Ask the person "
+      'who invited you to share the invitation again.';
+
+  /// No host in an invitation QR code or link answered (#4450): the phone is
+  /// on another network or the Quark is off.
+  static const String invitationUnreachable =
+      "Your phone couldn't reach your Quark. Make sure you're on the home "
+      'Wi-Fi, then try again.';
+
+  /// Submitted an empty invitation link or code field (#4450).
+  static const String invitationCodeRequired =
+      'Paste your invitation link or code to continue.';
+
   /// Changing the password with a current password that isn't the account's
   /// (#3022): it doesn't open what the account stores, or the Quark answered
   /// 403 with `incorrect password`.

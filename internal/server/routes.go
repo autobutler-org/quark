@@ -151,9 +151,12 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Database:        deps.Database,
 			EventBus:        deps.EventBus,
 			LoginGuard:      deps.LoginGuard,
-			Settings:        deps.Settings,
-			Storage:         deps.StorageService,
-			VFSRegistry:     deps.VFSRegistry,
+			QuarkName: func(ctx context.Context) string {
+				return system.QuarkName(ctx, deps.HostnameSystem)
+			},
+			Settings:    deps.Settings,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
 		}),
 		system.NewDevicesRouter(system.DevicesDeps{
 			Database: deps.Database,
@@ -446,8 +449,12 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	adminGroup := group.Group("", middleware.RequireAdmin(deps.Database))
 	adminRouters := []serverutil.Router{
 		admin.NewRouter(admin.Deps{
-			Database:      deps.Database,
-			EventBus:      deps.EventBus,
+			Certificate: deps.Certificate,
+			Database:    deps.Database,
+			EventBus:    deps.EventBus,
+			QuarkName: func(ctx context.Context) string {
+				return system.QuarkName(ctx, deps.HostnameSystem)
+			},
 			VFSRegistry:   deps.VFSRegistry,
 			Settings:      deps.Settings,
 			MultiInstance: deps.MultiInstance,
