@@ -13,6 +13,7 @@ workspace:
   - packages/data_table
   - packages/data_table/examples/spreadsheet
   - packages/quark_formula
+  - packages/quark_hyphenation
   - packages/quark_icons
   - packages/quark_icons/examples/icon_gallery
   - packages/quark_slides
@@ -70,6 +71,8 @@ dependencies:
   bonsoir: ^7.1.5
   data_table:
     path: packages/data_table
+  quark_hyphenation:
+    path: packages/quark_hyphenation
   quark_icons:
     path: packages/quark_icons
   quark_slides:

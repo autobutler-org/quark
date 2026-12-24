@@ -545,6 +545,10 @@ class _BookReaderPageState extends State<BookReaderPage>
                                   _controller.setParagraphStyle,
                               textAlign: _controller.readerSettings.textAlign,
                               onTextAlignChanged: _controller.setTextAlign,
+                              hyphenate: _controller.readerSettings.hyphenate,
+                              onHyphenateChanged: _controller.setHyphenate,
+                              hyphenationAvailability:
+                                  _controller.hyphenationAvailability,
                               letterSpacings: ReaderConfig.letterSpacings,
                               letterSpacingStep:
                                   _controller.readerSettings.letterSpacingStep,

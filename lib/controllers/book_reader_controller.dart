@@ -36,6 +36,7 @@ import 'package:quark/services/reading_place_store.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/utils/book_annotation_anchoring.dart';
+import 'package:quark/utils/book_hyphenation_loader.dart';
 import 'package:quark/utils/book_notebook_export.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
@@ -329,6 +330,9 @@ class BookReaderController extends ChangeNotifier
     this.generateStyleId,
     this.listBooks = BooksService.list,
     this.loadFont = BookFonts.load,
+    this.loadHyphenator = loadBookHyphenator,
+    bool? supportsSoftHyphenRendering,
+    String? deviceCountryCode,
     this.listAnnotations = ReadingAnnotationsService.list,
     this.saveAnnotation = ReadingAnnotationsService.upsert,
     this.deleteAnnotation = ReadingAnnotationsService.delete,
@@ -355,6 +359,9 @@ class BookReaderController extends ChangeNotifier
     ReadingTimeTracker? readingTime,
   }) : canLockRotation = canLockRotation ?? _isPhoneOrTablet,
        hasVolumeKeys = hasVolumeKeys ?? _isAndroid,
+       supportsSoftHyphenRendering = supportsSoftHyphenRendering ?? !kIsWeb,
+       _deviceCountryCode =
+           deviceCountryCode ?? PlatformDispatcher.instance.locale.countryCode,
        view = view ?? QuarkBookViewController(),
        _onReachable = onReachable,
        paceEstimator = paceEstimator ?? ReadingPaceEstimator() {
@@ -518,6 +525,17 @@ class BookReaderController extends ChangeNotifier
   /// Whether this device's volume buttons reach the app: Android.
   final bool hasVolumeKeys;
 
+  /// Lazily loads a layout-time hyphenator for the book's metadata language;
+  /// [loadBookHyphenator] by default (#4858).
+  final LoadBookHyphenatorFn loadHyphenator;
+
+  /// Whether the current platform draws a visible `-` glyph when lines break
+  /// on `U+00AD`. False on Flutter Web until the pinned SDK includes web
+  /// soft-hyphen rendering parity (#4858).
+  final bool supportsSoftHyphenRendering;
+
+  final String? _deviceCountryCode;
+
   /// Moves the book's view; the page hands it to `QuarkBookView`.
   final QuarkBookViewController view;
 
@@ -623,6 +641,9 @@ class BookReaderController extends ChangeNotifier
   BookLocatorRange? _visibleRange;
 
   BookAutoAdvanceState _autoAdvanceState = BookAutoAdvanceState.idle;
+  BookHyphenator? _hyphenator;
+  String? _hyphenatorRequestedId;
+  int _hyphenatorGeneration = 0;
   int? _autoAdvanceWpm;
   bool _autoAdvanceSpeedCustomized = false;
   bool _reducedMotion = false;
@@ -748,8 +769,36 @@ class BookReaderController extends ChangeNotifier
   ReaderSettings get readerSettings =>
       _chosen ?? ReaderSettings.startingAt(systemTextScale);
 
+  /// Whether automatic hyphenation can run for this book and platform (#4858).
+  BookHyphenationAvailability get hyphenationAvailability {
+    if (!supportsSoftHyphenRendering) {
+      return BookHyphenationAvailability.unsupportedPlatform;
+    }
+    final manifest = _manifest;
+    if (manifest == null) return BookHyphenationAvailability.available;
+    final resolved = resolveBookHyphenationLanguageId(
+      manifest.language,
+      deviceCountryCode: _deviceCountryCode,
+    );
+    return resolved == null
+        ? BookHyphenationAvailability.unsupportedLanguage
+        : BookHyphenationAvailability.available;
+  }
+
+  /// The active layout-time hyphenator when justified text, user preference,
+  /// book language, and platform support are all satisfied; null otherwise.
+  BookHyphenator? get activeHyphenator {
+    if (!supportsSoftHyphenRendering) return null;
+    if (readerSettings.textAlign != BookTextAlign.justify ||
+        !readerSettings.hyphenate) {
+      return null;
+    }
+    return _hyphenator;
+  }
+
   /// The page style for [readerSettings].
-  BookReaderStyle get readerStyle => bookReaderStyleFor(readerSettings);
+  BookReaderStyle get readerStyle =>
+      bookReaderStyleFor(readerSettings, hyphenator: activeHyphenator);
 
   /// The palette the page is drawn in now, out of [palettes]; null to match
   /// the app.
@@ -1208,6 +1257,10 @@ class BookReaderController extends ChangeNotifier
   /// Sets the body text alignment: left or justified.
   void setTextAlign(BookTextAlign align) =>
       _choose(readerSettings.copyWith(textAlign: align));
+
+  /// Turns automatic hyphenation of justified text on or off (#4858).
+  void setHyphenate(bool value) =>
+      _choose(readerSettings.copyWith(hyphenate: value));
 
   /// Sets the letter spacing to step [step] of [ReaderConfig.letterSpacings].
   void setLetterSpacingStep(int step) => _choose(
@@ -1878,6 +1931,7 @@ class BookReaderController extends ChangeNotifier
     }
     _scheduleNight();
     _scheduleClock();
+    _syncHyphenator();
     notifyListeners();
     unawaited(saveReaderSettings(null));
     unawaited(_loadFont(readerSettings.font));
@@ -1889,9 +1943,62 @@ class BookReaderController extends ChangeNotifier
     _applyDeviceSettings();
     _scheduleNight();
     _scheduleClock();
+    _syncHyphenator();
     notifyListeners();
     unawaited(saveReaderSettings(settings));
     unawaited(_loadFont(settings.font));
+  }
+
+  /// Lazily loads the book's hyphenation dictionary only when automatic
+  /// hyphenation is active (justified text + switch on + supported language +
+  /// supported platform), leaving startup and left-aligned reading at zero
+  /// asset cost (#4858).
+  void _syncHyphenator() {
+    if (!supportsSoftHyphenRendering) return;
+    if (readerSettings.textAlign != BookTextAlign.justify ||
+        !readerSettings.hyphenate) {
+      return;
+    }
+    final tag = _manifest?.language ?? '';
+    final resolvedId = resolveBookHyphenationLanguageId(
+      tag,
+      deviceCountryCode: _deviceCountryCode,
+    );
+    if (resolvedId == null) {
+      _hyphenator = null;
+      _hyphenatorRequestedId = null;
+      return;
+    }
+    if (_hyphenator?.languageId == resolvedId ||
+        _hyphenatorRequestedId == resolvedId) {
+      return;
+    }
+    _hyphenatorRequestedId = resolvedId;
+    final gen = ++_hyphenatorGeneration;
+    unawaited(_loadHyphenatorFor(tag, resolvedId, gen));
+  }
+
+  Future<void> _loadHyphenatorFor(
+    String tag,
+    String resolvedId,
+    int gen,
+  ) async {
+    try {
+      final loaded = await loadHyphenator(
+        tag,
+        deviceCountryCode: _deviceCountryCode,
+      );
+      if (gen != _hyphenatorGeneration || isDisposed) return;
+      _hyphenator = loaded;
+      notifyListeners();
+    } catch (e) {
+      if (gen == _hyphenatorGeneration) {
+        _hyphenatorRequestedId = null;
+      }
+      debugPrint(
+        '[book_reader_controller.dart] hyphenation load ($resolvedId) error: $e',
+      );
+    }
   }
 
   /// Wakes the page when the night next starts or ends, then again after.
@@ -2734,6 +2841,9 @@ class BookReaderController extends ChangeNotifier
       await font;
       if (generation != _generation || isDisposed) return;
       _manifest = manifest;
+      _hyphenator = null;
+      _hyphenatorRequestedId = null;
+      _syncHyphenator();
       _applyDeviceSettings();
       _chapterNames = null;
       _here = null;

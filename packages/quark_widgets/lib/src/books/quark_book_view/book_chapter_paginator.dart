@@ -7,6 +7,7 @@ import '../../document_view/quark_document_view/document_table.dart';
 import '../../document_view/quark_document_view/document_text_style.dart';
 import '../../models/book_locator.dart';
 import '../../models/reading_ruler.dart';
+import 'book_hyphenation_runs.dart';
 import 'book_page.dart';
 
 /// Incrementally cuts a single chapter's [QuarkDocumentBlock] stream into
@@ -328,6 +329,11 @@ class BookChapterPaginator {
                       measured.lines[_lineIndex].start,
                       measured.totalChars,
                     ),
+                    hyphenBreakOffsets: sliceBookHyphenBreakOffsets(
+                      measured.breakOffsets,
+                      measured.lines[_lineIndex].start,
+                      measured.totalChars,
+                    ),
                   ),
             sliceHeight,
           );
@@ -364,6 +370,14 @@ class BookChapterPaginator {
             startOffset: startOffset,
             endOffset: endOffset,
             runs: sliceDocumentRuns(runs, startOffset, endOffset),
+            hyphenBreakOffsets: sliceBookHyphenBreakOffsets(
+              measured.breakOffsets,
+              startOffset,
+              endOffset,
+            ),
+            trailingHyphen:
+                lastLine < totalLines - 1 &&
+                measured.lines[lastLine].endsWithSoftHyphen,
           ),
           sliceHeight,
         );
@@ -543,6 +557,7 @@ class BookChapterPaginator {
     align: text.alignFor(heading.alignment),
     maxWidth: _innerWidth(heading),
     firstLineIndent: 0,
+    allowHyphenation: false,
   );
 
   _MeasuredText _measureParagraph(QuarkDocumentParagraph paragraph) {
@@ -595,6 +610,7 @@ class BookChapterPaginator {
     required double maxWidth,
     required double firstLineIndent,
     double minFirstHeight = 0,
+    bool allowHyphenation = true,
   }) {
     final totalChars = runs.fold<int>(0, (sum, r) => sum + r.text.length);
     if (totalChars == 0) {
@@ -605,6 +621,14 @@ class BookChapterPaginator {
       );
     }
 
+    final blockBreaks = allowHyphenation
+        ? bookHyphenateBlockBreakOffsets(
+            runs: runs,
+            hyphenator: text.hyphenator,
+            textAlign: align,
+          )
+        : const <int>[];
+    final displayRuns = bookApplyHyphenBreaks(runs, blockBreaks);
     final hasIndent = firstLineIndent > 0;
     final hasSmallCaps = runs.any((r) => r.smallCaps);
     final spans = <InlineSpan>[
@@ -614,22 +638,33 @@ class BookChapterPaginator {
     if (hasIndent) plainBuffer.writeCharCode(0xFFFC);
 
     // Maps each UTF-16 offset in the TextPainter back to the exact UTF-16
-    // offset in the concatenated source runs (only allocated when smallCaps is
-    // present and could change string length on uppercase conversion).
+    // offset in the concatenated canonical runs (allocated when smallCaps or
+    // layout-time soft hyphens change string length).
     List<int>? painterToSource;
-    if (hasSmallCaps) {
+    if (hasSmallCaps || blockBreaks.isNotEmpty) {
       painterToSource = <int>[if (hasIndent) 0];
     }
 
     var sourceCursor = 0;
-    for (final run in runs) {
+    for (final item in displayRuns) {
+      final run = item.run;
       final runStyle = _runStyle(run, baseStyle);
+      final inserted = item.insertedOffsets;
       if (!run.smallCaps) {
-        spans.add(TextSpan(text: run.text, style: runStyle));
-        plainBuffer.write(run.text);
+        spans.add(TextSpan(text: item.displayText, style: runStyle));
+        plainBuffer.write(item.displayText);
         if (painterToSource != null) {
+          var insIdx = 0;
           for (var i = 0; i < run.text.length; i++) {
+            while (insIdx < inserted.length && inserted[insIdx] == i) {
+              painterToSource.add(sourceCursor + i);
+              insIdx++;
+            }
             painterToSource.add(sourceCursor + i);
+          }
+          while (insIdx < inserted.length) {
+            painterToSource.add(sourceCursor + inserted[insIdx]);
+            insIdx++;
           }
         }
         sourceCursor += run.text.length;
@@ -651,7 +686,13 @@ class BookChapterPaginator {
         }
 
         var localOffset = 0;
+        var insIdx = 0;
         for (final char in run.text.characters) {
+          while (insIdx < inserted.length && inserted[insIdx] == localOffset) {
+            buf.write(bookHyphenationSoftHyphen);
+            painterToSource!.add(sourceCursor + localOffset);
+            insIdx++;
+          }
           final upper = char.toUpperCase();
           final isLower = char != upper;
           if (isLower != lower) {
@@ -664,6 +705,11 @@ class BookChapterPaginator {
             painterToSource!.add(sourceCursor + localOffset);
           }
           localOffset += char.length;
+        }
+        while (insIdx < inserted.length) {
+          buf.write(bookHyphenationSoftHyphen);
+          painterToSource!.add(sourceCursor + inserted[insIdx]);
+          insIdx++;
         }
         flush();
         sourceCursor += run.text.length;
@@ -747,15 +793,22 @@ class BookChapterPaginator {
     for (var i = 0; i < count; i++) {
       final metric = metrics[i];
       final start = prevEnd;
+      final rawRange = rawRanges[i];
       final end = i == count - 1
           ? totalChars
-          : math.max(start, toSource(rawRanges[i].$2));
+          : math.max(start, toSource(rawRange.$2));
+      final endsWithSoftHyphen =
+          i < count - 1 &&
+          rawRange.$2 > rawRange.$1 &&
+          plain.codeUnitAt(rawRange.$2 - 1) ==
+              bookHyphenationSoftHyphenCodeUnit;
       lines.add(
         _MeasuredLine(
           start: start,
           end: end,
           top: metric.baseline - metric.ascent,
           bottom: metric.baseline + metric.descent,
+          endsWithSoftHyphen: endsWithSoftHyphen,
         ),
       );
       prevEnd = end;
@@ -779,6 +832,7 @@ class BookChapterPaginator {
       totalChars: totalChars,
       lines: lines,
       minFirstHeight: minFirstHeight,
+      breakOffsets: blockBreaks,
     );
   }
 
@@ -914,6 +968,7 @@ class BookChapterPaginator {
         align: text.alignFor(block.alignment),
         maxWidth: cellWidth,
         firstLineIndent: 0,
+        allowHyphenation: false,
       ).totalHeight,
       QuarkDocumentHeading() =>
         _measureRuns(
@@ -922,6 +977,7 @@ class BookChapterPaginator {
               align: text.alignFor(block.alignment),
               maxWidth: cellWidth,
               firstLineIndent: 0,
+              allowHyphenation: false,
             ).totalHeight +
             spacingSm,
       QuarkDocumentListItem() => _measureRuns(
@@ -930,6 +986,7 @@ class BookChapterPaginator {
         align: text.alignFor(block.alignment),
         maxWidth: math.max(1.0, cellWidth - spacingLg - spacingSm),
         firstLineIndent: 0,
+        allowHyphenation: false,
       ).totalHeight,
       _ => textScaler.scale(
         (text.body.fontSize ?? 16) * (text.body.height ?? 1.5),
@@ -952,12 +1009,14 @@ class _MeasuredLine {
     required this.end,
     required this.top,
     required this.bottom,
+    this.endsWithSoftHyphen = false,
   });
 
   final int start;
   final int end;
   final double top;
   final double bottom;
+  final bool endsWithSoftHyphen;
 }
 
 class _MeasuredText {
@@ -965,11 +1024,13 @@ class _MeasuredText {
     required this.totalChars,
     required this.lines,
     this.minFirstHeight = 0,
+    this.breakOffsets = const [],
   });
 
   final int totalChars;
   final List<_MeasuredLine> lines;
   final double minFirstHeight;
+  final List<int> breakOffsets;
 
   double get totalHeight => lines.isEmpty
       ? 0

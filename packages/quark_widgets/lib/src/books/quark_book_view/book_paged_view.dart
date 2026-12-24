@@ -554,6 +554,7 @@ class _BookPagedViewState extends State<BookPagedView>
       paragraphSpacing: style.paragraphSpacing,
       paragraphIndent: style.paragraphIndent,
       textAlign: style.textAlign,
+      hyphenationKey: style.hyphenator?.languageId,
       letterSpacing: style.letterSpacing,
       wordSpacing: style.wordSpacing,
       contentWidth: (metrics.contentWidth * 2).round(),

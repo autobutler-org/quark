@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../models/book_hyphenation.dart';
 import '../quark_document.dart';
 
 /// How the document block parts draw text, and where a tapped link goes.
@@ -15,6 +16,7 @@ class DocumentTextStyle {
     required this.linkColor,
     required this.mutedColor,
     this.align = TextAlign.left,
+    this.hyphenator,
     this.firstLineIndent = 0,
     this.linkKeyPrefix = 'document_link_',
     this.onRunTap,
@@ -35,6 +37,9 @@ class DocumentTextStyle {
   /// The alignment of a block whose source alignment is left, the default.
   final TextAlign align;
 
+  /// Optional layout-time hyphenator applied to justified prose (#4858).
+  final BookHyphenator? hyphenator;
+
   /// The indent of each paragraph's first line, in logical pixels before the
   /// system text size scales it.
   final double firstLineIndent;
@@ -53,4 +58,19 @@ class DocumentTextStyle {
     QuarkDocumentAlignment.right => TextAlign.right,
     QuarkDocumentAlignment.justify => TextAlign.justify,
   };
+
+  /// Returns this style with [hyphenator] cleared, used for blocks that never
+  /// auto-hyphenate (such as table cells).
+  DocumentTextStyle withoutHyphenator() => hyphenator == null
+      ? this
+      : DocumentTextStyle(
+          body: body,
+          headings: headings,
+          linkColor: linkColor,
+          mutedColor: mutedColor,
+          align: align,
+          firstLineIndent: firstLineIndent,
+          linkKeyPrefix: linkKeyPrefix,
+          onRunTap: onRunTap,
+        );
 }

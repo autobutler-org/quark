@@ -2329,3 +2329,44 @@ refusals on `DELETE /users/me` and `PUT /users/password`), with Huma-documented 
 Books are matched by KOReader's 12 KiB partial-MD5 hash first, then unambiguous filename MD5, with a per-account
 500-entry fallback store for sideloaded books. Reflowable percentage-locator resolution in `BookReaderController`
 and the Settings UI toggle follow in separate frontend tickets (#4922).
+
+---
+
+### JN-BK-080: Hyphenate long words in justified text
+
+**Preconditions:** JN-BK-043 passes, with an English EPUB (carrying `en` or `en-US` metadata) open in `/read/<path>`
+on a native app (Android, iOS, or Linux).
+
+**Steps:**
+
+1. Tap **Aa** to open the **Text and page** panel and scroll to **Layout**.
+2. Observe **Hyphenate words** while **Alignment** is **Left**, then tap **Justified**.
+3. Read a justified page and long-press a hyphenated word, copy a selection, and search for a word that wraps across a
+   line break.
+4. Reopen **Aa** and turn **Hyphenate words** off, then turn it back on.
+5. Open a book whose language has no bundled patterns (such as a Japanese book or a plain `.txt` book with no language
+   metadata) with **Justified** selected, and open **Aa**.
+
+**Expected result:**
+
+- While **Left** is selected, **Hyphenate words** stays muted with *"Used when alignment is Justified"* and does not
+  load any hyphenation patterns or insert soft hyphens into ragged-right text.
+- Tapping **Justified** lazily loads the book's language patterns from its metadata, activates **Hyphenate words**
+  (*"Split long words at the end of a line"*), and breaks long prose words cleanly at syllable boundaries without
+  breaking headings, code, URLs, numbers, or ALL-CAPS acronyms.
+- Selecting, copying, highlighting, searching, and keeping reading place (`BookLocator`) remain exact: copied text
+  never contains invisible soft hyphens, and a word split across a page boundary draws a clean trailing `-` while
+  copying as one unbroken word.
+- Turning **Hyphenate words** off immediately stops automatic hyphenation and keeps the reader at the same place;
+  turning it back on restores hyphenation without reloading the dictionary.
+- For a book without bundled patterns, **Hyphenate words** shows *"Not available for this book's language"* and never
+  guesses English breaks. On Flutter Web, while the pinned SDK lacks web soft-hyphen glyph rendering, it shows
+  *"Not available in the browser yet"*.
+
+**Notes:** Driven by the in-repo pure-Dart Knuth-Liang engine in `packages/quark_hyphenation` with 13 permissive-only
+`hyph-utf8` Tier 1 dictionaries (`en-us`, `en-gb`, `de-1996`, `fr`, `es`, `it`, `pt`, `nl`, `pl`, `da`, `nb`, `fi`,
+`uk`), loaded lazily per language with an LRU cap of 3. Stored locally in `ReaderSettings.hyphenate` (default `true`).
+The Aa panel control is `QuarkReaderHyphenationControl` (`reader_hyphenate_switch`) inside `QuarkReaderLayoutSection`.
+Server-side `&shy;` search folding, syncing `hyphenate` in saved `ReaderStyle`s, and lifting the web gate once the
+pinned Flutter SDK renders web soft hyphens follow in separate tickets ([design](../design/book-hyphenation.md),
+#4858).

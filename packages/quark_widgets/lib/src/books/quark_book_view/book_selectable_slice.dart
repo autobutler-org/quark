@@ -7,10 +7,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../document_view/quark_document.dart';
 import '../../document_view/quark_document_view/document_run_text.dart';
 import '../../models/book_highlight.dart';
+import '../../models/book_hyphenation.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
 import '../../theme/quark_reader_palette.dart';
 import '../../theme/quark_tokens.dart';
+import 'book_hyphenation_runs.dart';
 import 'book_selection_controller.dart';
 import 'book_selection_scope.dart';
 import 'book_selection_text.dart';
@@ -122,6 +124,10 @@ class BookSelectableSlice extends StatefulWidget {
     required this.child,
     this.startOffset = 0,
     this.hasFirstLineIndent = false,
+    this.hyphenator,
+    this.textAlign = TextAlign.start,
+    this.isHeading = false,
+    this.hyphenBreakOffsets,
     this.register = true,
     super.key,
   });
@@ -141,6 +147,20 @@ class BookSelectableSlice extends StatefulWidget {
   /// Whether `DocumentRunText` prepended a first-line indent `WidgetSpan`.
   final bool hasFirstLineIndent;
 
+  /// Optional layout-time hyphenator matching `DocumentRunText` so rendered
+  /// soft hyphens map back to exact canonical offsets (#4858).
+  final BookHyphenator? hyphenator;
+
+  /// Effective text alignment of this block.
+  final TextAlign textAlign;
+
+  /// Whether this slice belongs to a heading (never auto-hyphenated).
+  final bool isHeading;
+
+  /// Pre-computed canonical UTF-16 break offsets relative to [startOffset] for
+  /// a split page slice, or null to compute from [hyphenator].
+  final List<int>? hyphenBreakOffsets;
+
   /// Whether this slice registers with the selection controller for
   /// hit-testing and overlay geometry (false for sliding-out page snapshots).
   final bool register;
@@ -158,6 +178,9 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
   List<BookHighlight> _highlights = const [];
   late String _plainText;
   late int _endOffset;
+  List<int>? _pToBlock;
+  List<int>? _blockToPStart;
+  List<int>? _blockToPEnd;
 
   @override
   int get chapter => widget.chapter;
@@ -194,7 +217,12 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
   void didUpdateWidget(BookSelectableSlice oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.runs != widget.runs ||
-        oldWidget.startOffset != widget.startOffset) {
+        oldWidget.startOffset != widget.startOffset ||
+        oldWidget.hasFirstLineIndent != widget.hasFirstLineIndent ||
+        oldWidget.hyphenator != widget.hyphenator ||
+        oldWidget.textAlign != widget.textAlign ||
+        oldWidget.isHeading != widget.isHeading ||
+        !listEquals(oldWidget.hyphenBreakOffsets, widget.hyphenBreakOffsets)) {
       _rebuildTextCache();
     }
     if (oldWidget.register != widget.register) {
@@ -219,6 +247,123 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
     }
     _plainText = buffer.toString();
     _endOffset = widget.startOffset + _plainText.length;
+
+    final breaks =
+        widget.hyphenBreakOffsets ??
+        bookHyphenateBlockBreakOffsets(
+          runs: widget.runs,
+          hyphenator: widget.hyphenator,
+          textAlign: widget.textAlign,
+          isHeading: widget.isHeading,
+        );
+    final hasSmallCaps = widget.runs.any((r) => r.smallCaps);
+    if (breaks.isEmpty && !hasSmallCaps) {
+      _pToBlock = null;
+      _blockToPStart = null;
+      _blockToPEnd = null;
+      return;
+    }
+
+    final displayRuns = bookApplyHyphenBreaks(widget.runs, breaks);
+    final pToBlock = <int>[if (widget.hasFirstLineIndent) widget.startOffset];
+    final blockToPStart = List<int>.filled(_plainText.length + 1, 0);
+    final blockToPEnd = List<int>.filled(_plainText.length + 1, 0);
+    var pCur = widget.hasFirstLineIndent ? 1 : 0;
+    var localCur = 0;
+    var endAlreadyPinned = false;
+
+    for (final item in displayRuns) {
+      final run = item.run;
+      final bLen = run.text.length;
+      if (run.isLink) {
+        for (var i = 0; i < bLen; i++) {
+          blockToPStart[localCur + i] = pCur;
+          if (i > 0 || !endAlreadyPinned) {
+            blockToPEnd[localCur + i] = i == 0 ? pCur : pCur + 1;
+          }
+        }
+        endAlreadyPinned = false;
+        pToBlock.add(widget.startOffset + localCur);
+        pCur += 1;
+        localCur += bLen;
+        continue;
+      }
+
+      final inserted = item.insertedOffsets;
+      var insIdx = 0;
+      if (!run.smallCaps) {
+        for (var i = 0; i < bLen; i++) {
+          if (i > 0 || !endAlreadyPinned) {
+            blockToPEnd[localCur + i] = pCur;
+          }
+          endAlreadyPinned = false;
+          while (insIdx < inserted.length && inserted[insIdx] == i) {
+            pToBlock.add(widget.startOffset + localCur + i);
+            pCur++;
+            insIdx++;
+          }
+          blockToPStart[localCur + i] = pCur;
+          pToBlock.add(widget.startOffset + localCur + i);
+          pCur++;
+        }
+        // Any boundary soft hyphen placed at the end of this run sits after
+        // the run's last character (so isEnd at runEnd stops before it, while
+        // isStart of the next run lands after it).
+        if (insIdx < inserted.length) {
+          blockToPEnd[localCur + bLen] = pCur;
+          endAlreadyPinned = true;
+          while (insIdx < inserted.length) {
+            pToBlock.add(widget.startOffset + localCur + bLen);
+            pCur++;
+            insIdx++;
+          }
+        }
+      } else {
+        var runLocal = 0;
+        for (final char in run.text.characters) {
+          final charLen = char.length;
+          if (runLocal > 0 || !endAlreadyPinned) {
+            blockToPEnd[localCur + runLocal] = pCur;
+          }
+          endAlreadyPinned = false;
+          while (insIdx < inserted.length && inserted[insIdx] == runLocal) {
+            pToBlock.add(widget.startOffset + localCur + runLocal);
+            pCur++;
+            insIdx++;
+          }
+          final upper = char.toUpperCase();
+          final emittedLen = char != upper ? upper.length : charLen;
+          for (var c = 0; c < charLen; c++) {
+            blockToPStart[localCur + runLocal + c] = pCur;
+            if (c > 0) blockToPEnd[localCur + runLocal + c] = pCur;
+          }
+          for (var k = 0; k < emittedLen; k++) {
+            pToBlock.add(widget.startOffset + localCur + runLocal);
+            pCur++;
+          }
+          runLocal += charLen;
+        }
+        if (insIdx < inserted.length) {
+          blockToPEnd[localCur + bLen] = pCur;
+          endAlreadyPinned = true;
+          while (insIdx < inserted.length) {
+            pToBlock.add(widget.startOffset + localCur + bLen);
+            pCur++;
+            insIdx++;
+          }
+        }
+      }
+      localCur += bLen;
+    }
+
+    pToBlock.add(_endOffset);
+    blockToPStart[_plainText.length] = pCur;
+    if (!endAlreadyPinned) {
+      blockToPEnd[_plainText.length] = pCur;
+    }
+    _pToBlock = pToBlock;
+    _blockToPStart = blockToPStart;
+    _blockToPEnd = blockToPEnd;
   }
 
   /// Finds the `RenderParagraph` rendered by the slice's `DocumentRunText`
@@ -258,6 +403,12 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
   }
 
   int _paragraphIndexToBlockOffset(int pIndex) {
+    final map = _pToBlock;
+    if (map != null) {
+      if (pIndex <= 0) return widget.startOffset;
+      if (pIndex >= map.length) return _endOffset;
+      return map[pIndex];
+    }
     final prefix = widget.hasFirstLineIndent ? 1 : 0;
     if (pIndex <= prefix) return widget.startOffset;
     var pCur = prefix;
@@ -278,6 +429,14 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
   }
 
   int _blockOffsetToParagraphIndex(int blockOffset, {required bool isEnd}) {
+    final map = isEnd ? _blockToPEnd : _blockToPStart;
+    if (map != null) {
+      final local = (blockOffset - widget.startOffset).clamp(
+        0,
+        _plainText.length,
+      );
+      return map[local];
+    }
     final prefix = widget.hasFirstLineIndent ? 1 : 0;
     if (blockOffset <= widget.startOffset) return prefix;
     var pCur = prefix;
