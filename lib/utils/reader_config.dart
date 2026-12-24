@@ -51,6 +51,26 @@ abstract final class ReaderConfig {
   /// The weight a book opens at.
   static const FontWeight defaultWeight = FontWeight.w400;
 
+  /// The warmth filter strengths the Cooler and Warmer buttons and slider step
+  /// through, from 0.0 (off, neutral) to 1.0 (warmest) (#4861).
+  static const List<double> warmthSteps = [
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    1.0,
+  ];
+
+  /// The warmth filter strength a book opens with: off, so readers who already
+  /// use system Night Shift or Night Light are not double-warmed (#4861).
+  static const double defaultWarmth = 0.0;
+
   /// When "Dark at night" starts, in minutes after midnight: 9 PM.
   static const int defaultNightStart = 21 * 60;
 

@@ -2240,3 +2240,39 @@ Kindle, or FB2) in the library, and is on home Wi-Fi or Quark Remote Access.
 session only, `authKey` re-confirmation on create, auto-revoked on account recovery or disable) and setup addresses
 and plain-language instructions come from `GET /api/v0/opds/info`. Settings UI and the Books overflow shortcut follow
 in separate frontend tickets (#4921).
+
+---
+
+### JN-BK-078: Adjust page warmth in the reader
+
+**Preconditions:** JN-BK-043 passes, with an EPUB open in `/read/<path>` that includes at least one inline picture.
+
+**Steps:**
+
+1. Tap **Aa** to open the **Text and page** panel.
+2. Under **Warmth** at the top of the panel, tap **Warmer** several times (or drag the slider) and watch the page,
+   top bar, and panel.
+3. Switch the page color between **Sepia**, **Dark**, and **Black** (JN-BK-044).
+4. Tap an inline picture in the book to view it full screen (JN-BK-052), then close the picture viewer.
+5. Close the book and return to `/books`, then open a different EPUB.
+6. Reopen **Aa**, scroll to **Reset to defaults**, and confirm.
+
+**Expected result:**
+
+- **Warmth** starts at **Off** and is visible immediately at the top of the **Aa** panel on a phone without scrolling.
+- Tapping **Warmer** or moving the slider warms the page, top bar, panel, scrubber, and footer immediately in one frame
+  (honoring reduced motion) without re-paginating or losing the reader's place, while showing the current level
+  (**1 of 10** through **10 of 10**). Tapping **Cooler** steps back down to **Off**, where Cooler is disabled.
+- **Warmth** stays active across **Sepia**, **Dark**, and **Black** themes; on **Black**, pure black `#000000` stays
+  true black while light text turns softly amber with readable contrast.
+- Tapping an inline picture opens it full screen in its true colors, outside the warmth filter.
+- Leaving the reader restores normal colors across the rest of the app; opening another EPUB on this device remembers
+  the chosen warmth level.
+- **Reset to defaults** mentions warmth in its confirmation dialog and resets warmth back to **Off**.
+
+**Notes:** Stored locally on the device per account in `ReaderSettings.warmth` (11 steps from `0.0` to `1.0`, default
+`0.0`, never sent to the Quark and left untouched when applying a synced `ReaderStyle`). The filter is
+`QuarkReaderWarmthFilter` (`reader_warmth_filter`, bypassed when `0.0`); the Aa control is `QuarkReaderLightControl`
+(`reader_warmth_down`, `reader_warmth_slider`, `reader_warmth_up`). Hardware brightness on iOS and Android, optional
+clock-based evening warmth, and sharing warmth with the PDF reader follow in separate tickets
+([design](../design/reader-brightness.md), #4861).

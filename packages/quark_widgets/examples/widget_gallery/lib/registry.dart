@@ -3074,6 +3074,44 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkReaderWarmthFilter',
+    group: 'Books',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        for (final (label, warmth) in const [
+          ('Off (0.0)', 0.0),
+          ('Gentle (0.4)', 0.4),
+          ('Warmest (1.0)', 1.0),
+        ])
+          QuarkReaderWarmthFilter(
+            warmth: warmth,
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(
+                  '$label — Call me Ishmael. Some years ago—never mind how '
+                  'long precisely.',
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkReaderLightControl',
+    group: 'Books',
+    build: (context, log) => QuarkReaderLightControl(
+      warmthStep: 4,
+      warmthStepCount: 11,
+      onWarmthChanged: (step) =>
+          log('QuarkReaderLightControl.onWarmthChanged $step'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkReaderTextSizeControl',
     group: 'Books',
     build: (context, log) => QuarkReaderTextSizeControl(
