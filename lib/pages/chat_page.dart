@@ -426,9 +426,9 @@ class _ChatPageState extends State<ChatPage>
       context,
       title: 'Remove :$name:?',
       body:
-          'Messages that use it will show :$name: as text. If someone later '
-          'adds another picture with this name, those old messages will show '
-          'the new picture.',
+          'Messages and reactions that use it will show :$name: as text. If '
+          'someone later adds another picture with this name, those old '
+          'messages and reactions will show the new picture.',
       keyPrefix: 'remove_emoji',
       confirmLabel: 'Remove',
     );

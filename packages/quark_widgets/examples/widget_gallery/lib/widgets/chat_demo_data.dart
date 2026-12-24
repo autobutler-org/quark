@@ -231,6 +231,7 @@ final List<ChatMessageItem> galleryChatMessages = [
     reactions: const [
       ChatReactionItem(emoji: '🎉', count: 2, reactedByMe: true),
       ChatReactionItem(emoji: '👍', count: 1),
+      ChatReactionItem(emoji: ':our-dog:', count: 1),
     ],
   ),
   ChatMessageItem(

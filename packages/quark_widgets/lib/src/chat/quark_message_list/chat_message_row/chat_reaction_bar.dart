@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../models/chat_reaction_item.dart';
 import '../../../theme/quark_tokens.dart';
+import '../../chat_emoji.dart';
+import 'chat_message_body/chat_inline_emoji.dart';
 
 /// A message's reactions under its body: one chip per emoji with its count,
 /// highlighted where the signed-in account reacted.
@@ -11,6 +13,9 @@ import '../../../theme/quark_tokens.dart';
 /// no [onToggle] the chips only show. A row of reactions stands 48dp tall.
 /// With [touchTargets] each chip answers taps across that 48dp square, the
 /// minimum touch target (#2605); without, for a pointer, only on itself.
+///
+/// A reaction that is `:name:` of one of [householdEmoji] (#5366) is drawn as
+/// its picture and read by its name. Any other `:name:` is text.
 ///
 /// A part of `ChatMessageRow`, tested through `QuarkMessageList`.
 ///
@@ -22,6 +27,7 @@ class ChatReactionBar extends StatelessWidget {
     required this.reactions,
     this.onToggle,
     this.touchTargets = true,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -38,12 +44,33 @@ class ChatReactionBar extends StatelessWidget {
   /// Whether the 48dp square around a chip takes taps as the chip does.
   final bool touchTargets;
 
+  /// The household's own emoji by name, each with its picture.
+  final Map<String, ImageProvider> householdEmoji;
+
+  /// A chip's font size.
+  static const double _fontSize = 13;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final onToggle = this.onToggle;
     VoidCallback? toggle(ChatReactionItem reaction) =>
         onToggle == null ? null : () => onToggle(reaction.emoji);
+    String? household(ChatReactionItem reaction) =>
+        ChatEmojis.householdReaction(reaction.emoji, householdEmoji.keys);
+    InlineSpan emoji(ChatReactionItem reaction) =>
+        switch (household(reaction)) {
+          null => TextSpan(text: reaction.emoji),
+          final name => WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: ChatInlineEmoji(
+              name: name,
+              text: reaction.emoji,
+              image: householdEmoji[name]!,
+              size: _fontSize * ChatInlineEmoji.scale,
+            ),
+          ),
+        };
     Widget chip(ChatReactionItem reaction) => Material(
       key: ValueKey('message_reaction_${messageId}_${reaction.emoji}'),
       color: reaction.reactedByMe
@@ -62,10 +89,15 @@ class ChatReactionBar extends StatelessWidget {
             horizontal: tokens.spacingSm,
             vertical: 2,
           ),
-          child: Text(
-            '${reaction.emoji} ${reaction.count}',
+          child: Text.rich(
+            TextSpan(
+              children: [
+                emoji(reaction),
+                TextSpan(text: ' ${reaction.count}'),
+              ],
+            ),
             style: TextStyle(
-              fontSize: 13,
+              fontSize: _fontSize,
               color: reaction.reactedByMe ? tokens.primary : tokens.foreground,
             ),
           ),
@@ -79,7 +111,7 @@ class ChatReactionBar extends StatelessWidget {
       button: onToggle != null,
       selected: reaction.reactedByMe,
       label:
-          '${reaction.emoji} ${reaction.count}'
+          '${household(reaction) ?? reaction.emoji} ${reaction.count}'
           '${reaction.reactedByMe ? ', including you' : ''}',
       excludeSemantics: true,
       // Excluding the child's semantics drops its tap too, so the node

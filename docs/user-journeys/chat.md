@@ -330,6 +330,7 @@ Both have the channel open.
 - A **Viewer**, without **Add reactions**, sees the chips but gets no add-reaction button, and tapping a chip does
   nothing.
 - **Add reaction** in the message's menu (JN-CHAT-017) offers the same emoji as the add-reaction button.
+- **More emoji** also offers custom emoji (JN-CHAT-062).
 
 ---
 
@@ -1851,7 +1852,7 @@ taken with location on. The Quark has an emoji called `:grandma:`.
 3. Send `` `:our-dog:` `` and `:no-such-dog:`.
 4. As `dave`, on a desktop, select the first message with the mouse and copy it. Then use **Copy text** in its menu.
 5. As `dave`, read the first message with a screen reader.
-6. As `dave`, open **Add reaction** on it.
+6. As `dave`, open **Add reaction** on it, then **More emoji**, and pick `our-dog` under **Custom**.
 7. As `dave`, switch to a different Quark whose household also uses `:our-dog:` in chat, for another picture.
 
 **Expected result:**
@@ -1861,17 +1862,21 @@ taken with location on. The Quark has an emoji called `:grandma:`.
 - In step 3 both stay text: code is never drawn as emoji, and nobody has added `:no-such-dog:`.
 - In step 4 both copies hold `:our-dog: is home`.
 - In step 5 the emoji is read as its name, `our-dog`.
-- In step 6 there is no **Custom** group. Reactions use the built-in emoji only.
+- In step 6 both see the picture and `1` under the message, and a screen reader reads `our-dog 1`. A tap on it adds or
+  takes back a reaction, as with any other (JN-CHAT-016).
 - In step 7 each Quark's chat shows that Quark's own picture.
 
 **Notes:**
 
 - The message holds only `:our-dog:`, inside its ciphertext. The app downloads every custom emoji when Chat opens
-  and after each change, and never asks the Quark for one because a message, the picker or a suggestion shows it. That
-  request would tell the Quark which emoji the message holds ([`docs/chat-security.md`](../chat-security.md)).
+  and after each change, and never asks the Quark for one because a message, a reaction, the picker or a suggestion
+  shows it. That request would tell the Quark which emoji the message holds ([`docs/chat-security.md`](../chat-security.md)).
 - Until the pictures have arrived, and when offline from the start, names show as text.
 - Quotes, search results, saved messages and the channel list's previews show `:our-dog:` as text.
-- Keys: `message_react_composer_:<name>:` in the picker, `emoji_suggestion_<name>` in the suggestions.
+- The picker for a reaction has no **Add emoji** or **Remove**. Those are in the composer's.
+- An app from before custom emoji shows the reaction as `:our-dog:`.
+- Keys: `message_react_composer_:<name>:` in the picker, `message_react_<messageId>_:<name>:` in a reaction's,
+  `message_reaction_<messageId>_:<name>:` on the reaction, `emoji_suggestion_<name>` in the suggestions.
 
 ---
 
@@ -1889,10 +1894,10 @@ taken with location on. The Quark has an emoji called `:grandma:`.
 **Expected result:**
 
 - In step 1 `carol` sees **Add emoji** and no **Remove**.
-- In step 2 a dialog says that messages using it will show `:our-dog:` as text, and that if someone later adds another
-  picture with this name, those old messages will show the new picture.
+- In step 2 a dialog says that messages and reactions using it will show `:our-dog:` as text, and that if someone later
+  adds another picture with this name, those old messages and reactions will show the new picture.
 - In step 3 **Cancel** changes nothing. **Remove** takes it out of the picker for everyone, without a reload.
-- In step 4 the messages show `:our-dog:` as text, then the new picture once it is added.
+- In step 4 the messages, and any reactions with it, show `:our-dog:` as text, then the new picture once it is added.
 
 **Notes:**
 
