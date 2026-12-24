@@ -57,6 +57,27 @@ You can also verify the APK's signing certificate (`apksigner verify --print-cer
 5B:5C:4F:37:61:62:3C:DF:D8:2E:74:A2:2B:80:7C:1E:D1:FB:CB:A6:A7:7C:AD:05:5B:AF:9D:DD:51:AB:37:4E
 ```
 
+## Nix
+
+Each release carries a flake that installs the released server on x86_64 and arm64 Linux:
+
+```bash
+nix profile add 'https://github.com/autobutler-org/quark/releases/latest/download/quark-nix.tar.gz#quark'
+nix profile upgrade --refresh quark   # move to the newest release
+```
+
+Replace `latest/download` with `download/v<version>` to stay on one version, and always do that for a flake input:
+`flake.lock` records a hash, which stops matching when `latest` moves. Installing from `github:autobutler-org/quark`
+does not work, because the repository does not contain the built web app.
+
+Quark needs a PostgreSQL database, named in `QUARK_DATABASE_URL`. Backups also need `restic` and PostgreSQL's
+`pg_dump` and `pg_restore` on the `PATH`, and some RAW photos need `exiftool`. Port 443 takes root or `CAP_NET_BIND_SERVICE`, so
+pick a higher one to run as yourself:
+
+```bash
+QUARK_DATABASE_URL='postgres:///quark?host=/run/postgresql' HTTPS_PORT=8443 quark serve
+```
+
 ## Getting started
 
 **Prerequisites:** Go, Flutter, Make, [air](https://github.com/air-verse/air), sqlc, swag

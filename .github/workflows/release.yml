@@ -99,6 +99,32 @@ jobs:
           name: release
           path: ${{ env.WORKING_DIR }}/dist/*
 
+  # Attaches quark-nix.tar.gz, the flake that installs this release with Nix (#5314). The hashes
+  # in it exist only once the release does, so it cannot be part of the tag.
+  nix-package:
+    needs: release
+    if: success() && startsWith(github.ref, 'refs/tags/v')
+    # errand: group errand, label errand-x64. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - name: Package the flake
+        run: ./scripts/package-nix-release.bash "${GITHUB_REF_NAME}" quark-nix.tar.gz
+      - name: Build Quark from it
+        run: nix build --no-link --print-build-logs "file://${PWD}/quark-nix.tar.gz"
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF_NAME}" quark-nix.tar.gz --clobber
+
   # The Raspberry Pi kernel is compiled here, at most once and only when it changed since the last
   # published release; the three NixOS jobs below restore it (#5194, #5202).
   nixos-kernel:
