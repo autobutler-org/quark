@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
@@ -9,12 +11,15 @@ import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/add_to_playlist_dialog.dart';
 import 'package:quark/widgets/music/music_library_body.dart';
 import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
+import 'package:quark/widgets/music/playlist_io_actions.dart';
+import 'package:quark/widgets/music/playlist_io_export_dialog_host.dart';
 import 'package:quark/widgets/music/playlist_name_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -26,12 +31,14 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// It fetches again when the Quark says the library changed.
 class MusicPage extends StatefulWidget {
-  /// Creates the page on [tab]. [controller] is for tests, which pass one
-  /// with fake services.
+  /// Creates the page on [tab]. [controller], [onPickPlaylistFile], and
+  /// [onSaveBytesToFile] are injectable for tests.
   const MusicPage({
     this.tab = MusicTab.songs,
     this.onTabSelected,
     this.controller,
+    this.onPickPlaylistFile,
+    this.onSaveBytesToFile,
     super.key,
   });
 
@@ -43,6 +50,13 @@ class MusicPage extends StatefulWidget {
 
   /// The page's state; the real services when null.
   final MusicController? controller;
+
+  /// Picks a playlist file to import; defaults to [pickPlaylistFile].
+  final Future<PickedPlaylistFile?> Function()? onPickPlaylistFile;
+
+  /// Saves exported playlist bytes; defaults to [FilesService.saveBytesToFile].
+  final Future<String?> Function(Uint8List bytes, String fileName)?
+  onSaveBytesToFile;
 
   @override
   State<MusicPage> createState() => _MusicPageState();
@@ -175,6 +189,53 @@ class _MusicPageState extends State<MusicPage>
     );
   }
 
+  Future<void> _importPlaylist() async {
+    final picker = widget.onPickPlaylistFile ?? pickPlaylistFile;
+    final picked = await picker();
+    if (picked == null || !mounted) return;
+    final name = await showPlaylistNameDialog(
+      context,
+      title: 'Import playlist',
+      submitLabel: 'Import',
+      initialName: defaultImportedPlaylistName(picked.name),
+    );
+    if (name == null || !mounted) return;
+    final outcome = await _controller.importPlaylist(
+      picked.bytes,
+      name: name,
+      filename: picked.name,
+    );
+    if (!mounted) return;
+    if (outcome.error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(Errors.playlistImport(outcome.error))),
+      );
+      return;
+    }
+    final result = outcome.result;
+    if (result == null) return;
+    await showPlaylistIoResultDialog(
+      context,
+      result: result,
+      onOpenPlaylist: () =>
+          context.go(AppRoutes.musicPlaylist(result.playlist.name)),
+    );
+  }
+
+  Future<void> _exportPlaylist(String name) async {
+    final savedFile = await showPlaylistIoExportDialog(
+      context,
+      playlistName: name,
+      onFetchBytes: (format) =>
+          _controller.exportPlaylist(name, format: format),
+      onSaveBytes: widget.onSaveBytesToFile ?? FilesService.saveBytesToFile,
+    );
+    if (savedFile == null || !mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Exported $savedFile')));
+  }
+
   Future<void> _renamePlaylist(String name) async {
     final nextName = await showPlaylistNameDialog(
       context,
@@ -271,6 +332,8 @@ class _MusicPageState extends State<MusicPage>
             onClearGenre: () => _controller.filterGenre(null),
             onPlaylistTap: (name) => context.go(AppRoutes.musicPlaylist(name)),
             onCreatePlaylist: _createPlaylist,
+            onImportPlaylist: _importPlaylist,
+            onExportPlaylist: _exportPlaylist,
             onRenamePlaylist: _renamePlaylist,
             onDeletePlaylist: _deletePlaylist,
             onAddTrackToPlaylist: _addTrackToPlaylist,

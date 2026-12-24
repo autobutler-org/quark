@@ -4,10 +4,10 @@ import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Header above the tracks on [MusicPlaylistPage] showing track and missing
-/// counts plus Play, Rename, and Delete actions (#4371).
+/// counts plus Play, Export, Rename, and Delete actions (#4371, #3001).
 ///
-/// Keys: `music_playlist_play`, `music_playlist_rename`, and
-/// `music_playlist_delete`.
+/// Keys: `music_playlist_play`, `music_playlist_export`,
+/// `music_playlist_rename`, and `music_playlist_delete`.
 class MusicPlaylistHeader extends StatelessWidget {
   /// Displays summary metadata and actions for [playlist].
   const MusicPlaylistHeader({
@@ -15,6 +15,7 @@ class MusicPlaylistHeader extends StatelessWidget {
     required this.onPlay,
     required this.onRename,
     required this.onDelete,
+    this.onExport,
     this.disabled = false,
     super.key,
   });
@@ -24,6 +25,9 @@ class MusicPlaylistHeader extends StatelessWidget {
 
   /// Plays the playlist from its first available track. Null disables Play.
   final VoidCallback? onPlay;
+
+  /// Opens the export format dialog. Null hides Export.
+  final VoidCallback? onExport;
 
   /// Opens the rename dialog.
   final VoidCallback onRename;
@@ -65,6 +69,13 @@ class MusicPlaylistHeader extends StatelessWidget {
                 icon: const Icon(QuarkIcons.play_arrow, size: 18),
                 label: const Text('Play'),
               ),
+              if (onExport != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('music_playlist_export'),
+                  onPressed: disabled ? null : onExport,
+                  icon: const Icon(QuarkIcons.download_outlined, size: 18),
+                  label: const Text('Export'),
+                ),
               OutlinedButton.icon(
                 key: const ValueKey('music_playlist_rename'),
                 onPressed: disabled ? null : onRename,

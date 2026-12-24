@@ -6712,6 +6712,80 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PlaylistIoExportDialog',
+    group: 'Music',
+    build: (context, log) => FilledButton(
+      onPressed: () {
+        var format = 'm3u8';
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setState) => PlaylistIoExportDialog(
+              playlistName: 'Road Trip',
+              selectedFormat: format,
+              onFormatChanged: (next) {
+                log('PlaylistIoExportDialog.onFormatChanged($next)');
+                setState(() => format = next);
+              },
+              onExport: () {
+                log('PlaylistIoExportDialog.onExport($format)');
+                Navigator.of(ctx).pop();
+              },
+              onCancel: () {
+                log('PlaylistIoExportDialog.onCancel()');
+                Navigator.of(ctx).pop();
+              },
+            ),
+          ),
+        );
+      },
+      child: const Text('Open export dialog'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PlaylistIoResultDialog',
+    group: 'Music',
+    build: (context, log) => FilledButton(
+      onPressed: () => showDialog<void>(
+        context: context,
+        builder: (ctx) => PlaylistIoResultDialog(
+          summary: const PlaylistIoImportSummary(
+            playlistName: 'Road Trip',
+            totalCount: 16,
+            matchedCount: 14,
+            unmatchedCount: 2,
+            matchedExact: 10,
+            matchedRelocated: 3,
+            matchedByTags: 1,
+            missingEntries: [
+              PlaylistIoMissingEntry(
+                title: 'Blue in Green',
+                artist: 'Bill Evans Trio',
+                rawPath: 'D:\\Music\\Blue in Green.flac',
+                reason: 'Not on this Quark',
+              ),
+              PlaylistIoMissingEntry(
+                title: 'Jazz FM',
+                rawPath: 'https://stream.example.com/jazz.mp3',
+                reason: 'Remote stream URLs are not supported',
+                remote: true,
+              ),
+            ],
+          ),
+          onOpenPlaylist: () {
+            log('PlaylistIoResultDialog.onOpenPlaylist()');
+            Navigator.of(ctx).pop();
+          },
+          onClose: () {
+            log('PlaylistIoResultDialog.onClose()');
+            Navigator.of(ctx).pop();
+          },
+        ),
+      ),
+      child: const Text('Open import result'),
+    ),
+  ),
+  GalleryEntry(
     name: 'PlaylistListTile',
     group: 'Music',
     build: (context, log) => PlaylistListTile(
@@ -6720,6 +6794,7 @@ final List<GalleryEntry> registry = [
       missingCount: 1,
       duration: const Duration(minutes: 42, seconds: 15),
       onTap: (name) => log('PlaylistListTile.onTap($name)'),
+      onExport: (name) => log('PlaylistListTile.onExport($name)'),
       onRename: (name) => log('PlaylistListTile.onRename($name)'),
       onDelete: (name) => log('PlaylistListTile.onDelete($name)'),
     ),

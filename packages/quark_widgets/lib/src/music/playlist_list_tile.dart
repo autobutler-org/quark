@@ -6,15 +6,15 @@ import '../theme/quark_tokens.dart';
 import 'music_cover_art.dart';
 
 /// One user playlist row with cover art, name, track count, optional missing
-/// track indicator, and a rename/delete context menu.
+/// track indicator, and an export/rename/delete context menu.
 ///
 /// The tile renders only the values passed to it and reports user actions
-/// through [onTap], [onRename], and [onDelete].
+/// through [onTap], [onExport], [onRename], and [onDelete].
 ///
 /// Key prefixes: `music_playlist_<name>` on the row,
 /// `music_playlist_menu_<name>` on its menu button, and
-/// `music_playlist_rename_<name>` and `music_playlist_delete_<name>` on the
-/// menu items.
+/// `music_playlist_export_<name>`, `music_playlist_rename_<name>`, and
+/// `music_playlist_delete_<name>` on the menu items.
 ///
 /// ```dart
 /// PlaylistListTile(
@@ -23,6 +23,7 @@ import 'music_cover_art.dart';
 ///   missingCount: 1,
 ///   duration: const Duration(minutes: 42),
 ///   onTap: openPlaylist,
+///   onExport: exportPlaylist,
 ///   onRename: renamePlaylist,
 ///   onDelete: deletePlaylist,
 /// );
@@ -36,6 +37,7 @@ class PlaylistListTile extends StatelessWidget {
     this.duration,
     this.coverBuilder,
     this.onTap,
+    this.onExport,
     this.onRename,
     this.onDelete,
     super.key,
@@ -59,6 +61,9 @@ class PlaylistListTile extends StatelessWidget {
   /// Called with [name] when the row is tapped.
   final ValueChanged<String>? onTap;
 
+  /// Called with [name] to export the playlist. Null omits "Export".
+  final ValueChanged<String>? onExport;
+
   /// Called with [name] to rename the playlist. Null omits "Rename".
   final ValueChanged<String>? onRename;
 
@@ -71,6 +76,7 @@ class PlaylistListTile extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final duration = this.duration;
     final onTap = this.onTap;
+    final onExport = this.onExport;
     final onRename = this.onRename;
     final onDelete = this.onDelete;
 
@@ -106,7 +112,7 @@ class PlaylistListTile extends StatelessWidget {
           color: tokens.mutedForeground,
         ),
       ),
-      trailing: onRename == null && onDelete == null
+      trailing: onExport == null && onRename == null && onDelete == null
           ? null
           : PopupMenuButton<ValueChanged<String>>(
               key: ValueKey('music_playlist_menu_$name'),
@@ -114,6 +120,15 @@ class PlaylistListTile extends StatelessWidget {
               icon: const Icon(QuarkIcons.more_vert),
               onSelected: (action) => action(name),
               itemBuilder: (_) => [
+                if (onExport != null)
+                  PopupMenuItem(
+                    key: ValueKey('music_playlist_export_$name'),
+                    value: onExport,
+                    child: quarkMenuLabel(
+                      leading: const Icon(QuarkIcons.download_outlined),
+                      label: const Text('Export'),
+                    ),
+                  ),
                 if (onRename != null)
                   PopupMenuItem(
                     key: ValueKey('music_playlist_rename_$name'),

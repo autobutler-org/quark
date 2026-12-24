@@ -8,6 +8,7 @@ import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/models/music_playlist.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/models/playlist_io.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/music_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
@@ -45,6 +46,20 @@ typedef UpdateMusicPlaylistEntryFn =
       List<MusicPlaylistTrackRef>? tracks,
     });
 
+/// Exports a playlist serialized in [format].
+typedef ExportMusicPlaylistFn =
+    Future<Uint8List> Function(String name, {PlaylistExportFormat format});
+
+/// Imports an M3U/M3U8/PLS/XSPF playlist file.
+typedef ImportMusicPlaylistFn =
+    Future<PlaylistImportResult> Function(
+      Uint8List bytes, {
+      String? name,
+      String? filename,
+      String? format,
+      bool keepMissing,
+    });
+
 /// State behind the Music pages (#3283): the library's songs, albums,
 /// artists and genres, its scan status, a genre filter on the songs, and
 /// search.
@@ -79,6 +94,8 @@ class MusicController extends ChangeNotifier with SafeNotifier {
     UpdateMusicPlaylistEntryFn updatePlaylist = MusicService.updatePlaylist,
     Future<void> Function(String name) deletePlaylist =
         MusicService.deletePlaylist,
+    ExportMusicPlaylistFn exportPlaylist = MusicService.exportPlaylist,
+    ImportMusicPlaylistFn importPlaylist = MusicService.importPlaylist,
     Stream<FileEvent>? events,
     this.searchDelay = const Duration(milliseconds: 300),
   }) : _listTracks = listTracks,
@@ -92,7 +109,9 @@ class MusicController extends ChangeNotifier with SafeNotifier {
        _listPlaylists = listPlaylists,
        _createPlaylist = createPlaylist,
        _updatePlaylist = updatePlaylist,
-       _deletePlaylist = deletePlaylist {
+       _deletePlaylist = deletePlaylist,
+       _exportPlaylist = exportPlaylist,
+       _importPlaylist = importPlaylist {
     _events = (events ?? EventsService.instance.events).listen((event) {
       if (event.kind == 'music_library_changed' || event.kind == 'resync') {
         refresh();
@@ -124,6 +143,8 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   final CreateMusicPlaylistFn _createPlaylist;
   final UpdateMusicPlaylistEntryFn _updatePlaylist;
   final Future<void> Function(String name) _deletePlaylist;
+  final ExportMusicPlaylistFn _exportPlaylist;
+  final ImportMusicPlaylistFn _importPlaylist;
   late final StreamSubscription<FileEvent> _events;
   Timer? _searchTimer;
 
@@ -292,6 +313,36 @@ class MusicController extends ChangeNotifier with SafeNotifier {
     }
     await _refreshPlaylists();
     return null;
+  }
+
+  /// Downloads playlist [name] serialized in [format].
+  Future<Uint8List> exportPlaylist(
+    String name, {
+    PlaylistExportFormat format = PlaylistExportFormat.m3u8,
+  }) => _exportPlaylist(name, format: format);
+
+  /// Imports a playlist file, refreshes the playlists list on success, and
+  /// returns either the [PlaylistImportResult] or the thrown error.
+  Future<({PlaylistImportResult? result, Object? error})> importPlaylist(
+    Uint8List bytes, {
+    String? name,
+    String? filename,
+    String? format,
+    bool keepMissing = true,
+  }) async {
+    try {
+      final result = await _importPlaylist(
+        bytes,
+        name: name,
+        filename: filename,
+        format: format,
+        keepMissing: keepMissing,
+      );
+      await _refreshPlaylists();
+      return (result: result, error: null);
+    } catch (e) {
+      return (result: null, error: e);
+    }
   }
 
   Future<void> _refreshPlaylists() async {

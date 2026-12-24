@@ -584,3 +584,24 @@ one: `decodeAudioData` in a browser, `AVAudioFile` on iOS and `MediaCodec` on An
 - Step 6 shows none of the first account's playlists and returns 404 on direct URL access.
 
 **Notes:** #4371. Playlists live per user at `users/<username>/Playlists/*.m3u8` on the internal drive (no database rows), managed through `/api/v0/music/playlists`. Keys: `music_new_playlist`, `music_playlist_<name>`, `music_playlist_play`, `music_playlist_rename`, `music_playlist_delete`, `music_playlist_track_<index>`, `music_playlist_track_drag_<index>`, `music_playlist_track_remove_<index>`, `music_track_add_to_playlist_<path>`, and `music_album_add_to_playlist_<albumKey>`.
+
+---
+
+### JN-MU-023: Import and export playlists
+
+**Preconditions:** JN-MU-022 passes. The user has a playlist file (`.m3u`, `.m3u8`, `.pls`, or `.xspf`) exported from another music player, containing songs on this Quark (some moved to different folders, some with Windows paths or URL-encoded names) as well as one or two songs not on this Quark.
+
+**Steps:**
+
+1. Open `/music/playlists`, tap **Import**, pick the playlist file, confirm or adjust its name, and tap **Import**.
+2. Read the result dialog and tap **Open playlist**.
+3. On the playlist page, tap **Export**, pick **Classic playlist (.pls)** (or **Standard playlist (.m3u8)** or **Detailed playlist (.xspf)**), and tap **Download**.
+4. Return to `/music/playlists`, open a playlist's menu (⋮), and tap **Export**.
+
+**Expected result:**
+
+- Step 1 matches each song in the file against the signed-in user's readable library — first by relative path, then by moved folder/filename (with duration disambiguation and format upgrades), then by normalized title, artist, and duration tags — and never matches another account's private tracks. Remote stream URLs are skipped cleanly without making outbound network requests.
+- Step 2 displays a plain summary (for example, `"14 of 16 songs found; 2 are not on this Quark"`) together with each unmatched song, and **Open playlist** opens the newly saved `.m3u8` playlist with any missing songs preserved in order.
+- Steps 3 and 4 stream the playlist download in the chosen format with relative paths for internal-drive songs so other players can open it directly.
+
+**Notes:** #3001. `POST /api/v0/music/playlists/import` caps uploaded playlist files at 4 MiB and 10,000 tracks, disables XML DTD/entity expansion on `.xspf`, and decodes legacy CP1252 `.m3u`/`.pls` lines safely. `GET /api/v0/music/playlists/{name}/export?format=m3u8|m3u|pls|xspf` streams the export directly from the caller's own `Playlists/` folder. Keys: `music_import_playlist`, `music_playlist_export`, `music_playlist_export_<name>`, `playlist_io_export_dialog`, `playlist_io_export_option_<id>`, `playlist_io_export_confirm`, `playlist_io_result_dialog`, `playlist_io_result_summary`, `playlist_io_result_missing_<index>`, `playlist_io_result_open`, and `playlist_io_result_close`.

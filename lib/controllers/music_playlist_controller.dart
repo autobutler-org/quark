@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/music_playlist.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/models/playlist_io.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/music_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
@@ -14,6 +15,10 @@ typedef UpdateMusicPlaylistFn =
       String? newName,
       List<MusicPlaylistTrackRef>? tracks,
     });
+
+/// Exports the playlist serialized in [format].
+typedef ExportPlaylistFileFn =
+    Future<Uint8List> Function(String name, {PlaylistExportFormat format});
 
 /// State behind [MusicPlaylistPage] (`/music/playlists/:name`, #4371): loads
 /// one user-owned `.m3u8` playlist, supports drag-to-reorder, track removal,
@@ -29,11 +34,13 @@ class MusicPlaylistController extends ChangeNotifier with SafeNotifier {
     UpdateMusicPlaylistFn updatePlaylist = MusicService.updatePlaylist,
     Future<void> Function(String name) deletePlaylist =
         MusicService.deletePlaylist,
+    ExportPlaylistFileFn exportPlaylist = MusicService.exportPlaylist,
     Stream<FileEvent>? events,
   }) : _name = name,
        _getPlaylist = getPlaylist,
        _updatePlaylist = updatePlaylist,
-       _deletePlaylist = deletePlaylist {
+       _deletePlaylist = deletePlaylist,
+       _exportPlaylist = exportPlaylist {
     _events = (events ?? EventsService.instance.events).listen((event) {
       if (event.kind == 'music_library_changed' || event.kind == 'resync') {
         refresh();
@@ -44,6 +51,7 @@ class MusicPlaylistController extends ChangeNotifier with SafeNotifier {
   final Future<MusicPlaylist> Function(String name) _getPlaylist;
   final UpdateMusicPlaylistFn _updatePlaylist;
   final Future<void> Function(String name) _deletePlaylist;
+  final ExportPlaylistFileFn _exportPlaylist;
   late final StreamSubscription<FileEvent> _events;
 
   String _name;
@@ -155,6 +163,11 @@ class MusicPlaylistController extends ChangeNotifier with SafeNotifier {
       notifyListeners();
     }
   }
+
+  /// Downloads the playlist serialized in [format].
+  Future<Uint8List> export({
+    PlaylistExportFormat format = PlaylistExportFormat.m3u8,
+  }) => _exportPlaylist(_name, format: format);
 
   /// Deletes the playlist. Returns the thrown error on failure, or null.
   Future<Object?> delete() async {
