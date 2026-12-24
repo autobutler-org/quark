@@ -74,10 +74,11 @@ commands. `make help` lists everything; these are the ones that matter day to da
 | `make serve/frontend`           | Flutter web dev server                                                       |
 
 `test/unit/frontend` takes three optional variables, all empty by default: `FLUTTER_TEST_CONCURRENCY=<n>` for
-every suite, and `TOTAL_SHARDS=<n> SHARD_INDEX=<i>` to run one slice of the app suite. A fourth,
-`FRONTEND_SUITE_JOBS=<n>` (default 1), sets how many suites run at once: each suite already uses every core, so
-running them all together mostly costs RAM (#2931). Its halves are also targets of their own:
-`test/unit/frontend/app` and `test/unit/frontend/packages`.
+every suite, and `TOTAL_SHARDS=<n> SHARD_INDEX=<i>` to run one slice of the app and `quark_widgets` suites. A
+fourth, `FRONTEND_SUITE_JOBS=<n>` (default 1), sets how many suites run at once: each suite already uses every
+core, so running them all together mostly costs RAM (#2931). Its halves are also targets of their own:
+`test/unit/frontend/app` and `test/unit/frontend/packages`, and so is each package:
+`test/unit/frontend/packages/<pkg>`.
 
 GNU make is required. On macOS the system `make` is BSD make and cannot read this Makefile — use `gmake`, which
 is what `git/hooks/pre-commit` does.

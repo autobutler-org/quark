@@ -1567,14 +1567,13 @@ test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-sampl
 # Test tuning. Each suite is a `flutter test` run, and each run spawns several
 # flutter_tester processes, so memory use is roughly FRONTEND_SUITE_JOBS x
 # FLUTTER_TEST_CONCURRENCY processes.
-#   FRONTEND_SUITE_JOBS      suites run side by side by test/unit/frontend (default 1;
-#                            CI raises it, a laptop should not). One at a time peaked
-#                            at 3.4 GB against 5.5 GB for all six together, for 11%
-#                            more wall time (#2931).
+#   FRONTEND_SUITE_JOBS      suites run side by side by test/unit/frontend (default 1).
+#                            One at a time peaked at 3.4 GB against 5.5 GB for all
+#                            six together, for 11% more wall time (#2931).
 #   FLUTTER_TEST_CONCURRENCY test files per suite run in parallel (default 2; set it
 #                            empty, FLUTTER_TEST_CONCURRENCY=, for the runner's own
 #                            default of one per core).
-# TOTAL_SHARDS and SHARD_INDEX (0-based) split the app suite only, by file.
+# TOTAL_SHARDS and SHARD_INDEX (0-based) split the app and quark_widgets suites, by file.
 FRONTEND_SUITE_JOBS ?= 1
 FLUTTER_TEST_CONCURRENCY ?= 2
 TOTAL_SHARDS ?=
@@ -1600,8 +1599,8 @@ test/unit/frontend/app: ## Run the app's unit tests (optional TOTAL_SHARDS=<n> S
 		$${shard_files:-}
 
 .PHONY: check/frontend/test-shards
-check/frontend/test-shards: ## Check CI's app test shards cover every test file exactly once
-	./scripts/frontend-test-shard.bash check
+check/frontend/test-shards: ## Check CI's frontend test legs cover every test file and package exactly once
+	MAKE="$(MAKE)" ./scripts/frontend-test-shard.bash check
 
 .PHONY: check/frontend/web/offline
 check/frontend/web/offline: ## Check the embedded web build loads nothing from Google (CanvasKit, fonts)
@@ -1615,10 +1614,16 @@ check/frontend/android/foss: ## Check Android build has no Firebase or Google Pl
 .PHONY: test/unit/frontend/packages
 test/unit/frontend/packages: $(FRONTEND_PACKAGE_TESTS) ## Run unit tests for every package under packages/
 
+# quark_widgets takes most of the packages' time, so CI splits it over legs of its
+# own and runs the rest in this one (#5394).
+.PHONY: test/unit/frontend/packages/unsplit
+test/unit/frontend/packages/unsplit: $(filter-out %/quark_widgets,$(FRONTEND_PACKAGE_TESTS)) ## Run unit tests for every package but quark_widgets
+
 .PHONY: $(FRONTEND_PACKAGE_TESTS)
 $(FRONTEND_PACKAGE_TESTS): test/unit/frontend/packages/%:
 	echo "Testing packages/$*..."
-	$(MAKE) -C packages/$* test/unit FLUTTER_TEST_CONCURRENCY=$(FLUTTER_TEST_CONCURRENCY)
+	$(if $(and $(TOTAL_SHARDS),$(filter quark_widgets,$*)),shard_files="$$(./scripts/frontend-test-shard.bash "$(TOTAL_SHARDS)" "$(SHARD_INDEX)" "$*")")
+	$(MAKE) -C packages/$* test/unit FLUTTER_TEST_CONCURRENCY=$(FLUTTER_TEST_CONCURRENCY) TEST_FILES="$${shard_files//$$'\n'/ }"
 
 .PHONY: test/chaos
 test/chaos: ## Run API stress/chaos suite against a running backend (QUARK_BASE_URL)
