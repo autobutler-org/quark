@@ -244,9 +244,9 @@ class _VideoCropPainter extends CustomPainter {
       ..addRect(rect);
     canvas.drawPath(outside, scrim);
 
-    // Subtle rule-of-thirds grid inside the selection.
+    // Rule-of-thirds grid inside the selection.
     final grid = Paint()
-      ..color = Colors.white38
+      ..color = Colors.white54
       ..strokeWidth = 1;
     for (var i = 1; i <= 2; i++) {
       final x = rect.left + rect.width * (i / 3);
