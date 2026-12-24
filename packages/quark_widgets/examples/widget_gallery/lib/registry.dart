@@ -1248,13 +1248,6 @@ final List<GalleryEntry> registry = [
               onSelect: (section) =>
                   log('QuarkDrawer.onSelect(${section.name})'),
               hasUnreadChat: true,
-              status: DataProtectionSummaryLine(
-                level: DataProtectionLevel.protected,
-                copies: 2,
-                lastCheckedAt: DateTime(2026, 12, 8, 3),
-                now: DateTime(2026, 12, 10, 9),
-                onTap: () => log('QuarkDrawer.status.onTap'),
-              ),
             ),
           );
         },
@@ -9682,38 +9675,6 @@ final List<GalleryEntry> registry = [
       onBackUpNow: () => log('DataProtectionStatusCard.onBackUpNow'),
       onExplain: () => log('DataProtectionStatusCard.onExplain'),
     ),
-  ),
-  GalleryEntry(
-    name: 'DataProtectionSummaryLine',
-    group: 'System',
-    // Checked two days ago, never checked, and only on this Quark.
-    build: (context, log) {
-      final now = DateTime(2026, 12, 10, 9);
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          DataProtectionSummaryLine(
-            level: DataProtectionLevel.protected,
-            copies: 2,
-            lastCheckedAt: DateTime(2026, 12, 8, 3),
-            now: now,
-            onTap: () => log('DataProtectionSummaryLine.onTap'),
-          ),
-          DataProtectionSummaryLine(
-            key: const ValueKey('gallery_summary_unchecked'),
-            level: DataProtectionLevel.basic,
-            copies: 1,
-            now: now,
-          ),
-          DataProtectionSummaryLine(
-            key: const ValueKey('gallery_summary_unprotected'),
-            level: DataProtectionLevel.unprotected,
-            copies: 0,
-            now: now,
-          ),
-        ],
-      );
-    },
   ),
   GalleryEntry(
     name: 'DataProtectionExplainerSheet',

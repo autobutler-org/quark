@@ -684,30 +684,7 @@ for example from a schedule (JN-SD-019).
 
 ---
 
-### JN-SD-023: Anyone can see whether their files are safe
+### JN-SD-023: Anyone can see whether their files are safe (retired)
 
-**Preconditions:** User is signed in, as any account.
-
-**Steps:**
-
-1. Open any main page, such as Photos, and open the drawer.
-2. Read the line under the Quark's name.
-3. As an admin, tap it.
-
-**Expected result:**
-
-- After step 2, the line has a shield in the protection level's color and says one of:
-  - "Two copies. Last checked Tuesday." when the files have counting copies that the Quark checked: "today",
-    "yesterday", the weekday within the last week, and the date before that.
-  - "One copy. Not checked yet." when a copy counts but the Quark has not checked it yet.
-  - "Only on this Quark." when no copy counts.
-- The copies counted are those of the least protected drive, the same drive the protection card's sentence is
-  written from (JN-SD-012).
-- After step 3, an admin lands on `/settings/storage`. For anyone else the line is text and does nothing when tapped.
-
-**Notes:**
-
-- The line reloads when the drawer opens and when a backup finishes or the Quark finishes a check.
-- Until the Quark answers, or if it cannot, the drawer shows no line.
-- A screen reader reads it as "Backups: Two copies. Last checked Tuesday."
-- Key: `data_protection_summary_line`.
+Retired by #5327: the drawer no longer shows a line about backups. An admin reads the backup status in Settings'
+Storage section (JN-SD-012).

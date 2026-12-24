@@ -1,18 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
-import 'package:quark/controllers/data_protection_controller.dart';
 import 'package:quark/services/app_settings.dart';
-import 'package:quark/services/data_protection_service.dart';
+import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/secure_storage.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
 /// #4152: the Users row is gone for everyone. #5166: so is Quark admin (once
-/// System, #4213); both are sections of Settings. #4447: every account reads
-/// one line about its backups under the header.
+/// System, #4213); both are sections of Settings.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final settings = AppSettings.instance;
@@ -23,22 +24,12 @@ void main() {
 
   tearDown(() => settings.isAdmin.value = false);
 
-  Future<void> pumpDrawer(
-    WidgetTester tester, {
-    Future<DataProtectionStatus> Function()? fetchProtection,
-  }) async {
+  Future<void> pumpDrawer(WidgetTester tester) async {
     final unread = ChatUnreadController(
       listChannels: () async => const [],
       events: const Stream.empty(),
     );
     addTearDown(unread.dispose);
-    final protection = DataProtectionController(
-      fetch:
-          fetchProtection ??
-          () async => throw const FormatException('no status in this test'),
-      events: const Stream.empty(),
-    );
-    addTearDown(protection.dispose);
     // Tall enough that every row is built, Manage's included.
     setViewport(tester, const Size(1280, 1600));
     await tester.pumpWidget(
@@ -48,7 +39,6 @@ void main() {
           body: AppDrawer(
             activeSection: QuarkDrawerSection.files,
             unread: unread,
-            protection: protection,
           ),
         ),
       ),
@@ -71,47 +61,29 @@ void main() {
     });
   }
 
-  const line = ValueKey('data_protection_summary_line');
-
-  testWidgets('shows a member the backups line, not as a link', (tester) async {
-    settings.isAdmin.value = false;
-
-    await pumpDrawer(
-      tester,
-      fetchProtection: () async => DataProtectionStatus(
-        level: 'protected',
-        sentence: 'Every drive is on two backup drives.',
-        action: DataProtectionAction.keepElsewhere,
-        copies: 2,
-        lastCheckedAt: DateTime.now(),
-      ),
+  // #5327: backup status is in Settings' Storage section, not the drawer.
+  testWidgets('opens without asking for the backup status', (tester) async {
+    final requests = <Uri>[];
+    sharedHttpClientFactory = () => MockClient((request) async {
+      requests.add(request.url);
+      return http.Response('{}', 200);
+    });
+    addTearDown(() => sharedHttpClientFactory = buildLocalTrustHttpClient);
+    SharedPreferences.setMockInitialValues({});
+    await settings.load();
+    await settings.addHost(
+      HostEntry(name: 'Quark', hostAddress: 'https://quark.local'),
     );
-
-    expect(find.text('Two copies. Last checked today.'), findsOneWidget);
-    expect(tester.widget<ListTile>(find.byKey(line)).onTap, isNull);
-  });
-
-  testWidgets('lets an admin tap the backups line through', (tester) async {
+    await settings.setSessionToken('a-token');
+    addTearDown(() => settings.removeHost(0));
     settings.isAdmin.value = true;
 
-    await pumpDrawer(
-      tester,
-      fetchProtection: () async => const DataProtectionStatus(
-        level: 'unprotected',
-        sentence: 'Built-in storage is only on this Quark.',
-        action: DataProtectionAction.assignBackupRole,
-      ),
-    );
-
-    expect(find.text('Only on this Quark.'), findsOneWidget);
-    expect(tester.widget<ListTile>(find.byKey(line)).onTap, isNotNull);
-  });
-
-  testWidgets('shows no backups line when the status does not load', (
-    tester,
-  ) async {
     await pumpDrawer(tester);
 
-    expect(find.byKey(line), findsNothing);
+    expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
+    expect(
+      requests.map((uri) => uri.path),
+      isNot(contains(endsWith('/protection'))),
+    );
   });
 }

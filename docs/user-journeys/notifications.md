@@ -141,7 +141,7 @@ snapshot-backup role is connected.
 **Notes:**
 
 - Only an admin can start a backup (JN-SD-010), so only admins receive backup or camera reminders, and `GET /api/v0/notifications` excludes them for non-admins.
-- Feed notifications (`feed_new_entries`) are scoped per account and available to every signed-in account. A non-admin reads whether the files are safe from the drawer instead (JN-SD-023).
+- Feed notifications (`feed_new_entries`) are scoped per account and available to every signed-in account.
 
 ---
 

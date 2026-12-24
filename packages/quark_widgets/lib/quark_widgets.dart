@@ -575,7 +575,6 @@ export 'src/system/data_protection_explainer_sheet.dart';
 export 'src/system/data_protection_level.dart';
 export 'src/system/data_protection_meter.dart';
 export 'src/system/data_protection_status_card.dart';
-export 'src/system/data_protection_summary_line.dart';
 export 'src/system/quark_auto_update_settings_card.dart';
 export 'src/system/quark_features_section.dart';
 export 'src/system/quark_update_activity_list.dart';
