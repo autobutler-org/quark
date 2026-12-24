@@ -12823,12 +12823,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'List the devices the account copies photos from',
-    description: 'For each phone or computer the signed-in account has copied photos from, or that has checked in: how many of its photos are on the Quark, when it last copied one, the latest capture date among them, and what the device last said its own photo library held. A device that cannot read its library has no library. The Quark compares nothing: the reader decides whether a device is behind.',
+    description: 'For each phone or computer the signed-in account has copied photos from, or that has checked in: how many of its photos are on the Quark, when it last copied one, the latest capture date among them, its user-chosen label, backup settings, target drive online state, how many uploaded photos were deleted on the Quark since its last report, and what the device last said its own photo library held (including verified safe and pending counts). Also returns a library summary with indexComplete, hashEpoch, and any unplugged target drives.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_ListBackupDevicesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"devices":{"items":{"additionalProperties":false,"properties":{"id":{"type":"string"},"lastUploadAt":{"format":"date-time","type":"string"},"library":{"additionalProperties":false,"properties":{"checkedAt":{"format":"date-time","type":"string"},"count":{"format":"int64","type":"integer"},"newestAt":{"format":"date-time","type":"string"}},"required":["count"],"type":"object"},"newestTakenAt":{"format":"date-time","type":"string"},"photoCount":{"format":"int64","type":"integer"},"platform":{"type":"string"}},"required":["id","platform","photoCount"],"type":"object"},"type":["array","null"]}},"required":["devices"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_ListBackupDevicesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"devices":{"items":{"additionalProperties":false,"properties":{"backupEnabled":{"type":"boolean"},"deletedSinceReport":{"format":"int64","type":"integer"},"id":{"type":"string"},"label":{"type":"string"},"lastFinishedAt":{"format":"date-time","type":"string"},"lastUploadAt":{"format":"date-time","type":"string"},"library":{"additionalProperties":false,"properties":{"access":{"type":"string"},"checkedAt":{"format":"date-time","type":"string"},"count":{"format":"int64","type":"integer"},"failedCount":{"format":"int64","type":"integer"},"newestAt":{"format":"date-time","type":"string"},"newestSafeAt":{"format":"date-time","type":"string"},"pendingCount":{"format":"int64","type":"integer"},"removedOnQuarkCount":{"format":"int64","type":"integer"},"safeCount":{"format":"int64","type":"integer"},"waitingICloudCount":{"format":"int64","type":"integer"}},"required":["count"],"type":"object"},"newestTakenAt":{"format":"date-time","type":"string"},"photoCount":{"format":"int64","type":"integer"},"platform":{"type":"string"},"targetDriveOnline":{"type":"boolean"},"targetSerial":{"type":"string"}},"required":["id","platform","backupEnabled","targetDriveOnline","photoCount","deletedSinceReport"],"type":"object"},"type":["array","null"]},"library":{"additionalProperties":false,"properties":{"hashEpoch":{"format":"int64","type":"integer"},"indexComplete":{"type":"boolean"},"offlineDrives":{"items":{"type":"string"},"type":["array","null"]}},"required":["indexComplete","hashEpoch","offlineDrives"],"type":"object"}},"required":["devices"],"type":"object"}',
       ),
       ApiResponse(
         status: '500',
@@ -12836,7 +12836,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['PhotoBackupService.list'],
+    callers: ['PhotoBackupService.listStatus'],
   ),
   ApiEndpoint(
     method: 'PUT',
@@ -12844,7 +12844,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Report what a device\'s own photo library holds',
-    description: 'A device says how many photos its library holds and when the newest was made, so the account can see whether it has photos the Quark does not. A device that cannot read its library sends no library, which clears what it said before. The first report registers the device. The id is one the app makes up and keeps on the device: 8 to 64 letters, digits, hyphens or underscores.',
+    description: 'A device reports its label, backup settings, target storage serial, and reconciled photo library status (access level, total, safe, pending, failed, iCloud-only, and deleted-on-Quark counts, plus newest capture dates) so the account can see whether each phone\'s photos are safe on the Quark. A device that cannot read its library sends no library, which clears what it said before. The first report registers the device. The id is one the app makes up and keeps on the device: 8 to 64 letters, digits, hyphens or underscores. Request body is bounded to 16 KiB.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -12858,10 +12858,10 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.body,
         required: true,
         type: 'object',
-        description: 'The platform and the library',
+        description: 'The platform, optional device settings, and reconciled library snapshot',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_ReportBackupLibraryRequest.json"],"format":"uri","readOnly":true,"type":"string"},"library":{"additionalProperties":false,"properties":{"checkedAt":{"format":"date-time","type":"string"},"count":{"format":"int64","type":"integer"},"newestAt":{"format":"date-time","type":"string"}},"required":["count"],"type":"object"},"platform":{"type":"string"}},"required":["platform","library"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_ReportBackupLibraryRequest.json"],"format":"uri","readOnly":true,"type":"string"},"backupEnabled":{"type":"boolean"},"label":{"type":"string"},"lastFinishedAt":{"format":"date-time","type":"string"},"library":{"additionalProperties":false,"properties":{"access":{"type":"string"},"checkedAt":{"format":"date-time","type":"string"},"count":{"format":"int64","type":"integer"},"failedCount":{"format":"int64","type":"integer"},"newestAt":{"format":"date-time","type":"string"},"newestSafeAt":{"format":"date-time","type":"string"},"pendingCount":{"format":"int64","type":"integer"},"removedOnQuarkCount":{"format":"int64","type":"integer"},"safeCount":{"format":"int64","type":"integer"},"waitingICloudCount":{"format":"int64","type":"integer"}},"required":["count"],"type":"object"},"platform":{"type":"string"},"targetSerial":{"type":"string"}},"required":["platform","library"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '204',
@@ -12870,6 +12870,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '400',
         description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -12920,7 +12925,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'Record the photos a device just copied to the Quark',
-    description: 'After an upload, the device names where its photos landed, at most 1000 paths. The Quark checks each one itself: a path is recorded only when a photo is on disk there, outside the trash, and the account can read it. The answer says how many were. Recording the same path again changes nothing. The first call registers the device.',
+    description: 'After an upload, the device names where its photos landed, at most 1000 paths. The Quark checks each one itself: a path is recorded only when a photo is on disk there, outside the trash, and the account can read it. The answer says how many were. Recording the same path again changes nothing. The first call registers the device. Request body is bounded to 512 KiB.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -12947,6 +12952,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '400',
         description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -14551,8 +14561,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/photos/known-hashes',
     inSwagger: true,
     tags: ['photos'],
-    summary: 'Report which photo and video content hashes the account can already read',
-    description: 'Takes up to 1000 SHA-256 content hashes, each 64 lowercase hex characters, and returns the ones stored for a photo or video the signed-in account can read, each once and in the order asked. A client backing up photos and videos asks before uploading and to confirm previously backed-up files are still on the Quark. Only photos and videos hashed so far are matched: a hash left out means "not known yet", not "not on the Quark". A file in the trash, one no longer on disk, or one the account cannot read never makes a hash known.',
+    summary: 'Report which photo and video content hashes are safely stored for the account',
+    description: 'Takes up to 1000 SHA-256 content hashes (each 64 lowercase hex characters, request body bounded to 128 KiB) and verifies them in one batched database lookup. Returns known (hashes present on a mounted drive outside Trash and backups, readable by the account, with matching file size and modification time, including preserved pre-edit hashes whose kept original still exists on disk), unavailable (hashes stored on currently unplugged external drives whose rows are kept intact), indexComplete (whether the background library hash pass is idle), and hashEpoch (monotonic library hash epoch).',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -14567,11 +14577,16 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_KnownHashesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"known":{"items":{"type":"string"},"type":["array","null"]}},"required":["known"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/photos_KnownHashesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"hashEpoch":{"format":"int64","type":"integer"},"indexComplete":{"type":"boolean"},"known":{"items":{"type":"string"},"type":["array","null"]},"unavailable":{"items":{"type":"string"},"type":["array","null"]}},"required":["known","unavailable","indexComplete","hashEpoch"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
         description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -14580,7 +14595,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['PhotoHashesService.knownHashes'],
+    callers: ['PhotoHashesService.knownHashesStatus'],
   ),
   ApiEndpoint(
     method: 'POST',

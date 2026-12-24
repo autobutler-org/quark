@@ -30,6 +30,28 @@ func (q *Queries) AddPhotoBackupUpload(ctx context.Context, arg AddPhotoBackupUp
 	return result.RowsAffected()
 }
 
+const bumpPhotoHashEpoch = `-- name: BumpPhotoHashEpoch :one
+INSERT INTO settings (key, value)
+VALUES ('photos.hashEpoch', '1')
+ON CONFLICT (key) DO UPDATE
+SET value = CAST(
+    CASE
+        WHEN settings.value ~ '^[0-9]+$' THEN CAST(settings.value AS BIGINT)
+        ELSE 0
+    END + 1 AS TEXT
+)
+RETURNING CAST(value AS BIGINT) AS epoch
+`
+
+// BumpPhotoHashEpoch atomically increments the monotonic photo library hash
+// epoch in settings and returns the new epoch (#3701).
+func (q *Queries) BumpPhotoHashEpoch(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, bumpPhotoHashEpoch)
+	var epoch int64
+	err := row.Scan(&epoch)
+	return epoch, err
+}
+
 const countPhotoBackupUploads = `-- name: CountPhotoBackupUploads :one
 SELECT COUNT(*)
 FROM photo_backup_uploads
@@ -84,7 +106,7 @@ func (q *Queries) DeletePhotoBackupUploadsUnder(ctx context.Context, arg DeleteP
 }
 
 const listPhotoBackupDevices = `-- name: ListPhotoBackupDevices :many
-SELECT id, user_id, client_id, platform, library_count, library_newest_at, library_checked_at, last_upload_at, created_at
+SELECT id, user_id, client_id, platform, library_count, library_newest_at, library_checked_at, last_upload_at, created_at, label, backup_enabled, target_serial, library_access, safe_count, pending_count, failed_count, waiting_icloud_count, removed_on_quark_count, newest_safe_at, last_finished_at, server_count_at_report
 FROM photo_backup_devices
 WHERE user_id = $1
 ORDER BY id
@@ -109,6 +131,18 @@ func (q *Queries) ListPhotoBackupDevices(ctx context.Context, userID int64) ([]P
 			&i.LibraryCheckedAt,
 			&i.LastUploadAt,
 			&i.CreatedAt,
+			&i.Label,
+			&i.BackupEnabled,
+			&i.TargetSerial,
+			&i.LibraryAccess,
+			&i.SafeCount,
+			&i.PendingCount,
+			&i.FailedCount,
+			&i.WaitingIcloudCount,
+			&i.RemovedOnQuarkCount,
+			&i.NewestSafeAt,
+			&i.LastFinishedAt,
+			&i.ServerCountAtReport,
 		); err != nil {
 			return nil, err
 		}
@@ -194,7 +228,7 @@ const registerPhotoBackupDevice = `-- name: RegisterPhotoBackupDevice :one
 INSERT INTO photo_backup_devices (user_id, client_id, platform)
 VALUES ($1, $2, $3)
 ON CONFLICT (user_id, client_id) DO UPDATE SET platform = excluded.platform
-RETURNING id, user_id, client_id, platform, library_count, library_newest_at, library_checked_at, last_upload_at, created_at
+RETURNING id, user_id, client_id, platform, library_count, library_newest_at, library_checked_at, last_upload_at, created_at, label, backup_enabled, target_serial, library_access, safe_count, pending_count, failed_count, waiting_icloud_count, removed_on_quark_count, newest_safe_at, last_finished_at, server_count_at_report
 `
 
 type RegisterPhotoBackupDeviceParams struct {
@@ -218,6 +252,18 @@ func (q *Queries) RegisterPhotoBackupDevice(ctx context.Context, arg RegisterPho
 		&i.LibraryCheckedAt,
 		&i.LastUploadAt,
 		&i.CreatedAt,
+		&i.Label,
+		&i.BackupEnabled,
+		&i.TargetSerial,
+		&i.LibraryAccess,
+		&i.SafeCount,
+		&i.PendingCount,
+		&i.FailedCount,
+		&i.WaitingIcloudCount,
+		&i.RemovedOnQuarkCount,
+		&i.NewestSafeAt,
+		&i.LastFinishedAt,
+		&i.ServerCountAtReport,
 	)
 	return i, err
 }
@@ -238,29 +284,68 @@ func (q *Queries) SetPhotoBackupLastUpload(ctx context.Context, arg SetPhotoBack
 	return err
 }
 
-const setPhotoBackupLibrary = `-- name: SetPhotoBackupLibrary :exec
+const setPhotoBackupStatus = `-- name: SetPhotoBackupStatus :exec
 UPDATE photo_backup_devices
 SET
-    library_count = $1,
-    library_newest_at = $2,
-    library_checked_at = $3
-WHERE id = $4
+    label = COALESCE($1, label),
+    backup_enabled = COALESCE($2, backup_enabled),
+    target_serial = COALESCE($3, target_serial),
+    library_access = $4,
+    library_count = $5,
+    safe_count = $6,
+    pending_count = $7,
+    failed_count = $8,
+    waiting_icloud_count = $9,
+    removed_on_quark_count = $10,
+    library_newest_at = $11,
+    newest_safe_at = $12,
+    last_finished_at = COALESCE($13, last_finished_at),
+    library_checked_at = $14,
+    server_count_at_report = $15
+WHERE id = $16
 `
 
-type SetPhotoBackupLibraryParams struct {
-	LibraryCount     sql.NullInt64
-	LibraryNewestAt  sql.NullTime
-	LibraryCheckedAt sql.NullTime
-	ID               int64
+type SetPhotoBackupStatusParams struct {
+	Label               sql.NullString
+	BackupEnabled       sql.NullBool
+	TargetSerial        sql.NullString
+	LibraryAccess       sql.NullString
+	LibraryCount        sql.NullInt64
+	SafeCount           sql.NullInt64
+	PendingCount        sql.NullInt64
+	FailedCount         sql.NullInt64
+	WaitingIcloudCount  sql.NullInt64
+	RemovedOnQuarkCount sql.NullInt64
+	LibraryNewestAt     sql.NullTime
+	NewestSafeAt        sql.NullTime
+	LastFinishedAt      sql.NullTime
+	LibraryCheckedAt    sql.NullTime
+	ServerCountAtReport sql.NullInt64
+	ID                  int64
 }
 
-// SetPhotoBackupLibrary stores what a device said about its own photo
-// library. All three are NULL for a device that cannot read it.
-func (q *Queries) SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error {
-	_, err := q.db.ExecContext(ctx, setPhotoBackupLibrary,
+// SetPhotoBackupStatus updates the unified per-phone status snapshot reported
+// by a device (#3701). Optional identity fields (label, backup_enabled,
+// target_serial, last_finished_at) keep their previous value when NULL so
+// older callers do not wipe them; library snapshot fields clear when a device
+// reports no library.
+func (q *Queries) SetPhotoBackupStatus(ctx context.Context, arg SetPhotoBackupStatusParams) error {
+	_, err := q.db.ExecContext(ctx, setPhotoBackupStatus,
+		arg.Label,
+		arg.BackupEnabled,
+		arg.TargetSerial,
+		arg.LibraryAccess,
 		arg.LibraryCount,
+		arg.SafeCount,
+		arg.PendingCount,
+		arg.FailedCount,
+		arg.WaitingIcloudCount,
+		arg.RemovedOnQuarkCount,
 		arg.LibraryNewestAt,
+		arg.NewestSafeAt,
+		arg.LastFinishedAt,
 		arg.LibraryCheckedAt,
+		arg.ServerCountAtReport,
 		arg.ID,
 	)
 	return err

@@ -3466,3 +3466,36 @@ active account on the Quark.
   explicitly shared with them (#3437).
 - Tapping **Stop sharing**, removing a photo from the album, deleting the album, or deleting either account
   immediately revokes access. Photo files on disk are never copied, moved, or modified.
+
+---
+
+### JN-PH-095: Check whether each phone's photos are safe on your Quark
+
+**Preconditions:** Signed in (JN-AUTH-002), with at least one phone backing up photos to the Quark (JN-ST-040) or
+uploading photos from a device.
+
+**Steps:**
+
+1. On a phone with automatic photo backup turned on, open **Photos** and open **Photo backup** (`/photos/backup`) or
+   **Phone backup** (`/photos/phone-backup`).
+2. Take a new photo without backing it up yet and refresh **Photo backup**.
+3. Tap the **"1 not yet"** chip on this phone's card.
+4. Let backup finish (or tap **Back up now**) and return to **Photo backup**.
+5. Open **Photo backup** from a browser or second device signed into the same account.
+6. Unplug a USB drive that holds backed-up photos from that phone and refresh.
+
+**Expected result:**
+
+- Step 1 checks the phone's recorded content hashes in batches against the Quark (verifying disk presence, file size,
+  and modification time, and honoring pre-edit hashes whose kept original still exists in `.quark-originals/`) and
+  publishes the phone's reconciled counts to the Quark.
+- When full photo access is granted and every item is confirmed safe on the Quark, the card says in plain words:
+  **"All 4,212 photos on this phone are safe"** (using the phone's actual count).
+- Step 2 updates the card to **"1 not yet on your Quark"** with a tappable **"1 not yet"** chip. Step 3 opens the
+  pending thumbnails list (`/photos/phone-backup/pending`).
+- Step 5 lists each of the account's phones by its chosen name with its last verified status, a **"Checked …"**
+  timestamp, and a warning if photos copied from that phone were deleted on the Quark after its last check-in.
+- Step 6 keeps the unplugged drive's hash rows intact, reports them as unavailable rather than deleted, and shows
+  **"Waiting for \<drive\> to be plugged in"** instead of falsely marking photos deleted on the Quark.
+- Under limited photo access, while offline, or while the Quark's library hash index pass is still running, the
+  screen states the exact boundary and never claims completeness it cannot prove.

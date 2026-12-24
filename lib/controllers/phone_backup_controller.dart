@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/shared_library.dart';
 import 'package:quark/models/upload_conflict.dart';
@@ -90,8 +91,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Quark.
   PhoneBackupController({
     ResumableUploadClient? client,
-    Future<Set<String>> Function(List<String> hashes) knownHashes =
-        PhotoHashesService.knownHashes,
+    Future<Set<String>> Function(List<String> hashes)? knownHashes,
+    Future<BackupHashesResult> Function(List<String> hashes)? knownHashesStatus,
     Future<void> Function(
           String filePath, {
           String? serial,
@@ -139,7 +140,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     Duration chunkRetryBackoff = UploadConfig.chunkRetryBackoff,
     int handOffMinBytes = PhoneBackupConfig.handOffMinBytes,
   }) : _client = client ?? ResumableUploadService.instance,
-       _knownHashes = knownHashes,
+       _knownHashesStatus =
+           knownHashesStatus ??
+           (knownHashes != null
+               ? (hashes) async =>
+                     BackupHashesResult(known: await knownHashes(hashes))
+               : PhotoHashesService.knownHashesStatus),
        _setModifiedTime = setModifiedTime,
        _access = access,
        _chooseAllowedPhotos = chooseAllowedPhotos,
@@ -191,7 +197,11 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   final ResumableUploadClient _client;
-  final Future<Set<String>> Function(List<String> hashes) _knownHashes;
+  final Future<BackupHashesResult> Function(List<String> hashes)
+  _knownHashesStatus;
+
+  Future<Set<String>> _knownHashes(List<String> hashes) async =>
+      (await _knownHashesStatus(hashes)).known;
   final Future<void> Function(
     String filePath, {
     String? serial,
@@ -276,6 +286,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   String? _checkAccountKey;
   bool _checkReconciling = false;
   bool _quarkUnverified = false;
+  bool _indexComplete = true;
+  bool _hasUnavailableDrive = false;
+  int _lastHashEpoch = 0;
   Object? _libraryError;
 
   /// Whether this platform has a phone library. Settings hides the section
@@ -338,6 +351,21 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Whether the last library check or run could not confirm the local ledger
   /// with the Quark, leaving counts on the phone's last record (#4736).
   bool get isQuarkUnverified => _quarkUnverified;
+
+  /// Whether the Quark's background hash index pass was idle on the last
+  /// check (#3701).
+  bool get isIndexComplete => _indexComplete;
+
+  /// Whether any recorded hash sat on an unplugged USB drive on the last
+  /// check (#3701).
+  bool get hasUnavailableDrive => _hasUnavailableDrive;
+
+  /// The last photo library hash epoch reported by the Quark (#3701).
+  int get lastHashEpoch => _lastHashEpoch;
+
+  /// The assets listed on this phone during the last library read, or null
+  /// before one.
+  int? get listedCount => _listed?.length;
 
   /// The photos and videos on this phone the Quark does not hold (#4452,
   /// #4736), newest first, each with where it stands. Null until the library
@@ -1276,8 +1304,10 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Reconciles every current ledger entry matching [assets] against the Quark's
   /// `known-hashes`, marking missing hashes [removedOnQuark] and clearing the
-  /// flag if a restored hash reappears (#4736). Throws on network/API failure
-  /// before mutating any ledger entries.
+  /// flag if a restored hash reappears (#4736, #3701). Hashes on unplugged USB
+  /// drives (`unavailable`) and hashes absent while the server index is still
+  /// running (`!indexComplete`) are never falsely marked deleted. Throws on
+  /// network/API failure before mutating any ledger entries.
   Future<void> _reconcileLedger(
     String accountKey,
     PhoneBackupLedger ledger,
@@ -1294,14 +1324,26 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
             entry,
     ];
     if (current.isEmpty) return;
-    final known = await PhotoHashesService.knownHashesBatched([
+    final res = await PhotoHashesService.knownHashesStatusBatched([
       for (final entry in current) entry.sha256,
-    ], knownHashes: _knownHashes);
+    ], knownHashesStatus: _knownHashesStatus);
     if (!_isCurrentAccount(accountKey)) return;
+    _indexComplete = res.indexComplete;
+    _hasUnavailableDrive = res.unavailable.isNotEmpty;
+    _lastHashEpoch = res.hashEpoch;
     for (final entry in current) {
-      final removed = !known.contains(entry.sha256);
-      if (removed != entry.removedOnQuark) {
-        await ledger.record(entry.withRemovedOnQuark(removed));
+      if (res.known.contains(entry.sha256)) {
+        if (entry.removedOnQuark) {
+          await ledger.record(entry.withRemovedOnQuark(false));
+          if (!_isCurrentAccount(accountKey)) return;
+        }
+        continue;
+      }
+      if (res.unavailable.contains(entry.sha256) || !res.indexComplete) {
+        continue;
+      }
+      if (!entry.removedOnQuark) {
+        await ledger.record(entry.withRemovedOnQuark(true));
         if (!_isCurrentAccount(accountKey)) return;
       }
     }

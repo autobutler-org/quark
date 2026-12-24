@@ -40,6 +40,7 @@ type Deps struct {
 	// MapPacks is where the offline map tile pack lives; nil is the real one.
 	MapPacks     *MapPackSource
 	PhotoEdits   *EditStore
+	PhotoIndex   *IndexControl
 	PhotoPresets *PresetStore
 	PhotoUnlocks *visibilityutil.UnlockStore
 	Storage      *storageutil.StorageService
@@ -128,7 +129,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /photos/backup-devices": {
 		Summary:     "List the devices the account copies photos from",
-		Description: "For each phone or computer the signed-in account has copied photos from, or that has checked in: how many of its photos are on the Quark, when it last copied one, the latest capture date among them, and what the device last said its own photo library held. A device that cannot read its library has no library. The Quark compares nothing: the reader decides whether a device is behind.",
+		Description: "For each phone or computer the signed-in account has copied photos from, or that has checked in: how many of its photos are on the Quark, when it last copied one, the latest capture date among them, its user-chosen label, backup settings, target drive online state, how many uploaded photos were deleted on the Quark since its last report, and what the device last said its own photo library held (including verified safe and pending counts). Also returns a library summary with indexComplete, hashEpoch, and any unplugged target drives.",
 		Tags:        []string{"photos"},
 		Response:    listBackupDevicesResponse{},
 		Errors:      []int{500},
@@ -146,21 +147,21 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /photos/backup-devices/{id}": {
 		Summary:     "Report what a device's own photo library holds",
-		Description: "A device says how many photos its library holds and when the newest was made, so the account can see whether it has photos the Quark does not. A device that cannot read its library sends no library, which clears what it said before. The first report registers the device. The id is one the app makes up and keeps on the device: 8 to 64 letters, digits, hyphens or underscores.",
+		Description: "A device reports its label, backup settings, target storage serial, and reconciled photo library status (access level, total, safe, pending, failed, iCloud-only, and deleted-on-Quark counts, plus newest capture dates) so the account can see whether each phone's photos are safe on the Quark. A device that cannot read its library sends no library, which clears what it said before. The first report registers the device. The id is one the app makes up and keeps on the device: 8 to 64 letters, digits, hyphens or underscores. Request body is bounded to 16 KiB.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Required: true, Description: "The device's own id"},
 		},
 		Request:         reportBackupLibraryRequest{},
 		RequestRequired: true,
-		RequestDesc:     "The platform and the library",
+		RequestDesc:     "The platform, optional device settings, and reconciled library snapshot",
 		ResponseStatus:  204,
 		ResponseDesc:    "No Content",
-		Errors:          []int{400, 500},
+		Errors:          []int{400, 413, 500},
 	},
 	"POST /photos/backup-devices/{id}/uploads": {
 		Summary:     "Record the photos a device just copied to the Quark",
-		Description: "After an upload, the device names where its photos landed, at most 1000 paths. The Quark checks each one itself: a path is recorded only when a photo is on disk there, outside the trash, and the account can read it. The answer says how many were. Recording the same path again changes nothing. The first call registers the device.",
+		Description: "After an upload, the device names where its photos landed, at most 1000 paths. The Quark checks each one itself: a path is recorded only when a photo is on disk there, outside the trash, and the account can read it. The answer says how many were. Recording the same path again changes nothing. The first call registers the device. Request body is bounded to 512 KiB.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Required: true, Description: "The device's own id"},
@@ -169,7 +170,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestRequired: true,
 		RequestDesc:     "The platform and where the photos landed",
 		Response:        recordBackupUploadsResponse{},
-		Errors:          []int{400, 500},
+		Errors:          []int{400, 413, 500},
 	},
 	"POST /photos/collage": {
 		Summary:         "Make a collage from photos",
@@ -413,14 +414,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:      []int{403, 500},
 	},
 	"POST /photos/known-hashes": {
-		Summary:         "Report which photo and video content hashes the account can already read",
-		Description:     "Takes up to 1000 SHA-256 content hashes, each 64 lowercase hex characters, and returns the ones stored for a photo or video the signed-in account can read, each once and in the order asked. A client backing up photos and videos asks before uploading and to confirm previously backed-up files are still on the Quark. Only photos and videos hashed so far are matched: a hash left out means \"not known yet\", not \"not on the Quark\". A file in the trash, one no longer on disk, or one the account cannot read never makes a hash known.",
+		Summary:         "Report which photo and video content hashes are safely stored for the account",
+		Description:     "Takes up to 1000 SHA-256 content hashes (each 64 lowercase hex characters, request body bounded to 128 KiB) and verifies them in one batched database lookup. Returns known (hashes present on a mounted drive outside Trash and backups, readable by the account, with matching file size and modification time, including preserved pre-edit hashes whose kept original still exists on disk), unavailable (hashes stored on currently unplugged external drives whose rows are kept intact), indexComplete (whether the background library hash pass is idle), and hashEpoch (monotonic library hash epoch).",
 		Tags:            []string{"photos"},
 		Request:         knownHashesRequest{},
 		RequestRequired: true,
 		RequestDesc:     "The hashes to ask about",
 		Response:        knownHashesResponse{},
-		Errors:          []int{400, 500},
+		Errors:          []int{400, 413, 500},
 	},
 	"GET /photos/trips": {
 		Summary:     "List trips",
@@ -1103,15 +1104,39 @@ type knownHashesRequest struct {
 }
 
 type knownHashesResponse struct {
-	// Known is the subset of the hashes asked about that the account can read.
+	// Known is the subset of the hashes asked about that are safely stored on
+	// an online drive and readable by the account.
 	Known []string `json:"known"`
+	// Unavailable lists hashes stored for readable files on currently unplugged
+	// external drives.
+	Unavailable []string `json:"unavailable"`
+	// IndexComplete is true when no background hash index pass is running or
+	// paused.
+	IndexComplete bool `json:"indexComplete"`
+	// HashEpoch is the monotonic photo library hash epoch.
+	HashEpoch int64 `json:"hashEpoch"`
 }
 
 type backupLibrary struct {
-	// Count is how many photos the device's library holds.
+	// Access is full, limited, denied, or unsupported.
+	Access string `json:"access,omitempty"`
+	// Count is how many photos and videos the device's library holds.
 	Count int64 `json:"count"`
+	// SafeCount is how many items on the device the Quark confirmed safe.
+	SafeCount *int64 `json:"safeCount,omitempty"`
+	// PendingCount is how many items on the device are not yet on the Quark.
+	PendingCount *int64 `json:"pendingCount,omitempty"`
+	// FailedCount is how many items failed to back up.
+	FailedCount *int64 `json:"failedCount,omitempty"`
+	// WaitingICloudCount is how many items are only in iCloud.
+	WaitingICloudCount *int64 `json:"waitingICloudCount,omitempty"`
+	// RemovedOnQuarkCount is how many previously backed-up items were deleted
+	// on the Quark.
+	RemovedOnQuarkCount *int64 `json:"removedOnQuarkCount,omitempty"`
 	// NewestAt is when the newest of them was made; absent for an empty library.
 	NewestAt *time.Time `json:"newestAt,omitempty"`
+	// NewestSafeAt is the newest capture date confirmed safe on the Quark.
+	NewestSafeAt *time.Time `json:"newestSafeAt,omitempty"`
 	// CheckedAt is when the device said so, by the Quark's clock. Ignored in a request.
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
 }
@@ -1119,12 +1144,25 @@ type backupLibrary struct {
 type backupDevice struct {
 	// ID is the id the app made up and keeps on the device.
 	ID string `json:"id"`
+	// Label is the user-chosen name for the device, when set.
+	Label string `json:"label,omitempty"`
 	// Platform is android, ios, linux, macos, web or windows.
 	Platform string `json:"platform"`
+	// BackupEnabled reports whether automatic phone backup is turned on.
+	BackupEnabled bool `json:"backupEnabled"`
+	// TargetSerial is the chosen storage device serial, empty for built-in storage.
+	TargetSerial string `json:"targetSerial,omitempty"`
+	// TargetDriveOnline reports whether TargetSerial is currently mounted.
+	TargetDriveOnline bool `json:"targetDriveOnline"`
 	// PhotoCount is how many photos the device copied that are still on the Quark.
 	PhotoCount int64 `json:"photoCount"`
+	// DeletedSinceReport is how many uploaded photos from this device were
+	// deleted on the Quark after its last library report.
+	DeletedSinceReport int64 `json:"deletedSinceReport"`
 	// LastUploadAt is when the device last copied a photo; absent until it has.
 	LastUploadAt *time.Time `json:"lastUploadAt,omitempty"`
+	// LastFinishedAt is when a full backup run last finished on this device.
+	LastFinishedAt *time.Time `json:"lastFinishedAt,omitempty"`
 	// NewestTakenAt is the latest capture date among the copied photos, as the
 	// photo's own data spells it, with no time zone; absent while none is read.
 	NewestTakenAt *time.Time `json:"newestTakenAt,omitempty"`
@@ -1134,11 +1172,20 @@ type backupDevice struct {
 }
 
 type listBackupDevicesResponse struct {
-	Devices []backupDevice `json:"devices"`
+	Library *BackupLibrarySummary `json:"library,omitempty"`
+	Devices []backupDevice        `json:"devices"`
 }
 
 type reportBackupLibraryRequest struct {
 	Platform string `json:"platform" binding:"required"`
+	// Label optionally sets the user-chosen phone name.
+	Label *string `json:"label,omitempty"`
+	// BackupEnabled optionally sets whether automatic phone backup is on.
+	BackupEnabled *bool `json:"backupEnabled,omitempty"`
+	// TargetSerial optionally sets the chosen target storage serial.
+	TargetSerial *string `json:"targetSerial,omitempty"`
+	// LastFinishedAt optionally records when the last full backup finished.
+	LastFinishedAt *time.Time `json:"lastFinishedAt,omitempty"`
 	// Library is absent or null when the device cannot read its photo library.
 	Library *backupLibrary `json:"library"`
 }

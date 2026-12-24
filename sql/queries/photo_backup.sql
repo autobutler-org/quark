@@ -6,15 +6,44 @@ VALUES (sqlc.arg(user_id), sqlc.arg(client_id), sqlc.arg(platform))
 ON CONFLICT (user_id, client_id) DO UPDATE SET platform = excluded.platform
 RETURNING *;
 
--- SetPhotoBackupLibrary stores what a device said about its own photo
--- library. All three are NULL for a device that cannot read it.
--- name: SetPhotoBackupLibrary :exec
+-- SetPhotoBackupStatus updates the unified per-phone status snapshot reported
+-- by a device (#3701). Optional identity fields (label, backup_enabled,
+-- target_serial, last_finished_at) keep their previous value when NULL so
+-- older callers do not wipe them; library snapshot fields clear when a device
+-- reports no library.
+-- name: SetPhotoBackupStatus :exec
 UPDATE photo_backup_devices
 SET
+    label = COALESCE(sqlc.narg(label), label),
+    backup_enabled = COALESCE(sqlc.narg(backup_enabled), backup_enabled),
+    target_serial = COALESCE(sqlc.narg(target_serial), target_serial),
+    library_access = sqlc.arg(library_access),
     library_count = sqlc.arg(library_count),
+    safe_count = sqlc.arg(safe_count),
+    pending_count = sqlc.arg(pending_count),
+    failed_count = sqlc.arg(failed_count),
+    waiting_icloud_count = sqlc.arg(waiting_icloud_count),
+    removed_on_quark_count = sqlc.arg(removed_on_quark_count),
     library_newest_at = sqlc.arg(library_newest_at),
-    library_checked_at = sqlc.arg(library_checked_at)
+    newest_safe_at = sqlc.arg(newest_safe_at),
+    last_finished_at = COALESCE(sqlc.narg(last_finished_at), last_finished_at),
+    library_checked_at = sqlc.arg(library_checked_at),
+    server_count_at_report = sqlc.arg(server_count_at_report)
 WHERE id = sqlc.arg(id);
+
+-- BumpPhotoHashEpoch atomically increments the monotonic photo library hash
+-- epoch in settings and returns the new epoch (#3701).
+-- name: BumpPhotoHashEpoch :one
+INSERT INTO settings (key, value)
+VALUES ('photos.hashEpoch', '1')
+ON CONFLICT (key) DO UPDATE
+SET value = CAST(
+    CASE
+        WHEN settings.value ~ '^[0-9]+$' THEN CAST(settings.value AS BIGINT)
+        ELSE 0
+    END + 1 AS TEXT
+)
+RETURNING CAST(value AS BIGINT) AS epoch;
 
 -- name: SetPhotoBackupLastUpload :exec
 UPDATE photo_backup_devices
