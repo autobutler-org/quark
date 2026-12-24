@@ -545,6 +545,8 @@ func TestRawDevelop_EmbeddedFallbackAndCorpusSamples(t *testing.T) {
 		}
 		fsys := mustLocalVFS(t, rawDir)
 		ctx := context.Background()
+		_, _, hasSensorDecoder := FindRawSensorDecoder()
+		developed := 0
 		for _, entry := range entries {
 			if entry.IsDir() || !IsRawFile(entry.Name()) {
 				continue
@@ -554,9 +556,16 @@ func TestRawDevelop_EmbeddedFallbackAndCorpusSamples(t *testing.T) {
 				baseRes, err := DevelopRawPreview(DevelopRawPreviewParams{
 					Ctx: ctx, FS: fsys, RelPath: entry.Name(), MaxSide: 320, Dest: &baseOut,
 				})
+				if !hasSensorDecoder && errors.Is(err, errNoRawConverter) {
+					// Some camera RAW samples carry uncompressed or proprietary
+					// thumbnails rather than a JPEG preview RawPreview extracts;
+					// they require dcraw_emu or dcraw for sensor development.
+					t.Skipf("%s has no embedded JPEG preview and no dcraw_emu/dcraw on PATH", entry.Name())
+				}
 				if err != nil {
 					t.Fatalf("DevelopRawPreview(%s): %v", entry.Name(), err)
 				}
+				developed++
 				if baseRes.Width <= 0 || baseRes.Height <= 0 || max(baseRes.Width, baseRes.Height) > 320 {
 					t.Fatalf("invalid preview bounds %+v", baseRes)
 				}
@@ -578,6 +587,9 @@ func TestRawDevelop_EmbeddedFallbackAndCorpusSamples(t *testing.T) {
 					t.Fatalf("AutoRawDevelop(%s) invalid recipe: %v", entry.Name(), err)
 				}
 			})
+		}
+		if developed == 0 {
+			t.Fatal("expected at least one real RAW corpus sample to develop")
 		}
 	})
 }
