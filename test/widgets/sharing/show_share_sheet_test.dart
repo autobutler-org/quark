@@ -26,6 +26,7 @@ void main() {
   final requests = <http.Request>[];
   late int loadStatus;
   late int siteStatus;
+  late List<Map<String, Object?>> shareLinks;
 
   const bobOwner = {
     'userId': 2,
@@ -54,6 +55,7 @@ void main() {
     requests.clear();
     loadStatus = 200;
     siteStatus = 200;
+    shareLinks = [];
     resetSharedHttpClient();
     sharedHttpClientFactory = () => MockClient((request) async {
       requests.add(request);
@@ -63,6 +65,62 @@ void main() {
           jsonEncode(siteStatus == 200 ? {'path': path} : {'error': 'no'}),
           siteStatus,
         );
+      }
+      if (request.url.path == '/api/v0/shares') {
+        if (request.method == 'POST') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final secs = (body['expiresInSeconds'] as num?)?.toInt() ?? 604800;
+          final created = <String, Object?>{
+            'id': shareLinks.length + 1,
+            'path': '/s/tok${shareLinks.length + 1}',
+            'deviceSerial': body['deviceSerial'] ?? '',
+            'relPath': body['relPath'] ?? '',
+            'name': 'Family',
+            'isDir': true,
+            'hasPassword': (body['password'] as String? ?? '').isNotEmpty,
+            'expiresAt': secs == 0
+                ? null
+                : DateTime.now()
+                      .toUtc()
+                      .add(Duration(seconds: secs))
+                      .toIso8601String(),
+            'expired': false,
+            'createdAt': DateTime.now().toUtc().toIso8601String(),
+            'lastAccessedAt': null,
+            'accessCount': 0,
+            'createdBy': 1,
+            'createdByUsername': 'ada',
+          };
+          shareLinks.insert(0, created);
+          return http.Response(jsonEncode(created), 201);
+        }
+        return http.Response(jsonEncode({'items': shareLinks}), 200);
+      }
+      if (request.url.path.startsWith('/api/v0/shares/')) {
+        final id = int.parse(request.url.pathSegments.last);
+        if (request.method == 'PATCH') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final secs = (body['expiresInSeconds'] as num).toInt();
+          final idx = shareLinks.indexWhere((l) => l['id'] == id);
+          if (idx >= 0) {
+            shareLinks[idx] = {
+              ...shareLinks[idx],
+              'expiresAt': secs == 0
+                  ? null
+                  : DateTime.now()
+                        .toUtc()
+                        .add(Duration(seconds: secs))
+                        .toIso8601String(),
+              'expired': false,
+            };
+            return http.Response(jsonEncode(shareLinks[idx]), 200);
+          }
+          return http.Response(jsonEncode({'error': 'not found'}), 404);
+        }
+        if (request.method == 'DELETE') {
+          shareLinks.removeWhere((l) => l['id'] == id);
+          return http.Response('', 204);
+        }
       }
       if (request.url.path == '/api/v0/access/principals') {
         return http.Response(
@@ -696,6 +754,45 @@ void main() {
 
       expect(find.text(Errors.message(failure, 'send a copy')), findsOneWidget);
       expect(shared, isEmpty);
+    });
+  });
+
+  group('share links', () {
+    testWidgets('creates with default 7-day expiry, extends, and revokes', (
+      tester,
+    ) async {
+      await openSheet(tester);
+
+      await tapKey(tester, 'share_link_create');
+      final postReq = requests.firstWhere(
+        (r) => r.method == 'POST' && r.url.path == '/api/v0/shares',
+      );
+      expect(jsonDecode(postReq.body), {
+        'deviceSerial': 'ssd1',
+        'relPath': 'Family',
+        'expiresInSeconds': 604800,
+      });
+      expect(find.textContaining('/s/tok1'), findsOneWidget);
+      expect(find.text('Expires in 7 days'), findsOneWidget);
+
+      await tapKey(tester, 'share_link_extend_1');
+      await tapKey(tester, 'share_link_extend_1_never');
+      final patchReq = requests.firstWhere(
+        (r) => r.method == 'PATCH' && r.url.path == '/api/v0/shares/1',
+      );
+      expect(jsonDecode(patchReq.body), {'expiresInSeconds': 0});
+      expect(find.text('Never expires'), findsOneWidget);
+
+      await tapKey(tester, 'share_link_revoke_1');
+      expect(find.text('Remove this share link?'), findsOneWidget);
+      await tapKey(tester, 'revoke_share_link_confirm');
+      expect(
+        requests.any(
+          (r) => r.method == 'DELETE' && r.url.path == '/api/v0/shares/1',
+        ),
+        isTrue,
+      );
+      expect(find.byKey(const ValueKey('share_link_row_1')), findsNothing);
     });
   });
 }

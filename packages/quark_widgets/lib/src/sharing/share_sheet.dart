@@ -5,6 +5,8 @@ import '../models/access_level.dart';
 import '../models/chat_permission.dart';
 import '../models/grant_item.dart';
 import '../models/principal_item.dart';
+import '../models/share_link_expiry.dart';
+import '../models/share_link_item.dart';
 import '../layout/quark_sheet.dart';
 import '../theme/quark_tokens.dart';
 import 'share_sheet/add_grant_form.dart';
@@ -13,6 +15,7 @@ import 'share_sheet/grant_row.dart';
 import 'share_sheet/permission_grant_row.dart';
 import 'share_sheet/publish_section.dart';
 import 'share_sheet/send_copy_section.dart';
+import 'share_sheet/share_link_section.dart';
 
 /// Who has access to one file or folder, or who is in a chat channel,
 /// controls to change it, and a form to share it with another account or
@@ -55,6 +58,12 @@ import 'share_sheet/send_copy_section.dart';
 /// With [onSetPublished] and [onCopySite], a manager's sheet ends with
 /// **Website**: a switch that publishes the folder to anyone who can reach the
 /// Quark, and the site's address, [siteUrl], while it is on.
+///
+/// With [onCreateShareLink], [onCopyShareLink], [onExtendShareLink], and
+/// [onRevokeShareLink], a manager's sheet also offers **Share link**: an
+/// expiry picker (defaulting to 7 days), an optional password field, and the
+/// item's existing expiring links ([shareLinks]) with copy, extend, and remove
+/// controls (#1338).
 ///
 /// The caller confirms whatever deserves it, such as removing an owner,
 /// before acting on a callback. Show it with [showQuarkSheet], which gives
@@ -121,6 +130,13 @@ class ShareSheet extends StatelessWidget {
     this.isPublishing = false,
     this.onCopySite,
     this.copyUnavailableReason,
+    this.shareLinks = const [],
+    this.isCreatingShareLink = false,
+    this.busyShareLinkIds = const {},
+    this.onCreateShareLink,
+    this.onExtendShareLink,
+    this.onRevokeShareLink,
+    this.onCopyShareLink,
     super.key,
   });
 
@@ -205,6 +221,29 @@ class ShareSheet extends StatelessWidget {
   /// works.
   final String? copyUnavailableReason;
 
+  /// Expiring public share links already created for this item.
+  final List<ShareLinkItem> shareLinks;
+
+  /// Whether a new public share link is currently being created.
+  final bool isCreatingShareLink;
+
+  /// IDs of share links currently being extended or removed.
+  final Set<int> busyShareLinkIds;
+
+  /// Creates an expiring public share link with the chosen expiry and optional
+  /// password. Null leaves the Share link section out.
+  final Future<void> Function(ShareLinkExpiry expiry, String password)?
+  onCreateShareLink;
+
+  /// Extends or changes the expiry of a share link by its id.
+  final void Function(int id, ShareLinkExpiry expiry)? onExtendShareLink;
+
+  /// Revokes and removes a share link by its id.
+  final ValueChanged<int>? onRevokeShareLink;
+
+  /// Copies a share link's URL. Null leaves the Share link section out.
+  final Future<void> Function(String url)? onCopyShareLink;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -219,6 +258,10 @@ class ShareSheet extends StatelessWidget {
     final onSendCopy = this.onSendCopy;
     final onSetPublished = this.onSetPublished;
     final onCopySite = this.onCopySite;
+    final onCreateShareLink = this.onCreateShareLink;
+    final onExtendShareLink = this.onExtendShareLink;
+    final onRevokeShareLink = this.onRevokeShareLink;
+    final onCopyShareLink = this.onCopyShareLink;
     final sharesSets = heldPermissions != null;
     final direct = [
       for (final grant in grants)
@@ -323,6 +366,23 @@ class ShareSheet extends StatelessWidget {
             ),
             SizedBox(height: tokens.spacingXs),
             for (final grant in inherited) GrantRow(grant: grant),
+          ],
+          if (canManage &&
+              onCreateShareLink != null &&
+              onCopyShareLink != null &&
+              onExtendShareLink != null &&
+              onRevokeShareLink != null) ...[
+            SizedBox(height: tokens.spacingMd),
+            ShareLinkSection(
+              links: shareLinks,
+              isCreating: isCreatingShareLink,
+              busyIds: busyShareLinkIds,
+              onCreate: onCreateShareLink,
+              onCopy: onCopyShareLink,
+              onExtend: onExtendShareLink,
+              onRevoke: onRevokeShareLink,
+              copyUnavailableReason: copyUnavailableReason,
+            ),
           ],
           if (canManage && onSetPublished != null && onCopySite != null) ...[
             SizedBox(height: tokens.spacingMd),

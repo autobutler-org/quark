@@ -10318,6 +10318,42 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'ShareLinksCard',
+    group: 'Sharing',
+    build: (context, log) => SizedBox(
+      width: 480,
+      child: ShareLinksCard(
+        links: const [
+          ShareLinkItem(
+            id: 1,
+            url: 'https://quark.local/s/abc123',
+            name: 'Summer Photos',
+            location: 'users/ada/Summer Photos',
+            isDir: true,
+            expiryText: 'Expires in 6 days',
+            accessCount: 3,
+          ),
+          ShareLinkItem(
+            id: 2,
+            url: 'https://quark.local/s/def456',
+            name: 'recipes.pdf',
+            location: 'users/ada/recipes.pdf',
+            hasPassword: true,
+            expiryText: 'Expired',
+            isExpired: true,
+            accessCount: 1,
+          ),
+        ],
+        onCopy: (url) async => log('ShareLinksCard.onCopy($url)'),
+        onExtend: (id, expiry) =>
+            log('ShareLinksCard.onExtend($id, ${expiry.name})'),
+        onRevoke: (id) => log('ShareLinksCard.onRevoke($id)'),
+        onRefresh: () => log('ShareLinksCard.onRefresh'),
+      ),
+    ),
+  ),
+
+  GalleryEntry(
     name: 'ShareSheet',
     group: 'Sharing',
     build: (context, log) => Wrap(

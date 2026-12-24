@@ -603,6 +603,9 @@ lib/widgets/
     sessions_section.dart       hosts SessionsController: the account's sessions,
                                 signing one out or all the others, each
                                 behind a confirmation
+    share_links_section.dart    hosts ShareLinksController around ShareLinksCard:
+                                expiring public share links with copy, extend,
+                                and confirmed removal (#1338)
     ssh_access_section.dart     hosts SshAccessPanel around SshAccessController,
                                 with its confirmation and key dialogs
   pdf_viewer/

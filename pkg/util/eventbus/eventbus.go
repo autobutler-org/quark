@@ -236,6 +236,12 @@ const (
 	// account hears it with only the photos it can read, and not at all when
 	// it can read none.
 	EventPhotosChanged EventKind = "photos_changed"
+
+	// EventShareLinksChanged fires when an expiring public share link is
+	// created, extended, revoked, or cleaned up (#1338). Data is a
+	// ShareLinksChanged; Path is empty. It reaches the link's creator and
+	// admins, and never carries a share token or password.
+	EventShareLinksChanged EventKind = "share_links_changed"
 )
 
 // HostnameChanged is the data of a hostname_changed event.
@@ -611,6 +617,22 @@ type UploadSessionChanged struct {
 	// SessionID is the session that changed.
 	SessionID string `json:"sessionId"`
 	// UserID is the session's owner. It is never sent.
+	UserID int64 `json:"-"`
+}
+
+// ShareLinksChanged is the data of a share_links_changed event (#1338).
+// It reaches the link's creator and admins, and never carries a share token
+// or password.
+type ShareLinksChanged struct {
+	// LinkID is the share link created, extended, or removed, or 0 when
+	// several may have changed (such as cleanup or a folder delete).
+	LinkID int64 `json:"linkId,omitempty"`
+	// DeviceSerial names the device the link points to, when scoped to one path.
+	DeviceSerial string `json:"deviceSerial,omitempty"`
+	// RelPath names the path the link points to, when scoped to one path.
+	RelPath string `json:"relPath,omitempty"`
+	// UserID is the account that created the link, or 0 when multiple accounts
+	// may be affected. Admins always hear it. It is never sent.
 	UserID int64 `json:"-"`
 }
 

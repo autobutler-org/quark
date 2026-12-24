@@ -59,6 +59,7 @@ import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
 import 'package:quark/widgets/settings/settings_about_tab.dart';
 import 'package:quark/widgets/settings/sessions_section.dart';
+import 'package:quark/widgets/settings/share_links_section.dart';
 import 'package:quark/widgets/settings/settings_account_tab.dart';
 import 'package:quark/widgets/settings/settings_appearance_tab.dart';
 import 'package:quark/widgets/settings/settings_apps_tab.dart';
@@ -792,6 +793,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 sessions: SessionsSection(
                   onSignedOut: () => context.go(AppRoutes.login),
                 ),
+                shareLinks: hasHost && signedIn
+                    ? const ShareLinksSection()
+                    : null,
                 onOpenAccountAndData: () =>
                     context.push(AppRoutes.accountAndData),
                 onOpenUsers: () =>

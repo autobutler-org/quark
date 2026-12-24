@@ -1637,3 +1637,33 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 - Names starting with a dot, photos in anyone's private collection and links out of the folder are neither listed nor
   served. Moving the folder to the trash takes the site down; restoring it brings the site back.
 - Pages run in a sandbox with an origin of their own, so they can't use `localStorage` or cookies.
+
+---
+
+### JN-FB-065: Share a file or folder with an expiring link
+
+**Preconditions:** User owns a file `beach.jpg` or folder `Summer Photos`.
+
+**Steps:**
+
+1. Open **Share…** on `beach.jpg` and scroll to **Share link**.
+2. Leave **Link expires after** on **7 days** (or pick **1 day**, **30 days**, or **Never**), optionally enter a password, and tap **Create link**.
+3. Copy the link and open it in a private browser window with no Quark session.
+4. Once the link has passed its expiry time, open the same link again in a private window.
+5. In the Share sheet, open the **Renew** / **Extend** menu on the link and pick **30 days**, then open the link again.
+6. Tap **Remove** on the link, confirm **Remove**, and reload the private window.
+
+**Expected result:**
+
+- Step 2 creates a link at `/s/<token>` expiring in 7 days by default and lists it under **Share link** with its expiry status and **Copy**, **Extend**, and **Remove** controls.
+- Step 3 downloads the file (or a `.zip` archive for a folder) without asking for a Quark sign-in. When a password was set, the browser shows a plain password prompt first.
+- Step 4 answers `410 Gone` with a plain message ("This link has expired") and returns no file data.
+- Step 5 revives the link with a new 30-day expiry so it works again immediately.
+- Step 6 revokes the link immediately; reloading the private window answers `404 Not Found`.
+
+**Notes:**
+
+- Only an owner of the item or an admin can create a link. Whole drives, home roots, group roots, `users`, `groups`, and items in the trash are refused.
+- Private photos are never served through a share link (individually or inside a shared folder's `.zip`), and photo GPS location metadata is stripped on download.
+- Moving or renaming the item keeps the link pointing at it; deleting the item permanently removes the link.
+- Expired links stay listed (answering `410 Gone` and renewable) for 30 days before hourly cleanup removes them permanently. Every create, extend, remove, or cleanup publishes `share_links_changed`.

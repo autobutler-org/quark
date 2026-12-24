@@ -253,6 +253,7 @@ SettingsHubItem _accountItem({
       'Recovery phrase',
       'Sign out',
       'Sessions',
+      'Share links',
       'Account and data',
       'Delete account',
     ],

@@ -34,6 +34,7 @@ import (
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/sharedlibrary"
+	"github.com/autobutler-org/quark/internal/shares"
 	"github.com/autobutler-org/quark/internal/sites"
 	"github.com/autobutler-org/quark/internal/storage"
 	"github.com/autobutler-org/quark/internal/thumbnails"
@@ -123,6 +124,17 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		VFSRegistry:  deps.VFSRegistry,
 	}
 
+	shareDeps := shares.Deps{
+		AuthRateLimiter: deps.AuthRateLimiter,
+		Database:        deps.Database,
+		EventBus:        deps.EventBus,
+		Storage:         deps.StorageService,
+		VFSRegistry:     deps.VFSRegistry,
+		ZipSlots:        deps.ZipSlots,
+	}
+	// Expiring public share links are served outside /api, to recipients with no session (#1338).
+	shares.Register(engine, shareDeps)
+
 	group := engine.Group("/api/v0")
 	// Routes not tied to a single drawer app stay accessible to every signed-in
 	// account (each handler still enforces its own path, ownership, or admin checks).
@@ -132,6 +144,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			EventBus: deps.EventBus,
 			Storage:  deps.StorageService,
 		}),
+		shares.NewRouter(shareDeps),
 		auth.NewRouter(auth.Deps{
 			AuthRateLimiter: deps.AuthRateLimiter,
 			Certificate:     deps.Certificate,

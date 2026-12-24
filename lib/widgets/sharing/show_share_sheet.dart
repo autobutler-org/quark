@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/share_controller.dart';
+import 'package:quark/controllers/share_links_controller.dart';
 import 'package:quark/controllers/share_target.dart';
 import 'package:quark/controllers/site_controller.dart';
 import 'package:quark/services/app_settings.dart';
@@ -35,6 +36,11 @@ Future<void> showShareSheet(
   site: offerWebsite
       ? SiteController(deviceSerial: deviceSerial, relPath: relPath)
       : null,
+  shareLinks: ShareLinksController(
+    deviceSerial: deviceSerial,
+    relPath: relPath,
+    selfUsername: AppSettings.instance.username,
+  ),
   sendCopy: offerSendCopy && canSendCopy
       ? (sheetContext, origin) => sendFileCopy(
           path: relPath,
@@ -78,6 +84,7 @@ Future<void> showShareSheetFor(
   required String name,
   Future<Object?> Function(BuildContext sheetContext, Rect origin)? sendCopy,
   SiteController? site,
+  ShareLinksController? shareLinks,
 }) async {
   final settings = AppSettings.instance;
   final controller = ShareController(
@@ -89,12 +96,19 @@ Future<void> showShareSheetFor(
   final sendingCopy = ValueNotifier<bool>(false);
   unawaited(controller.load());
   unawaited(site?.load());
+  unawaited(shareLinks?.load());
 
   await showQuarkSheet<void>(
     context,
     title: 'Share $name',
     builder: (sheetContext) => ListenableBuilder(
-      listenable: Listenable.merge([controller, message, sendingCopy, site]),
+      listenable: Listenable.merge([
+        controller,
+        message,
+        sendingCopy,
+        site,
+        shareLinks,
+      ]),
       builder: (sheetContext, _) {
         Future<void> report(Future<Object?> change, String action) async {
           final error = await change;
@@ -187,6 +201,45 @@ Future<void> showShareSheetFor(
           isPublishing: site?.isBusy ?? false,
           onCopySite: (url) => copyToClipboard(sheetContext, url),
           copyUnavailableReason: clipboardUnavailableReason,
+          shareLinks: shareLinks?.toItems() ?? const [],
+          isCreatingShareLink: shareLinks?.isCreating ?? false,
+          busyShareLinkIds: shareLinks?.busyIds ?? const {},
+          onCreateShareLink: shareLinks == null
+              ? null
+              : (expiry, password) async {
+                  final result = await shareLinks.create(
+                    expiry: expiry,
+                    password: password,
+                  );
+                  if (!sheetContext.mounted) return;
+                  message.value = result.error == null
+                      ? null
+                      : Errors.message(result.error, 'create the share link');
+                },
+          onExtendShareLink: shareLinks == null
+              ? null
+              : (id, expiry) => report(
+                  shareLinks.extend(id, expiry),
+                  'extend the share link',
+                ),
+          onRevokeShareLink: shareLinks == null
+              ? null
+              : (id) async {
+                  final confirmed = await confirmDestructive(
+                    sheetContext,
+                    title: 'Remove this share link?',
+                    body:
+                        'Anyone who has this link will no longer be able to '
+                        'open $name.',
+                    keyPrefix: 'revoke_share_link',
+                    confirmLabel: 'Remove',
+                  );
+                  if (!confirmed || !sheetContext.mounted) return;
+                  await report(shareLinks.revoke(id), 'remove the share link');
+                },
+          onCopyShareLink: shareLinks == null
+              ? null
+              : (url) => copyToClipboard(sheetContext, url),
           onRevoke: (principal) async {
             // A channel warns about its key, a path about its owners.
             final confirmed = controller.heldPermissions != null
@@ -216,6 +269,7 @@ Future<void> showShareSheetFor(
   sendingCopy.dispose();
   controller.dispose();
   site?.dispose();
+  shareLinks?.dispose();
 }
 
 /// Warns before [principal] loses `read_messages` on channel [itemName], by

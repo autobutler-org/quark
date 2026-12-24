@@ -84,6 +84,19 @@ type View struct {
 	unlocked bool
 }
 
+// PrivateView returns a locked View that hides relPaths on serial from public
+// or unauthenticated serving (such as expiring share links, #1338).
+func PrivateView(serial string, relPaths []string) View {
+	if len(relPaths) == 0 {
+		return View{}
+	}
+	private := make(map[photoKey]bool, len(relPaths))
+	for _, rel := range relPaths {
+		private[keyOf(serial, rel)] = true
+	}
+	return View{private: private}
+}
+
 // Archived reports whether the account archived the photo.
 func (v View) Archived(serial, relPath string) bool {
 	return v.archived[keyOf(serial, relPath)]
