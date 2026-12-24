@@ -24,6 +24,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Correcting a book's details](./design/book-corrections.md) — fixing a title, author, series or cover without changing the file
 - [How Quark renders a book](./design/book-reader.md) — rendering engine, locator, block model, pagination, and follow-up hardening
 - [Reading a book aloud](./design/read-aloud.md) — proposed: on-device voices, word and sentence highlighting, controls, background playback, and offline behavior
+- [Offline books](./design/offline-books.md) — proposed: keeping books on this device, offline reading, and syncing progress and notes back
 - [Taking over a smart frame or tablet](./guides/frame-owner-safety.md) — the risks you take on: warranty, bricking, backups, privacy, updates and your home network
 - [Authentication](./auth.md) — local auth setup, login, recovery
 - [Chat Security](./chat-security.md) — end-to-end encrypted chat: identity keys and the threat model
