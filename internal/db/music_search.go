@@ -62,7 +62,7 @@ func SearchMusicTracks(ctx context.Context, sqlDB *sql.DB, params SearchMusicPar
 	return results, nil
 }
 
-// postgresMusicVector matches idx_music_tracks_search_vector (117_classical_music)
+// postgresMusicVector matches idx_music_tracks_search_vector (118_classical_music)
 // verbatim so the planner uses the GIN index.
 const postgresMusicVector = `(
     setweight(to_tsvector('music_search'::regconfig, t.title), 'A') ||
