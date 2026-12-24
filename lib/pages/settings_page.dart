@@ -45,6 +45,7 @@ import 'package:quark/widgets/system/storage_tab.dart';
 import 'package:quark/widgets/notifications/notification_preferences_card.dart';
 import 'package:quark/widgets/settings/calendar_color_setting.dart';
 import 'package:quark/widgets/settings/calendar_alerts_setting_section.dart';
+import 'package:quark/widgets/settings/calendar_holidays_setting_section.dart';
 import 'package:quark/widgets/settings/chat_alerts_setting_section.dart';
 import 'package:quark/widgets/settings/change_password/change_password_dialog.dart';
 import 'package:quark/widgets/settings/landing_app_setting.dart';
@@ -627,6 +628,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       hasHost &&
                       signedIn
                   ? const CalendarAlertsSettingSection()
+                  : null,
+              // Household public holidays selection and personal visibility
+              // toggle (#4887).
+              calendarHolidays: hasHost && signedIn
+                  ? const CalendarHolidaysSettingSection()
                   : null,
               // Chat alerts show on phones (#2427), so iOS and Android only,
               // and only for an account that has Chat.

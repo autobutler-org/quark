@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../layout/quark_app_bar.dart';
 import '../models/calendar_event_item.dart';
+import '../models/calendar_holiday_item.dart';
 import '../theme/quark_tokens.dart';
 import 'calendar_dates.dart';
 import 'calendar_month_grid.dart';
@@ -52,6 +53,7 @@ class CalendarMonthView extends StatelessWidget {
     required this.selectedDay,
     required this.today,
     required this.events,
+    this.holidays = const [],
     this.firstWeekday = CalendarDates.defaultFirstWeekday,
     this.isLoading = false,
     this.onDaySelected,
@@ -59,6 +61,7 @@ class CalendarMonthView extends StatelessWidget {
     this.onDayLongPress,
     this.onAddTap,
     this.onEventTap,
+    this.onHolidayTap,
     this.onAddEvent,
     this.onAddOn,
     super.key,
@@ -72,6 +75,9 @@ class CalendarMonthView extends StatelessWidget {
 
   /// The occurrences on the grid, in any order.
   final List<CalendarEventItem> events;
+
+  /// Read-only public holidays shown quietly on the grid and day list (#4887).
+  final List<CalendarHolidayItem> holidays;
 
   /// The weekday each row starts on.
   final int firstWeekday;
@@ -93,6 +99,9 @@ class CalendarMonthView extends StatelessWidget {
 
   /// Called with the event that was tapped.
   final ValueChanged<CalendarEventItem>? onEventTap;
+
+  /// Called with the holiday that was tapped.
+  final ValueChanged<CalendarHolidayItem>? onHolidayTap;
 
   /// Called by a wide empty month's "Add an event".
   final VoidCallback? onAddEvent;
@@ -125,12 +134,14 @@ class CalendarMonthView extends StatelessWidget {
                 ? today
                 : null,
             events: events,
+            holidays: holidays,
             firstWeekday: firstWeekday,
             isLoading: isLoading,
             onDayTap: onDayOpen,
             onDayLongPress: onDayLongPress,
             onAddTap: onAddTap,
             onEventTap: onEventTap,
+            onHolidayTap: onHolidayTap,
             onAddEvent: onAddEvent,
           );
         }
@@ -156,6 +167,7 @@ class CalendarMonthView extends StatelessWidget {
                 today: today,
                 selectedDay: selectedDay,
                 events: events,
+                holidays: holidays,
                 firstWeekday: firstWeekday,
                 isLoading: isLoading,
                 showEmptyNotice: false,
@@ -165,6 +177,7 @@ class CalendarMonthView extends StatelessWidget {
                 onDayLongPress: onDayLongPress,
                 onAddTap: onAddTap,
                 onEventTap: onEventTap,
+                onHolidayTap: onHolidayTap,
               ),
             ),
             Expanded(
@@ -180,11 +193,15 @@ class CalendarMonthView extends StatelessWidget {
                   events:
                       eventsByDay(events)[CalendarDates.key(selectedDay)] ??
                       const [],
+                  holidays:
+                      holidaysByDay(holidays)[CalendarDates.key(selectedDay)] ??
+                      const [],
                   isLoading: isLoading,
                   onOpen: onDayOpen == null
                       ? null
                       : () => onDayOpen(selectedDay),
                   onEventTap: onEventTap,
+                  onHolidayTap: onHolidayTap,
                   onAdd: onAddOn == null ? null : () => onAddOn(selectedDay),
                 ),
               ),

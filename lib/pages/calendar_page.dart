@@ -18,6 +18,7 @@ import 'package:quark/widgets/calendar/show_calendar_deleted_events.dart';
 import 'package:quark/widgets/calendar/show_calendar_event_details.dart';
 import 'package:quark/widgets/calendar/show_calendar_event_editor.dart';
 import 'package:quark/widgets/calendar/show_calendar_followed_event.dart';
+import 'package:quark/widgets/calendar/show_calendar_holiday_view.dart';
 import 'package:quark/widgets/calendar/show_calendar_print_dialog.dart';
 import 'package:quark/widgets/calendar/show_calendar_sync_dialog.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
@@ -388,6 +389,20 @@ class _CalendarPageState extends State<CalendarPage>
     _go(CalendarView.day, CalendarDates.dateOnly(item.start));
   }
 
+  void _openHolidaySearchResult(CalendarHolidaySearchItem item) {
+    final target = item.primaryDate;
+    if (target == null) return;
+    _closeSearch(updateUrl: false);
+    _go(CalendarView.day, CalendarDates.dateOnly(target));
+  }
+
+  Future<void> _openHoliday(CalendarHolidayItem holiday) async {
+    final addEvent = await showCalendarHolidayView(context, holiday: holiday);
+    if (addEvent && mounted) {
+      await _create(_calendar.newAllDayEventOn(holiday.date));
+    }
+  }
+
   Future<void> _create(CalendarEventDraft draft) =>
       showCalendarEventEditor(context, calendar: _calendar, draft: draft);
 
@@ -459,6 +474,7 @@ class _CalendarPageState extends State<CalendarPage>
                         ? CalendarSearchResults(
                             comingUp: _search.comingUp,
                             earlier: _search.earlier,
+                            holidays: _search.holidays,
                             hasSearched: _search.hasSearched,
                             isLoading: _search.isLoading,
                             error: searchError == null
@@ -468,6 +484,7 @@ class _CalendarPageState extends State<CalendarPage>
                                     'search the calendar',
                                   ),
                             onEventTap: _openSearchResult,
+                            onHolidayTap: _openHolidaySearchResult,
                             onRetry: () => _search.retry(
                               showPeople: _calendar.hasHousehold,
                             ),
@@ -481,6 +498,8 @@ class _CalendarPageState extends State<CalendarPage>
                             occurrences: _calendar.occurrences,
                             upcoming: _calendar.upcoming,
                             agenda: _calendar.agenda,
+                            holidays: _calendar.viewHolidays,
+                            upcomingHolidays: _calendar.upcomingHolidays,
                             isInitialLoad: _calendar.isInitialLoad,
                             isLoading: _calendar.isLoading,
                             firstWeekday: _calendar.firstWeekday,
@@ -501,6 +520,7 @@ class _CalendarPageState extends State<CalendarPage>
                             onCreateAt: (start) =>
                                 _create(_calendar.newEventAt(start)),
                             onEventTap: _open,
+                            onHolidayTap: _openHoliday,
                             onEventReschedule: _reschedule,
                             onAddEvent: () => _create(_calendar.newEvent()),
                             onDismissReminder: _calendar.dismissReminder,

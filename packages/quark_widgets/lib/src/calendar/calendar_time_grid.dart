@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/calendar_event_item.dart';
+import '../models/calendar_holiday_item.dart';
 import '../theme/quark_tokens.dart';
 import 'calendar_dates.dart';
 import 'calendar_empty_notice.dart';
@@ -93,10 +94,12 @@ class CalendarTimeGrid extends StatefulWidget {
     required this.days,
     required this.today,
     required this.events,
+    this.holidays = const [],
     this.now,
     this.initialHour = 8,
     this.onSlotTap,
     this.onEventTap,
+    this.onHolidayTap,
     this.onEventReschedule,
     this.onDayTap,
     this.onAddEvent,
@@ -113,6 +116,10 @@ class CalendarTimeGrid extends StatefulWidget {
   /// The occurrences to place. Those on no date in [days] are ignored.
   final List<CalendarEventItem> events;
 
+  /// Read-only public holidays shown quietly in the all-day row (#4887).
+  /// Never draggable and never suppresses "Free day".
+  final List<CalendarHolidayItem> holidays;
+
   /// The current time, which draws the now line. Null draws none.
   final DateTime? now;
 
@@ -124,6 +131,9 @@ class CalendarTimeGrid extends StatefulWidget {
 
   /// Called with the event that was tapped.
   final ValueChanged<CalendarEventItem>? onEventTap;
+
+  /// Called with the holiday that was tapped.
+  final ValueChanged<CalendarHolidayItem>? onHolidayTap;
 
   /// Called with a timed event and the start and end a drag or a key press
   /// gave this occurrence of it. Null leaves events where they are: no drag,
@@ -360,10 +370,12 @@ class _CalendarTimeGridState extends State<CalendarTimeGrid> {
               TimeGridAllDayRow(
                 days: days,
                 events: widget.events,
+                holidays: widget.holidays,
                 gutterWidth: gutter,
                 narrow: narrow,
                 snug: snug,
                 onEventTap: widget.onEventTap,
+                onHolidayTap: widget.onHolidayTap,
                 onMoreTap: onDayTap,
               ),
               Expanded(

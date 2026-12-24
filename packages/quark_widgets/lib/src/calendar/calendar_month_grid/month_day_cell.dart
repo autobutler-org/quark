@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/calendar_event_item.dart';
+import '../../models/calendar_holiday_item.dart';
 import '../../theme/quark_tokens.dart';
 import '../calendar_dates.dart';
 import '../calendar_event_chip.dart';
+import '../calendar_holiday_chip.dart';
 import '../calendar_labels.dart';
 import '../calendar_text_metrics.dart';
 import 'month_day_dots.dart';
@@ -35,6 +37,7 @@ class MonthDayCell extends StatefulWidget {
   const MonthDayCell({
     required this.day,
     required this.events,
+    this.holidays = const [],
     required this.inMonth,
     required this.isToday,
     required this.isSelected,
@@ -45,6 +48,7 @@ class MonthDayCell extends StatefulWidget {
     this.onTap,
     this.onLongPress,
     this.onEventTap,
+    this.onHolidayTap,
     this.onAdd,
     super.key,
   });
@@ -54,6 +58,9 @@ class MonthDayCell extends StatefulWidget {
 
   /// The occurrences on [day], in the order to list them.
   final List<CalendarEventItem> events;
+
+  /// Read-only public holidays on [day], drawn quietly above [events] (#4887).
+  final List<CalendarHolidayItem> holidays;
 
   /// Whether [day] belongs to the month on show, rather than padding a week.
   final bool inMonth;
@@ -86,6 +93,10 @@ class MonthDayCell extends StatefulWidget {
   /// when [onTap] is given, where a tap on a chip is a tap on the cell.
   final ValueChanged<CalendarEventItem>? onEventTap;
 
+  /// Called with the holiday whose chip was tapped. Not on a touch platform
+  /// when [onTap] is given, where a tap on a chip is a tap on the cell.
+  final ValueChanged<CalendarHolidayItem>? onHolidayTap;
+
   /// Called from the hover add button. Null hides it.
   final VoidCallback? onAdd;
 
@@ -108,9 +119,13 @@ class _MonthDayCellState extends State<MonthDayCell> {
     // The overflow line grows with a large text size, as the chips do.
     final moreHeight = math.max(18.0, calendarLineHeight(context, 12));
     final count = widget.events.length;
+    final holidayCount = widget.holidays.length;
     final onEventTap = wantsTouchTargets(context) && widget.onTap != null
         ? null
         : widget.onEventTap;
+    final onHolidayTap = wantsTouchTargets(context) && widget.onTap != null
+        ? null
+        : widget.onHolidayTap;
 
     final Color background;
     if (widget.isSelected) {
@@ -139,10 +154,13 @@ class _MonthDayCellState extends State<MonthDayCell> {
     final titles = dense && count > 0
         ? ': ${widget.events.map((e) => e.isPrivate ? '${e.title} (only you can see this)' : e.title).join(', ')}'
         : '';
+    final holidayTitles = holidayCount > 0
+        ? ', ${widget.holidays.map((h) => '${h.title} (${h.kindLabel.toLowerCase()})').join(', ')}'
+        : '';
     final label =
         '${CalendarLabels.dayTitle(widget.day)}, '
         '${count == 0 ? 'no events' : '$count ${count == 1 ? 'event' : 'events'}'}'
-        '$titles';
+        '$titles$holidayTitles';
 
     // At least its circle, and taller where large text needs it: the header
     // then scales it down to fit rather than squeeze the digits.
@@ -156,6 +174,12 @@ class _MonthDayCellState extends State<MonthDayCell> {
       decoration: widget.isToday
           ? BoxDecoration(
               color: tokens.primary,
+              borderRadius: BorderRadius.circular(14),
+            )
+          : dense && holidayCount > 0
+          ? BoxDecoration(
+              color: tokens.holidaySurface,
+              border: Border.all(color: tokens.holidayBorder),
               borderRadius: BorderRadius.circular(14),
             )
           : null,
@@ -256,21 +280,36 @@ class _MonthDayCellState extends State<MonthDayCell> {
                       ),
                     );
                   }
+                  final totalItems = holidayCount + count;
                   final fits = math.max(0, room ~/ chipHeight);
-                  var shown = math.min(count, fits);
-                  if (shown < count) {
+                  var shownTotal = math.min(totalItems, fits);
+                  if (shownTotal < totalItems) {
                     // The overflow line takes the room of one more chip when
                     // one is needed.
-                    shown = math
+                    shownTotal = math
                         .max(0, (room - moreHeight) ~/ chipHeight)
-                        .clamp(0, count);
+                        .clamp(0, totalItems);
                   }
+                  final shownHolidays = math.min(holidayCount, shownTotal);
+                  final shownEvents = math.max(0, shownTotal - shownHolidays);
                   return ClipRect(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         SizedBox(height: headerHeight, child: header),
-                        for (final item in widget.events.take(shown))
+                        for (final holiday in widget.holidays.take(
+                          shownHolidays,
+                        ))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: CalendarHolidayChip(
+                              holiday: holiday,
+                              onTap: onHolidayTap == null
+                                  ? null
+                                  : () => onHolidayTap(holiday),
+                            ),
+                          ),
+                        for (final item in widget.events.take(shownEvents))
                           Padding(
                             padding: const EdgeInsets.only(bottom: 2),
                             child: CalendarEventChip(
@@ -280,7 +319,7 @@ class _MonthDayCellState extends State<MonthDayCell> {
                                   : () => onEventTap(item),
                             ),
                           ),
-                        if (shown < count)
+                        if (shownTotal < totalItems)
                           SizedBox(
                             height: moreHeight,
                             // No tap of its own: the line does what tapping
@@ -293,7 +332,7 @@ class _MonthDayCellState extends State<MonthDayCell> {
                                 horizontal: 6,
                               ),
                               child: Text(
-                                '+${count - shown} more',
+                                '+${totalItems - shownTotal} more',
                                 maxLines: 1,
                                 style: TextStyle(
                                   fontSize: 12,

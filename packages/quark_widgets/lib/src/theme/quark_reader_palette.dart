@@ -341,6 +341,9 @@ class QuarkReaderPalette {
       success: status.success,
       eventColors: status.eventColors,
       householdEventColor: status.householdEventColor,
+      holidaySurface: status.holidaySurface,
+      holidayBorder: status.holidayBorder,
+      holidayForeground: status.holidayForeground,
     );
   }
 

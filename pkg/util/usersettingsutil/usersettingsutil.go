@@ -158,6 +158,11 @@ type Settings struct {
 	// calendar, by id (#4885). The events stay; the app leaves them out on
 	// every device the account signs in on. Empty shows every calendar.
 	HiddenCalendars []int64 `json:"hiddenCalendars,omitempty"`
+	// HideHolidays hides the household's public holiday layer for this account
+	// across all of its devices (#4887). Omitted when false (holidays show
+	// whenever the household turned them on). Copy leaves it out so a new
+	// account sees the household's holidays by default.
+	HideHolidays bool `json:"hideHolidays,omitempty"`
 	// NewEventReminders is the reminder a new calendar event starts with
 	// (#4850). Nil means this account never chose: the app starts a timed
 	// event an hour ahead and an all-day event with none.
@@ -507,6 +512,7 @@ func Copy(ctx context.Context, params CopyParams) (CopyResult, error) {
 	}
 	delete(fields, "calendarColor")
 	delete(fields, "calendarRemindEveryone")
+	delete(fields, "hideHolidays")
 	delete(fields, "readingHistoryEnabled")
 	delete(fields, "readingDailyGoalMinutes")
 	delete(fields, "readingYearlyGoalBooks")

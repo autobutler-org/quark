@@ -49,6 +49,8 @@ class CalendarBody extends StatelessWidget {
     required this.occurrences,
     required this.upcoming,
     required this.agenda,
+    this.holidays = const [],
+    this.upcomingHolidays = const [],
     required this.isInitialLoad,
     required this.isLoading,
     required this.firstWeekday,
@@ -61,6 +63,7 @@ class CalendarBody extends StatelessWidget {
     required this.onCreateOn,
     required this.onCreateAt,
     required this.onEventTap,
+    this.onHolidayTap,
     required this.onAddEvent,
     this.onEventReschedule,
     this.dueReminder,
@@ -90,6 +93,12 @@ class CalendarBody extends StatelessWidget {
 
   /// The view's dates with their events, for List.
   final List<CalendarDayEvents> agenda;
+
+  /// Read-only public holidays in the view's span (#4887).
+  final List<CalendarHolidayItem> holidays;
+
+  /// Read-only public holidays for annotating Upcoming day headings (#4887).
+  final List<CalendarHolidayItem> upcomingHolidays;
 
   /// Whether nothing has loaded yet.
   final bool isInitialLoad;
@@ -129,6 +138,9 @@ class CalendarBody extends StatelessWidget {
 
   /// Opens an event to read.
   final ValueChanged<CalendarEventItem> onEventTap;
+
+  /// Opens a read-only public holiday sheet (#4887).
+  final ValueChanged<CalendarHolidayItem>? onHolidayTap;
 
   /// Creates an event from an empty Month, Day or Upcoming.
   final VoidCallback onAddEvent;
@@ -186,6 +198,7 @@ class CalendarBody extends StatelessWidget {
           selectedDay: anchor,
           today: today,
           events: occurrences,
+          holidays: holidays,
           firstWeekday: firstWeekday,
           isLoading: isLoading,
           onDaySelected: onDaySelected,
@@ -193,6 +206,7 @@ class CalendarBody extends StatelessWidget {
           onDayLongPress: onCreateOn,
           onAddTap: onCreateOn,
           onEventTap: onEventTap,
+          onHolidayTap: onHolidayTap,
           onAddEvent: onAddEvent,
           onAddOn: onCreateOn,
         ),
@@ -204,9 +218,11 @@ class CalendarBody extends StatelessWidget {
         today: today,
         now: now,
         events: occurrences,
+        holidays: holidays,
         isLoading: isLoading,
         onSlotTap: onCreateAt,
         onEventTap: onEventTap,
+        onHolidayTap: onHolidayTap,
         onEventReschedule: onEventReschedule,
         onDayTap: onDayTap,
         onAddEvent: onAddEvent,
@@ -216,8 +232,10 @@ class CalendarBody extends StatelessWidget {
         child: CalendarAgendaList(
           days: agenda,
           today: today,
+          holidays: holidays,
           isLoading: isLoading,
           onEventTap: onEventTap,
+          onHolidayTap: onHolidayTap,
           nextEvent: nextEvent,
           onNextEventTap: onNextEventTap,
         ),
@@ -226,6 +244,7 @@ class CalendarBody extends StatelessWidget {
         days: upcoming,
         today: today,
         now: now,
+        holidays: upcomingHolidays,
         // Upcoming loads on entry, so an empty list while it does is not
         // yet "Nothing coming up".
         isLoading: isLoading,

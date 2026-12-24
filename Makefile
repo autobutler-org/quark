@@ -1062,6 +1062,12 @@ generate/backend/sqlc: ## Generate sqlc files for PostgreSQL
 generate/backend/places: ## Rebuild the offline place-name table from Natural Earth (downloads)
 	./scripts/generate-places.bash
 
+# Not part of generate/backend: runs vacanza/holidays at its pinned version to
+# refresh internal/calendar/holidaysdata/ (commit the deterministic output).
+.PHONY: generate/backend/holidays
+generate/backend/holidays: ## Rebuild the offline public holiday dataset from vacanza/holidays (downloads)
+	uv run --with "holidays==0.111" python3 ./scripts/generate-holidays.py
+
 # Not part of generate/backend: downloads the pinned lensfun XML database
 # (CC-BY-SA 3.0) into data/lensfun/ to ship beside the binary (#4510).
 .PHONY: generate/backend/lensfun

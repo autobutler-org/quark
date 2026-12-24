@@ -5,7 +5,9 @@ import '../core/empty_state_widget.dart';
 import '../core/quark_loader.dart';
 import '../models/calendar_day_events.dart';
 import '../models/calendar_event_item.dart';
+import '../models/calendar_holiday_item.dart';
 import '../theme/quark_tokens.dart';
+import 'calendar_dates.dart';
 import 'calendar_upcoming_list/upcoming_day_header.dart';
 import 'calendar_upcoming_list/upcoming_event_row.dart';
 
@@ -47,6 +49,7 @@ class CalendarUpcomingList extends StatelessWidget {
     required this.days,
     required this.today,
     required this.now,
+    this.holidays = const [],
     this.isLoading = false,
     this.error,
     this.onEventTap,
@@ -66,6 +69,10 @@ class CalendarUpcomingList extends StatelessWidget {
 
   /// The current time, which decides which reminders are due.
   final DateTime now;
+
+  /// Read-only public holidays used solely to annotate headings of days that
+  /// already have household events (#4887). Never creates empty holiday cards.
+  final List<CalendarHolidayItem> holidays;
 
   /// Whether events are being fetched. Shows a loader while there are none.
   final bool isLoading;
@@ -99,6 +106,7 @@ class CalendarUpcomingList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final byHolidayDay = holidaysByDay(holidays);
     final groups = [
       for (final day in days)
         if (day.events.isNotEmpty) day,
@@ -169,7 +177,12 @@ class CalendarUpcomingList extends StatelessWidget {
                   16,
                   compact ? 6 : 8,
                 ),
-                child: UpcomingDayHeader(day: group.day, today: today),
+                child: UpcomingDayHeader(
+                  day: group.day,
+                  today: today,
+                  holidays:
+                      byHolidayDay[CalendarDates.key(group.day)] ?? const [],
+                ),
               ),
               Container(
                 margin: EdgeInsets.only(bottom: compact ? 0 : 20),

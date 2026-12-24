@@ -2,15 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/calendar_event.dart';
+import 'package:quark/models/calendar_holiday.dart';
 import 'package:quark/models/calendar_search_result.dart';
 import 'package:quark/services/calendar_service.dart';
 import 'package:quark/utils/calendar_search_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Injectable search call matching [CalendarService.searchEvents].
+/// Injectable event-only search call matching [CalendarService.searchEvents].
 typedef SearchCalendarEventsFn =
     Future<List<CalendarSearchResult>> Function(String query);
+
+/// Injectable full search call matching [CalendarService.searchCalendar].
+typedef SearchCalendarFn =
+    Future<CalendarSearchResponse> Function(String query);
 
 /// State behind Calendar search (#4825): debounced queries, in-flight loading
 /// and error tracking, and grouping results into "Coming up" (soonest first)
@@ -20,17 +25,24 @@ typedef SearchCalendarEventsFn =
 /// clear previous results without hitting the network. A monotonically
 /// increasing generation counter drops out-of-order responses.
 class CalendarSearchController extends ChangeNotifier with SafeNotifier {
-  /// Creates a controller backed by [searchEvents] (defaults to
-  /// [CalendarService.searchEvents]), [debounce], and [clock].
+  /// Creates a controller backed by [searchCalendar] (defaults to
+  /// [CalendarService.searchCalendar], or wraps [searchEvents] when provided
+  /// by tests), [debounce], and [clock].
   CalendarSearchController({
+    SearchCalendarFn? searchCalendar,
     SearchCalendarEventsFn? searchEvents,
     Duration debounce = CalendarSearchConfig.searchDebounce,
     DateTime Function()? clock,
-  }) : _searchEvents = searchEvents ?? CalendarService.searchEvents,
+  }) : _searchCalendar =
+           searchCalendar ??
+           (searchEvents != null
+               ? (q) async =>
+                     CalendarSearchResponse(results: await searchEvents(q))
+               : CalendarService.searchCalendar),
        _debounce = debounce,
        _clock = clock ?? DateTime.now;
 
-  final SearchCalendarEventsFn _searchEvents;
+  final SearchCalendarFn _searchCalendar;
   final Duration _debounce;
   final DateTime Function() _clock;
 
@@ -44,6 +56,7 @@ class CalendarSearchController extends ChangeNotifier with SafeNotifier {
   List<CalendarSearchResult> _rawResults = const [];
   List<CalendarEventItem> _comingUp = const [];
   List<CalendarEventItem> _earlier = const [];
+  List<CalendarHolidaySearchItem> _holidays = const [];
 
   /// The raw query text currently held by the controller.
   String get query => _query;
@@ -63,6 +76,9 @@ class CalendarSearchController extends ChangeNotifier with SafeNotifier {
   /// Matching occurrences before now, ordered most recent first.
   List<CalendarEventItem> get earlier => _earlier;
 
+  /// Matching public holidays, shown under **Holidays** (#4887).
+  List<CalendarHolidaySearchItem> get holidays => _holidays;
+
   /// Updates the query from typing and schedules a debounced search when the
   /// trimmed text meets [CalendarSearchConfig.minQueryLength].
   void setQuery(String value, {bool showPeople = true}) {
@@ -79,6 +95,7 @@ class CalendarSearchController extends ChangeNotifier with SafeNotifier {
       _rawResults = const [];
       _comingUp = const [];
       _earlier = const [];
+      _holidays = const [];
       notifyListeners();
       return;
     }
@@ -117,6 +134,7 @@ class CalendarSearchController extends ChangeNotifier with SafeNotifier {
       _rawResults = const [];
       _comingUp = const [];
       _earlier = const [];
+      _holidays = const [];
       if (notify) notifyListeners();
       return;
     }
@@ -146,6 +164,7 @@ class CalendarSearchController extends ChangeNotifier with SafeNotifier {
     _rawResults = const [];
     _comingUp = const [];
     _earlier = const [];
+    _holidays = const [];
     if (notify) notifyListeners();
   }
 
@@ -160,9 +179,10 @@ class CalendarSearchController extends ChangeNotifier with SafeNotifier {
     if (notifyStart) notifyListeners();
 
     try {
-      final results = await _searchEvents(trimmed);
+      final response = await _searchCalendar(trimmed);
       if (isDisposed || gen != _generation) return;
-      _rawResults = results;
+      _rawResults = response.results;
+      _holidays = [for (final h in response.holidays) h.toItem()];
       _regroup(showPeople: showPeople);
       _isLoading = false;
       _hasSearched = true;
@@ -176,6 +196,7 @@ class CalendarSearchController extends ChangeNotifier with SafeNotifier {
       _rawResults = const [];
       _comingUp = const [];
       _earlier = const [];
+      _holidays = const [];
       notifyListeners();
     }
   }

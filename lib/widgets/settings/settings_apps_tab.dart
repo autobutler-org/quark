@@ -21,6 +21,7 @@ class SettingsAppsTab extends StatelessWidget {
     this.morningSummary,
     this.calendarColor,
     this.calendarAlerts,
+    this.calendarHolidays,
     this.chatAlerts,
     this.photoDownloadFormat = PhotoDownloadFormat.original,
     this.onPhotoDownloadFormatChanged,
@@ -60,6 +61,9 @@ class SettingsAppsTab extends StatelessWidget {
 
   /// On-device calendar alerts switch (#4845).
   final Widget? calendarAlerts;
+
+  /// Household public holidays picker and personal show/hide toggle (#4887).
+  final Widget? calendarHolidays;
 
   /// On-device chat alerts settings (#2427).
   final Widget? chatAlerts;
@@ -161,6 +165,7 @@ class SettingsAppsTab extends StatelessWidget {
       ?morningSummary,
       ?calendarColor,
       ?calendarAlerts,
+      ?calendarHolidays,
       ?chatAlerts,
       if (onPhotoDownloadFormatChanged != null)
         PhotoDownloadFormatSetting(

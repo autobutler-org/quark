@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/calendar/holidaysdata"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -100,6 +101,61 @@ func (r *router) getPhotoMap(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) getCalendarHolidays(c *gin.Context) *serverutil.Response {
+	if _, resp := apiutil.CallerID(c); resp != nil {
+		return resp
+	}
+	cat, err := holidaysdata.LoadCatalog()
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	sel := r.deps.Settings.GetCalendarHolidays()
+	return serverutil.Ok().WithData(calendarHolidaysResponse(sel, cat))
+}
+
+func (r *adminRouter) updateCalendarHolidays(c *gin.Context) *serverutil.Response {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, usersettingsutil.MaxRequestBytes)
+	var body settingsutil.CalendarHolidays
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	normalized, err := holidaysdata.ValidateSelection(body)
+	if errors.Is(err, holidaysdata.ErrInvalidSelection) {
+		return serverutil.BadRequest(err)
+	}
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if err := r.deps.Settings.SetCalendarHolidays(normalized); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventCalendarChanged, Data: int64(0)})
+	}
+	cat, err := holidaysdata.LoadCatalog()
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(calendarHolidaysResponse(normalized, cat))
+}
+
+func calendarHolidaysResponse(sel settingsutil.CalendarHolidays, cat holidaysdata.Catalog) CalendarHolidaysResponse {
+	countries := sel.Countries
+	if countries == nil {
+		countries = []settingsutil.CalendarHolidayCountry{}
+	}
+	calendars := sel.Calendars
+	if calendars == nil {
+		calendars = []string{}
+	}
+	return CalendarHolidaysResponse{
+		Countries: countries,
+		Calendars: calendars,
+		FirstYear: cat.FirstYear,
+		LastYear:  cat.LastYear,
+	}
 }
 
 func (r *router) getPublicSettings(_ *gin.Context) *serverutil.Response {

@@ -69,6 +69,9 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
     required this.focusRingWidth,
     required this.eventColors,
     required this.householdEventColor,
+    required this.holidaySurface,
+    required this.holidayBorder,
+    required this.holidayForeground,
   });
 
   /// The page behind every surface, used as the scaffold background.
@@ -211,6 +214,20 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
   /// does not pass for a person's color, and at least 3:1 on [card].
   final Color householdEventColor;
 
+  /// The quiet recessed background fill of a read-only public holiday chip or
+  /// banner (#4887), distinct from household [eventColors] and
+  /// [householdEventColor].
+  final Color holidaySurface;
+
+  /// The hairline outline of a read-only public holiday pill (#4887), clearing
+  /// WCAG 1.4.11 non-text contrast (3:1) against every content surface.
+  final Color holidayBorder;
+
+  /// The secondary-weight text and icon color inside a public holiday pill or
+  /// banner (#4887), clearing WCAG AA (4.5:1) on [holidaySurface] and every
+  /// content surface, and WCAG AAA (7:1) in high-contrast sets.
+  final Color holidayForeground;
+
   /// The dark token set, and Quark's default appearance.
   ///
   /// Held to WCAG AA (#2600): every text token, the status colors included,
@@ -261,6 +278,9 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       Color(0xFF94A3B8), // slate
     ],
     householdEventColor: Color(0xFFD6D3D1), // stone, lighter than slate
+    holidaySurface: Color(0xFF222428),
+    holidayBorder: Color(0xFF767D89),
+    holidayForeground: Color(0xFFD2D6DC),
   );
 
   /// The light token set, held to the same targets as [dark].
@@ -310,6 +330,9 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       Color(0xFF64748B), // slate
     ],
     householdEventColor: Color(0xFF44403C), // stone, darker than slate
+    holidaySurface: Color(0xFFF1F2F4),
+    holidayBorder: Color(0xFF7A828F),
+    holidayForeground: Color(0xFF3B424D),
   );
 
   /// The high-contrast dark set, for someone who has asked for more contrast.
@@ -361,6 +384,9 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       Color(0xFF94A3B8), // slate
     ],
     householdEventColor: Color(0xFFD6D3D1), // stone, lighter than slate
+    holidaySurface: Color(0xFF202226),
+    holidayBorder: Color(0xFFA8B0BC),
+    holidayForeground: Color(0xFFECEFF4),
   );
 
   /// The high-contrast light set, for someone who has asked for more
@@ -407,6 +433,9 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       Color(0xFF64748B), // slate
     ],
     householdEventColor: Color(0xFF44403C), // stone, darker than slate
+    holidaySurface: Color(0xFFEFF1F4),
+    holidayBorder: Color(0xFF4B525E),
+    holidayForeground: Color(0xFF1F242B),
   );
 
   /// The tokens attached to the nearest [Theme], falling back to [dark] when a
@@ -472,6 +501,9 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
     double? focusRingWidth,
     List<Color>? eventColors,
     Color? householdEventColor,
+    Color? holidaySurface,
+    Color? holidayBorder,
+    Color? holidayForeground,
   }) {
     return QuarkTokens(
       background: background ?? this.background,
@@ -510,6 +542,9 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
       focusRingWidth: focusRingWidth ?? this.focusRingWidth,
       eventColors: eventColors ?? this.eventColors,
       householdEventColor: householdEventColor ?? this.householdEventColor,
+      holidaySurface: holidaySurface ?? this.holidaySurface,
+      holidayBorder: holidayBorder ?? this.holidayBorder,
+      holidayForeground: holidayForeground ?? this.holidayForeground,
     );
   }
 
@@ -582,6 +617,13 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
         other.householdEventColor,
         t,
       )!,
+      holidaySurface: Color.lerp(holidaySurface, other.holidaySurface, t)!,
+      holidayBorder: Color.lerp(holidayBorder, other.holidayBorder, t)!,
+      holidayForeground: Color.lerp(
+        holidayForeground,
+        other.holidayForeground,
+        t,
+      )!,
     );
   }
 
@@ -622,7 +664,10 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
         other.spacingXl == spacingXl &&
         other.focusRingWidth == focusRingWidth &&
         listEquals(other.eventColors, eventColors) &&
-        other.householdEventColor == householdEventColor;
+        other.householdEventColor == householdEventColor &&
+        other.holidaySurface == holidaySurface &&
+        other.holidayBorder == holidayBorder &&
+        other.holidayForeground == holidayForeground;
   }
 
   @override
@@ -661,5 +706,8 @@ class QuarkTokens extends ThemeExtension<QuarkTokens> {
     focusRingWidth,
     Object.hashAll(eventColors),
     householdEventColor,
+    holidaySurface,
+    holidayBorder,
+    holidayForeground,
   ]);
 }

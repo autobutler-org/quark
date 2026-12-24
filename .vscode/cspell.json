@@ -27,6 +27,8 @@
     "coverage",
     "coverage.*",
     "**/data/lensfun/**",
+    "internal/calendar/holidaysdata/catalog.json",
+    "internal/calendar/holidaysdata/NOTICE",
     "datalinks",
     "docs/architecture/knowledge-graph.json",
     "packages/quark_widgets/lib/src/chat/chat_emoji_catalog.dart",
@@ -51,6 +53,8 @@
   "ignoreRandomStrings": true,
   "gitignoreRoot": ".gitignore",
   "words": [
+    "holidaysdata",
+    "vacanza",
     "aaabcd",
     "AARRGGBB",
     "abema",

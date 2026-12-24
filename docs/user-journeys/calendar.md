@@ -880,3 +880,50 @@ or series private. Database backups hold private calendar events in the database
 
 **Notes:** Search matches titles, places and notes across the household calendar and followed calendars, ignoring case,
 and returns at most 50 events (#4825). A photo frame's display session cannot call the search endpoint.
+
+---
+
+### JN-CA-031: See public holidays on the calendar
+
+**Preconditions:** Logged in on a Quark. An admin configures household countries; any signed-in account can hide or
+show holidays for themselves.
+
+**Steps:**
+
+1. As an admin, open **Settings** › **Apps and notifications** › **Public holidays**.
+2. Tap **Turn on public holidays for \<Country\>** (pre-selected from the device's region), or tap **Choose another
+   country** to search and pick one.
+3. Optionally pick a **State, province, or region** (defaults to **Whole country only**), or tap **Add another
+   country** (up to five countries for cross-border households).
+4. Open **Calendar** and look across Month, Week, Day, List, and Upcoming.
+5. Tap a holiday to read it, then tap **Add an event on this day**.
+6. Tap **Search** in the Calendar bar and type a holiday name such as `"Thanksgiving"`.
+7. Open **Sync** (or return to **Settings** › **Apps and notifications** › **Public holidays**) and turn **Show
+   holidays** off, then back on.
+
+**Expected result:**
+
+- Public holidays start off until an admin turns them on; everything runs offline from the dataset bundled inside
+  Quark with no internet connection or outside account.
+- Holidays appear in a quiet outlined style distinct from household event colors across Month, Week, Day (in the
+  all-day row), and List (under each day heading). On a phone's Month view, holiday dates carry a subtle outline
+  without adding event dots, and tapping the date shows the holiday banner above that day's list.
+- Holidays are read-only reference context and are never counted as household events:
+  - A month, day, or week with only holidays still shows its empty notice (**Nothing planned this month**,
+    **Free day**, **No events**, or **Nothing this week** with its **Next:** jump link and a compact holiday note).
+  - **Upcoming** never creates cards for empty holiday days and only appends the holiday name quietly to headings of
+    days that already have a household event.
+  - Holidays cannot be edited, dragged, or deleted, never appear in **Recently deleted**, never trigger reminders or
+    morning summaries, and are never exported in `quark.ics`.
+  - Holidays stay visible under every person filter (**Everyone**, **My events**, or a single person).
+- Tapping a holiday opens a calm read-only sheet naming the holiday, date, and country or region, with **Close** and
+  **Add an event on this day** (opening the new-event form for that date).
+- Searching for a holiday lists matching holidays under a quiet **Holidays** section below **Coming up** and above
+  **Earlier**; tapping one opens that date in Day view.
+- Turning **Show holidays** off hides holidays across every calendar view and search for that person alone across all
+  their devices, without affecting anyone else in the household.
+- Household members who are not admins see the active countries and regions read-only in Settings alongside their own
+  **Show holidays** switch.
+
+**Notes:** Bundled public holiday dates cover a rolling 10-year window (`2024–2034`); within 12 months of the last
+bundled year, Settings shows a calm note to update Quark for later years (#4887).

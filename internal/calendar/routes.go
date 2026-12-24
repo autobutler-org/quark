@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/autobutler-org/quark/internal/calendar/holidaysdata"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
 	"reflect"
@@ -20,6 +22,10 @@ import (
 type Deps struct {
 	Database *db.DatabaseSqlc
 	EventBus *eventbus.Bus
+	Settings *settingsutil.Store
+	// Holidays serves read-only embedded public holidays. Nil uses
+	// DefaultHolidayStore().
+	Holidays *HolidayStore
 	// Follower reads followed calendars. Nil builds one on Database and
 	// EventBus; tests pass one with a fake fetcher.
 	Follower *Follower
@@ -29,6 +35,9 @@ type Deps struct {
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.Follower == nil {
 		deps.Follower = NewFollower(FollowerConfig{Database: deps.Database, EventBus: deps.EventBus})
+	}
+	if deps.Holidays == nil {
+		deps.Holidays = DefaultHolidayStore()
 	}
 	return &router{deps: deps}
 }
@@ -47,12 +56,30 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /calendar/events/search": {
 		Summary:     "Search calendar events",
-		Description: "Finds events of the household calendar and every followed calendar whose title, location or notes contain q, ignoring case (#4825). Returns at most 50 events. For a repeating event, nextOccurrence is its earliest occurrence at or after now and previousOccurrence is its latest one before now, RFC 3339 in UTC (midnight UTC standing for the calendar date for an all-day event). q must be at least 2 characters after trimming whitespace.",
+		Description: "Finds events of the household calendar and every followed calendar whose title, location or notes contain q, ignoring case (#4825). Returns at most 50 events. For a repeating event, nextOccurrence is its earliest occurrence at or after now and previousOccurrence is its latest one before now, RFC 3339 in UTC (midnight UTC standing for the calendar date for an all-day event). When the household has public holidays enabled and the caller has not hidden holidays, holidays holds up to 10 matching deduplicated public holidays across [today - 1 year, today + 2 years] (#4887). q must be at least 2 characters after trimming whitespace.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "q", In: "query", Required: true, Description: "Substring to match against title, location and notes (at least 2 characters)"},
 		},
 		Response: SearchResultsJSON{},
+		Errors:   []int{400, 500},
+	},
+	"GET /calendar/holidays/catalog": {
+		Summary:     "List supported public holiday countries and regions",
+		Description: "Returns the offline catalog of supported countries, optional states/provinces/regions with regional holidays, standalone calendars, and the bundled firstYear through lastYear horizon (#4887).",
+		Tags:        []string{"calendar"},
+		Response:    HolidayCatalogJSON{},
+		Errors:      []int{500},
+	},
+	"GET /calendar/holidays": {
+		Summary:     "List public holidays in a range",
+		Description: "Returns read-only public holidays for the household's enabled countries and regions in [from, to) (#4887). Each item carries a YYYY-MM-DD date, title, source (country or region display name), category (public or observance), and optional lunarNote. Holidays never appear in calendar events, reminders, Recently deleted, or iCalendar exports. The range can span at most 400 days. Dates outside the bundled year horizon return an empty list.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "from", In: "query", Required: true, Description: "Range start, RFC 3339 or YYYY-MM-DD"},
+			{Name: "to", In: "query", Required: true, Description: "Range end (exclusive), RFC 3339 or YYYY-MM-DD"},
+		},
+		Response: HolidayListJSON{},
 		Errors:   []int{400, 500},
 	},
 	"GET /calendar/followed": {
@@ -336,9 +363,48 @@ type SearchResultJSON struct {
 	PreviousOccurrence *string   `json:"previousOccurrence"`
 }
 
+// HolidayJSON is one read-only public holiday returned by GET /calendar/holidays (#4887).
+type HolidayJSON struct {
+	// Date is the holiday's calendar date as YYYY-MM-DD.
+	Date string `json:"date"`
+	// Title is the English display name of the holiday.
+	Title string `json:"title"`
+	// Source names the country, region, or calendar this holiday belongs to.
+	Source string `json:"source"`
+	// Category is "public" or "observance".
+	Category string `json:"category"`
+	// LunarNote carries an optional moon-sighting note for lunar calendars.
+	LunarNote string `json:"lunarNote,omitempty"`
+}
+
+// HolidayListJSON is the response to GET /calendar/holidays.
+type HolidayListJSON struct {
+	Holidays []HolidayJSON `json:"holidays"`
+}
+
+// HolidayCatalogJSON is the response to GET /calendar/holidays/catalog.
+type HolidayCatalogJSON struct {
+	FirstYear int                           `json:"firstYear"`
+	LastYear  int                           `json:"lastYear"`
+	Countries []holidaysdata.Country        `json:"countries"`
+	Calendars []holidaysdata.CalendarOption `json:"calendars"`
+}
+
+// HolidaySearchResultJSON is one deduplicated holiday match returned by
+// GET /calendar/events/search alongside matching household events (#4887).
+type HolidaySearchResultJSON struct {
+	Title              string  `json:"title"`
+	Source             string  `json:"source"`
+	Category           string  `json:"category"`
+	LunarNote          string  `json:"lunarNote,omitempty"`
+	NextOccurrence     *string `json:"nextOccurrence"`
+	PreviousOccurrence *string `json:"previousOccurrence"`
+}
+
 // SearchResultsJSON is the response to a calendar event search.
 type SearchResultsJSON struct {
-	Results []SearchResultJSON `json:"results"`
+	Results  []SearchResultJSON        `json:"results"`
+	Holidays []HolidaySearchResultJSON `json:"holidays,omitempty"`
 }
 
 // DeletedEventJSON is a soft-deleted calendar event in Recently deleted
@@ -572,6 +638,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/calendar/events/:id/restore", r.restoreEvent),
 		serverutil.ApiRoute("DELETE", "/calendar/events/:id", r.deleteEvent),
 		serverutil.ApiRoute("DELETE", "/calendar/events/:id/occurrence", r.deleteEventOccurrence),
+		serverutil.ApiRoute("GET", "/calendar/holidays/catalog", r.holidayCatalog),
+		serverutil.ApiRoute("GET", "/calendar/holidays", r.listHolidays),
 		serverutil.ApiRoute("GET", "/calendar/people", r.listPeople),
 		serverutil.ApiRoute("PUT", "/calendar/people/:username/color", r.setPersonColor),
 		serverutil.ApiRoute("GET", "/calendar/ical", r.exportICal, serverutil.WithCalendarKey()),

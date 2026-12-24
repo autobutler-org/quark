@@ -133,6 +133,10 @@ lib/widgets/
     show_calendar_followed_event.dart
                                 opens a followed calendar's event to read, as
                                 a sheet or a dialog (#4885)
+    show_calendar_holiday_view.dart
+                                opens a read-only public holiday to view as a
+                                sheet or a dialog, with Add an event on this
+                                day (#4887)
     show_calendar_print_dialog.dart
                                 opens the print dialog
     show_calendar_sync_dialog.dart
@@ -499,6 +503,11 @@ lib/widgets/
                                 CalendarAlertsSetting fed from
                                 CalendarAlertsController, which talks to the
                                 phone (#4845)
+    calendar_holidays_setting_section.dart
+                                CalendarHolidaysSettings fed from
+                                CalendarHolidaysController for household
+                                holiday countries and personal visibility
+                                (#4887)
     chat_alerts_setting_section.dart
                                 ChatAlertsSetting fed from
                                 ChatAlertsController, which talks to the

@@ -11813,6 +11813,94 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'CalendarHolidayChip',
+    group: 'Calendar',
+    build: (context, log) => SizedBox(
+      width: 240,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          CalendarHolidayChip(
+            holiday: CalendarHolidayItem(
+              date: galleryToday,
+              title: 'Thanksgiving Day',
+              source: 'United States',
+            ),
+            onTap: () => log('onTap Thanksgiving Day'),
+          ),
+          CalendarHolidayChip(
+            holiday: CalendarHolidayItem(
+              date: galleryToday,
+              title: 'Boxing Day',
+              source: 'Scotland, United Kingdom',
+            ),
+            dense: true,
+            onTap: () => log('onTap Boxing Day'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'CalendarHolidayView',
+    group: 'Calendar',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: CalendarHolidayView(
+        holiday: CalendarHolidayItem(
+          date: galleryToday,
+          title: 'Thanksgiving Day',
+          source: 'United States',
+        ),
+        onAddEvent: () => log('onAddEvent'),
+        onClose: () => log('onClose'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'CalendarHolidaysSettings',
+    group: 'Calendar',
+    build: (context, log) => SizedBox(
+      width: 480,
+      child: CalendarHolidaysSettings(
+        canEdit: true,
+        catalog: const [
+          CalendarHolidayCountryOption(
+            code: 'US',
+            name: 'United States',
+            subdivisions: [
+              CalendarHolidaySubdivisionOption(code: 'CA', name: 'California'),
+              CalendarHolidaySubdivisionOption(code: 'NY', name: 'New York'),
+            ],
+          ),
+          CalendarHolidayCountryOption(
+            code: 'GB',
+            name: 'United Kingdom',
+            subdivisions: [
+              CalendarHolidaySubdivisionOption(code: 'ENG', name: 'England'),
+              CalendarHolidaySubdivisionOption(code: 'SCT', name: 'Scotland'),
+            ],
+          ),
+        ],
+        selected: const [CalendarHolidayEntry(code: 'US', subdivision: 'CA')],
+        suggestedCountry: const CalendarHolidayCountryOption(
+          code: 'US',
+          name: 'United States',
+        ),
+        showHolidays: true,
+        updateNoticeYear: 2034,
+        onAddCountry: (code) => log('onAddCountry $code'),
+        onSubdivisionChanged: (index, sub) =>
+            log('onSubdivisionChanged $index $sub'),
+        onRemoveCountry: (index) => log('onRemoveCountry $index'),
+        onShowHolidaysChanged: (on) => log('onShowHolidaysChanged $on'),
+        onRetry: () => log('onRetry'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarSeriesScopeDialog',
     group: 'Calendar',
     build: (context, log) => CalendarSeriesScopeDialog(

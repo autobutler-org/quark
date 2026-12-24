@@ -4,7 +4,9 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/empty_state_widget.dart';
 import '../core/quark_loader.dart';
 import '../models/calendar_event_item.dart';
+import '../models/calendar_holiday_search_item.dart';
 import '../theme/quark_tokens.dart';
+import 'calendar_search_results/calendar_search_holiday_section.dart';
 import 'calendar_search_results/calendar_search_section.dart';
 
 /// Calendar search results grouped into "Coming up" (soonest first) and
@@ -35,10 +37,12 @@ class CalendarSearchResults extends StatelessWidget {
   const CalendarSearchResults({
     required this.comingUp,
     required this.earlier,
+    this.holidays = const [],
     this.hasSearched = false,
     this.isLoading = false,
     this.error,
     this.onEventTap,
+    this.onHolidayTap,
     this.onRetry,
     super.key,
   });
@@ -48,6 +52,10 @@ class CalendarSearchResults extends StatelessWidget {
 
   /// Matching occurrences before now, ordered most recent first.
   final List<CalendarEventItem> earlier;
+
+  /// Matching public holidays, shown in a quiet **Holidays** section below
+  /// **Coming up** and above **Earlier** (#4887).
+  final List<CalendarHolidaySearchItem> holidays;
 
   /// Whether a search has completed for the current query.
   final bool hasSearched;
@@ -60,6 +68,9 @@ class CalendarSearchResults extends StatelessWidget {
 
   /// Called with the occurrence whose row was tapped.
   final ValueChanged<CalendarEventItem>? onEventTap;
+
+  /// Called with the holiday whose row was tapped.
+  final ValueChanged<CalendarHolidaySearchItem>? onHolidayTap;
 
   /// Called by the "Try again" button under [error]. Null hides the button.
   final VoidCallback? onRetry;
@@ -98,7 +109,7 @@ class CalendarSearchResults extends StatelessWidget {
         ),
       );
     }
-    if (comingUp.isEmpty && earlier.isEmpty) {
+    if (comingUp.isEmpty && earlier.isEmpty && holidays.isEmpty) {
       if (!hasSearched) {
         return const EmptyStateWidget(
           icon: QuarkIcons.search,
@@ -134,6 +145,12 @@ class CalendarSearchResults extends StatelessWidget {
                 items: comingUp,
                 compact: compact,
                 onEventTap: onEventTap,
+              ),
+            if (holidays.isNotEmpty)
+              CalendarSearchHolidaySection(
+                items: holidays,
+                compact: compact,
+                onHolidayTap: onHolidayTap,
               ),
             if (earlier.isNotEmpty)
               CalendarSearchSection(

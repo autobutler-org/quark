@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:quark/models/calendar_event.dart';
+import 'package:quark/models/calendar_holiday.dart';
 import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_person.dart';
@@ -54,10 +55,11 @@ class CalendarService with AuthenticatedService {
   }
 
   /// Searches the household calendar and every followed calendar for events
-  /// whose title, location or notes contain [query], ignoring case (#4825).
+  /// whose title, location or notes contain [query], ignoring case (#4825),
+  /// plus matching enabled public holidays (#4887).
   ///
   /// api: GET /api/v0/calendar/events/search
-  static Future<List<CalendarSearchResult>> searchEvents(String query) async {
+  static Future<CalendarSearchResponse> searchCalendar(String query) async {
     final uri = _apiUri(
       '/calendar/events/search',
     ).replace(queryParameters: {'q': query.trim()});
@@ -66,8 +68,63 @@ class CalendarService with AuthenticatedService {
       throw ApiException(response.statusCode, 'search the calendar');
     }
     final data = json.decode(response.body) as Map<String, dynamic>;
-    return (data['results'] as List<dynamic>? ?? const [])
+    final results = (data['results'] as List<dynamic>? ?? const [])
         .map((r) => CalendarSearchResult.fromJson(r as Map<String, dynamic>))
+        .toList();
+    final holidays = (data['holidays'] as List<dynamic>? ?? const [])
+        .map(
+          (h) =>
+              CalendarHolidaySearchResult.fromJson(h as Map<String, dynamic>),
+        )
+        .toList();
+    return CalendarSearchResponse(results: results, holidays: holidays);
+  }
+
+  /// Searches the household calendar and every followed calendar for events
+  /// whose title, location or notes contain [query], ignoring case (#4825).
+  ///
+  /// api: GET /api/v0/calendar/events/search
+  static Future<List<CalendarSearchResult>> searchEvents(String query) async =>
+      (await searchCalendar(query)).results;
+
+  /// The supported public holiday countries, regional subdivisions, and
+  /// bundled year range (#4887).
+  ///
+  /// api: GET /api/v0/calendar/holidays/catalog
+  static Future<CalendarHolidayCatalog> holidayCatalog() async {
+    final response = await instance.authenticatedGet(
+      _apiUri('/calendar/holidays/catalog'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load public holidays');
+    }
+    return CalendarHolidayCatalog.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Read-only public holidays for the household's enabled countries and
+  /// regions in `[from, to)` (#4887). Sends plain `YYYY-MM-DD` calendar dates
+  /// so time zones never shift a holiday off its date.
+  ///
+  /// api: GET /api/v0/calendar/holidays
+  static Future<List<CalendarHoliday>> listHolidays(
+    DateTime from,
+    DateTime to,
+  ) async {
+    final uri = _apiUri('/calendar/holidays').replace(
+      queryParameters: {
+        'from': CalendarDates.key(from),
+        'to': CalendarDates.key(to),
+      },
+    );
+    final response = await instance.authenticatedGet(uri);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load public holidays');
+    }
+    final data = json.decode(response.body) as Map<String, dynamic>;
+    return (data['holidays'] as List<dynamic>? ?? const [])
+        .map((h) => CalendarHoliday.fromJson(h as Map<String, dynamic>))
         .toList();
   }
 
