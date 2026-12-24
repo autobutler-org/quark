@@ -151,6 +151,7 @@ type LoginGuard struct {
 	db        *db.DatabaseSqlc
 	mu        sync.Mutex
 	now       func() time.Time
+	namespace string
 	policy    LoginGuardParams
 	records   map[string]*guardRecord
 	known     map[string]map[string]struct{}
@@ -163,6 +164,10 @@ type LoginGuardParams struct {
 	// multiple instances enforce shared lockout thresholds (#2967). Nil keeps
 	// state in memory.
 	Database *db.DatabaseSqlc
+	// KeyNamespace isolates lockout counters from other guards sharing the same
+	// PostgreSQL tables (e.g. "opds" so a misconfigured reading app never locks
+	// out main Quark sign-ins). Empty uses the default namespace.
+	KeyNamespace string
 	// Now is the clock; nil means time.Now.
 	Now              func() time.Time
 	PairThreshold    int
@@ -199,11 +204,12 @@ func NewLoginGuard(params LoginGuardParams) *LoginGuard {
 		database = params.Database
 	}
 	return &LoginGuard{
-		db:      database,
-		now:     now,
-		policy:  withDefaults(params),
-		records: make(map[string]*guardRecord),
-		known:   make(map[string]map[string]struct{}),
+		db:        database,
+		now:       now,
+		namespace: params.KeyNamespace,
+		policy:    withDefaults(params),
+		records:   make(map[string]*guardRecord),
+		known:     make(map[string]map[string]struct{}),
 	}
 }
 
@@ -283,7 +289,7 @@ func (g *LoginGuard) RecordSuccess(a LoginAttempt) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	account, ip := accountKey(a.Account), addressKey(a.IP)
-	delete(g.records, pairKey(account, ip))
+	delete(g.records, g.scopedKey(pairKey(account, ip)))
 	if g.known[account] == nil {
 		g.known[account] = make(map[string]struct{})
 	}
@@ -294,11 +300,18 @@ func (g *LoginGuard) RecordSuccess(a LoginAttempt) {
 // When checking, the account key is left out for an address the account has
 // signed in from.
 func (g *LoginGuard) keysFor(account, ip string, checking bool) []string {
-	keys := []string{pairKey(account, ip), "ip\x00" + ip}
+	keys := []string{g.scopedKey(pairKey(account, ip)), g.scopedKey("ip\x00" + ip)}
 	if _, known := g.known[account][ip]; checking && known {
 		return keys
 	}
-	return append(keys, "account\x00"+account)
+	return append(keys, g.scopedKey("account\x00"+account))
+}
+
+func (g *LoginGuard) scopedKey(key string) string {
+	if g.namespace == "" {
+		return key
+	}
+	return g.namespace + "\x00" + key
 }
 
 // sweep drops forgotten records, at most once a minute.
@@ -318,12 +331,12 @@ func (g *LoginGuard) checkDB(a LoginAttempt) LoginCheckResult {
 	ctx := context.Background()
 	now := g.now().UTC()
 	account, ip := accountKey(a.Account), addressKey(a.IP)
-	pairHash := guardDigest(pairKey(account, ip))
-	ipHash := guardDigest("ip\x00" + ip)
-	accountHash := guardDigest("account\x00" + account)
+	pairHash := guardDigest(g.scopedKey(pairKey(account, ip)))
+	ipHash := guardDigest(g.scopedKey("ip\x00" + ip))
+	accountHash := guardDigest(g.scopedKey("account\x00" + account))
 
 	known, err := g.db.Queries.IsLoginGuardKnown(ctx, db.IsLoginGuardKnownParams{
-		PairHash: knownPairHash(account, ip),
+		PairHash: guardDigest(g.scopedKey(knownPairKey(account, ip))),
 		Now:      now,
 	})
 	if err != nil {
@@ -358,9 +371,9 @@ func (g *LoginGuard) recordFailureDB(a LoginAttempt) {
 		threshold int
 	}
 	targets := []target{
-		{hash: guardDigest(pairKey(account, ip)), threshold: g.policy.PairThreshold},
-		{hash: guardDigest("ip\x00" + ip), threshold: g.policy.IPThreshold},
-		{hash: guardDigest("account\x00" + account), threshold: g.policy.AccountThreshold},
+		{hash: guardDigest(g.scopedKey(pairKey(account, ip))), threshold: g.policy.PairThreshold},
+		{hash: guardDigest(g.scopedKey("ip\x00" + ip)), threshold: g.policy.IPThreshold},
+		{hash: guardDigest(g.scopedKey("account\x00" + account)), threshold: g.policy.AccountThreshold},
 	}
 	slices.SortFunc(targets, func(x, y target) int { return strings.Compare(x.hash, y.hash) })
 
@@ -409,8 +422,8 @@ func (g *LoginGuard) recordSuccessDB(a LoginAttempt) {
 	ctx := context.Background()
 	now := g.now().UTC()
 	account, ip := accountKey(a.Account), addressKey(a.IP)
-	pairHash := guardDigest(pairKey(account, ip))
-	knownHash := knownPairHash(account, ip)
+	pairHash := guardDigest(g.scopedKey(pairKey(account, ip)))
+	knownHash := guardDigest(g.scopedKey(knownPairKey(account, ip)))
 
 	if err := db.InTx(ctx, g.db.Db, func(q db.Querier) error {
 		if err := q.DeleteLoginGuardRecord(ctx, pairHash); err != nil {

@@ -538,6 +538,19 @@ func bookFromRow(row db.BookLibrary) Book {
 	return b
 }
 
+// GetBookByID returns one indexed book by its stable book_library.id, or
+// [ErrNoBook] when no row exists. The caller enforces accessutil.Access.
+func GetBookByID(ctx context.Context, queries db.Querier, id int64) (Book, error) {
+	row, err := queries.GetBookByID(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Book{}, ErrNoBook
+	}
+	if err != nil {
+		return Book{}, err
+	}
+	return bookFromRow(row), nil
+}
+
 // Sort orders a library listing.
 type Sort string
 
@@ -550,6 +563,9 @@ const (
 	// SortRecent is the caller's most recently read first, then newest
 	// added; unread books come after every book the caller has opened.
 	SortRecent Sort = "recent"
+	// SortSeries is series_index ascending (unnumbered books last), then sort
+	// title.
+	SortSeries Sort = "series"
 )
 
 // Status keeps the books in one of the caller's reading states.
@@ -585,8 +601,16 @@ type ListLibraryParams struct {
 	// Query keeps the books whose title, authors or series contain it,
 	// without case. Empty keeps every book.
 	Query string
+	// Author, when non-empty, keeps only books with an exact author name match
+	// (case-insensitive).
+	Author string
+	// Series, when non-empty, keeps only books with an exact series name match
+	// (case-insensitive).
+	Series string
 	// Format keeps one format when set.
 	Format Format
+	// ExcludeAudiobooks omits format = 'audiobook' rows when true.
+	ExcludeAudiobooks bool
 	// Status keeps one reading state when set.
 	Status Status
 	// Sort is SortTitle when empty.
@@ -645,7 +669,7 @@ func ListLibrary(ctx context.Context, params ListLibraryParams) (ListLibraryResu
 	switch sort {
 	case "":
 		sort = SortTitle
-	case SortTitle, SortAuthor, SortAdded, SortRecent:
+	case SortTitle, SortAuthor, SortAdded, SortRecent, SortSeries:
 	default:
 		return ListLibraryResult{}, ErrInvalidSort
 	}
@@ -661,13 +685,16 @@ func ListLibrary(ctx context.Context, params ListLibraryParams) (ListLibraryResu
 	limit := min(params.Limit, MaxLimit)
 	admin := params.Access.Principal().IsAdmin
 	list := db.ListBooksParams{
-		UserID:  params.Access.Principal().UserID,
-		Serials: db.MarshalStringList(params.Serials),
-		Pattern: LikePattern(params.Query),
-		Format:  string(params.Format),
-		Status:  string(params.Status),
-		Sort:    string(sort),
-		Limit:   streamBatch,
+		UserID:            params.Access.Principal().UserID,
+		Serials:           db.MarshalStringList(params.Serials),
+		Pattern:           LikePattern(params.Query),
+		Author:            params.Author,
+		Series:            params.Series,
+		Format:            string(params.Format),
+		ExcludeAudiobooks: params.ExcludeAudiobooks,
+		Status:            string(params.Status),
+		Sort:              string(sort),
+		Limit:             streamBatch,
 	}
 	if admin && limit > 0 {
 		// Every row is readable: one more than the page says whether a
@@ -733,6 +760,8 @@ type BookRef struct {
 // CoverRef names the book whose cover stands for a group or a collection.
 type CoverRef struct {
 	BookRef
+	// BookID is the book's book_library.id when known.
+	BookID int64
 	// Version is the cover's [Cover.Version].
 	Version string
 }
@@ -752,16 +781,21 @@ type GroupsParams struct {
 	DB      *sql.DB
 	Access  accessutil.Access
 	Serials []string
+	// ExcludeAudiobooks omits audiobook rows from group counts and covers.
+	ExcludeAudiobooks bool
 }
 
 // ListAuthors returns every author with a book the caller can read, by name
 // without case. Names that differ only in case are one author.
 func ListAuthors(ctx context.Context, params GroupsParams) ([]Group, error) {
 	if params.Access.Principal().IsAdmin {
-		rows, err := db.NewQueries(params.DB).ListBookAuthors(ctx, db.MarshalStringList(params.Serials))
+		rows, err := db.NewQueries(params.DB).ListBookAuthors(ctx, db.ListBookAuthorsParams{
+			Serials:           db.MarshalStringList(params.Serials),
+			ExcludeAudiobooks: params.ExcludeAudiobooks,
+		})
 		groups := make([]Group, 0, len(rows))
 		for _, r := range rows {
-			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverDeviceSerial, r.CoverRelPath, r.CoverVersion))
+			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverBookID, r.CoverDeviceSerial, r.CoverRelPath, r.CoverVersion))
 		}
 		return groups, err
 	}
@@ -772,10 +806,13 @@ func ListAuthors(ctx context.Context, params GroupsParams) ([]Group, error) {
 // without case. Names that differ only in case are one series.
 func ListSeries(ctx context.Context, params GroupsParams) ([]Group, error) {
 	if params.Access.Principal().IsAdmin {
-		rows, err := db.NewQueries(params.DB).ListBookSeries(ctx, db.MarshalStringList(params.Serials))
+		rows, err := db.NewQueries(params.DB).ListBookSeries(ctx, db.ListBookSeriesParams{
+			Serials:           db.MarshalStringList(params.Serials),
+			ExcludeAudiobooks: params.ExcludeAudiobooks,
+		})
 		groups := make([]Group, 0, len(rows))
 		for _, r := range rows {
-			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverDeviceSerial, r.CoverRelPath, r.CoverVersion))
+			groups = append(groups, newGroup(r.Name, r.BookCount, r.CoverBookID, r.CoverDeviceSerial, r.CoverRelPath, r.CoverVersion))
 		}
 		return groups, err
 	}
@@ -787,10 +824,10 @@ func ListSeries(ctx context.Context, params GroupsParams) ([]Group, error) {
 	})
 }
 
-func newGroup(name string, count int64, coverSerial, coverPath, coverVersion string) Group {
+func newGroup(name string, count, coverBookID int64, coverSerial, coverPath, coverVersion string) Group {
 	g := Group{Name: name, BookCount: int(count)}
 	if coverPath != "" {
-		g.Cover = &CoverRef{BookRef: BookRef{DeviceSerial: coverSerial, RelPath: coverPath}, Version: coverVersion}
+		g.Cover = &CoverRef{BookRef: BookRef{DeviceSerial: coverSerial, RelPath: coverPath}, BookID: coverBookID, Version: coverVersion}
 	}
 	return g
 }
@@ -798,7 +835,12 @@ func newGroup(name string, count int64, coverSerial, coverPath, coverVersion str
 // groupReadable groups the books the caller can read by the names each one
 // gives, in Go, as ListBookAuthors and ListBookSeries do for an admin.
 func groupReadable(ctx context.Context, params GroupsParams, names func(Book) []string) ([]Group, error) {
-	listed, err := ListLibrary(ctx, ListLibraryParams{DB: params.DB, Access: params.Access, Serials: params.Serials})
+	listed, err := ListLibrary(ctx, ListLibraryParams{
+		DB:                params.DB,
+		Access:            params.Access,
+		Serials:           params.Serials,
+		ExcludeAudiobooks: params.ExcludeAudiobooks,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -821,7 +863,11 @@ func groupReadable(ctx context.Context, params GroupsParams, names func(Book) []
 				e.group.Name, e.firstID = name, b.ID
 			}
 			if b.Cover.Kind != CoverNone && (e.group.Cover == nil || b.ID < e.coverID) {
-				e.group.Cover = &CoverRef{BookRef: BookRef{DeviceSerial: b.DeviceSerial, RelPath: b.RelPath}, Version: b.Cover.Version()}
+				e.group.Cover = &CoverRef{
+					BookRef: BookRef{DeviceSerial: b.DeviceSerial, RelPath: b.RelPath},
+					BookID:  b.ID,
+					Version: b.Cover.Version(),
+				}
 				e.coverID = b.ID
 			}
 		}

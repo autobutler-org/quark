@@ -108,6 +108,47 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        connectRedeemed{},
 		Errors:          []int{400, 404, 429, 500},
 	},
+	"GET /auth/device-passwords": {
+		Summary:     "List active device passwords",
+		Description: "Lists the caller's active scoped per-device passwords (id, label, scope, 4-character prefix, createdAt, lastUsedAt). Never returns secrets or hashes. Requires an interactive signed-in session; HTTP Basic and display sessions are refused with 403 (#4921).",
+		Tags:        []string{"auth"},
+		Params: []serverutil.ParamSpec{
+			{Name: "scope", In: "query", Description: "Optional scope filter (e.g. books:opds)"},
+		},
+		Response: listDevicePasswordsResponse{},
+		Errors:   []int{400, 401, 403, 500},
+	},
+	"POST /auth/device-passwords": {
+		Summary:         "Create a scoped per-device password",
+		Description:     "Re-confirms the caller with password (carrying the account's auth key; raw passwords are refused with 426), verifies the required app grant for scope (books for books:opds), and creates a server-generated 100-bit Crockford Base32 per-device password stored as a salted SHA-256 hash (#4921). The formatted password is returned once. Requires an interactive signed-in session; at most 20 active passwords per account.",
+		Tags:            []string{"auth"},
+		Request:         createDevicePasswordBody{},
+		RequestRequired: true,
+		RequestDesc:     "Device label, optional scope (default books:opds), and caller's auth key in password",
+		ResponseStatus:  201,
+		Response:        createDevicePasswordResponse{},
+		Errors:          []int{400, 401, 403, 409, 426, 429, 500},
+	},
+	"DELETE /auth/device-passwords/{id}": {
+		Summary:     "Revoke a device password by ID",
+		Description: "Immediately revokes one of the caller's active device passwords so the device loses access on its next request (#4921). Requires an interactive signed-in session. Returns 404 when not found or owned by another account.",
+		Tags:        []string{"auth"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Device password ID"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{400, 401, 403, 404, 500},
+	},
+	"DELETE /auth/device-passwords": {
+		Summary:     "Revoke all device passwords",
+		Description: "Immediately revokes every active device password owned by the caller, optionally filtered by scope (#4921). Requires an interactive signed-in session.",
+		Tags:        []string{"auth"},
+		Params: []serverutil.ParamSpec{
+			{Name: "scope", In: "query", Description: "Optional scope filter (e.g. books:opds)"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{400, 401, 403, 500},
+	},
 	"POST /auth/display-sign-in": {
 		Summary:        "Start signing in a screen from a phone",
 		Description:    "Called by a screen with no account on it, such as a photo frame (#3435). Returns a code, which the screen shows as a QR code of the app's /display-sign-in?displayCode=<code> page, and a pollToken, which never leaves the screen. A signed-in phone approves the code with POST /auth/display-sign-in/approve, and the screen collects its session with POST /auth/display-sign-in/claim. The code approves once and both expire after expiresIn seconds. Needs no session and shares the sign-in rate limit; 429 when too many screens are already waiting. Pending sign-ins are held in memory, so a restart forgets them. A screen already signed in sends unlock=true for a code that unlocks it instead (#4722): a photo frame asks for one before it leaves its album or signs out, and collecting it makes no session.",
@@ -375,6 +416,11 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/auth/sessions", r.listSessions),
 		serverutil.ApiRoute("DELETE", "/auth/sessions/:id", r.revokeSession),
 		serverutil.ApiRoute("DELETE", "/auth/sessions", r.revokeAllSessions),
+		// Per-device scoped passwords (#4921)
+		serverutil.ApiRoute("GET", "/auth/device-passwords", r.listDevicePasswords),
+		serverutil.ApiRoute("POST", "/auth/device-passwords", r.createDevicePassword, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("DELETE", "/auth/device-passwords/:id", r.revokeDevicePassword),
+		serverutil.ApiRoute("DELETE", "/auth/device-passwords", r.revokeAllDevicePasswords),
 	}, routeOps)
 }
 

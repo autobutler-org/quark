@@ -379,6 +379,20 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		runPeriodically(ctx, deps.Database.Queries, "session-purge", 24*time.Hour, purge)
 	})
 
+	// Purge revoked device passwords past the 90-day grace window every 24 hours (#4921).
+	rt.goLoop(func() {
+		purge := func() {
+			if db := deps.Database; db != nil {
+				taskCtx, taskCancel := context.WithTimeout(ctx, 10*time.Second)
+				defer taskCancel()
+				if err := authutil.PurgeRevokedDevicePasswords(taskCtx, db.Queries); err != nil && ctx.Err() == nil {
+					log.Printf("[auth] revoked device password purge failed: %v", err)
+				}
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "device-password-purge", 24*time.Hour, purge)
+	})
+
 	// Delete chat messages older than their channel's auto-delete period,
 	// hourly, through the same path as a delete by hand (#4361).
 	rt.goLoop(func() {

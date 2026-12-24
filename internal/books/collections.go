@@ -68,6 +68,8 @@ type Collection struct {
 type ListCollectionsParams struct {
 	Queries db.Querier
 	Access  accessutil.Access
+	// ExcludeAudiobooks omits audiobooks from collection counts and covers.
+	ExcludeAudiobooks bool
 }
 
 // ListCollectionsResult is the account's collections by name, without case.
@@ -82,7 +84,7 @@ func ListCollections(ctx context.Context, params ListCollectionsParams) (ListCol
 	if err != nil {
 		return ListCollectionsResult{}, err
 	}
-	collections, err := summarize(ctx, params.Queries, params.Access, rows)
+	collections, err := summarize(ctx, params.Queries, params.Access, rows, params.ExcludeAudiobooks)
 	return ListCollectionsResult{Collections: collections}, err
 }
 
@@ -287,6 +289,8 @@ type ListCollectionBooksParams struct {
 	Queries db.Querier
 	Access  accessutil.Access
 	ID      int64
+	// ExcludeAudiobooks omits audiobooks from the returned books.
+	ExcludeAudiobooks bool
 }
 
 // ListCollectionBooksResult is the collection's books, oldest added first.
@@ -308,6 +312,9 @@ func ListCollectionBooks(ctx context.Context, params ListCollectionBooksParams) 
 	}
 	out := ListCollectionBooksResult{Books: make([]LibraryBook, 0, len(rows))}
 	for _, row := range rows {
+		if params.ExcludeAudiobooks && Format(row.BookLibrary.Format) == FormatAudiobook {
+			continue
+		}
 		if !readable(params.Access, row.BookLibrary.DeviceSerial, row.BookLibrary.RelPath) {
 			continue
 		}
@@ -403,7 +410,7 @@ func readableBook(ctx context.Context, access accessutil.Access, registry vfs.Re
 
 // summarize counts each collection's readable, indexed books and picks its
 // cover, the first added of them with one.
-func summarize(ctx context.Context, queries db.Querier, access accessutil.Access, rows []db.BookCollection) ([]Collection, error) {
+func summarize(ctx context.Context, queries db.Querier, access accessutil.Access, rows []db.BookCollection, excludeAudiobooks bool) ([]Collection, error) {
 	entries, err := queries.ListBookCollectionEntries(ctx, access.Principal().UserID)
 	if err != nil {
 		return nil, err
@@ -416,19 +423,19 @@ func summarize(ctx context.Context, queries db.Querier, access accessutil.Access
 	}
 	for _, e := range entries {
 		c := byID[e.CollectionID]
-		if c == nil || !readable(access, e.DeviceSerial, e.RelPath) {
+		if c == nil || (excludeAudiobooks && Format(e.Format) == FormatAudiobook) || !readable(access, e.DeviceSerial, e.RelPath) {
 			continue
 		}
 		c.BookCount++
 		if cover := (Cover{Kind: CoverKind(e.CoverKind), Path: e.CoverPath}); c.Cover == nil && cover.Kind != CoverNone {
-			c.Cover = &CoverRef{BookRef: BookRef{DeviceSerial: e.DeviceSerial, RelPath: e.RelPath}, Version: cover.Version()}
+			c.Cover = &CoverRef{BookRef: BookRef{DeviceSerial: e.DeviceSerial, RelPath: e.RelPath}, BookID: e.BookID, Version: cover.Version()}
 		}
 	}
 	return out, nil
 }
 
 func summarizeOne(ctx context.Context, queries db.Querier, access accessutil.Access, row db.BookCollection) (Collection, error) {
-	out, err := summarize(ctx, queries, access, []db.BookCollection{row})
+	out, err := summarize(ctx, queries, access, []db.BookCollection{row}, false)
 	if err != nil {
 		return Collection{}, err
 	}

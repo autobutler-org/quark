@@ -20,6 +20,7 @@ import (
 	"github.com/autobutler-org/quark/internal/feeds"
 	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/internal/notifications"
+	"github.com/autobutler-org/quark/internal/opds"
 	"github.com/autobutler-org/quark/internal/playback"
 	"github.com/autobutler-org/quark/internal/reading"
 	"github.com/autobutler-org/quark/internal/system"
@@ -415,6 +416,27 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 	)
 
+	opdsDeps := opds.Deps{
+		Database:    deps.Database,
+		IOSemaphore: deps.IOSemaphore,
+		LoginGuard:  deps.OpdsLoginGuard,
+		Storage:     deps.StorageService,
+		VFSRegistry: deps.VFSRegistry,
+		RemoteURL: func() string {
+			if deps.Remote == nil || deps.MultiInstance {
+				return ""
+			}
+			st := deps.Remote.Status()
+			if !st.Connected {
+				return ""
+			}
+			return st.RemoteURL
+		},
+	}
+	// OPDS 1.2 book catalog is served outside /api/v0 behind its own Basic
+	// device-password middleware (#4921).
+	opds.Register(engine, opdsDeps)
+
 	mountAppRouters(
 		[]string{authutil.AppBooks},
 		books.NewRouter(books.Deps{
@@ -426,6 +448,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:     deps.StorageService,
 			VFSRegistry: deps.VFSRegistry,
 		}),
+		opds.NewRouter(opdsDeps),
 		reading.NewRouter(reading.Deps{
 			Database:    deps.Database,
 			Storage:     deps.StorageService,
