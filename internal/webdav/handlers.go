@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"path"
@@ -242,8 +243,77 @@ func (h *handler) handleLibraryMethod(c *gin.Context, auth *requestAuth, target 
 				c.Status(http.StatusNotFound)
 				return
 			}
+			// Pre-validate lock-null creation so missing parents or case
+			// collisions answer RFC 4918 409 Conflict instead of 500 from xwebdav.
+			if c.GetHeader("If") == "" {
+				if _, _, statErr := resolveReadPath(ctx, fsys, target.rel); errors.Is(statErr, vfs.ErrNotFound) {
+					targetRel, err := validateNewPath(target.rawRel)
+					if err != nil {
+						if errors.Is(err, errForbiddenName) {
+							c.Status(http.StatusForbidden)
+							return
+						}
+						c.Status(http.StatusBadRequest)
+						return
+					}
+					if isProtectedRoot(target.serial, targetRel) {
+						c.Status(http.StatusForbidden)
+						return
+					}
+					parent := parentDir(targetRel)
+					if parent != "" {
+						pInfo, err := fsys.Stat(ctx, parent)
+						if err != nil {
+							if errors.Is(err, vfs.ErrNotFound) {
+								c.Status(http.StatusConflict)
+								return
+							}
+							c.Status(http.StatusInternalServerError)
+							return
+						}
+						if !pInfo.IsDir {
+							c.Status(http.StatusConflict)
+							return
+						}
+					}
+					collide, err := hasCaseCollision(ctx, fsys, parent, path.Base(targetRel), "")
+					if err != nil {
+						c.Status(http.StatusInternalServerError)
+						return
+					}
+					if collide {
+						c.Status(http.StatusConflict)
+						return
+					}
+				}
+			}
 		}
 		allowCreate = true
+	case "UNLOCK":
+		if isInternalPath(target.rel) {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		if target.rel == "" {
+			if !auth.access.Check(target.serial, "", accessutil.Write).Allowed {
+				c.Status(http.StatusForbidden)
+				return
+			}
+		} else {
+			check := auth.access.Check(target.serial, target.rel, accessutil.Write)
+			if !check.Readable {
+				c.Status(http.StatusNotFound)
+				return
+			}
+			if !check.Allowed {
+				c.Status(http.StatusForbidden)
+				return
+			}
+			if !auth.visibility.Servable(target.serial, target.rel) {
+				c.Status(http.StatusNotFound)
+				return
+			}
+		}
 	case "PROPPATCH":
 		if isInternalPath(target.rel) {
 			c.Status(http.StatusNotFound)
@@ -278,17 +348,20 @@ func (h *handler) handleLibraryMethod(c *gin.Context, auth *requestAuth, target 
 	}
 
 	dfs := &davFS{
-		deps:        h.deps,
-		fsys:        fsys,
-		serial:      target.serial,
-		access:      auth.access,
-		visibility:  auth.visibility,
-		allowCreate: allowCreate,
+		deps:         h.deps,
+		fsys:         fsys,
+		serial:       target.serial,
+		prefix:       target.prefix,
+		viewerUserID: auth.userID,
+		locks:        h.locks(),
+		access:       auth.access,
+		visibility:   auth.visibility,
+		allowCreate:  allowCreate,
 	}
 	wh := &xwebdav.Handler{
 		Prefix:     target.prefix,
 		FileSystem: dfs,
-		LockSystem: h.locks().ForRequest(auth.userID, target.serial),
+		LockSystem: h.locks().ForPathRequest(auth.userID, target.serial, target.prefix, target.rel),
 	}
 
 	// Ensure request context is preserved when delegating.
@@ -448,24 +521,25 @@ func (h *handler) handlePut(c *gin.Context, auth *requestAuth, target mountTarge
 		}
 	}
 
-	// Upfront free-space check (Content-Length or Finder's X-Expected-Entity-Length).
+	// Upfront free-space check (Content-Length or Finder's X-Expected-Entity-Length)
+	// plus a zero-buffering streaming quota guard for chunked uploads. Checked
+	// before reading r.Body so Expect: 100-continue rejects with 507 upfront.
 	expectedSize := expectedPutSize(c.Request)
-	if expectedSize > 0 {
-		if reporter, ok := fsys.(vfs.SpaceReporter); ok {
-			if free, err := reporter.FreeSpace(ctx); err == nil {
-				var margin uint64
-				if target.serial == "" {
-					margin = internalDriveFreeMarginBytes
-				}
-				if free < uint64(expectedSize)+margin {
-					c.Status(xwebdav.StatusInsufficientStorage)
-					return
-				}
-			}
+	var body io.Reader = c.Request.Body
+	if availBytes, hasAvail := availableSpaceForWrite(ctx, fsys, target.serial); hasAvail {
+		if expectedSize > 0 && uint64(expectedSize) > availBytes {
+			c.Status(xwebdav.StatusInsufficientStorage)
+			return
 		}
+		if expectedSize == 0 && availBytes == 0 {
+			c.Status(xwebdav.StatusInsufficientStorage)
+			return
+		}
+		body = &quotaGuardReader{r: c.Request.Body, remaining: availBytes}
 	}
 
-	if existed {
+	// Skip auto-snapshotting 0-byte placeholders (e.g. Finder LOCK -> PUT).
+	if existed && existingInfo.Size > 0 {
 		if hook := h.beforeOverwrite(ctx, target.serial, auth.userID); hook != nil {
 			defer hook(targetRel)()
 		}
@@ -479,11 +553,11 @@ func (h *handler) handlePut(c *gin.Context, auth *requestAuth, target mountTarge
 		writeOpts.IfNoneMatch = "*"
 	}
 
-	if err := fsys.Write(ctx, targetRel, c.Request.Body, writeOpts); err != nil {
+	if err := fsys.Write(ctx, targetRel, body, writeOpts); err != nil {
 		switch {
 		case errors.Is(err, vfs.ErrConflict):
 			c.Status(http.StatusPreconditionFailed)
-		case storageutil.IsNoSpace(err):
+		case errors.Is(err, errQuotaExceeded), storageutil.IsNoSpace(err):
 			c.Status(xwebdav.StatusInsufficientStorage)
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 			c.Status(http.StatusRequestTimeout)
@@ -662,6 +736,8 @@ func (h *handler) handleDelete(c *gin.Context, auth *requestAuth, target mountTa
 				c.Status(http.StatusInternalServerError)
 				return
 			}
+			release()
+			h.locks().ReleaseSubtree(target.serial, rel)
 			c.Status(http.StatusNoContent)
 			return
 		}
@@ -684,6 +760,8 @@ func (h *handler) handleDelete(c *gin.Context, auth *requestAuth, target mountTa
 		c.Status(http.StatusInternalServerError)
 		return
 	}
+	release()
+	h.locks().ReleaseSubtree(target.serial, rel)
 	c.Status(http.StatusNoContent)
 }
 
@@ -829,6 +907,14 @@ func (h *handler) handleMove(c *gin.Context, auth *requestAuth, src mountTarget,
 	// When overwriting an existing directory (or mismatched file/dir kind) with
 	// Overwrite: T, move the replaced destination to trash first so nothing is
 	// permanently lost and MoveFile succeeds cleanly.
+	// Upfront free-space check before streaming COPY bytes.
+	if availBytes, hasAvail := availableSpaceForWrite(ctx, dstFS, dst.serial); hasAvail {
+		if (!srcInfo.IsDir && srcInfo.Size > 0 && uint64(srcInfo.Size) > availBytes) || availBytes == 0 {
+			c.Status(xwebdav.StatusInsufficientStorage)
+			return
+		}
+	}
+
 	if dstExisted && (dstInfo.IsDir || srcInfo.IsDir) {
 		if err := files.DeleteFiles(files.DeleteFilesParams{
 			Background: h.deps.Background,
@@ -868,6 +954,11 @@ func (h *handler) handleMove(c *gin.Context, auth *requestAuth, src mountTarget,
 		return
 	}
 
+	release()
+	h.locks().ReleaseSubtree(src.serial, srcRel)
+	if dstExisted {
+		h.locks().ReleaseSubtree(dst.serial, dstRel)
+	}
 	if dstExisted {
 		c.Status(http.StatusNoContent)
 		return
@@ -1008,6 +1099,14 @@ func (h *handler) handleCopy(c *gin.Context, auth *requestAuth, src mountTarget,
 		return
 	}
 
+	// Upfront free-space check before streaming COPY bytes.
+	if availBytes, hasAvail := availableSpaceForWrite(ctx, dstFS, dst.serial); hasAvail {
+		if (!srcInfo.IsDir && srcInfo.Size > 0 && uint64(srcInfo.Size) > availBytes) || availBytes == 0 {
+			c.Status(xwebdav.StatusInsufficientStorage)
+			return
+		}
+	}
+
 	if dstExisted && (dstInfo.IsDir || srcInfo.IsDir) {
 		if err := files.DeleteFiles(files.DeleteFilesParams{
 			Background: h.deps.Background,
@@ -1038,6 +1137,11 @@ func (h *handler) handleCopy(c *gin.Context, auth *requestAuth, src mountTarget,
 		return
 	}
 
+	release()
+	h.locks().ReleaseSubtree(src.serial, srcRel)
+	if dstExisted {
+		h.locks().ReleaseSubtree(dst.serial, dstRel)
+	}
 	if dstExisted {
 		c.Status(http.StatusNoContent)
 		return

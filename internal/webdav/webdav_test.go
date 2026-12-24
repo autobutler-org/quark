@@ -3,10 +3,15 @@ package webdav
 // cspell:ignore xwebdav
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/vfs"
 	xwebdav "golang.org/x/net/webdav"
 )
 
@@ -204,5 +209,118 @@ func TestLockManagerIsolationCapsAndExpiry(t *testing.T) {
 		ZeroDepth: true,
 	}); err != xwebdav.ErrLocked {
 		t.Errorf("Create over cap err = %v, want ErrLocked", err)
+	}
+}
+
+func TestLockManagerActiveLocksPrivacyAndSubtreeRelease(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	mgr := NewLockManager()
+	mgr.now = func() time.Time { return now }
+
+	aliceLS := mgr.ForPathRequest(1, "", "/dav/files", "users/alice/dir")
+	dirTok, err := aliceLS.Create(now, xwebdav.LockDetails{
+		Root:      "/users/alice/dir",
+		Duration:  5 * time.Minute,
+		OwnerXML:  "<D:href>alice-laptop</D:href>",
+		ZeroDepth: false,
+	})
+	if err != nil {
+		t.Fatalf("Create dir lock: %v", err)
+	}
+	siblingTok, err := mgr.ForRequest(1, "").Create(now, xwebdav.LockDetails{
+		Root:      "/users/alice/sibling.txt",
+		Duration:  5 * time.Minute,
+		ZeroDepth: true,
+	})
+	if err != nil {
+		t.Fatalf("Create sibling lock: %v", err)
+	}
+
+	// Inherited depth-infinity lock is visible on child paths, with owner/token only for Alice.
+	aliceActive := mgr.ActiveLocksFor(1, "", "users/alice/dir/sub/file.txt")
+	if len(aliceActive) != 1 || !aliceActive[0].OwnedByViewer || aliceActive[0].Token != dirTok || aliceActive[0].OwnerXML != "<D:href>alice-laptop</D:href>" {
+		t.Fatalf("ActiveLocksFor(alice) = %+v, want owner+token", aliceActive)
+	}
+	bobActive := mgr.ActiveLocksFor(2, "", "users/alice/dir/sub/file.txt")
+	if len(bobActive) != 1 || bobActive[0].OwnedByViewer || bobActive[0].Token != "" || bobActive[0].OwnerXML != "" {
+		t.Fatalf("ActiveLocksFor(bob) = %+v, want stripped owner+token", bobActive)
+	}
+
+	// ForPathRequest UNLOCK rejects unrelated path and allows covered path.
+	wrongPathLS := mgr.ForPathRequest(1, "", "/dav/files", "users/alice/other.txt")
+	if err := wrongPathLS.Unlock(now, dirTok); err != xwebdav.ErrNoSuchLock {
+		t.Errorf("Unlock on wrong path err = %v, want ErrNoSuchLock", err)
+	}
+
+	// ReleaseSubtree on child path does not disturb ancestor lock or sibling lock.
+	mgr.ReleaseSubtree("", "users/alice/dir/sub")
+	if len(mgr.ActiveLocksFor(1, "", "users/alice/dir")) != 1 {
+		t.Fatal("ReleaseSubtree on child unexpectedly cleared ancestor lock")
+	}
+
+	// ReleaseSubtree on dir removes dir lock while keeping sibling lock intact.
+	mgr.ReleaseSubtree("", "users/alice/dir")
+	if len(mgr.ActiveLocksFor(1, "", "users/alice/dir")) != 0 {
+		t.Fatal("ReleaseSubtree did not clear dir lock")
+	}
+	if len(mgr.ActiveLocksFor(1, "", "users/alice/sibling.txt")) != 1 {
+		t.Fatal("ReleaseSubtree cleared unrelated sibling lock")
+	}
+	if err := mgr.ForRequest(1, "").Unlock(now, siblingTok); err != nil {
+		t.Fatalf("Unlock sibling: %v", err)
+	}
+}
+
+type fakeSpaceVFS struct {
+	vfs.VFS
+	used  uint64
+	avail uint64
+}
+
+func (f fakeSpaceVFS) SpaceUsage(context.Context) (uint64, uint64, error) {
+	return f.used, f.avail, nil
+}
+
+func TestQuotaGuardReaderAndDriveQuota(t *testing.T) {
+	// Exact boundary passes; 1 byte over fails with errQuotaExceeded.
+	r := &quotaGuardReader{r: bytes.NewReader([]byte("hello")), remaining: 5}
+	got, err := io.ReadAll(r)
+	if err != nil || string(got) != "hello" {
+		t.Fatalf("exact boundary ReadAll = (%q, %v), want (hello, nil)", string(got), err)
+	}
+	rOver := &quotaGuardReader{r: bytes.NewReader([]byte("hello!")), remaining: 5}
+	if _, err := io.ReadAll(rOver); !errors.Is(err, errQuotaExceeded) {
+		t.Fatalf("over-quota ReadAll err = %v, want errQuotaExceeded", err)
+	}
+
+	// Internal drive reserves 64 MiB safety margin; USB drive reserves 0.
+	ctx := context.Background()
+	fsys := fakeSpaceVFS{used: 100 << 20, avail: 100 << 20}
+	internalQ := computeDriveQuota(ctx, fsys, nil, "")
+	if wantAvail := (100 << 20) - internalDriveFreeMarginBytes; !internalQ.hasAvailable || internalQ.availableBytes != wantAvail {
+		t.Errorf("internal quota available = (%v, %d), want (true, %d)", internalQ.hasAvailable, internalQ.availableBytes, wantAvail)
+	}
+	usbQ := computeDriveQuota(ctx, fsys, nil, "USB-1")
+	if wantAvail := uint64(100 << 20); !usbQ.hasAvailable || usbQ.availableBytes != wantAvail {
+		t.Errorf("USB quota available = (%v, %d), want (true, %d)", usbQ.hasAvailable, usbQ.availableBytes, wantAvail)
+	}
+
+	// Below-margin internal drive clamps available bytes to 0.
+	lowFS := fakeSpaceVFS{used: 10 << 20, avail: 10 << 20}
+	lowQ := computeDriveQuota(ctx, lowFS, nil, "")
+	if !lowQ.hasAvailable || lowQ.availableBytes != 0 {
+		t.Errorf("low internal quota = (%v, %d), want (true, 0)", lowQ.hasAvailable, lowQ.availableBytes)
+	}
+
+	// Win32FileAttributes validation.
+	for _, valid := range []string{"00000020", "00000010", "aB12"} {
+		if !isValidWin32FileAttributes(valid) {
+			t.Errorf("isValidWin32FileAttributes(%q) = false, want true", valid)
+		}
+	}
+	for _, invalid := range []string{"", "123456789", "zzzz", "-1"} {
+		if isValidWin32FileAttributes(invalid) {
+			t.Errorf("isValidWin32FileAttributes(%q) = true, want false", invalid)
+		}
 	}
 }
