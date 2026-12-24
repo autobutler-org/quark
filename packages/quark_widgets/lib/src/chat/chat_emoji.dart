@@ -373,6 +373,18 @@ abstract final class ChatEmojis {
     return found;
   }
 
+  /// The name in [household] that [reaction] is, or null for any other
+  /// reaction, a built-in emoji or a `:name:` with no picture.
+  static String? householdReaction(
+    String reaction,
+    Iterable<String> household,
+  ) {
+    final found = householdIn(reaction, household).firstOrNull;
+    return found != null && found.start == 0 && found.end == reaction.length
+        ? found.name
+        : null;
+  }
+
   /// The names in [household] that contain [query], ignoring case, in the
   /// order given, without any that is a built-in shortcode.
   static List<String> searchHousehold(

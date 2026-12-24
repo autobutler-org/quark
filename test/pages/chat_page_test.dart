@@ -2061,7 +2061,11 @@ void main() {
     });
     tearDown(() => emoji.dispose());
 
-    ChatTimelineMessage entry(int id, String text) => ChatTimelineMessage(
+    ChatTimelineMessage entry(
+      int id,
+      String text, {
+      List<String> reactions = const [],
+    }) => ChatTimelineMessage(
       message: ChatMessage(
         id: id,
         channelId: 1,
@@ -2072,6 +2076,20 @@ void main() {
       ),
       state: ChatMessageState.ready,
       text: text,
+      reactions: [
+        for (final (i, emoji) in reactions.indexed)
+          ChatOpenReaction(
+            reaction: ChatReaction(
+              id: i,
+              messageId: id,
+              userId: 8,
+              keyVersion: 1,
+              ciphertext: Uint8List(0),
+              createdAt: DateTime.utc(2026, 9, 25, 11),
+            ),
+            emoji: emoji,
+          ),
+      ],
     );
 
     FakeChat withMessages({bool isAdmin = false}) {
@@ -2126,6 +2144,39 @@ void main() {
       expect(emoji.requests, isEmpty);
     });
 
+    // Asking for the picture would tell the Quark which emoji the encrypted
+    // reaction holds.
+    testWidgets('showing and choosing one as a reaction asks the Quark for '
+        'nothing but the reaction', (tester) async {
+      final chat = FakeChat();
+      chat.entries[1] = [
+        entry(5, 'look', reactions: [':our-dog:', ':a-stranger:']),
+      ];
+      await pumpChat(tester, wide, chat: chat, emoji: emoji);
+      // The whole set, whatever is on screen.
+      expect(emoji.requests, ['list', 'read grandma 1', 'read our-dog 1']);
+      emoji.requests.clear();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('message_reaction_5_:our-dog:')),
+          matching: find.byType(ChatHouseholdEmojiImage),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(':a-stranger: 1'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('message_react_5')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('message_react_5_more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('message_react_5_:grandma:')));
+      await tester.pumpAndSettle();
+
+      expect(chat.opened[1]!.reacted, ['5 :grandma:']);
+      expect(emoji.requests, isEmpty);
+    });
+
     testWidgets('a Quark without them shows names, no group and no error', (
       tester,
     ) async {
@@ -2167,7 +2218,7 @@ void main() {
 
       await askToRemove();
       expect(
-        find.textContaining('old messages will show the new picture'),
+        find.textContaining('and reactions will show the new picture'),
         findsOneWidget,
       );
       expect(emoji.requests, isNot(contains('remove our-dog')));

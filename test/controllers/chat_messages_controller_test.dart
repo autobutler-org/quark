@@ -1678,6 +1678,22 @@ void main() {
         ChatReactionItem(emoji: '👩‍💻', count: 1),
       ]);
 
+      // A household emoji (#5366), the longest name included, is sealed to
+      // the same length, so the Quark can't tell it from any other.
+      final longest = ':${'x' * ChatEmojis.maxHouseholdNameLength}:';
+      await bob.toggleReaction(messageId, ':our-dog:');
+      await bob.toggleReaction(messageId, longest);
+      await pumpEventQueue();
+      expect(stored, hasLength(5));
+      expect(stored.map((r) => r.ciphertext.length).toSet(), {24 + 64 + 16});
+      expect(reactionsOf(alice, 2).skip(2), [
+        const ChatReactionItem(emoji: ':our-dog:', count: 1),
+        ChatReactionItem(emoji: longest, count: 1),
+      ]);
+      await bob.toggleReaction(messageId, ':our-dog:');
+      await bob.toggleReaction(messageId, longest);
+      await pumpEventQueue();
+
       await bob.toggleReaction(messageId, '🥑');
       await pumpEventQueue();
       expect(reactionsOf(alice, 2), const [

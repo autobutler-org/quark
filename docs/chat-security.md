@@ -437,8 +437,8 @@ any other message.
 
 ### Household emoji
 
-People can add emoji pictures of their own (#5366). A message holds only the name, `:our-dog:`, as plain text inside
-the ciphertext, and the app draws the picture when the library has that name. The library itself is **not** end-to-end
+People can add emoji pictures of their own (#5366). A message or a reaction holds only the name, `:our-dog:`, as plain
+text inside the ciphertext, and the app draws the picture when the library has that name. The library itself is **not** end-to-end
 encrypted. Like a profile picture, each emoji is a plain PNG on the Quark, in `<files dir>/.quark-emoji/<name>.png`,
 and backups include it.
 
@@ -450,13 +450,13 @@ What the Quark sees:
   added an emoji, and the list doesn't say, since that could hint at who is behind an alias in an anonymous channel.
   The access log records the request's path, which has the name in it, and the address it came from, as it does for
   every request.
-- **Not which emoji a message uses, or that it uses one.** The name stays in the ciphertext. Fetching a picture
-  because a message or the picker shows it would give it away, so an app downloads the whole set ahead of time, draws
+- **Not which emoji a message or a reaction uses, or that it uses one.** The name stays in the ciphertext. Fetching a
+  picture because a message, a reaction or the picker shows it would give it away, so an app downloads the whole set ahead of time, draws
   from its own copy, and shows a name it has no picture for as text.
 
 The Quark takes an upload of at most 10 MiB and 64 million pixels, shrinks it to fit 128x128 and keeps only the
 re-encoded PNG, so EXIF and location data are dropped. It holds at most 200. Anyone with Chat may add one, which never
-replaces another. Only an admin may remove one. If its name is used again, old messages show the new picture. A
+replaces another. Only an admin may remove one. If its name is used again, old messages and reactions show the new picture. A
 database reset deletes the library.
 
 `chat_emoji_changed` goes to every signed-in app when an emoji is added or removed. It carries no name, only the cue
@@ -815,7 +815,9 @@ nonce, `nonce || ciphertext` on the Quark. So the Quark knows *that* someone rea
 why the Quark can't restrict which emoji are allowed, now or later: the app's short list is the only curation.
 
 The plaintext is the emoji in UTF-8, zero-padded to 64 bytes, so every reaction's ciphertext is the same 104
-bytes and its length doesn't give the emoji away. The additional data binds it to where it was made:
+bytes and its length doesn't give the emoji away. A [household emoji](#household-emoji) is its `:name:`, at most 34
+bytes, padded the same way; an app that has no picture for the name shows the name. The additional data binds a
+reaction to where it was made:
 
 ```text
 "quark-chat-reaction-v1" 0x00 || be64(channelId) || be64(keyVersion) || be64(messageId) || be64(userId)

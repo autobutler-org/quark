@@ -41,17 +41,19 @@ Future<void> _request(
 }
 
 /// Shows [ChatEmojiPicker] and resolves to the emoji chosen, or null when
-/// the dialog is dismissed.
+/// the dialog is dismissed. [householdEmoji] is as in [ChatEmojiPicker].
 Future<String?> showChatEmojiPicker(
   BuildContext context, {
   required String messageId,
   String title = 'Add reaction',
+  Map<String, ImageProvider> householdEmoji = const {},
 }) {
   return showDialog<String>(
     context: context,
     builder: (dialogContext) => ChatEmojiPicker(
       messageId: messageId,
       title: title,
+      householdEmoji: householdEmoji,
       onPick: (emoji) => Navigator.of(dialogContext).pop(emoji),
       onClose: () => Navigator.of(dialogContext).pop(),
     ),
@@ -77,11 +79,10 @@ Future<String?> showChatEmojiPicker(
 ///
 /// The household's own emoji (#5366), [householdEmoji], are the first group of
 /// the Emoji tab, matched by its search, and picking one fires [onPick] with
-/// `:name:`. The composer passes them; a reaction can't be one, so its picker
-/// leaves them out. With [onAddEmoji] set their heading has "Add emoji", and
-/// with [onRemoveEmoji] a "Remove" that turns taps on them into
-/// [onRemoveEmoji] until "Done". Asking for the picture and for confirmation
-/// is the caller's.
+/// `:name:`. With [onAddEmoji] set their heading has "Add emoji", and with
+/// [onRemoveEmoji] a "Remove" that turns taps on them into [onRemoveEmoji]
+/// until "Done". Asking for the picture and for confirmation is the caller's.
+/// The composer sets both; a reaction's picker only offers the emoji.
 ///
 /// It does not close itself: [onPick], [onPickSticker] and [onClose] fire,
 /// and the caller that pushed the dialog pops it (or leaves it open so

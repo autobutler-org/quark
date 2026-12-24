@@ -82,7 +82,8 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// button that hands it the block's code.
 ///
 /// Each `:name:` in a text message that names one of [householdEmoji] is drawn
-/// as its picture (#5366), in an unverified sender's message too.
+/// as its picture (#5366), in an unverified sender's message too, and so is a
+/// reaction that is one.
 ///
 /// Each `@name` in a text message that names one of [mentionNames] is drawn
 /// as a mention (see `ChatMessageBody`). A message that mentions [selfName],
@@ -252,7 +253,9 @@ class ChatMessageRow extends StatefulWidget {
   /// highlights nothing.
   final String? selfName;
 
-  /// The household's own emoji by name, each with its picture.
+  /// The household's own emoji by name, each with its picture. One in the
+  /// text or a reaction is drawn, and the built-in reaction picker offers
+  /// them all.
   final Map<String, ImageProvider> householdEmoji;
 
   /// Whether the row uses the touch presentation: a long press opens the
@@ -261,6 +264,15 @@ class ChatMessageRow extends StatefulWidget {
   /// presentation, which leaves the long press to whatever is above the row,
   /// such as a `SelectionArea`.
   final bool touchMenu;
+
+  /// [pickMoreEmoji], or the built-in picker with [householdEmoji].
+  Future<String?> _pickMoreEmoji(BuildContext context, String messageId) =>
+      pickMoreEmoji?.call(context, messageId) ??
+      showChatEmojiPicker(
+        context,
+        messageId: messageId,
+        householdEmoji: householdEmoji,
+      );
 
   /// The actions of a text message, as menu entries; empty for anything
   /// else. [reactionMenuAt] is where "Add reaction" opens its emoji, read
@@ -280,7 +292,6 @@ class ChatMessageRow extends StatefulWidget {
     final onEdit = this.onEdit;
     final onDelete = this.onDelete;
     final onReact = this.onReact;
-    final pickMoreEmoji = this.pickMoreEmoji;
     if (message.kind != ChatMessageKind.text) return const [];
     return [
       if (onCopy != null)
@@ -351,7 +362,7 @@ class ChatMessageRow extends StatefulWidget {
                     context,
                     messageId: message.id,
                     onPick: onReact,
-                    pickMore: pickMoreEmoji,
+                    pickMore: _pickMoreEmoji,
                   ),
                 ),
               ],
@@ -453,7 +464,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
               context,
               messageId: row.message.id,
               onPick: onReact,
-              pickMore: row.pickMoreEmoji,
+              pickMore: row._pickMoreEmoji,
             ),
     );
   });
@@ -765,6 +776,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                                         messageId: message.id,
                                         reactions: message.reactions,
                                         onToggle: onReact,
+                                        householdEmoji: widget.householdEmoji,
                                         touchTargets: touchMenu,
                                       ),
                                     if (branch != null && onOpenBranch != null)
@@ -803,7 +815,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                           ChatReactionPicker(
                             messageId: message.id,
                             onPick: onReact,
-                            pickMoreEmoji: widget.pickMoreEmoji,
+                            pickMoreEmoji: widget._pickMoreEmoji,
                           ),
                         if (hasMenu && !touchMenu)
                           // The same 48dp touch target as the picker beside it,
