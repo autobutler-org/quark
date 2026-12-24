@@ -360,6 +360,8 @@ JN-FB-013).
 
 - Audio player opens (`AudioPlayerPage`).
 - Playback controls are functional.
+- Hovering a button shows its name, and a screen reader says it: **Back 10 seconds**, **Play** or **Pause**,
+  **Forward 10 seconds**, **Mute** or **Unmute**, and the playback speed.
 
 ---
 
