@@ -254,3 +254,37 @@ func TestManager_CompanionsFollowAndSweep(t *testing.T) {
 		t.Error("the companion of a photo still there was swept")
 	}
 }
+
+// TestManager_FollowCompanionOnly verifies that a companion file without a
+// primary sidecar (such as playback-only video edit instructions) follows its
+// file on move and cleans up the old hidden directory (#4210).
+func TestManager_FollowCompanionOnly(t *testing.T) {
+	ctx := context.Background()
+	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	m := sidecarutil.NewManager(sidecarutil.ManagerConfig{
+		DirName:       storageutil.OriginalsDirName,
+		SidecarIsFile: true,
+		Companions:    []string{".json"},
+	})
+
+	writeFile(t, fsys, m.Path("a/clip.mp4")+".json", `{"version":1}`)
+	writeFile(t, fsys, "b/renamed.mp4", "video-bytes")
+	writeFile(t, fsys, m.Path("b/renamed.mp4"), "stale-orig")
+	writeFile(t, fsys, m.Path("b/renamed.mp4")+".json", `{"stale":true}`)
+
+	moved, err := m.Follow(sidecarutil.FollowParams{
+		Ctx: ctx, FS: fsys, OldPath: "a/clip.mp4", NewPath: "b/renamed.mp4",
+	})
+	if err != nil || !moved {
+		t.Fatalf("Follow = %v, %v; want true, nil", moved, err)
+	}
+	if got := readFile(t, fsys, m.Path("b/renamed.mp4")+".json"); got != `{"version":1}` {
+		t.Errorf("moved companion = %q, want {\"version\":1}", got)
+	}
+	if sidecarutil.Exists(ctx, fsys, m.Path("b/renamed.mp4")) {
+		t.Error("stale destination sidecar survived companion-only move")
+	}
+	if sidecarutil.Exists(ctx, fsys, path.Join("a", storageutil.OriginalsDirName)) {
+		t.Error("empty old sidecar dir was not removed")
+	}
+}

@@ -19,6 +19,7 @@ import 'package:quark/models/photo_timeline.dart';
 import 'package:quark/models/photo_visibility.dart';
 import 'package:quark/models/thumbnail_probe.dart';
 import 'package:quark/models/transcode_format.dart';
+import 'package:quark/models/video_edit_state.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/file_save.dart';
@@ -33,7 +34,11 @@ import 'package:quark/utils/web_download_stub.dart'
     if (dart.library.html) 'package:quark/utils/web_download_web.dart'
     as web_download;
 import 'package:quark_widgets/quark_widgets.dart'
-    show PhotoAdjustments, PhotoExportFormat, PhotoExportSettings;
+    show
+        PhotoAdjustments,
+        PhotoExportFormat,
+        PhotoExportSettings,
+        VideoPlaybackEdits;
 
 class FilesRequestException implements Exception {
   const FilesRequestException({
@@ -2577,5 +2582,89 @@ class FilesService with AuthenticatedService {
     return TranscodeFormat.listFromJson(
       jsonDecode(response.body) as Map<String, dynamic>,
     );
+  }
+
+  /// Reads the saved edit state and playback instructions of [relPath] (#4210).
+  ///
+  /// api: GET /api/v0/videos/edit
+  static Future<VideoEditState> getVideoEdit(
+    String relPath, {
+    String? serial,
+  }) async {
+    final uri = apiBaseUri
+        .resolve('/api/v0/videos/edit')
+        .replace(
+          queryParameters: {'relPath': relPath, 'serial': serial?.trim() ?? ''},
+        );
+    final response = await instance.authenticatedGet(uri);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throwVideoApiError(
+        response.statusCode,
+        response.body,
+        'Failed to load video edits',
+      );
+    }
+    return VideoEditState.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Queues a video edit job (rotate, flip, crop, color) for [relPath] and
+  /// returns its job id (#4210).
+  ///
+  /// api: POST /api/v0/videos/edit
+  static Future<int> editVideo(
+    String relPath, {
+    String? serial,
+    required String mode,
+    int rotateDelta = 0,
+    VideoPlaybackEdits edits = VideoPlaybackEdits.none,
+    String? destDir,
+  }) async {
+    final uri = apiBaseUri.resolve('/api/v0/videos/edit');
+    final payload = <String, Object?>{
+      'relPath': relPath,
+      'serial': serial?.trim() ?? '',
+      'mode': mode,
+      if (destDir != null && destDir.isNotEmpty) 'destDir': destDir,
+      if (rotateDelta != 0) 'rotateDelta': rotateDelta,
+      if (!edits.isIdentity) 'edits': edits.toJson(),
+    };
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode(payload),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throwVideoApiError(
+        response.statusCode,
+        response.body,
+        'Failed to save video edits',
+      );
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (data['jobId'] as num).toInt();
+  }
+
+  /// Reverts [relPath] to its untouched original and clears saved playback
+  /// instructions, returning whether the video file bytes were restored (#4210).
+  ///
+  /// api: POST /api/v0/videos/edit/revert
+  static Future<bool> revertVideoEdit(String relPath, {String? serial}) async {
+    final uri = apiBaseUri.resolve('/api/v0/videos/edit/revert');
+    final response = await instance.authenticatedPost(
+      uri,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'relPath': relPath, 'serial': serial?.trim() ?? ''}),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throwVideoApiError(
+        response.statusCode,
+        response.body,
+        'Failed to revert video edits',
+      );
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return data['revertedFile'] == true;
   }
 }

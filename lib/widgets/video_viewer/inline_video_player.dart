@@ -3,6 +3,8 @@ import 'package:quark/controllers/subtitle_controller.dart';
 import 'package:quark/controllers/up_next_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/widgets/video_viewer/video_surface_with_controls.dart';
+import 'package:quark_widgets/quark_widgets.dart'
+    show VideoCropAspect, VideoCropRect, VideoPlaybackEdits;
 import 'package:video_player/video_player.dart';
 
 /// The video surface as it appears inside the page, with rounded corners.
@@ -30,6 +32,21 @@ class InlineVideoPlayer extends StatelessWidget {
   /// Passed to [VideoSurfaceWithControls.onPlayNext].
   final VoidCallback? onPlayNext;
 
+  /// Passed to [VideoSurfaceWithControls.edits].
+  final VideoPlaybackEdits edits;
+
+  /// Passed to [VideoSurfaceWithControls.showOriginal].
+  final bool showOriginal;
+
+  /// Passed to [VideoSurfaceWithControls.cropMode].
+  final bool cropMode;
+
+  /// Passed to [VideoSurfaceWithControls.cropAspect].
+  final VideoCropAspect cropAspect;
+
+  /// Passed to [VideoSurfaceWithControls.onCropChanged].
+  final ValueChanged<VideoCropRect>? onCropChanged;
+
   const InlineVideoPlayer({
     super.key,
     required this.controller,
@@ -44,6 +61,11 @@ class InlineVideoPlayer extends StatelessWidget {
     this.chapters,
     this.upNext,
     this.onPlayNext,
+    this.edits = VideoPlaybackEdits.none,
+    this.showOriginal = false,
+    this.cropMode = false,
+    this.cropAspect = VideoCropAspect.free,
+    this.onCropChanged,
   });
 
   @override
@@ -64,6 +86,11 @@ class InlineVideoPlayer extends StatelessWidget {
         chapters: chapters,
         upNext: upNext,
         onPlayNext: onPlayNext,
+        edits: edits,
+        showOriginal: showOriginal,
+        cropMode: cropMode,
+        cropAspect: cropAspect,
+        onCropChanged: onCropChanged,
       ),
     );
   }

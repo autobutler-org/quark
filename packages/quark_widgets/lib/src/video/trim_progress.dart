@@ -28,6 +28,8 @@ class TrimProgress extends StatelessWidget {
   const TrimProgress({
     required this.progress,
     required this.onCancel,
+    this.semanticsLabel = 'Saving clip',
+    this.cancelTooltip = 'Stop saving the clip',
     super.key,
   });
 
@@ -36,6 +38,12 @@ class TrimProgress extends StatelessWidget {
 
   /// Stops the save. Null disables the Cancel chip.
   final VoidCallback? onCancel;
+
+  /// Screen-reader label for the progress indicator.
+  final String semanticsLabel;
+
+  /// Tooltip shown on the Cancel chip.
+  final String cancelTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +55,7 @@ class TrimProgress extends StatelessWidget {
       spacing: tokens.spacingSm,
       children: [
         Semantics(
-          label: 'Saving clip',
+          label: semanticsLabel,
           value: percent == null ? null : '$percent%',
           child: SizedBox.square(
             key: const ValueKey('trim_progress_indicator'),
@@ -76,7 +84,7 @@ class TrimProgress extends StatelessWidget {
           key: const ValueKey('trim_progress_cancel'),
           icon: QuarkIcons.close,
           label: 'Cancel',
-          tooltip: 'Stop saving the clip',
+          tooltip: cancelTooltip,
           onPressed: onCancel,
         ),
       ],

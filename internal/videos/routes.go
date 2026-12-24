@@ -1,3 +1,5 @@
+// cspell:ignore tkhd isobmff
+
 package videos
 
 import (
@@ -26,6 +28,7 @@ import (
 // Deps holds the dependencies for the /api/v0/videos router.
 type Deps struct {
 	Database     *db.DatabaseSqlc
+	Edits        *EditStore
 	EventBus     *eventbus.Bus
 	JobQueue     *jobutil.Queue
 	PhotoUnlocks *visibilityutil.UnlockStore
@@ -43,6 +46,9 @@ type Deps struct {
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.PhotoUnlocks == nil {
 		deps.PhotoUnlocks = visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{})
+	}
+	if deps.Edits == nil {
+		deps.Edits = NewEditStore()
 	}
 	return &router{deps: deps}
 }
@@ -92,6 +98,38 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        trimVideoResponse{},
 		Errors:          []int{400, 403, 404, 422, 500},
 	},
+	"GET /videos/edit": {
+		Summary:     "Get saved edit state for a video",
+		Description: "Returns whether the video has a kept original in .quark-originals, whether its container supports lossless quarter-turn rotation via its ISOBMFF track header matrix, its current baked rotation, and any saved playback edit instructions (crop, flip, color adjustments, or playback-only rotation for non-ISOBMFF containers) (#4210).",
+		Tags:        []string{"videos"},
+		Params: []serverutil.ParamSpec{
+			{Name: "serial", In: "query", Description: "Device serial"},
+			{Name: "relPath", In: "query", Required: true, Description: "Relative path to the video file"},
+		},
+		Response: VideoEditStateJSON{},
+		Errors:   []int{400, 404, 422, 500},
+	},
+	"POST /videos/edit": {
+		Summary:         "Queue a video edit (rotate, flip, crop, color)",
+		Description:     "Queues a background job (#4210) that applies rotate, flip, crop, and color adjustments to a video clip without decoding or re-encoding (#2378). For MP4/MOV/M4V/3GP/3G2 clips, clockwise quarter-turn rotation (rotateDelta) is baked into the video track's header display matrix during a bounded-memory streaming copy so every player shows it. Crop, flip, and color adjustments (and rotation for non-ISOBMFF containers such as MKV or WebM) are saved as playback instructions in .quark-originals/<name>.json. With mode=replace (default), the untouched original file is preserved in .quark-originals/<name> before the first file modification so POST /videos/edit/revert restores byte-identical bytes; with mode=copy, a new '<name> (edited).<ext>' file is written without modifying the original. Follow progress with GET /jobs/{id} or job_* events and cancel with DELETE /jobs/{id}.",
+		Tags:            []string{"videos"},
+		Request:         editVideoRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Video edit request",
+		ResponseStatus:  202,
+		Response:        editVideoResponse{},
+		Errors:          []int{400, 403, 404, 422, 500},
+	},
+	"POST /videos/edit/revert": {
+		Summary:         "Revert a video clip to its original",
+		Description:     "Restores a video's kept original from .quark-originals/<name> byte-for-byte (when rotation was baked into the file) and removes any saved playback edit instructions (#4210). Publishes an upload event so open clients refresh. Returns 409 when the video has no saved edits to revert.",
+		Tags:            []string{"videos"},
+		Request:         revertVideoEditRequest{},
+		RequestRequired: true,
+		RequestDesc:     "Revert video edit request",
+		Response:        RevertResult{},
+		Errors:          []int{400, 403, 404, 409, 500},
+	},
 }
 
 type router struct {
@@ -101,6 +139,9 @@ type router struct {
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/videos/metadata", r.getMetadata),
+		serverutil.ApiRoute("GET", "/videos/edit", r.getVideoEdit),
+		serverutil.ApiRoute("POST", "/videos/edit", r.editVideo),
+		serverutil.ApiRoute("POST", "/videos/edit/revert", r.revertVideoEdit),
 		serverutil.ApiRoute("POST", "/videos/trim", r.trimVideo),
 		serverutil.ApiRoute("POST", "/videos/transcode", r.transcodeVideo),
 		serverutil.ApiRoute("GET", "/videos/transcode/formats", r.listTranscodeFormats),
@@ -160,6 +201,27 @@ type trimVideoRequest struct {
 // trimVideoResponse is returned when a trim is queued.
 type trimVideoResponse struct {
 	JobID int64 `json:"jobId"`
+}
+
+// editVideoRequest is the POST body for /videos/edit.
+type editVideoRequest struct {
+	RelPath     string             `json:"relPath"`
+	Serial      string             `json:"serial,omitempty"`
+	Mode        EditMode           `json:"mode,omitempty" enum:"replace,copy"`
+	DestDir     string             `json:"destDir,omitempty"`
+	RotateDelta int                `json:"rotateDelta,omitempty" enum:"0,90,180,270"`
+	Edits       VideoPlaybackEdits `json:"edits,omitempty"`
+}
+
+// editVideoResponse is returned when a video edit is queued.
+type editVideoResponse struct {
+	JobID int64 `json:"jobId"`
+}
+
+// revertVideoEditRequest is the POST body for /videos/edit/revert.
+type revertVideoEditRequest struct {
+	RelPath string `json:"relPath"`
+	Serial  string `json:"serial,omitempty"`
 }
 
 type albumRefJSON struct {
@@ -472,4 +534,120 @@ func (r *router) trimVideo(c *gin.Context) *serverutil.Response {
 		return openError(err, req.RelPath)
 	}
 	return serverutil.Accepted().WithData(trimVideoResponse{JobID: job.ID})
+}
+
+func (r *router) getVideoEdit(c *gin.Context) *serverutil.Response {
+	relPath := c.Query("relPath")
+	if relPath == "" {
+		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
+	}
+	serial := c.Query("serial")
+
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(serial, relPath, accessutil.Read).Readable || !view.Servable(serial, relPath) {
+		return serverutil.NotFound(apiutil.ErrVideoNotFound)
+	}
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, serial)
+	if err != nil {
+		return serverutil.NotFound(fmt.Errorf("video not found: %s", relPath))
+	}
+	state, err := r.deps.Edits.State(c.Request.Context(), fsys, relPath)
+	if err != nil {
+		if errors.Is(err, ErrInvalidPath) {
+			return serverutil.BadRequest(err)
+		}
+		return openError(err, relPath)
+	}
+	return serverutil.Ok().WithData(state)
+}
+
+func (r *router) editVideo(c *gin.Context) *serverutil.Response {
+	var req editVideoRequest
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	if req.RelPath == "" {
+		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
+	}
+
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(req.Serial, req.RelPath, accessutil.Read).Readable || !view.Servable(req.Serial, req.RelPath) {
+		return serverutil.NotFound(apiutil.ErrVideoNotFound)
+	}
+	writeTarget := req.RelPath
+	if req.Mode == EditModeCopy {
+		if req.DestDir != "" {
+			writeTarget = req.DestDir
+		} else {
+			writeTarget = path.Dir(accessutil.Canonical(req.RelPath))
+		}
+	}
+	if !access.Check(req.Serial, writeTarget, accessutil.Write).Allowed {
+		return serverutil.Forbidden(apiutil.ErrReadOnly)
+	}
+
+	job, err := EnqueueEdit(c.Request.Context(), EnqueueEditParams{
+		Queue:    r.deps.JobQueue,
+		Registry: r.deps.VFSRegistry,
+		Params:   EditJobParams(req),
+		UserID:   access.Principal().UserID,
+	})
+	switch {
+	case errors.Is(err, ErrInvalidEdit), errors.Is(err, ErrInvalidPath):
+		return serverutil.BadRequest(err)
+	case errors.Is(err, ErrSourceNotFound):
+		return serverutil.NotFound(fmt.Errorf("video not found: %s", req.RelPath))
+	case err != nil:
+		return openError(err, req.RelPath)
+	}
+	return serverutil.Accepted().WithData(editVideoResponse{JobID: job.ID})
+}
+
+func (r *router) revertVideoEdit(c *gin.Context) *serverutil.Response {
+	var req revertVideoEditRequest
+	if err := json.NewDecoder(c.Request.Body).Decode(&req); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	if req.RelPath == "" {
+		return serverutil.BadRequest(fmt.Errorf("relPath is required"))
+	}
+
+	access, view, resp := apiutil.LoadAccessAndView(c, r.deps.Database, r.deps.Storage, r.deps.PhotoUnlocks)
+	if resp != nil {
+		return resp
+	}
+	if !access.Check(req.Serial, req.RelPath, accessutil.Read).Readable || !view.Servable(req.Serial, req.RelPath) {
+		return serverutil.NotFound(apiutil.ErrVideoNotFound)
+	}
+	if !access.Check(req.Serial, req.RelPath, accessutil.Write).Allowed {
+		return serverutil.Forbidden(apiutil.ErrReadOnly)
+	}
+	fsys, err := vfs.FilesFS(r.deps.VFSRegistry, req.Serial)
+	if err != nil {
+		return serverutil.NotFound(fmt.Errorf("video not found: %s", req.RelPath))
+	}
+	result, err := r.deps.Edits.Revert(RevertParams{
+		Ctx:    c.Request.Context(),
+		FS:     fsys,
+		Bus:    r.deps.EventBus,
+		Serial: req.Serial,
+		Path:   req.RelPath,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidPath):
+			return serverutil.BadRequest(err)
+		case errors.Is(err, ErrNoVideoEdit):
+			return serverutil.ErrorResponse(err)
+		default:
+			return openError(err, req.RelPath)
+		}
+	}
+	return serverutil.Ok().WithData(result)
 }

@@ -11,6 +11,7 @@ import 'package:quark/controllers/subtitle_controller.dart';
 import 'package:quark/controllers/trim_controller.dart';
 import 'package:quark/controllers/up_next_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
+import 'package:quark/controllers/video_edit_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
 import 'package:quark/models/up_next_episode.dart';
 import 'package:quark/services/playback_position_service.dart';
@@ -62,6 +63,15 @@ class VideoViewerPage extends StatefulWidget {
   /// Queues the trim Save Clip starts.
   final TrimVideoFn trimVideo;
 
+  /// Loads saved video edit instructions and original state (#4210).
+  final LoadVideoEditFn loadVideoEdit;
+
+  /// Queues a video edit job (rotate, flip, crop, color) (#4210).
+  final EditVideoFn editVideo;
+
+  /// Reverts a video back to its original (#4210).
+  final RevertVideoEditFn revertVideoEdit;
+
   /// Where the trim's job is followed; null is [JobsController.instance].
   final JobsController? jobs;
 
@@ -98,6 +108,9 @@ class VideoViewerPage extends StatefulWidget {
     this.loadTranscodeFormats = FilesService.listTranscodeFormats,
     this.transcodeVideo = FilesService.transcodeVideo,
     this.trimVideo = FilesService.trimVideo,
+    this.loadVideoEdit = FilesService.getVideoEdit,
+    this.editVideo = FilesService.editVideo,
+    this.revertVideoEdit = FilesService.revertVideoEdit,
     this.jobs,
     this.createSubtitles = subtitlesFromQuark,
     this.loadChapters = PlaybackPositionService.chapters,
@@ -123,6 +136,10 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   // The next episode; null when the URL names no file or nothing can play
   // next.
   UpNextController? _upNext;
+  // Saved and draft video edits (rotate, flip, crop, color); null when the
+  // URL names no file or readOnly is set (#4210).
+  VideoEditController? _videoEdit;
+  int _mediaReloads = 0;
   // The full-screen route while it is open, closed before the next episode.
   Route<void>? _fullscreen;
   bool _loading = true;
@@ -278,8 +295,44 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
           load: widget.loadNextEpisode,
         )..load();
       }
+      _videoEdit =
+          VideoEditController(
+              relPath: relPath,
+              serial: params['serial'],
+              loadVideoEdit: widget.loadVideoEdit,
+              editVideo: widget.editVideo,
+              revertVideoEdit: widget.revertVideoEdit,
+              jobs: widget.jobs,
+              onFileChanged: _reloadVideoStream,
+            )
+            ..addListener(_onVideoEditChanged)
+            ..load();
     }
     _initializePlayer();
+  }
+
+  Uri _effectiveMediaUrl() {
+    if (_mediaReloads == 0) return widget.url;
+    final params = Map<String, String>.from(widget.url.queryParameters);
+    params['_rev'] = '$_mediaReloads';
+    return widget.url.replace(queryParameters: params);
+  }
+
+  Future<void> _reloadVideoStream() async {
+    if (!mounted) return;
+    _mediaReloads++;
+    final oldController = _controller;
+    final oldProxy = _proxy;
+    _controller = null;
+    _proxy = null;
+    await oldController?.dispose();
+    await oldProxy?.close();
+    if (!mounted) return;
+    await _initializePlayer();
+  }
+
+  void _onVideoEditChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _initializePlayer() async {
@@ -295,11 +348,12 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
       // A quark on the local network serves a self-signed cert that AVPlayer
       // and ExoPlayer both reject. Terminate TLS in Dart, where the app's
       // local-trust exception applies, and re-serve over loopback.
-      if (mediaNeedsLocalProxy(widget.url)) {
-        proxy = await LocalMediaProxy.start(widget.url);
+      final mediaUrl = _effectiveMediaUrl();
+      if (mediaNeedsLocalProxy(mediaUrl)) {
+        proxy = await LocalMediaProxy.start(mediaUrl);
       }
       controller = VideoPlayerController.networkUrl(
-        proxy?.localUrl ?? widget.url,
+        proxy?.localUrl ?? mediaUrl,
         formatHint: _formatHintFromFileName(widget.name),
       );
       await controller.initialize();
@@ -417,6 +471,8 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     _subtitles?.dispose();
     _chapters?.dispose();
     _upNext?.dispose();
+    _videoEdit?.removeListener(_onVideoEditChanged);
+    _videoEdit?.dispose();
     _controller?.dispose();
     _controller = null;
     _proxy?.close();
@@ -443,6 +499,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
         chapters: _chapters,
         upNext: _upNext,
         onPlayNext: _upNext == null ? null : _playNext,
+        edits: _videoEdit?.displayedEdits ?? VideoPlaybackEdits.none,
       ),
     );
     _fullscreen = route;
@@ -544,6 +601,89 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
     if (refusal != null && mounted) showMessage(context, refusal);
   }
 
+  void _enterEditMode() {
+    final edit = _videoEdit;
+    if (edit == null) {
+      showMessage(context, Errors.videoEditPathUnknown);
+      return;
+    }
+    final controller = _controller;
+    if (controller == null || !_canSaveFrame(controller)) {
+      showMessage(context, Errors.videoEditUnavailable);
+      return;
+    }
+    controller.pause();
+    edit.enterEdit();
+  }
+
+  Future<void> _cancelEditMode() async {
+    final edit = _videoEdit;
+    if (edit == null || !edit.isEditing) return;
+    if (edit.hasChanges) {
+      final discard = await confirmDestructive(
+        context,
+        title: 'Discard your changes?',
+        body: 'The video stays as it was before you started editing.',
+        keyPrefix: 'video_edit_discard',
+        confirmLabel: 'Discard',
+      );
+      if (!discard || !mounted) return;
+    }
+    edit.exitEdit();
+  }
+
+  Future<void> _saveVideoEdit({required bool asCopy}) async {
+    final edit = _videoEdit;
+    if (edit == null || edit.isBusy) return;
+    final refusal = await edit.save(asCopy: asCopy);
+    if (!mounted) return;
+    if (refusal != null) {
+      showMessage(context, refusal);
+    }
+  }
+
+  Future<void> _cancelVideoEditJob() async {
+    final edit = _videoEdit;
+    if (edit == null) return;
+    final refusal = await edit.cancelJob();
+    if (refusal != null && mounted) showMessage(context, refusal);
+  }
+
+  Future<void> _revertVideoEdit() async {
+    final edit = _videoEdit;
+    if (edit == null || !edit.hasSavedEdits) return;
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Revert to original?',
+      body:
+          'Your edits to this video will be undone and the original file '
+          'restored.',
+      keyPrefix: 'video_edit_revert',
+      confirmLabel: 'Revert',
+    );
+    if (!confirmed || !mounted) return;
+    final result = await edit.revert();
+    if (!mounted) return;
+    if (result.error != null) {
+      showMessage(context, result.error!);
+      return;
+    }
+    showMessage(context, 'Reverted ${widget.name} to its original.');
+    if (result.reloadedFile) {
+      await _reloadVideoStream();
+    }
+  }
+
+  double _orientedAspectRatio(
+    VideoPlayerController controller,
+    VideoPlaybackEdits edits,
+  ) {
+    final raw = controller.value.aspectRatio;
+    final safe = raw.isFinite && raw > 0 ? raw : 16 / 9;
+    final turns = (((edits.rotation % 360) + 360) % 360) ~/ 90;
+    return turns.isOdd ? 1 / safe : safe;
+  }
+
   Future<void> _saveFrame() async {
     final controller = _controller;
     if (controller == null || !_canSaveFrame(controller)) {
@@ -627,6 +767,8 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   Widget build(BuildContext context) {
     final controller = _controller;
     final playback = _playback;
+    final videoEdit = _videoEdit;
+    final isEditingVideo = videoEdit?.isEditing == true;
     final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
     // A text button is drawn in the content's accent, which the chrome is not
     // a surface for (#2740).
@@ -637,114 +779,211 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
           : tokens.onChrome.foreground,
     );
 
-    return FileViewerChrome(
-      name: widget.name,
-      onClose: widget.onClose,
-      actions: [
-        if (_trim.isBusy)
-          TrimProgress(
-            progress: _trim.progress,
-            onCancel: _trim.isCanceling ? null : _cancelTrim,
-          )
-        else if (_trimMode) ...[
-          TextButton(
-            style: trimButtonStyle,
-            onPressed: _exportTrim,
-            child: const Text('Save Clip'),
-          ),
-          TextButton(
-            style: trimButtonStyle,
-            onPressed: () => setState(() {
-              _trimMode = false;
-              _trimStart = 0.0;
-              _trimEnd = 1.0;
-            }),
-            child: const Text('Cancel'),
-          ),
-        ] else if (!widget.readOnly)
-          QuarkBarMenuButton(
-            buttonKey: const ValueKey('video_viewer_more'),
-            icon: QuarkIcons.more_vert,
-            tooltip: 'More options',
-            // Saving a frame spins here until the frame lands.
-            isBusy: _savingFrame,
-            menuChildren: [
-              MenuItemButton(
-                key: const ValueKey('video_viewer_save_frame'),
-                onPressed: _saveFrame,
-                child: const Text('Save Frame'),
-              ),
-              MenuItemButton(
-                key: const ValueKey('video_viewer_trim'),
-                onPressed: _enterTrimMode,
-                child: const Text('Trim Clip'),
-              ),
-              // Converting is most useful for a format the player cannot
-              // open, so it is offered whether or not playback started.
-              if ((widget.url.queryParameters['filePath'] ?? '').isNotEmpty)
+    final player = controller == null
+        ? const SizedBox.shrink()
+        : InlineVideoPlayer(
+            controller: controller,
+            frameKey: _frameKey,
+            onToggleFullscreen: _openFullscreen,
+            trimMode: _trimMode,
+            trimStart: _trimStart,
+            trimEnd: _trimEnd,
+            onTrimStartChanged: (v) => setState(() => _trimStart = v),
+            onTrimEndChanged: (v) => setState(() => _trimEnd = v),
+            subtitles: _subtitles,
+            chapters: _chapters,
+            upNext: _upNext,
+            onPlayNext: _upNext == null ? null : _playNext,
+            edits: videoEdit?.displayedEdits ?? VideoPlaybackEdits.none,
+            showOriginal: videoEdit?.showOriginal ?? false,
+            cropMode: isEditingVideo && videoEdit!.tool == VideoEditTool.crop,
+            cropAspect: videoEdit?.cropAspect ?? VideoCropAspect.free,
+            onCropChanged: videoEdit?.setCrop,
+          );
+
+    return PopScope(
+      canPop: !(isEditingVideo && videoEdit!.hasChanges),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && isEditingVideo) {
+          _cancelEditMode();
+        }
+      },
+      child: FileViewerChrome(
+        name: widget.name,
+        onClose: isEditingVideo ? _cancelEditMode : widget.onClose,
+        actions: [
+          if (_trim.isBusy)
+            TrimProgress(
+              progress: _trim.progress,
+              onCancel: _trim.isCanceling ? null : _cancelTrim,
+            )
+          else if (videoEdit?.isBusy == true)
+            TrimProgress(
+              progress: videoEdit!.progress,
+              onCancel: videoEdit.isCanceling ? null : _cancelVideoEditJob,
+              semanticsLabel: 'Saving video edits',
+              cancelTooltip: 'Stop saving video edits',
+            )
+          else if (isEditingVideo)
+            QuarkBarChip(
+              key: const ValueKey('video_edit_show_original'),
+              icon: videoEdit!.showOriginal
+                  ? QuarkIcons.visibility_off
+                  : QuarkIcons.visibility,
+              label: videoEdit.showOriginal ? 'Show edited' : 'Show original',
+              tooltip: 'Compare with the original video',
+              onPressed: () =>
+                  videoEdit.setShowOriginal(!videoEdit.showOriginal),
+            )
+          else if (_trimMode) ...[
+            TextButton(
+              style: trimButtonStyle,
+              onPressed: _exportTrim,
+              child: const Text('Save Clip'),
+            ),
+            TextButton(
+              style: trimButtonStyle,
+              onPressed: () => setState(() {
+                _trimMode = false;
+                _trimStart = 0.0;
+                _trimEnd = 1.0;
+              }),
+              child: const Text('Cancel'),
+            ),
+          ] else if (!widget.readOnly)
+            QuarkBarMenuButton(
+              buttonKey: const ValueKey('video_viewer_more'),
+              icon: QuarkIcons.more_vert,
+              tooltip: 'More options',
+              // Saving a frame or reverting spins here until finished.
+              isBusy: _savingFrame || (videoEdit?.isReverting ?? false),
+              menuChildren: [
                 MenuItemButton(
-                  key: const ValueKey('video_viewer_convert'),
-                  onPressed: _convert,
-                  child: const Text('Convert…'),
+                  key: const ValueKey('video_viewer_save_frame'),
+                  onPressed: _saveFrame,
+                  child: const Text('Save Frame'),
                 ),
-              if (playback != null)
-                ListenableBuilder(
-                  listenable: playback,
-                  builder: (context, _) => MenuItemButton(
-                    key: ValueKey(
-                      playback.watched
-                          ? 'video_viewer_mark_unwatched'
-                          : 'video_viewer_mark_watched',
-                    ),
-                    onPressed: _toggleWatched,
-                    child: Text(
-                      playback.watched
-                          ? 'Mark as unwatched'
-                          : 'Mark as watched',
+                MenuItemButton(
+                  key: const ValueKey('video_viewer_trim'),
+                  onPressed: _enterTrimMode,
+                  child: const Text('Trim Clip'),
+                ),
+                if (videoEdit != null)
+                  MenuItemButton(
+                    key: const ValueKey('video_viewer_edit'),
+                    onPressed: _enterEditMode,
+                    child: const Text('Edit video'),
+                  ),
+                if (videoEdit != null && videoEdit.hasSavedEdits)
+                  MenuItemButton(
+                    key: const ValueKey('video_viewer_revert'),
+                    onPressed: _revertVideoEdit,
+                    child: const Text('Revert to original'),
+                  ),
+                // Converting is most useful for a format the player cannot
+                // open, so it is offered whether or not playback started.
+                if ((widget.url.queryParameters['filePath'] ?? '').isNotEmpty)
+                  MenuItemButton(
+                    key: const ValueKey('video_viewer_convert'),
+                    onPressed: _convert,
+                    child: const Text('Convert…'),
+                  ),
+                if (playback != null)
+                  ListenableBuilder(
+                    listenable: playback,
+                    builder: (context, _) => MenuItemButton(
+                      key: ValueKey(
+                        playback.watched
+                            ? 'video_viewer_mark_unwatched'
+                            : 'video_viewer_mark_watched',
+                      ),
+                      onPressed: _toggleWatched,
+                      child: Text(
+                        playback.watched
+                            ? 'Mark as unwatched'
+                            : 'Mark as watched',
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
-      ],
-      body: Center(
-        child: _loading
-            ? const QuarkLoader()
+              ],
+            ),
+        ],
+        body: _loading
+            ? const Center(child: QuarkLoader())
             : _errorMessage != null
-            ? EmptyStateWidget(
-                icon: _isUnsupportedFormat
-                    ? QuarkIcons.video_file_outlined
-                    : QuarkIcons.error_outline,
-                headline: _errorMessage!,
-                action: _isUnsupportedFormat && !widget.readOnly
-                    ? FilledButton.icon(
-                        onPressed: _downloading ? null : _downloadVideo,
-                        icon: _downloading
-                            ? const QuarkLoader(size: 16)
-                            : const Icon(
-                                QuarkIcons.download_outlined,
-                                size: 16,
+            ? Center(
+                child: EmptyStateWidget(
+                  icon: _isUnsupportedFormat
+                      ? QuarkIcons.video_file_outlined
+                      : QuarkIcons.error_outline,
+                  headline: _errorMessage!,
+                  action: _isUnsupportedFormat && !widget.readOnly
+                      ? FilledButton.icon(
+                          onPressed: _downloading ? null : _downloadVideo,
+                          icon: _downloading
+                              ? const QuarkLoader(size: 16)
+                              : const Icon(
+                                  QuarkIcons.download_outlined,
+                                  size: 16,
+                                ),
+                          label: Text(
+                            _downloading ? 'Downloading…' : 'Download',
+                          ),
+                        )
+                      : null,
+                ),
+              )
+            : controller != null && isEditingVideo
+            ? Column(
+                children: [
+                  Expanded(flex: 3, child: Center(child: player)),
+                  Flexible(
+                    flex: 2,
+                    child: SingleChildScrollView(
+                      child: VideoEditControls(
+                        tool: videoEdit!.tool,
+                        turnDegrees: videoEdit.pendingRotateDelta,
+                        edits: videoEdit.displayedEdits,
+                        cropAspect: videoEdit.cropAspect,
+                        canBakeRotation: videoEdit.canBakeRotation,
+                        onToolChanged: videoEdit.setTool,
+                        onTurnLeft: videoEdit.turnLeft,
+                        onTurnRight: videoEdit.turnRight,
+                        onToggleFlipHorizontal: videoEdit.toggleFlipHorizontal,
+                        onToggleFlipVertical: videoEdit.toggleFlipVertical,
+                        onResetRotate: videoEdit.canResetRotate
+                            ? videoEdit.resetRotateAndFlip
+                            : null,
+                        onCropAspectChanged: (aspect) =>
+                            videoEdit.setCropAspect(
+                              aspect,
+                              sourceAspectRatio: _orientedAspectRatio(
+                                controller,
+                                videoEdit.displayedEdits,
                               ),
-                        label: Text(_downloading ? 'Downloading…' : 'Download'),
-                      )
-                    : null,
+                            ),
+                        onResetCrop: videoEdit.displayedEdits.crop.isFull
+                            ? null
+                            : videoEdit.resetCrop,
+                        onColorChanged: videoEdit.setColor,
+                        onResetColor: videoEdit.displayedEdits.color.isIdentity
+                            ? null
+                            : videoEdit.resetColor,
+                      ),
+                    ),
+                  ),
+                  PhotoEditFinishBar(
+                    hasChanges: videoEdit.hasChanges,
+                    isSaving: videoEdit.isBusy,
+                    onCancel: _cancelEditMode,
+                    onSaveCopy: videoEdit.canSaveCopy
+                        ? () => _saveVideoEdit(asCopy: true)
+                        : null,
+                    onSave: () => _saveVideoEdit(asCopy: false),
+                  ),
+                ],
               )
-            : controller != null
-            ? InlineVideoPlayer(
-                controller: controller,
-                frameKey: _frameKey,
-                onToggleFullscreen: _openFullscreen,
-                trimMode: _trimMode,
-                trimStart: _trimStart,
-                trimEnd: _trimEnd,
-                onTrimStartChanged: (v) => setState(() => _trimStart = v),
-                onTrimEndChanged: (v) => setState(() => _trimEnd = v),
-                subtitles: _subtitles,
-                chapters: _chapters,
-                upNext: _upNext,
-                onPlayNext: _upNext == null ? null : _playNext,
-              )
-            : const SizedBox.shrink(),
+            : Center(child: player),
       ),
     );
   }

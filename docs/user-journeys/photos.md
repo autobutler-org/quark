@@ -3402,3 +3402,33 @@ matching lens EXIF.
 - A photo the Quark already holds anywhere the account can read is not uploaded again, so turning the switch on does
   not copy older photos into the library. Add those by hand (JN-PH-091).
 - **Free up space on this phone** (JN-PH-040) and the pending list (JN-PH-070) treat both places alike.
+
+---
+
+### JN-PH-093: Edit a video clip (rotate, flip, crop and color)
+
+**Preconditions:** A video clip exists on the Quark in a folder the account can write to.
+
+**Steps:**
+
+1. Open the video in the video viewer and open the **More options** menu.
+2. Choose **Edit video**.
+3. Under **Rotate & Flip**, turn the clip left or right by quarter turns, or flip it sideways or upside down.
+4. Switch to **Crop**, pick an aspect preset (**Free**, **Original**, **Square (1:1)**, **4:3**, **3:2**, **16:9**,
+   or **9:16**), or drag the corners on the video to frame it.
+5. Switch to **Color** and adjust **Brightness**, **Contrast**, **Color**, and **Warmth**.
+6. Tap **Show original** to compare against the unedited clip, then tap **Save** or **Save as copy**.
+7. To undo saved edits later, open **More options** → **Revert to original** and confirm.
+
+**Expected result:**
+
+- **Save** queues a background job showing progress and a **Cancel** chip in the top bar.
+  - On MP4, MOV, M4V, 3GP, and 3G2 clips, quarter-turn rotation is written losslessly into the video track's display
+    matrix without re-encoding, so every player shows the turned clip, and the untouched original is preserved in
+    `.quark-originals`.
+  - Crop, flip, and color adjustments (and rotation for containers like MKV or WebM) are saved as playback
+    instructions beside the clip and applied live inside Quark in both inline and full-screen playback.
+- **Save as copy** writes `<name> (edited).<ext>` (numbered if taken) with the edits applied and leaves the original
+  clip byte-for-byte untouched.
+- Canceling with unsaved changes asks **Discard your changes?**.
+- **Revert to original** restores the kept original bytes (identical SHA-256) and clears saved playback instructions.

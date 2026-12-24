@@ -131,6 +131,12 @@ func newJourney(t *testing.T) *journey {
 			Storage: storage.Service, Registry: storage.Registry, Database: database, EventBus: deps.EventBus,
 		}),
 	})
+	deps.JobQueue.Register(jobutil.RegisterParams{
+		Kind: videos.EditKind,
+		Handler: videos.NewEditHandler(videos.NewEditHandlerParams{
+			Storage: storage.Service, Registry: storage.Registry, Database: database, EventBus: deps.EventBus, Edits: deps.VideoEdits,
+		}),
+	})
 	events, unsubscribe := deps.EventBus.Subscribe("video-journey")
 	t.Cleanup(unsubscribe)
 

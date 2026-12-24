@@ -10,7 +10,14 @@ import 'package:quark/widgets/video_viewer/chapter_sheet.dart';
 import 'package:quark/widgets/video_viewer/player_controls.dart';
 import 'package:quark/widgets/video_viewer/subtitle_sheet.dart';
 import 'package:quark_widgets/quark_widgets.dart'
-    show SubtitleOverlay, UpNextCard;
+    show
+        SubtitleOverlay,
+        UpNextCard,
+        VideoCropAspect,
+        VideoCropOverlay,
+        VideoCropRect,
+        VideoEditedFrame,
+        VideoPlaybackEdits;
 import 'package:video_player/video_player.dart';
 
 /// The video itself plus its overlaid controls, which fade out while playing
@@ -52,6 +59,23 @@ class VideoSurfaceWithControls extends StatefulWidget {
   /// Plays [upNext]'s episode now, from the card's Play now.
   final VoidCallback? onPlayNext;
 
+  /// Non-destructive playback edits (crop, flip, color, or unbaked rotation)
+  /// applied over the video picture (#4210).
+  final VideoPlaybackEdits edits;
+
+  /// When true, bypasses [edits] so the user can compare with the original.
+  final bool showOriginal;
+
+  /// When true, shows the full oriented frame with [VideoCropOverlay] on top
+  /// so the user can drag crop handles without toggling playback controls.
+  final bool cropMode;
+
+  /// Active aspect preset while [cropMode] is true.
+  final VideoCropAspect cropAspect;
+
+  /// Called when the user drags the crop rectangle in [cropMode].
+  final ValueChanged<VideoCropRect>? onCropChanged;
+
   const VideoSurfaceWithControls({
     super.key,
     required this.controller,
@@ -68,6 +92,11 @@ class VideoSurfaceWithControls extends StatefulWidget {
     this.chapters,
     this.upNext,
     this.onPlayNext,
+    this.edits = VideoPlaybackEdits.none,
+    this.showOriginal = false,
+    this.cropMode = false,
+    this.cropAspect = VideoCropAspect.free,
+    this.onCropChanged,
   });
 
   @override
@@ -239,10 +268,13 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
   @override
   Widget build(BuildContext context) {
     final ratio = _safeAspectRatio(widget.controller.value.aspectRatio);
+    final quarterTurns = (((widget.edits.rotation % 360) + 360) % 360) ~/ 90;
+    final orientedRatio = quarterTurns.isOdd ? 1 / ratio : ratio;
     final subtitles = widget.subtitles;
     final chapters = widget.chapters;
     final upNext = widget.upNext;
     final onPlayNext = widget.onPlayNext;
+    final cropping = widget.cropMode && widget.onCropChanged != null;
 
     return Focus(
       focusNode: _focusNode,
@@ -254,15 +286,14 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
           alignment: Alignment.bottomCenter,
           children: [
             Center(
-              child: AspectRatio(
+              child: VideoEditedFrame(
                 aspectRatio: ratio,
-                child: Stack(
+                edits: widget.edits,
+                showOriginal: widget.showOriginal,
+                applyCrop: !cropping,
+                overlay: Stack(
                   fit: StackFit.expand,
                   children: [
-                    RepaintBoundary(
-                      key: widget.frameKey,
-                      child: VideoPlayer(widget.controller),
-                    ),
                     // Outside the frame key, so Save Frame keeps the picture
                     // alone.
                     if (subtitles != null)
@@ -281,17 +312,29 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
                               ),
                             ),
                       ),
+                    if (cropping && !widget.showOriginal)
+                      VideoCropOverlay(
+                        crop: widget.edits.crop,
+                        sourceAspectRatio: orientedRatio,
+                        aspect: widget.cropAspect,
+                        onChanged: widget.onCropChanged!,
+                      ),
                   ],
+                ),
+                child: RepaintBoundary(
+                  key: widget.frameKey,
+                  child: VideoPlayer(widget.controller),
                 ),
               ),
             ),
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _onSurfaceTap,
-                child: const SizedBox.expand(),
+            if (!cropping)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _onSurfaceTap,
+                  child: const SizedBox.expand(),
+                ),
               ),
-            ),
             if (widget.topOverlay != null)
               AnimatedOpacity(
                 opacity: _controlsVisible ? 1 : 0,
