@@ -11001,6 +11001,169 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'DriveRestoreFoundCard',
+    group: 'Storage',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DriveRestoreFoundCard(
+          driveName: 'Backup A',
+          lastBackup: 'Nov 2, 2026',
+          onRestore: () => log('DriveRestoreFoundCard.onRestore'),
+        ),
+        const SizedBox(height: 12),
+        const DriveRestoreFoundCard(
+          id: 'old',
+          driveName: 'Old backup',
+          unavailableReason:
+              'This drive was made before Backup Keys, so only the Quark '
+              'that wrote it can open it.',
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'DriveRestoreKeyForm',
+    group: 'Storage',
+    build: (context, log) {
+      var typed = '';
+      return StatefulBuilder(
+        builder: (context, setState) {
+          final words = typed.trim().isEmpty
+              ? const <String>[]
+              : typed.trim().split(RegExp(r'\s+'));
+          return DriveRestoreKeyForm(
+            driveName: 'Backup A',
+            wordsEntered: words.length,
+            unknownWords: [
+              for (final word in words)
+                if (word.length < 3) word,
+            ],
+            error: words.length == 16
+                ? 'Those words do not open this drive.'
+                : null,
+            earlierBackups: const [
+              BackupRunItem(id: '2026-11-01 09.00', time: 'Nov 1, 09.00'),
+            ],
+            onChanged: (value) {
+              log('DriveRestoreKeyForm.onChanged');
+              setState(() => typed = value);
+            },
+            onSubmit: words.length == 16
+                ? () => log('DriveRestoreKeyForm.onSubmit')
+                : null,
+            onCancel: () => log('DriveRestoreKeyForm.onCancel'),
+            onTryEarlier: (id) => log('DriveRestoreKeyForm.onTryEarlier $id'),
+          );
+        },
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'DriveRestoreConfirmation',
+    group: 'Storage',
+    build: (context, log) {
+      var toBuiltIn = true;
+      var restoring = false;
+      return StatefulBuilder(
+        builder: (context, setState) => DriveRestoreConfirmation(
+          driveName: 'Backup A',
+          backupTime: 'Nov 2, 2026',
+          accounts: 3,
+          admins: const ['ada'],
+          folders: const [
+            DriveRestoreFolderItem(name: 'Built-in storage', size: '1.2 GB'),
+            DriveRestoreFolderItem(
+              name: 'Photos',
+              size: '40 GB',
+              attached: false,
+            ),
+          ],
+          totalSize: '41.2 GB',
+          missingToBuiltIn: toBuiltIn,
+          isRestoring: restoring,
+          onMissingToBuiltInChanged: (value) {
+            log('DriveRestoreConfirmation.onMissingToBuiltInChanged $value');
+            setState(() => toBuiltIn = value);
+          },
+          onRestore: () {
+            log('DriveRestoreConfirmation.onRestore');
+            setState(() => restoring = true);
+          },
+          onBack: () => log('DriveRestoreConfirmation.onBack'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'DriveRestoreStatusBanner',
+    group: 'Storage',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const DriveRestoreStatusBanner(
+          phase: DriveRestoreBannerPhase.copying,
+          driveName: 'Backup A',
+          progress: 0.4,
+        ),
+        const SizedBox(height: 12),
+        DriveRestoreStatusBanner(
+          phase: DriveRestoreBannerPhase.interrupted,
+          driveName: 'Backup A',
+          onRetry: () => log('DriveRestoreStatusBanner.onRetry'),
+        ),
+        const SizedBox(height: 12),
+        DriveRestoreStatusBanner(
+          phase: DriveRestoreBannerPhase.done,
+          driveName: 'Backup A',
+          filesRestored: 4212,
+          leftOut: const ['Photos'],
+          onDismiss: () => log('DriveRestoreStatusBanner.onDismiss'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'DriveRestoreKeyReveal',
+    group: 'Storage',
+    build: (context, log) {
+      List<String>? words;
+      return StatefulBuilder(
+        builder: (context, setState) => DriveRestoreKeyReveal(
+          words: words,
+          onSubmit: (password) {
+            log('DriveRestoreKeyReveal.onSubmit');
+            setState(
+              () => words = const [
+                'abandon',
+                'ability',
+                'able',
+                'about',
+                'above',
+                'absent',
+                'absorb',
+                'abstract',
+                'absurd',
+                'abuse',
+                'access',
+                'accident',
+                'account',
+                'accuse',
+                'achieve',
+                'acid',
+              ],
+            );
+          },
+          onClose: () {
+            log('DriveRestoreKeyReveal.onClose');
+            setState(() => words = null);
+          },
+        ),
+      );
+    },
+  ),
+
+  GalleryEntry(
     name: 'DataProtectionMeter',
     group: 'System',
     build: (context, log) {

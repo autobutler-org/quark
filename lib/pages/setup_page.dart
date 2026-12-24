@@ -8,6 +8,7 @@ import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/login/host_switcher.dart';
 import 'package:quark/widgets/settings/hostname_section.dart';
+import 'package:quark/widgets/setup/drive_restore_offer.dart';
 import 'package:quark/widgets/setup/recovery_phrase_step.dart';
 import 'package:quark/widgets/setup/setup_form.dart';
 import 'package:quark/widgets/setup/theme_step.dart';
@@ -18,6 +19,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The account step carries the same host switcher as the login page, and
 /// every host it lands on is asked whether it has been claimed: one that has
 /// sends the user to login, one that cannot be reached says so.
+///
+/// Above the account form, a [DriveRestoreOffer] offers to restore from a
+/// backup drive when one from another Quark is plugged in (#5393).
 ///
 /// Three steps:
 ///  1. Create account (username + password)
@@ -233,6 +237,10 @@ class _SetupPageState extends State<SetupPage> {
                               },
                             ),
                             const SizedBox(height: 24),
+                            // A backup drive from another Quark is plugged
+                            // in: restoring from it comes before making a
+                            // new account (#5393).
+                            if (_retry == null) const DriveRestoreOffer(),
                             if (_retry != null) ...[
                               QuarkDisconnectedBanner(
                                 onRetry: _loading ? null : _retry,

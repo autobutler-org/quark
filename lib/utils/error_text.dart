@@ -1318,6 +1318,66 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// The restore wizard was opened with no backup drive plugged in (#5393).
+  static const String driveRestoreNoDrive =
+      'No backup drive is plugged into this Quark. Plug it in, wait a '
+      'moment, then look again.';
+
+  /// What the sign-in page says after a restore from a backup drive (#5393).
+  static const String driveRestoreSignIn =
+      'Your Quark is back. Sign in with the name and password you used '
+      'before. Your files are still being copied.';
+
+  /// Showing the Backup Key failed (#5393): a 403 is the wrong login
+  /// password, anything else is [message].
+  static String backupKey(Object? error) => switch (error) {
+    ApiException(statusCode: 403) => 'That password is not right. Try again.',
+    _ => message(error, 'show the Backup Key'),
+  };
+
+  /// Why a Quark with no account would not restore from a backup drive, or
+  /// would not check one (#5393). A [DriveRestoreRefusedException] carries the
+  /// Quark's reason as a code, and the sentence for it is written here. A
+  /// code this app does not know falls back to the Quark's own sentence, which
+  /// it writes for a person to read. Anything else is [message].
+  static String driveRestore(Object? error, String action) {
+    if (error is! DriveRestoreRefusedException) return message(error, action);
+    final earlier = error.earlierRuns.isEmpty
+        ? ''
+        : ' An earlier backup on this drive may still work.';
+    return switch (error.code) {
+      'invalid_backup_key' =>
+        'That is not a Backup Key. A Backup Key is 16 words, written down '
+            'when backups were set up.',
+      'wrong_backup_key' =>
+        'Those words do not open this drive. Check each word against your '
+            'written copy and try again. Nothing on the drive was changed.',
+      'drive_not_found' =>
+        'The backup drive is not plugged in any more. Plug it back in and '
+            'try again.',
+      'already_set_up' =>
+        'This Quark is already set up, so a backup cannot replace what is '
+            'on it. Sign in instead.',
+      'backup_from_newer_version' =>
+        error.requiredQuarkVersion == null
+            ? 'This backup was made by a newer Quark. Update this Quark, '
+                  'then try again. Nothing on the drive was changed.'
+            : 'This backup was made by Quark ${error.requiredQuarkVersion}, '
+                  'which is newer than this one. Update this Quark, then try '
+                  'again. Nothing on the drive was changed.',
+      'not_enough_space' =>
+        error.neededBytes == null || error.freeBytes == null
+            ? 'This Quark does not have room for the files in the backup.'
+            : 'This Quark does not have room for the files in the backup: '
+                  'they need ${StorageDevice.formatBytes(error.neededBytes!)} and '
+                  '${StorageDevice.formatBytes(error.freeBytes!)} is free.',
+      'backup_unreadable' =>
+        'The newest backup on this drive is damaged and cannot be read.'
+            '$earlier Nothing on the drive was changed.',
+      _ => error.serverMessage ?? couldNot(action),
+    };
+  }
+
   /// A snapshot backup job that ended FAILED, from its `errorMsg`. A backup
   /// that did not fit says so in words the Quark wrote for the user ("not
   /// enough space on Backup A for this backup: delete old backups or use a
@@ -2434,6 +2494,40 @@ class MessageException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// A restore from a backup drive the Quark turned away before writing
+/// anything (#5393). [Errors.driveRestore] writes the sentence for [code].
+class DriveRestoreRefusedException implements Exception {
+  /// Creates a refusal with the Quark's [code].
+  const DriveRestoreRefusedException(
+    this.code, {
+    this.serverMessage,
+    this.requiredQuarkVersion,
+    this.neededBytes,
+    this.freeBytes,
+    this.earlierRuns = const [],
+  });
+
+  /// The Quark's reason: `wrong_backup_key`, `backup_from_newer_version`,
+  /// `no_complete_backup` and the rest of `POST /setup/backup-drives/inspect`.
+  final String code;
+
+  /// The Quark's own sentence, written for a person to read.
+  final String? serverMessage;
+
+  /// The release that made a backup this Quark is too old for.
+  final String? requiredQuarkVersion;
+
+  /// How much room the backup's files need, and how much there is.
+  final int? neededBytes, freeBytes;
+
+  /// The names of the other backups on the drive, when the one asked for
+  /// could not be read.
+  final List<String> earlierRuns;
+
+  @override
+  String toString() => 'DriveRestoreRefusedException($code)';
 }
 
 /// Why the Quark refused to follow a calendar's link (#4885).

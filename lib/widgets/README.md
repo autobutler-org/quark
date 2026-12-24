@@ -393,6 +393,10 @@ lib/widgets/
     presentation_imported_dialog.dart
                                 lists what "Open as Quark slides" left out and
                                 offers to open the .qslide; pops a route
+  setup/
+    drive_restore_offer.dart    the setup page's backup-drive offer (#5393):
+                                polls DriveRestoreController for drives and
+                                opens the restore wizard through the router
   workbook_viewer/
     workbook_viewer_body.dart   QuarkWorkbookView fed from a
                                 WorkbookViewerController, drawing the active
@@ -728,6 +732,9 @@ lib/widgets/
     jobs_tab.dart               page and Settings (#4152)
     beta_features_list.dart     Maintenance's beta switches, the package
                                 FeatureFlagTile over the app's FeatureFlag
+    drive_restore_panel.dart    Storage's restore status and Backup Key row
+                                (#5393): polls DriveRestoreStatusController
+                                and opens the reveal dialog
   thumbnails/
     backfilling_thumbnail.dart  builds a Quark thumbnail and, when it fails,
                                 asks ThumbnailBackfill to render and upload one
