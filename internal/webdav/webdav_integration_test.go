@@ -290,14 +290,25 @@ func (h *davHarness) doTLS(method, rawPath, user, pass string, body io.Reader, h
 	return resp
 }
 
+// drainEvents returns every event published since the last drain, in order.
+// The subscription queues what its channel buffer cannot hold (#2753), so it
+// reads up to a marker it publishes itself with a bounded timeout instead of
+// stopping on a non-blocking empty read.
 func (h *davHarness) drainEvents() []eventbus.Event {
+	h.t.Helper()
+	const marker = "webdav-integration-test-drained"
+	h.bus.Publish(eventbus.Event{Kind: eventbus.EventResync, Path: marker})
 	var out []eventbus.Event
+	timeout := time.After(2 * time.Second)
 	for {
 		select {
 		case evt := <-h.events:
+			if evt.Kind == eventbus.EventResync && evt.Path == marker {
+				return out
+			}
 			out = append(out, evt)
-		default:
-			return out
+		case <-timeout:
+			h.t.Fatalf("timed out draining events (got %+v)", out)
 		}
 	}
 }

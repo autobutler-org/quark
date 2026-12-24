@@ -384,10 +384,10 @@ func (h harness) write(t *testing.T, rel, content string) {
 }
 
 // deleteFile deletes through DELETE /files the way the file browser does:
-// the parent folder as rootDir, the base name as the path. It waits for the
-// events the delete publishes in the background — trash_changed, then delete
-// with the path relative to the files directory — so a later waitFor cannot be
-// satisfied by one of them.
+// the parent folder as rootDir, the base name as the path. It drains the
+// events the delete publishes — trash_changed, then delete with the path
+// relative to the files directory — so a later waitFor cannot be satisfied by
+// one of them.
 func (h harness) deleteFile(t *testing.T, rootDir, name string) {
 	t.Helper()
 	w := h.do(http.MethodDelete, "/api/v0/files?rootDir="+rootDir+"&filePaths="+name, nil)

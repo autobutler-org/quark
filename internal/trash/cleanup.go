@@ -15,7 +15,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
 
-// FinishDeleteParams describes post-trash access row updates and async DB/event cleanup.
+// FinishDeleteParams describes post-trash access row updates, event publishing, and async DB cleanup.
 type FinishDeleteParams struct {
 	Background *sync.WaitGroup
 	Database   *db.DatabaseSqlc
@@ -28,7 +28,8 @@ type FinishDeleteParams struct {
 }
 
 // FinishDelete moves access rows and book corrections for trashed items into the
-// trash, returns any trash error, and schedules async DB/event cleanup for the deleted paths.
+// trash, returns any trash error, publishes the trash-changed and delete events
+// synchronously, and schedules async DB cleanup for the deleted paths.
 func FinishDelete(params FinishDeleteParams) error {
 	for _, item := range params.Trashed.Trashed {
 		if _, rowErr := accessutil.MoveRows(accessutil.MoveRowsParams{
@@ -64,7 +65,9 @@ func FinishDelete(params FinishDeleteParams) error {
 		relPaths[i] = filepath.ToSlash(filepath.Join(params.RootDir, p))
 	}
 
-	cleanup := func() {
+	// Publish before returning so HTTP handlers never answer before the event
+	// stream knows the files are gone; Publish never blocks.
+	if bus != nil {
 		bus.Publish(eventbus.Event{Kind: eventbus.EventTrashChanged, DeviceSerial: serial})
 		for _, p := range relPaths {
 			bus.Publish(eventbus.Event{
@@ -72,9 +75,14 @@ func FinishDelete(params FinishDeleteParams) error {
 				Path:         p,
 				DeviceSerial: serial,
 			})
-			if database == nil {
-				continue
-			}
+		}
+	}
+	if database == nil || len(relPaths) == 0 {
+		return nil
+	}
+
+	cleanup := func() {
+		for _, p := range relPaths {
 			ctx := context.Background()
 			key := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), "/")
 			if key == "." {
