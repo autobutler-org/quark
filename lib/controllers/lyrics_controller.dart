@@ -6,12 +6,13 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Fetches the lyrics of the file at a path on a drive (null for the
-/// internal one), null when it has none.
+/// internal one), or null when a test fixture has none.
 typedef LyricsFetcher =
     Future<MusicLyrics?> Function({required String relPath, String? serial});
 
 /// The audio player's lyrics (#4767): what [load] last asked for, mapped into
-/// the lines `MusicLyricsView` shows. They come from the Quark's own files;
+/// the lines `MusicLyricsView` shows, along with whether the caller can edit
+/// or embed lyrics for the track. They come from the Quark's own files;
 /// nothing is looked up online.
 ///
 /// A load overtaken by a later one, as when the queue moves on while the
@@ -41,9 +42,22 @@ class LyricsController extends ChangeNotifier {
   String? get error => _error;
   String? _error;
 
+  /// Where the lyrics came from: `lrc`, `embedded`, `txt`, or empty when none.
+  String get source => _source;
+  String _source = '';
+
   /// Whether every line carries its time.
   bool get synced => _synced;
   bool _synced = false;
+
+  /// Whether the caller has write access to edit lyrics for the current track.
+  bool get editable => _editable;
+  bool _editable = false;
+
+  /// Whether the current track supports embedding lyrics in its audio tags and
+  /// the caller has write access.
+  bool get canEmbed => _canEmbed;
+  bool _canEmbed = false;
 
   /// The lines, empty when the track has none.
   List<MusicLyricLine> get lines => _lines;
@@ -62,7 +76,10 @@ class LyricsController extends ChangeNotifier {
     final load = ++_loads;
     _isLoading = true;
     _error = null;
+    _source = '';
     _synced = false;
+    _editable = false;
+    _canEmbed = false;
     _lines = const [];
     notifyListeners();
     MusicLyrics? lyrics;
@@ -78,7 +95,10 @@ class LyricsController extends ChangeNotifier {
     if (_disposed || load != _loads) return;
     _isLoading = false;
     _error = error;
+    _source = lyrics?.source ?? '';
     _synced = lyrics?.synced ?? false;
+    _editable = lyrics?.editable ?? false;
+    _canEmbed = lyrics?.canEmbed ?? false;
     _lines = [
       for (final line
           in lyrics?.lines ?? const <({Duration time, String text})>[])

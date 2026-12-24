@@ -334,6 +334,49 @@ void main() {
       await finish(tester, musicPlayer);
     });
 
+    // #3002: Lyrics opens as a full-height sheet with compact controls on
+    // phones, and a side-by-side split on wide screens.
+    testWidgets('Lyrics uses sheet on narrow viewport and split on wide', (
+      tester,
+    ) async {
+      queue.playFrom([one, two], one);
+
+      // Narrow phone viewport: full-height lyrics sheet + compact bar.
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await pumpPage(tester, player());
+      await tester.tap(find.byKey(const ValueKey('audio_player_lyrics')));
+      await pumpPage(tester, player());
+
+      expect(
+        find.byKey(const ValueKey('music_player_lyrics_sheet')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('music_compact_playback_bar')),
+        findsOneWidget,
+      );
+      expect(find.text('Lyrics of Music/one.mp3'), findsOneWidget);
+
+      // Wide desktop viewport: side-by-side split with full controls.
+      tester.view.physicalSize = const Size(1280, 800);
+      await pumpPage(tester, player());
+
+      expect(
+        find.byKey(const ValueKey('music_player_lyrics_split')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('music_compact_playback_bar')),
+        findsNothing,
+      );
+      expect(find.text('Lyrics of Music/one.mp3'), findsOneWidget);
+
+      await finish(tester, musicPlayer);
+    });
+
     // #2984: a file's chapters show under the controls, the buttons move
     // between them, and they follow the queue.
     testWidgets(

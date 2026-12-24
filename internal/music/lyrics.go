@@ -1,6 +1,6 @@
 package music
 
-// cspell:ignore SYLT USLT FEFF LRCID UNSYNCEDLYRICS
+// cspell:ignore SYLT USLT FEFF LRCID UNSYNCEDLYRICS Synchronised
 
 import (
 	"bytes"
@@ -66,11 +66,13 @@ type LyricLine struct {
 var ErrNotAudio = errors.New("music: not an audio file")
 
 // embeddedLyrics is what one read of a file's tags found: the unsynchronized
-// text and the first ID3 SYLT frame, both unparsed so that a library scan
-// does not pay for them.
+// texts and synced frames (ID3 SYLT/SLT and ASF WM/Lyrics_Synchronised), all
+// unparsed so that a library scan does not pay for them.
 type embeddedLyrics struct {
-	text string
-	sylt []byte
+	texts      []string
+	syltFrames [][]byte
+	asfTexts   [][]byte
+	asfSynced  [][]byte
 }
 
 // FindLyricsParams names the track whose lyrics to find.
@@ -192,26 +194,86 @@ func decodeLatin1(b []byte) string {
 // libraryLyrics keeps the lyrics the tag library found, unparsed.
 func libraryLyrics(m tag.Metadata) embeddedLyrics {
 	raw := m.Raw()
-	found := embeddedLyrics{text: m.Lyrics()}
-	if found.text == "" && m.Format() == tag.VORBIS {
-		found.text = rawString(raw, "unsyncedlyrics")
-	}
-	for _, key := range []string{"SYLT", "SYLT_0", "SLT", "SLT_0"} {
-		if b, ok := raw[key].([]byte); ok && len(b) > 0 {
-			found.sylt = b
-			break
+	var found embeddedLyrics
+	switch m.Format() {
+	case tag.ID3v2_2, tag.ID3v2_3, tag.ID3v2_4:
+		for _, base := range []string{"USLT", "ULT"} {
+			for i := -1; ; i++ {
+				key := base
+				if i >= 0 {
+					key = base + "_" + strconv.Itoa(i)
+				}
+				v, ok := raw[key]
+				if !ok {
+					break
+				}
+				if c, ok := v.(*tag.Comm); ok && c != nil && c.Text != "" {
+					found.texts = append(found.texts, c.Text)
+				}
+			}
+		}
+		for _, base := range []string{"SYLT", "SLT"} {
+			for i := -1; ; i++ {
+				key := base
+				if i >= 0 {
+					key = base + "_" + strconv.Itoa(i)
+				}
+				v, ok := raw[key]
+				if !ok {
+					break
+				}
+				if b, ok := v.([]byte); ok && len(b) > 0 {
+					found.syltFrames = append(found.syltFrames, b)
+				}
+			}
+		}
+	case tag.VORBIS:
+		if s := m.Lyrics(); s != "" {
+			found.texts = append(found.texts, s)
+		}
+		if s := rawString(raw, "unsyncedlyrics"); s != "" {
+			found.texts = append(found.texts, s)
+		}
+	default:
+		if s := m.Lyrics(); s != "" {
+			found.texts = append(found.texts, s)
 		}
 	}
 	return found
 }
 
-// parse turns embedded lyrics into Lyrics: a SYLT frame timed in
-// milliseconds first, then the unsynchronized text, which may itself be LRC.
+// parse turns embedded lyrics into Lyrics: a synced frame timed in
+// milliseconds first (ID3 SYLT/SLT or ASF WM/Lyrics_Synchronised), then the
+// unsynchronized text (ID3 USLT/ULT, Vorbis LYRICS/UNSYNCEDLYRICS, MP4 ©lyr,
+// or ASF WM/Lyrics), which may itself hold LRC timestamps.
 func (e embeddedLyrics) parse() *Lyrics {
-	if lines := parseSYLT(e.sylt); len(lines) > 0 {
-		return &Lyrics{Source: LyricsSourceEmbedded, Synced: true, Lines: lines}
+	for _, b := range e.syltFrames {
+		if lines := parseSYLT(b); len(lines) > 0 {
+			return &Lyrics{Source: LyricsSourceEmbedded, Synced: true, Lines: lines}
+		}
 	}
-	text := e.text
+	for _, b := range e.asfSynced {
+		if lines := parseASFSyncedLyrics(b); len(lines) > 0 {
+			return &Lyrics{Source: LyricsSourceEmbedded, Synced: true, Lines: lines}
+		}
+	}
+	for _, text := range e.texts {
+		if found := parseEmbeddedText(text); found != nil {
+			return found
+		}
+	}
+	for _, b := range e.asfTexts {
+		text := strings.TrimRight(decodeUTF16(b, binary.LittleEndian), "\x00")
+		if found := parseEmbeddedText(text); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// parseEmbeddedText caps text at MaxLyricsBytes on a UTF-8 rune boundary and
+// parses it as LRC or plain lines.
+func parseEmbeddedText(text string) *Lyrics {
 	if len(text) > MaxLyricsBytes {
 		cut := MaxLyricsBytes
 		for cut > 0 && !utf8.RuneStart(text[cut]) {
@@ -402,34 +464,19 @@ const (
 // the other one counts MPEG frames, which this package does not follow.
 const syltMilliseconds = 2
 
-// parseSYLT reads an ID3 SYLT frame: encoding, language, time stamp format,
-// content type, a descriptor, then text and a 32-bit time, repeated. A frame
-// whose entries carry newlines is a syllable-by-syllable transcript, joined
-// into a line at each newline and timed by its first syllable; one without
-// is a line per entry.
-func parseSYLT(b []byte) []LyricLine {
-	if len(b) < 6 || b[4] != syltMilliseconds || b[0] > id3UTF8 {
+// syncedEntry is one text-and-timestamp pair from ID3 SYLT or ASF
+// WM/Lyrics_Synchronised before syllable lines are joined.
+type syncedEntry struct {
+	text string
+	ms   int64
+}
+
+// joinSyncedEntries turns synced lyric entries into sorted lines. Entries that
+// carry newlines are treated as syllable transcripts joined at each newline and
+// timed by their first syllable; entries without newlines become one line each.
+func joinSyncedEntries(entries []syncedEntry, breaks bool) []LyricLine {
+	if len(entries) == 0 {
 		return nil
-	}
-	enc := b[0]
-	_, b, ok := cutID3Text(b[6:], enc)
-	if !ok {
-		return nil
-	}
-	type entry struct {
-		text string
-		ms   int64
-	}
-	var entries []entry
-	breaks := false
-	for len(b) > 0 && len(entries) < 8*maxLyricLines {
-		var text string
-		if text, b, ok = cutID3Text(b, enc); !ok || len(b) < 4 {
-			break
-		}
-		entries = append(entries, entry{text: text, ms: int64(binary.BigEndian.Uint32(b))})
-		b = b[4:]
-		breaks = breaks || strings.ContainsAny(text, "\r\n")
 	}
 	var lines []LyricLine
 	newLine := true
@@ -450,6 +497,69 @@ func parseSYLT(b []byte) []LyricLine {
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].TimeMs < lines[j].TimeMs })
 	return lines
+}
+
+// parseSYLT reads an ID3 SYLT frame: encoding, language, time stamp format,
+// content type, a descriptor, then text and a 32-bit time, repeated. A frame
+// whose entries carry newlines is a syllable-by-syllable transcript, joined
+// into a line at each newline and timed by its first syllable; one without
+// is a line per entry.
+func parseSYLT(b []byte) []LyricLine {
+	if len(b) < 6 || b[4] != syltMilliseconds || b[0] > id3UTF8 {
+		return nil
+	}
+	enc := b[0]
+	_, b, ok := cutID3Text(b[6:], enc)
+	if !ok {
+		return nil
+	}
+	var entries []syncedEntry
+	breaks := false
+	for len(b) > 0 && len(entries) < 8*maxLyricLines {
+		var text string
+		if text, b, ok = cutID3Text(b, enc); !ok || len(b) < 4 {
+			break
+		}
+		entries = append(entries, syncedEntry{text: text, ms: int64(binary.BigEndian.Uint32(b))})
+		b = b[4:]
+		breaks = breaks || strings.ContainsAny(text, "\r\n")
+	}
+	return joinSyncedEntries(entries, breaks)
+}
+
+// parseASFSyncedLyrics reads an ASF WM/Lyrics_Synchronised binary value:
+// 1-byte time stamp format (2 = milliseconds), 1-byte content type, 4-byte
+// little-endian lyrics byte length, a NUL-terminated UTF-16LE descriptor, then
+// repeated NUL-terminated UTF-16LE text and 4-byte little-endian millisecond
+// timestamps.
+func parseASFSyncedLyrics(b []byte) []LyricLine {
+	if len(b) < 6 || len(b) > MaxLyricsBytes || b[0] != syltMilliseconds {
+		return nil
+	}
+	lyricsLen := binary.LittleEndian.Uint32(b[2:6])
+	end := utf16Terminator(b[6:])
+	if end < 0 {
+		return nil
+	}
+	rest := b[6+end+2:]
+	if lyricsLen == 0 || uint64(lyricsLen) > uint64(len(rest)) {
+		return nil
+	}
+	rest = rest[:lyricsLen]
+	var entries []syncedEntry
+	breaks := false
+	for len(rest) > 0 && len(entries) < 8*maxLyricLines {
+		end := utf16Terminator(rest)
+		if end < 0 || len(rest) < end+2+4 {
+			break
+		}
+		text := decodeUTF16(rest[:end], binary.LittleEndian)
+		ms := int64(binary.LittleEndian.Uint32(rest[end+2:]))
+		rest = rest[end+2+4:]
+		entries = append(entries, syncedEntry{text: text, ms: ms})
+		breaks = breaks || strings.ContainsAny(text, "\r\n")
+	}
+	return joinSyncedEntries(entries, breaks)
 }
 
 // cutID3Text reads one terminated string in an ID3 encoding off the front of

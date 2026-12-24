@@ -12,18 +12,24 @@ void main() {
   const one = MusicTrack(relPath: 'Music/one.mp3', title: 'One');
   const two = MusicTrack(relPath: 'Music/two.mp3', serial: 'USB1');
 
-  MusicLyrics lyricsOf(String text) => MusicLyrics(
+  MusicLyrics lyricsOf(
+    String text, {
+    bool editable = false,
+    bool canEmbed = false,
+  }) => MusicLyrics(
     source: 'lrc',
     synced: true,
+    editable: editable,
+    canEmbed: canEmbed,
     lines: [(time: const Duration(seconds: 3), text: text)],
   );
 
-  test('loads a track\'s lines, once', () async {
+  test('loads a track\'s lines and permissions, once', () async {
     final asked = <(String, String?)>[];
     final controller = LyricsController(
       fetch: ({required relPath, serial}) async {
         asked.add((relPath, serial));
-        return lyricsOf('hello');
+        return lyricsOf('hello', editable: true, canEmbed: true);
       },
     );
 
@@ -34,19 +40,30 @@ void main() {
 
     expect(asked, [('Music/two.mp3', 'USB1')]);
     expect(controller.isLoading, isFalse);
+    expect(controller.source, 'lrc');
     expect(controller.synced, isTrue);
+    expect(controller.editable, isTrue);
+    expect(controller.canEmbed, isTrue);
     expect(controller.lines.single.text, 'hello');
     expect(controller.lines.single.time, const Duration(seconds: 3));
   });
 
-  test('a track without lyrics has no lines', () async {
+  test('a track without lyrics keeps editable and canEmbed flags', () async {
     final controller = LyricsController(
-      fetch: ({required relPath, serial}) async => null,
+      fetch: ({required relPath, serial}) async => const MusicLyrics(
+        source: '',
+        synced: false,
+        lines: [],
+        editable: true,
+        canEmbed: false,
+      ),
     );
     await controller.load(one);
 
     expect(controller.lines, isEmpty);
     expect(controller.synced, isFalse);
+    expect(controller.editable, isTrue);
+    expect(controller.canEmbed, isFalse);
     expect(controller.error, isNull);
   });
 

@@ -6720,10 +6720,8 @@ final List<GalleryEntry> registry = [
   GalleryEntry(
     name: 'MusicLyricsView',
     group: 'Music',
-    build: (context, log) => MusicLyricsView(
-      synced: true,
-      position: const Duration(seconds: 9),
-      lines: const [
+    build: (context, log) {
+      const sampleLines = [
         MusicLyricLine(
           time: Duration(seconds: 0),
           text: 'Morning on the harbor',
@@ -6745,8 +6743,103 @@ final List<GalleryEntry> registry = [
           time: Duration(seconds: 20),
           text: 'Lanterns down the quay',
         ),
-      ],
-      onSeek: (time) => log('MusicLyricsView.onSeek(${time.inSeconds}s)'),
+      ];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MusicLyricsView(
+            height: 280,
+            synced: true,
+            position: const Duration(seconds: 9),
+            lines: sampleLines,
+            onSeek: (time) => log('MusicLyricsView.onSeek(${time.inSeconds}s)'),
+          ),
+          const SizedBox(height: 24),
+          const Text('Reduced motion: jumps directly to the current line'),
+          const SizedBox(height: 8),
+          MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: MusicLyricsView(
+              height: 200,
+              synced: true,
+              position: const Duration(seconds: 9),
+              lines: sampleLines,
+              onSeek: (time) => log(
+                'MusicLyricsView(reducedMotion).onSeek(${time.inSeconds}s)',
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'MusicCompactPlaybackBar',
+    group: 'Music',
+    build: (context, log) => MusicCompactPlaybackBar(
+      position: const Duration(minutes: 1, seconds: 12),
+      duration: const Duration(minutes: 3, seconds: 45),
+      isPlaying: true,
+      onTogglePlay: () => log('MusicCompactPlaybackBar.onTogglePlay'),
+      onSeek: (time) =>
+          log('MusicCompactPlaybackBar.onSeek(${time.inSeconds}s)'),
+      onPrevious: () => log('MusicCompactPlaybackBar.onPrevious'),
+      onNext: () => log('MusicCompactPlaybackBar.onNext'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'MusicPlayerLyricsLayout',
+    group: 'Music',
+    build: (context, log) => SizedBox(
+      height: 360,
+      child: MusicPlayerLyricsLayout(
+        showLyrics: true,
+        controls: Padding(
+          padding: const EdgeInsets.all(24),
+          child: MusicQueueControls(
+            shuffle: false,
+            repeat: MusicRepeatMode.off,
+            onShuffle: () => log('MusicPlayerLyricsLayout.onShuffle'),
+            onPrevious: () => log('MusicPlayerLyricsLayout.onPrevious'),
+            onNext: () => log('MusicPlayerLyricsLayout.onNext'),
+            onRepeat: () => log('MusicPlayerLyricsLayout.onRepeat'),
+          ),
+        ),
+        lyrics: MusicLyricsView(
+          synced: true,
+          position: const Duration(seconds: 8),
+          lines: const [
+            MusicLyricLine(
+              time: Duration(seconds: 0),
+              text: 'Morning on the harbor',
+            ),
+            MusicLyricLine(
+              time: Duration(seconds: 4),
+              text: 'Gulls above the tide',
+            ),
+            MusicLyricLine(
+              time: Duration(seconds: 8),
+              text: 'Coffee on the windowsill',
+            ),
+            MusicLyricLine(
+              time: Duration(seconds: 12),
+              text: 'Lanterns down the quay',
+            ),
+          ],
+          onSeek: (time) =>
+              log('MusicPlayerLyricsLayout.onSeek(${time.inSeconds}s)'),
+        ),
+        compactControls: MusicCompactPlaybackBar(
+          position: const Duration(seconds: 8),
+          duration: const Duration(minutes: 3),
+          isPlaying: true,
+          onTogglePlay: () => log('MusicPlayerLyricsLayout.onTogglePlay'),
+          onSeek: (time) =>
+              log('MusicPlayerLyricsLayout.onSeek(${time.inSeconds}s)'),
+          onPrevious: () => log('MusicPlayerLyricsLayout.onPrevious'),
+          onNext: () => log('MusicPlayerLyricsLayout.onNext'),
+        ),
+      ),
     ),
   ),
   GalleryEntry(

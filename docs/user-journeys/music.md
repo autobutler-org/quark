@@ -1,6 +1,6 @@
 # Music Journeys
 
-<!-- cspell:ignore MPRIS iTunSMPB alimiter -->
+<!-- cspell:ignore MPRIS iTunSMPB alimiter SYLT USLT UNSYNCEDLYRICS Synchronised -->
 
 Covers the Music page (`/music/<tab>`): the songs, albums, artists and genres the Quark found in the audio files
 the user can read, search over their tags, and the album and artist pages (#3283). The library is built by a scan
@@ -271,22 +271,32 @@ lists readable played tracks. The strips are keyed `music_recent_section` (`musi
 **Steps:**
 
 1. Tap **Lyrics** in the player's bar.
-2. Let the song play, then tap a line further down.
-3. Tap **Next**, then tap **Lyrics** again.
+2. Let the song play, scroll ahead through the lyrics, then tap **Back to current line**.
+3. Tap a line further down.
+4. Tap **Next**, then tap **Lyrics** again.
 
 **Expected result:**
 
-- The lyrics show under the player's controls. Timed lyrics (an `.lrc` file, or timed lyrics in the tags) light
-  the line being sung and keep it in the middle as the song plays; tapping a line jumps the song there. Lyrics
-  without times are plain text to scroll.
-- A song without lyrics says so, and says how to add them.
+- On a phone, the lyrics fill the screen above a compact playback bar (play/pause, scrubber, previous, next). On a
+  tablet or desktop (`>= 840 dp`), the controls sit on the left and the full-height lyrics sit beside them on the
+  right.
+- Timed lyrics (an `.lrc` file, or timed lyrics in the tags) highlight the line being sung and keep it centered as
+  the song plays; tapping a line jumps the song there. Lyrics without times are plain text to scroll.
+- Scrolling ahead in timed lyrics pauses auto-follow so the page does not yank back, and shows a **Back to current
+  line** button. Tapping **Back to current line**, tapping any line, or leaving the scroll idle for five seconds
+  returns to following playback.
+- A song without lyrics says "No lyrics for this song yet" in plain English.
 - On **Next** the lyrics move on to the next song. **Lyrics** again hides them.
 - With reduced motion on, the lyrics jump to the current line instead of scrolling to it.
 
-**Notes:** #4767. The Quark reads lyrics only from its own files, in this order: the `.lrc` beside the song, then
-its tags (ID3 synced or unsynced lyrics, a Vorbis `LYRICS` comment, an MP4 lyrics atom), then a `.txt` beside it. Nothing is
-looked up online. A sidecar above 256 KiB is passed over. The button is keyed `audio_player_lyrics`, the panel
-`audio_player_lyrics_view`, its lines `music_lyrics_line_<index>`.
+**Notes:** #4767, #3002. The Quark reads lyrics only from its own files, in this order: the `.lrc` beside the song,
+then its tags (ID3 `SYLT`/`SLT` millisecond frames across all frames, ID3 `USLT`/`ULT`, Vorbis `LYRICS` and
+`UNSYNCEDLYRICS`, MP4 `©lyr`, WAV embedded ID3 tags, and WMA `WM/Lyrics_Synchronised` and `WM/Lyrics`), then a
+`.txt` beside it. Nothing is looked up online. A sidecar above 256 KiB is passed over. `GET /api/v0/music/lyrics`
+also reports `editable` and `canEmbed` for future editing flows. The button is keyed `audio_player_lyrics`, the
+layout `music_player_lyrics_sheet` (narrow) or `music_player_lyrics_split` (wide), the compact bar
+`music_compact_playback_bar` (`music_compact_play`), the panel `audio_player_lyrics_view`, its lines
+`music_lyrics_line_<index>`, and the resume pill `music_lyrics_resume_follow`.
 
 ---
 

@@ -153,11 +153,13 @@ class MusicService with AuthenticatedService {
   );
 
   /// The lyrics of the audio file at [relPath] on the drive [serial] (null
-  /// for the internal one), or null when it has none. The Quark reads them
-  /// from its own files and looks nothing up online.
+  /// for the internal one), plus whether the caller can edit or embed lyrics
+  /// for it. When the track has no lyrics, `hasLyrics` is false and `lines` is
+  /// empty. The Quark reads them from its own files and looks nothing up
+  /// online.
   ///
   /// api: GET /api/v0/music/lyrics
-  static Future<MusicLyrics?> lyrics({
+  static Future<MusicLyrics> lyrics({
     required String relPath,
     String? serial,
   }) async {
@@ -165,8 +167,7 @@ class MusicService with AuthenticatedService {
       'relPath': relPath,
       'serial': ?serial,
     }, 'read lyrics');
-    final lyrics = json['lyrics'];
-    return lyrics is Map<String, dynamic> ? MusicLyrics.fromJson(lyrics) : null;
+    return MusicLyrics.fromResponse(json);
   }
 
   /// The ReplayGain values in the tags of the audio file at [relPath] on the

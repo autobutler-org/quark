@@ -15,7 +15,7 @@ void main() {
   useFakeQuark();
 
   // #4767: a track's lyrics, read from the Quark's own files.
-  test('reads a track\'s lyrics', () async {
+  test('reads a track\'s lyrics and edit flags', () async {
     answer(200, {
       'lyrics': {
         'source': 'lrc',
@@ -25,6 +25,8 @@ void main() {
           {'timeMs': 3000, 'text': ''},
         ],
       },
+      'editable': true,
+      'canEmbed': true,
     });
 
     final lyrics = await MusicService.lyrics(
@@ -37,19 +39,28 @@ void main() {
       'relPath': 'Music/song.mp3',
       'serial': 'STICK',
     });
-    expect(lyrics!.source, 'lrc');
+    expect(lyrics.hasLyrics, isTrue);
+    expect(lyrics.source, 'lrc');
     expect(lyrics.synced, isTrue);
+    expect(lyrics.editable, isTrue);
+    expect(lyrics.canEmbed, isTrue);
     expect(lyrics.lines, [
       (time: const Duration(milliseconds: 1500), text: 'Hello'),
       (time: const Duration(milliseconds: 3000), text: ''),
     ]);
   });
 
-  test('a track without lyrics reads as null', () async {
-    answer(200, {'lyrics': null});
+  test('a track without lyrics keeps edit flags with empty lines', () async {
+    answer(200, {'lyrics': null, 'editable': true, 'canEmbed': false});
 
-    expect(await MusicService.lyrics(relPath: 'Music/song.mp3'), isNull);
-    expect(requests.single.url.queryParameters, {'relPath': 'Music/song.mp3'});
+    final lyrics = await MusicService.lyrics(relPath: 'Music/song.wav');
+    expect(lyrics.hasLyrics, isFalse);
+    expect(lyrics.lines, isEmpty);
+    expect(lyrics.source, isEmpty);
+    expect(lyrics.synced, isFalse);
+    expect(lyrics.editable, isTrue);
+    expect(lyrics.canEmbed, isFalse);
+    expect(requests.single.url.queryParameters, {'relPath': 'Music/song.wav'});
   });
 
   // #4765: a track's ReplayGain values, read from its tags.
