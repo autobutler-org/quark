@@ -617,6 +617,11 @@ lib/widgets/
       diagnostic_row_tile.dart  one diagnostic row: the label and value;
                                 data in, callbacks out, app-side because it
                                 takes the app's DiagnosticRow model
+    opds_setup_section.dart     hosts OpdsSetupController around
+                                OpdsSetupSectionCard, OpdsSetupCreateDialog,
+                                and OpdsSetupRevealDialog: reading app OPDS
+                                device passwords with one-time reveal, setup
+                                guides, and confirmed removal (#4921)
     sessions_section.dart       hosts SessionsController: the account's sessions,
                                 signing one out or all the others, each
                                 behind a confirmation

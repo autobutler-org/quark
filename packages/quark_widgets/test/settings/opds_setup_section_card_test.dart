@@ -1,0 +1,146 @@
+// cspell:ignore opds OPDS KOReader Kobo
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/pump.dart';
+
+void main() {
+  const sampleDevices = [
+    OpdsDeviceItem(
+      id: '1',
+      label: 'Kindle Paperwhite',
+      prefix: 'K7M9',
+      createdLabel: '2 days ago',
+      lastUsedLabel: 'Last used 5m ago',
+    ),
+    OpdsDeviceItem(
+      id: '2',
+      label: 'Kobo Clara',
+      prefix: 'R3WT',
+      createdLabel: '1 week ago',
+      lastUsedLabel: 'Never used',
+    ),
+  ];
+
+  testBothViewports(
+    'OpdsSetupSectionCard renders devices cleanly and meets tap targets',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: OpdsSetupSectionCard(
+              devices: sampleDevices,
+              onAddDevice: () {},
+              onRemoveDevice: (_) {},
+              onShowGuides: () {},
+            ),
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.byKey(const ValueKey('opds_setup_card')), findsOneWidget);
+      expect(find.byKey(const ValueKey('opds_setup_device_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey('opds_setup_device_2')), findsOneWidget);
+      expect(find.text('Reading apps & e-readers'), findsOneWidget);
+      expect(find.text('Kindle Paperwhite'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await expectTapTargetGuidelines(tester);
+    },
+  );
+
+  testBothViewports('OpdsSetupSectionCard renders empty state cleanly', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: OpdsSetupSectionCard(
+            devices: const [],
+            onAddDevice: () {},
+            onRemoveDevice: (_) {},
+          ),
+        ),
+      ),
+      size: size,
+    );
+
+    expect(
+      find.textContaining('No reading apps connected yet'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('opds_setup_add')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await expectTapTargetGuidelines(tester);
+  });
+
+  testWidgets('OpdsSetupSectionCard fires add, remove, guide, and retry', (
+    tester,
+  ) async {
+    var added = 0;
+    var guides = 0;
+    var retried = 0;
+    String? removed;
+
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: OpdsSetupSectionCard(
+          devices: sampleDevices,
+          onAddDevice: () => added++,
+          onRemoveDevice: (id) => removed = id,
+          onShowGuides: () => guides++,
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('opds_setup_add')));
+    await tester.tap(find.byKey(const ValueKey('opds_setup_show_guides')));
+    await tester.tap(find.byKey(const ValueKey('opds_setup_remove_2')));
+    await tester.pump();
+
+    expect(added, 1);
+    expect(guides, 1);
+    expect(removed, '2');
+
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: OpdsSetupSectionCard(
+          devices: const [],
+          error: "Couldn't load your reading apps.",
+          onAddDevice: () {},
+          onRemoveDevice: (_) {},
+          onRetry: () => retried++,
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('opds_setup_retry')));
+    await tester.pump();
+    expect(retried, 1);
+  });
+
+  testWidgets('OpdsSetupSectionCard shows loader while loading', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      SingleChildScrollView(
+        child: OpdsSetupSectionCard(
+          devices: const [],
+          isLoading: true,
+          onAddDevice: () {},
+          onRemoveDevice: (_) {},
+        ),
+      ),
+    );
+
+    expect(find.byType(QuarkLoader), findsOneWidget);
+  });
+}

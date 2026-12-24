@@ -59,6 +59,7 @@ import 'package:quark/widgets/settings/photo_folders_setting.dart';
 import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
 import 'package:quark/widgets/settings/settings_about_tab.dart';
+import 'package:quark/widgets/settings/opds_setup_section.dart';
 import 'package:quark/widgets/settings/sessions_section.dart';
 import 'package:quark/widgets/settings/share_links_section.dart';
 import 'package:quark/widgets/settings/settings_account_tab.dart';
@@ -292,6 +293,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   late final Listenable _hubState = Listenable.merge([
     AppSettings.instance.isAdmin,
+    AppSettings.instance.apps,
     AppSettings.instance.themeMode,
     AppSettings.instance.highContrast,
     AppSettings.instance.leftHanded,
@@ -810,6 +812,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 sessions: SessionsSection(
                   onSignedOut: () => context.go(AppRoutes.login),
                 ),
+                readingApps: hasHost && signedIn && settings.hasApp(AppId.books)
+                    ? const OpdsSetupSection()
+                    : null,
                 shareLinks: hasHost && signedIn
                     ? const ShareLinksSection()
                     : null,

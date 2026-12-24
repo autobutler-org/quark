@@ -254,6 +254,8 @@ SettingsHubItem _accountItem({
       'Recovery phrase',
       'Sign out',
       'Sessions',
+      'Reading apps & e-readers',
+      'OPDS',
       'Share links',
       'Account and data',
       'Delete account',

@@ -4,10 +4,12 @@ package opds
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"maps"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/autobutler-org/quark/internal/books"
@@ -110,6 +112,61 @@ type PageResult struct {
 	Books      []books.LibraryBook
 	NextCursor string
 	Indexing   bool
+}
+
+// GroupPageResult is a bounded page of author or series groups.
+type GroupPageResult struct {
+	Groups     []books.Group
+	NextCursor string
+	Indexing   bool
+}
+
+// CollectionPageResult is a bounded page of caller-owned collections.
+type CollectionPageResult struct {
+	Collections []books.Collection
+	NextCursor  string
+}
+
+func encodeOffsetCursor(offset int) string {
+	return base64.RawURLEncoding.EncodeToString([]byte("o:" + strconv.Itoa(offset)))
+}
+
+func decodeOffsetCursor(cursor string) (int, error) {
+	if cursor == "" {
+		return 0, nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return 0, books.ErrInvalidCursor
+	}
+	text := string(raw)
+	if !strings.HasPrefix(text, "o:") {
+		return 0, books.ErrInvalidCursor
+	}
+	offset, err := strconv.Atoi(strings.TrimPrefix(text, "o:"))
+	if err != nil || offset <= 0 {
+		return 0, books.ErrInvalidCursor
+	}
+	return offset, nil
+}
+
+func paginateSlice[T any](items []T, cursor string, limit int) ([]T, string, error) {
+	offset, err := decodeOffsetCursor(cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	if limit <= 0 {
+		limit = defaultPageSize
+	}
+	if offset >= len(items) {
+		return []T{}, "", nil
+	}
+	end := min(offset+limit, len(items))
+	var next string
+	if end < len(items) {
+		next = encodeOffsetCursor(end)
+	}
+	return items[offset:end], next, nil
 }
 
 func (s *CatalogService) listPage(ctx context.Context, access accessutil.Access, params books.ListLibraryParams) (PageResult, error) {
@@ -216,6 +273,25 @@ func (s *CatalogService) Authors(ctx context.Context, access accessutil.Access) 
 	return groups, false, err
 }
 
+// AuthorsPage returns a bounded page of readable non-audiobook authors.
+func (s *CatalogService) AuthorsPage(ctx context.Context, access accessutil.Access, cursor string) (GroupPageResult, error) {
+	if _, err := decodeOffsetCursor(cursor); err != nil {
+		return GroupPageResult{}, err
+	}
+	groups, indexing, err := s.Authors(ctx, access)
+	if err != nil {
+		return GroupPageResult{}, err
+	}
+	if indexing {
+		return GroupPageResult{Indexing: true}, nil
+	}
+	page, next, err := paginateSlice(groups, cursor, defaultPageSize)
+	if err != nil {
+		return GroupPageResult{}, err
+	}
+	return GroupPageResult{Groups: page, NextCursor: next}, nil
+}
+
 // Series returns readable non-audiobook series with counts and covers.
 func (s *CatalogService) Series(ctx context.Context, access accessutil.Access) ([]books.Group, bool, error) {
 	built, err := s.BuiltSerials(ctx)
@@ -234,6 +310,25 @@ func (s *CatalogService) Series(ctx context.Context, access accessutil.Access) (
 	return groups, false, err
 }
 
+// SeriesPage returns a bounded page of readable non-audiobook series.
+func (s *CatalogService) SeriesPage(ctx context.Context, access accessutil.Access, cursor string) (GroupPageResult, error) {
+	if _, err := decodeOffsetCursor(cursor); err != nil {
+		return GroupPageResult{}, err
+	}
+	groups, indexing, err := s.Series(ctx, access)
+	if err != nil {
+		return GroupPageResult{}, err
+	}
+	if indexing {
+		return GroupPageResult{Indexing: true}, nil
+	}
+	page, next, err := paginateSlice(groups, cursor, defaultPageSize)
+	if err != nil {
+		return GroupPageResult{}, err
+	}
+	return GroupPageResult{Groups: page, NextCursor: next}, nil
+}
+
 // Collections returns the caller's own private collections (audiobooks omitted).
 func (s *CatalogService) Collections(ctx context.Context, access accessutil.Access) ([]books.Collection, error) {
 	res, err := books.ListCollections(ctx, books.ListCollectionsParams{
@@ -242,6 +337,23 @@ func (s *CatalogService) Collections(ctx context.Context, access accessutil.Acce
 		ExcludeAudiobooks: true,
 	})
 	return res.Collections, err
+}
+
+// CollectionsPage returns a bounded page of the caller's own private
+// collections.
+func (s *CatalogService) CollectionsPage(ctx context.Context, access accessutil.Access, cursor string) (CollectionPageResult, error) {
+	if _, err := decodeOffsetCursor(cursor); err != nil {
+		return CollectionPageResult{}, err
+	}
+	cols, err := s.Collections(ctx, access)
+	if err != nil {
+		return CollectionPageResult{}, err
+	}
+	page, next, err := paginateSlice(cols, cursor, defaultPageSize)
+	if err != nil {
+		return CollectionPageResult{}, err
+	}
+	return CollectionPageResult{Collections: page, NextCursor: next}, nil
 }
 
 // CollectionBooks returns the name and readable non-audiobook books of one of
@@ -274,6 +386,23 @@ func (s *CatalogService) CollectionBooks(ctx context.Context, access accessutil.
 		return "", nil, err
 	}
 	return name, res.Books, nil
+}
+
+// CollectionBooksPage returns the collection's name and a bounded page of its
+// readable non-audiobook books.
+func (s *CatalogService) CollectionBooksPage(ctx context.Context, access accessutil.Access, collectionID int64, cursor string) (string, PageResult, error) {
+	if _, err := decodeOffsetCursor(cursor); err != nil {
+		return "", PageResult{}, err
+	}
+	name, list, err := s.CollectionBooks(ctx, access, collectionID)
+	if err != nil {
+		return "", PageResult{}, err
+	}
+	page, next, err := paginateSlice(list, cursor, defaultPageSize)
+	if err != nil {
+		return "", PageResult{}, err
+	}
+	return name, PageResult{Books: page, NextCursor: next}, nil
 }
 
 // AvailableFormats returns only the format buckets that have at least one

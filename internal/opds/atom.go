@@ -112,12 +112,25 @@ func writeXML(c *gin.Context, status int, contentType string, doc any) {
 	c.Data(status, contentType, buf.Bytes())
 }
 
-func navLinks(selfHref string) []atomLink {
-	return []atomLink{
+func navLinks(selfHref, nextHref string) []atomLink {
+	links := []atomLink{
 		{Rel: relStart, Href: CatalogPrefix, Type: contentTypeNavigation},
 		{Rel: relSelf, Href: selfHref, Type: contentTypeNavigation},
 		{Rel: relSearch, Href: CatalogPrefix + "/opensearch.xml", Type: contentTypeOpenSearch, Title: "Search Quark Books"},
 	}
+	if nextHref != "" {
+		links = append(links, atomLink{Rel: relNext, Href: nextHref, Type: contentTypeNavigation})
+	}
+	return links
+}
+
+func cursorHref(basePath, cursor string) string {
+	if cursor == "" {
+		return basePath
+	}
+	q := url.Values{}
+	q.Set("cursor", cursor)
+	return basePath + "?" + q.Encode()
 }
 
 func acqLinks(selfHref, nextHref string) []atomLink {
@@ -356,7 +369,7 @@ func (h *handler) rootFeed(c *gin.Context) {
 	if len(built) == 0 {
 		subtitle = indexingSubtitle
 	}
-	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:root", "Quark Books", subtitle, now, navLinks(CatalogPrefix), entries))
+	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:root", "Quark Books", subtitle, now, navLinks(CatalogPrefix, ""), entries))
 }
 
 func (h *handler) continueFeed(c *gin.Context) {
@@ -404,14 +417,14 @@ func (h *handler) authorsFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	groups, indexing, err := h.catalog.Authors(c.Request.Context(), access)
-	if err != nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
+	cursor := c.Query("cursor")
+	page, err := h.catalog.AuthorsPage(c.Request.Context(), access, cursor)
+	if handleCatalogPageErr(c, err) {
 		return
 	}
 	now := time.Now().UTC()
-	entries := make([]atomEntry, 0, len(groups))
-	for _, g := range groups {
+	entries := make([]atomEntry, 0, len(page.Groups))
+	for _, g := range page.Groups {
 		href := CatalogPrefix + "/authors/" + url.PathEscape(g.Name)
 		entries = append(entries, navEntry(
 			"urn:quark:opds:author:"+strings.ToLower(g.Name),
@@ -425,10 +438,15 @@ func (h *handler) authorsFeed(c *gin.Context) {
 		))
 	}
 	subtitle := ""
-	if indexing {
+	if page.Indexing {
 		subtitle = indexingSubtitle
 	}
-	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:authors", "By author", subtitle, now, navLinks(CatalogPrefix+"/authors"), entries))
+	basePath := CatalogPrefix + "/authors"
+	var nextHref string
+	if page.NextCursor != "" {
+		nextHref = cursorHref(basePath, page.NextCursor)
+	}
+	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:authors", "By author", subtitle, now, navLinks(cursorHref(basePath, cursor), nextHref), entries))
 }
 
 func (h *handler) authorBooksFeed(c *gin.Context) {
@@ -455,14 +473,14 @@ func (h *handler) seriesFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	groups, indexing, err := h.catalog.Series(c.Request.Context(), access)
-	if err != nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
+	cursor := c.Query("cursor")
+	page, err := h.catalog.SeriesPage(c.Request.Context(), access, cursor)
+	if handleCatalogPageErr(c, err) {
 		return
 	}
 	now := time.Now().UTC()
-	entries := make([]atomEntry, 0, len(groups))
-	for _, g := range groups {
+	entries := make([]atomEntry, 0, len(page.Groups))
+	for _, g := range page.Groups {
 		href := CatalogPrefix + "/series/" + url.PathEscape(g.Name)
 		entries = append(entries, navEntry(
 			"urn:quark:opds:series:"+strings.ToLower(g.Name),
@@ -476,10 +494,15 @@ func (h *handler) seriesFeed(c *gin.Context) {
 		))
 	}
 	subtitle := ""
-	if indexing {
+	if page.Indexing {
 		subtitle = indexingSubtitle
 	}
-	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:series", "By series", subtitle, now, navLinks(CatalogPrefix+"/series"), entries))
+	basePath := CatalogPrefix + "/series"
+	var nextHref string
+	if page.NextCursor != "" {
+		nextHref = cursorHref(basePath, page.NextCursor)
+	}
+	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:series", "By series", subtitle, now, navLinks(cursorHref(basePath, cursor), nextHref), entries))
 }
 
 func (h *handler) seriesBooksFeed(c *gin.Context) {
@@ -506,14 +529,14 @@ func (h *handler) collectionsFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	cols, err := h.catalog.Collections(c.Request.Context(), access)
-	if err != nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
+	cursor := c.Query("cursor")
+	page, err := h.catalog.CollectionsPage(c.Request.Context(), access, cursor)
+	if handleCatalogPageErr(c, err) {
 		return
 	}
 	now := time.Now().UTC()
-	entries := make([]atomEntry, 0, len(cols))
-	for _, col := range cols {
+	entries := make([]atomEntry, 0, len(page.Collections))
+	for _, col := range page.Collections {
 		href := fmt.Sprintf("%s/collections/%d", CatalogPrefix, col.ID)
 		entries = append(entries, navEntry(
 			fmt.Sprintf("urn:quark:opds:collection:%d", col.ID),
@@ -526,7 +549,12 @@ func (h *handler) collectionsFeed(c *gin.Context) {
 			col.Cover,
 		))
 	}
-	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:collections", "My collections", "", now, navLinks(CatalogPrefix+"/collections"), entries))
+	basePath := CatalogPrefix + "/collections"
+	var nextHref string
+	if page.NextCursor != "" {
+		nextHref = cursorHref(basePath, page.NextCursor)
+	}
+	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:collections", "My collections", "", now, navLinks(cursorHref(basePath, cursor), nextHref), entries))
 }
 
 func (h *handler) collectionBooksFeed(c *gin.Context) {
@@ -540,13 +568,12 @@ func (h *handler) collectionBooksFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
-	name, list, err := h.catalog.CollectionBooks(c.Request.Context(), access, id)
+	name, page, err := h.catalog.CollectionBooksPage(c.Request.Context(), access, id, c.Query("cursor"))
 	if errors.Is(err, books.ErrCollectionNotFound) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
-	if err != nil {
-		c.AbortWithStatus(http.StatusInternalServerError)
+	if handleCatalogPageErr(c, err) {
 		return
 	}
 	renderAcquisitionFeed(
@@ -555,7 +582,7 @@ func (h *handler) collectionBooksFeed(c *gin.Context) {
 		name,
 		fmt.Sprintf("%s/collections/%d", CatalogPrefix, id),
 		nil,
-		PageResult{Books: list},
+		page,
 		false,
 	)
 }
@@ -590,7 +617,7 @@ func (h *handler) formatsFeed(c *gin.Context) {
 	if indexing {
 		subtitle = indexingSubtitle
 	}
-	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:formats", "By format", subtitle, now, navLinks(CatalogPrefix+"/formats"), entries))
+	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:formats", "By format", subtitle, now, navLinks(CatalogPrefix+"/formats", ""), entries))
 }
 
 func (h *handler) formatBooksFeed(c *gin.Context) {
