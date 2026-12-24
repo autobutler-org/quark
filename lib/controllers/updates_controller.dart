@@ -29,13 +29,18 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
         updateSettings =
         UpdatesService.updateSettings,
     Future<int> Function() triggerCheck = UpdatesService.triggerCheck,
+    Future<void> Function() restartDevice = UpdatesService.restartDevice,
     Future<List<Job>> Function({required List<String> kinds}) listJobs =
         JobsService.listJobs,
     Future<Job> Function(int id) cancelJob = JobsService.cancelJob,
     Stream<FileEvent> Function() events = _appEvents,
+    this.restartPollInterval = const Duration(seconds: 3),
+    this.restartRequestTimeout = const Duration(seconds: 10),
+    this.restartTimeout = const Duration(minutes: 10),
   }) : _getStatus = getStatus,
        _updateSettings = updateSettings,
        _triggerCheck = triggerCheck,
+       _restartDevice = restartDevice,
        _listJobs = listJobs,
        _cancelJob = cancelJob,
        _events = events;
@@ -44,9 +49,21 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
   final Future<UpdateStatus> Function({required bool enabled, int? quietHour})
   _updateSettings;
   final Future<int> Function() _triggerCheck;
+  final Future<void> Function() _restartDevice;
   final Future<List<Job>> Function({required List<String> kinds}) _listJobs;
   final Future<Job> Function(int id) _cancelJob;
   final Stream<FileEvent> Function() _events;
+
+  /// How often to ask whether a restarted device has finished its update.
+  final Duration restartPollInterval;
+
+  /// How long one of those requests may take: a device that is off often
+  /// answers nothing at all.
+  final Duration restartRequestTimeout;
+
+  /// How long to keep asking. The device checks an update for two minutes after
+  /// it starts, and starts once more when it has to undo it.
+  final Duration restartTimeout;
 
   static Stream<FileEvent> _appEvents() => EventsService.instance.events;
 
@@ -59,6 +76,7 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
   bool _isSaving = false;
   bool _isTriggering = false;
   bool _isDeferring = false;
+  bool _isRestartingDevice = false;
   bool _disconnected = false;
   String? _loadError;
   String? _statusActionError;
@@ -86,8 +104,13 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
   /// Whether postponing an in-flight update check is currently in flight.
   bool get isDeferring => _isDeferring;
 
-  /// Whether any mutation (save, check, or postpone) is currently running.
-  bool get isWorking => _isSaving || _isTriggering || _isDeferring;
+  /// Whether the device is restarting to finish an update.
+  bool get isRestartingDevice => _isRestartingDevice;
+
+  /// Whether any mutation (save, check, postpone, or device restart) is
+  /// currently running.
+  bool get isWorking =>
+      _isSaving || _isTriggering || _isDeferring || _isRestartingDevice;
 
   /// Whether the last load failed because the Quark could not be reached.
   bool get isDisconnected => _disconnected;
@@ -130,8 +153,24 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
   /// Whether an active update check or wait can be postponed right now.
   bool get canDeferActive => activeJob != null && !_isDeferring && !_isSaving;
 
+  /// Whether a downloaded update is waiting for the device to restart.
+  bool get canRestartDevice =>
+      isAvailable && _status?.state == UpdatePhase.staged && !isWorking;
+
+  /// What the admin reads before the device restarts.
+  String get restartDeviceWarning {
+    const warning =
+        'The whole device turns off and back on to finish the update. Nobody '
+        'can use Quark for a few minutes, and anything in progress, like an '
+        'upload or a backup, will stop.';
+    return _status?.busy ?? false
+        ? '$warning\n\nUploads or other tasks are running right now.'
+        : warning;
+  }
+
   /// Visual state for `QuarkUpdatesStatusCard`.
   QuarkUpdateState get visualState {
+    if (_isRestartingDevice) return QuarkUpdateState.installing;
     final s = _status;
     if (s == null) return QuarkUpdateState.idle;
     if (!s.available) return QuarkUpdateState.unavailable;
@@ -149,6 +188,7 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
 
   /// Plain-language status headline for `QuarkUpdatesStatusCard`.
   String get statusHeadline {
+    if (_isRestartingDevice) return 'Restarting the device';
     final s = _status;
     if (s == null) return 'Checking status';
     if (!s.available) return 'Managed outside Quark';
@@ -167,6 +207,10 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
 
   /// Plain-language summary describing what Quark is doing or did last.
   String get statusMessage {
+    if (_isRestartingDevice) {
+      return 'The update is finishing. This can take a few minutes, and this '
+          'page updates by itself when the device is back.';
+    }
     final s = _status;
     if (s == null) return '';
     if (!s.available) {
@@ -181,7 +225,7 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
     return switch (s.state) {
       UpdatePhase.upToDate => 'Quark is up to date.',
       UpdatePhase.staged =>
-        'A new update is ready and will finish installing the next time Quark '
+        'A new update is ready and will finish installing when the device '
             'restarts.',
       UpdatePhase.checking => 'Checking for and preparing updates.',
       UpdatePhase.deferred =>
@@ -287,8 +331,10 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
     _subscription = _events().listen(_onEvent);
   }
 
-  /// Fetches update status and recent `auto-update` jobs. Never throws.
+  /// Fetches update status and recent `auto-update` jobs. Never throws. Does
+  /// nothing while the device restarts, when failing to answer is expected.
   Future<void> load() async {
+    if (_isRestartingDevice) return;
     final generation = ++_loadGeneration;
     _isLoading = true;
     notifyListeners();
@@ -401,6 +447,46 @@ class UpdatesController extends ChangeNotifier with SafeNotifier {
     if (canceled && !isDisposed) {
       await load();
     }
+  }
+
+  /// Restarts the device so a staged update finishes, and waits until the
+  /// update is no longer staged: installed, or undone by the device.
+  Future<void> restartDevice() async {
+    if (!canRestartDevice) return;
+    _loadGeneration++;
+    _isLoading = false;
+    _isRestartingDevice = true;
+    _statusActionError = null;
+    notifyListeners();
+    String? error;
+    try {
+      await _restartDevice();
+      if (!await _waitUntilUpdateFinished()) {
+        error = Errors.deviceRestartDidNotFinish;
+      }
+    } catch (e) {
+      debugPrint('[updates_controller.dart] Failed to restart device: $e');
+      error = Errors.message(e, 'restart the device');
+    }
+    if (isDisposed) return;
+    _isRestartingDevice = false;
+    _statusActionError = error;
+    notifyListeners();
+    await load();
+  }
+
+  Future<bool> _waitUntilUpdateFinished() async {
+    final waited = Stopwatch()..start();
+    while (!isDisposed && waited.elapsed < restartTimeout) {
+      await Future<void>.delayed(restartPollInterval);
+      try {
+        final status = await _getStatus().timeout(restartRequestTimeout);
+        if (status.state != UpdatePhase.staged) return true;
+      } catch (_) {
+        // The device is down while it restarts. Keep asking.
+      }
+    }
+    return false;
   }
 
   void _onEvent(FileEvent event) {

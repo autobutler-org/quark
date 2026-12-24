@@ -62,8 +62,8 @@ void main() {
         state: UpdatePhase.staged,
         stagedVersion: '0.43.0',
         message:
-            'Version 0.43.0 is ready and will finish installing the next time '
-            'Quark restarts.',
+            'Version 0.43.0 is ready and will finish installing when '
+            'the device restarts.',
         lastCheckedAt: DateTime.utc(2026, 12, 18, 3, 0),
       ),
       listJobs: ({required kinds}) async {
@@ -295,5 +295,131 @@ void main() {
     await controller.load();
     expect(controller.isDisconnected, isTrue);
     expect(controller.loadError, quarkDisconnectedInline);
+  });
+
+  group('restarting the device', () {
+    UpdatesController restarting({
+      required Future<UpdateStatus> Function() getStatus,
+      Future<void> Function()? restartDevice,
+      Duration restartTimeout = const Duration(seconds: 5),
+    }) {
+      final controller = UpdatesController(
+        getStatus: getStatus,
+        restartDevice: restartDevice ?? () async {},
+        listJobs: ({required kinds}) async => const [],
+        events: () => const Stream.empty(),
+        restartPollInterval: const Duration(milliseconds: 1),
+        restartTimeout: restartTimeout,
+      );
+      addTearDown(controller.dispose);
+      return controller;
+    }
+
+    UpdateStatus staged({bool busy = false}) =>
+        makeStatus(state: UpdatePhase.staged, message: '', busy: busy);
+
+    test('is offered only while an update is staged', () async {
+      for (final phase in UpdatePhase.values) {
+        final controller = restarting(
+          getStatus: () async => makeStatus(state: phase),
+        );
+        await controller.load();
+        expect(
+          controller.canRestartDevice,
+          phase == UpdatePhase.staged,
+          reason: phase.name,
+        );
+      }
+    });
+
+    test('the staged copy names the device', () async {
+      final controller = restarting(getStatus: () async => staged());
+      await controller.load();
+      expect(controller.statusMessage, contains('when the device restarts'));
+    });
+
+    test('warns when uploads or other tasks are running', () async {
+      final idle = restarting(getStatus: () async => staged());
+      final busy = restarting(getStatus: () async => staged(busy: true));
+      await idle.load();
+      await busy.load();
+      expect(idle.restartDeviceWarning, isNot(contains('right now')));
+      expect(busy.restartDeviceWarning, contains('right now'));
+    });
+
+    test('waits through the outage until the update is finished', () async {
+      final answers = <Future<UpdateStatus> Function()>[
+        () async => staged(),
+        () async => staged(),
+        () async => throw const ApiException(502, 'load update status'),
+        () async => staged(),
+      ];
+      var requests = 0;
+      var restarts = 0;
+      final controller = restarting(
+        getStatus: () => requests < answers.length
+            ? answers[requests++]()
+            : Future.value(makeStatus(installedVersion: '0.43.0')),
+        restartDevice: () async => restarts++,
+      );
+      await controller.load();
+      final done = controller.restartDevice();
+      expect(controller.isRestartingDevice, isTrue);
+      expect(controller.canRestartDevice, isFalse);
+      expect(controller.canCheckNow, isFalse);
+      expect(controller.visualState, QuarkUpdateState.installing);
+      expect(controller.statusHeadline, 'Restarting the device');
+      await controller.load();
+      await controller.restartDevice();
+      await done;
+
+      expect(restarts, 1);
+      expect(requests, answers.length);
+      expect(controller.isRestartingDevice, isFalse);
+      expect(controller.isDisconnected, isFalse);
+      expect(controller.statusActionError, isNull);
+      expect(controller.visualState, QuarkUpdateState.upToDate);
+      expect(controller.installedVersionLabel, 'v0.43.0');
+    });
+
+    test('shows when the device undid the update', () async {
+      var restarted = false;
+      final controller = restarting(
+        getStatus: () async => restarted
+            ? makeStatus(state: UpdatePhase.rolledBack, rolledBack: true)
+            : staged(),
+        restartDevice: () async => restarted = true,
+      );
+      await controller.load();
+      await controller.restartDevice();
+      expect(controller.visualState, QuarkUpdateState.rolledBack);
+      expect(controller.statusActionError, isNull);
+    });
+
+    test('says so when the request is refused', () async {
+      const refusal = ApiException(500, 'restart the device');
+      final controller = restarting(
+        getStatus: () async => staged(),
+        restartDevice: () async => throw refusal,
+      );
+      await controller.load();
+      await controller.restartDevice();
+      expect(controller.isRestartingDevice, isFalse);
+      expect(
+        controller.statusActionError,
+        Errors.message(refusal, 'restart the device'),
+      );
+      expect(controller.canRestartDevice, isTrue);
+    });
+
+    test('gives up when the update never finishes', () async {
+      final controller = restarting(
+        getStatus: () async => staged(),
+        restartTimeout: const Duration(milliseconds: 20),
+      );
+      await controller.load();
+      await controller.restartDevice();
+      expect(controller.statusActionError, Errors.deviceRestartDidNotFinish);
+    });
   });
 }

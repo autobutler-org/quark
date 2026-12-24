@@ -5,7 +5,8 @@ enum QuarkUpdateState {
   /// Quark is already running the latest version.
   upToDate,
 
-  /// A newer version is downloaded and ready to finish installing on restart.
+  /// A newer version is downloaded and ready to finish installing when the
+  /// device restarts.
   updateReady,
 
   /// Quark is checking for or downloading an update right now.

@@ -13,7 +13,7 @@ void main() {
       title: 'Automatic update check',
       statusLabel: 'Update ready',
       state: QuarkUpdateState.updateReady,
-      detail: 'Version v0.43.0 is ready on next restart.',
+      detail: 'Version v0.43.0 is ready.',
       timestampLabel: 'Dec 18, 2026 at 3:00 AM',
     ),
     QuarkUpdateActivityItem(

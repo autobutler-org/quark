@@ -21,8 +21,8 @@ void main() {
     int quietHour = 3,
     UpdatePhase state = UpdatePhase.staged,
     String message =
-        'Version v0.43.0 is ready and will finish installing the next time '
-        'Quark restarts.',
+        'Version v0.43.0 is ready and will finish installing when '
+        'the device restarts.',
     String installedVersion = '0.42.0',
     String? stagedVersion = '0.43.0',
   }) => UpdateStatus(
@@ -205,6 +205,52 @@ void main() {
     );
     expect(find.byKey(const ValueKey('updates_auto_switch')), findsNothing);
     expect(find.byKey(const ValueKey('updates_activity_list')), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('restarts the device only after the admin confirms', (
+    tester,
+  ) async {
+    var restarts = 0;
+    final controller = UpdatesController(
+      getStatus: () async => restarts == 0
+          ? sampleStatus()
+          : sampleStatus(
+              state: UpdatePhase.upToDate,
+              message: 'Quark is up to date.',
+              installedVersion: '0.43.0',
+              stagedVersion: null,
+            ),
+      restartDevice: () async => restarts++,
+      listJobs: ({required kinds}) async => const [],
+      events: () => const Stream.empty(),
+      restartPollInterval: const Duration(milliseconds: 10),
+    );
+    addTearDown(controller.dispose);
+    await pumpPage(tester, controller: controller, size: const Size(360, 640));
+
+    final restart = find.byKey(const ValueKey('updates_restart_device_button'));
+    await tester.ensureVisible(restart);
+    await tester.tap(restart);
+    await tester.pumpAndSettle();
+    expect(find.text('Restart the device?'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('updates_restart_device_cancel')),
+    );
+    await tester.pumpAndSettle();
+    expect(restarts, 0);
+
+    await tester.tap(restart);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('updates_restart_device_confirm')),
+    );
+    await tester.pumpAndSettle();
+    expect(restarts, 1);
+    expect(find.text('v0.43.0'), findsOneWidget);
+    expect(restart, findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());

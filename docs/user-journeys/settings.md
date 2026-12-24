@@ -1223,3 +1223,31 @@ Network (`/settings/network`).
   completion or cancellation.
 - Accounts enrolled in Google Advanced Protection (`policy_enforced`) receive an actionable error pointing to Google
   Takeout import (#904).
+
+---
+
+### JN-ST-051: Restart the device to finish an update
+
+**Preconditions:** Logged in as an admin (JN-AUTH-002) on a Quark appliance with automatic updates available. An update
+is downloaded: Settings › Maintenance › Updates (`/settings/maintenance/updates`) says **Update ready**.
+
+**Steps:**
+
+1. Tap **Restart device**, then **Cancel** in the confirmation.
+2. Tap **Restart device** again and confirm **Restart device**.
+3. Leave the page open and wait a few minutes.
+
+**Expected result:**
+
+- Step 1 restarts nothing. The confirmation says the whole device turns off and back on, that nobody can use Quark for a
+  few minutes, and that anything in progress will stop. It adds a line when uploads or other tasks are running.
+- Step 2 shows "Restarting the device", and the page's other buttons are disabled.
+- After step 3 the status is **Up to date** with the new version as the current one, or **Returned to previous version**
+  when the new version did not start properly.
+- If the update is still unfinished after 10 minutes, the page says the device hasn't finished restarting and to check
+  that it's plugged in and turned on.
+- **Restart device** does not appear when no update is ready. **Restart Quark** (JN-ST-039) restarts only the app, so it
+  does not finish an update.
+
+**Notes:** Admin-only; `/api/v0/updates/restart-device` answers other accounts 403. How updates are staged and undone is
+in [nixos-ota.md](../architecture/nixos-ota.md).

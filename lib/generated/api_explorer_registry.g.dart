@@ -19288,6 +19288,41 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['UpdatesService.triggerCheck'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/updates/restart-device',
+    inSwagger: true,
+    tags: ['updates'],
+    summary: 'Restart the device to finish an update',
+    description: 'Reboots the whole device through systemd-logind so a staged update finishes installing. Everything on the device stops, and it is unreachable for a few minutes. Afterwards GET /updates/status no longer reports staged: it reports up_to_date, or rolled_back when the new version did not start properly. Answers 409 when automatic updates are unavailable, no update is staged, or an update check is running. Admin-only.',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Accepted',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['UpdatesService.restartDevice'],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/updates/settings',
     inSwagger: true,

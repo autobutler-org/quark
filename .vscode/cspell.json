@@ -618,6 +618,7 @@
     "logfile",
     "loglevel",
     "logtail",
+    "logind",
     "lpddr",
     "lsquo",
     "lsusb",

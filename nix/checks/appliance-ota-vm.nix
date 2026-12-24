@@ -307,7 +307,24 @@ pkgs.testers.runNixOSTest {
       assert staged_status["state"] == "staged", staged_status
       assert staged_status["stagedVersion"] == "v2-good", staged_status
 
-      appliance.shutdown()
+      # The quark user may reboot to finish the update, but not power off, and
+      # restarting quark.service alone leaves the old generation running (#5276).
+      appliance.succeed("systemctl restart quark.service")
+      appliance.wait_until_succeeds(
+          f"curl -skf -H 'Authorization: Bearer {admin_token}' "
+          "https://127.0.0.1/api/v0/health | grep -q '\"healthy\":true'",
+          timeout=wait_timeout,
+      )
+      appliance.succeed(f"test \"$(readlink -f /run/current-system)\" = '{v1}'")
+      appliance.fail(
+          "runuser -u quark -- busctl call org.freedesktop.login1 /org/freedesktop/login1 "
+          "org.freedesktop.login1.Manager PowerOff b false"
+      )
+      appliance.succeed(
+          f"curl -skf -X POST -H 'Authorization: Bearer {admin_token}' "
+          "https://127.0.0.1/api/v0/updates/restart-device"
+      )
+      appliance.wait_for_shutdown(timeout=reboot_timeout)
       appliance.start()
       appliance.wait_for_unit("multi-user.target")
       appliance.wait_for_unit("quark.service")

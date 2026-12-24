@@ -19,8 +19,8 @@ void main() {
       'quietHour': 4,
       'state': 'staged',
       'message':
-          'Version v0.43.0 is ready and will finish installing the next time '
-          'Quark restarts.',
+          'Version v0.43.0 is ready and will finish installing when '
+          'the device restarts.',
       'installedVersion': '0.42.0',
       'stagedVersion': '0.43.0',
       'lastGoodVersion': '0.42.0',
@@ -67,6 +67,14 @@ void main() {
     expect(jsonDecode(req.body), {'enabled': true, 'quietHour': 2});
     expect(status.enabled, isTrue);
     expect(status.quietHour, 2);
+  });
+
+  test('asks the device to restart', () async {
+    answer(202, null);
+
+    await UpdatesService.restartDevice();
+    expect(requests.single.method, 'POST');
+    expect(requests.single.url.path, '/api/v0/updates/restart-device');
   });
 
   test('queues a manual update check and reads jobId on 202', () async {

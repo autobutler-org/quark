@@ -9,12 +9,13 @@ import 'quark_updates_status_card/quark_update_version_row.dart';
 
 /// Displays the current Quark version, any available update version, plain-
 /// language status (up to date, update ready, installing, waiting, returned
-/// to previous version, or paused), and buttons to check now or postpone an
-/// in-flight update.
+/// to previous version, or paused), and buttons to check now, postpone an
+/// in-flight update, or restart the device to finish a downloaded one.
 ///
 /// Data in, callbacks out: the caller supplies all plain-language copy, version
 /// labels, and error sentences, and decides what happens when the user taps
-/// Check for updates, Postpone for now, or a release-notes link.
+/// Check for updates, Postpone for now, Restart device, or a release-notes
+/// link. Restarting interrupts everyone, so the caller asks first.
 ///
 /// Honors reduced motion through `QuarkUpdateStatusBadge` and `QuarkLoader`.
 ///
@@ -23,16 +24,19 @@ import 'quark_updates_status_card/quark_update_version_row.dart';
 /// `updates_installed_version`, `updates_available_version`,
 /// `updates_release_notes_button`, `updates_available_notes_button`,
 /// `updates_last_checked`, `updates_next_retry`, `updates_check_now_button`,
-/// `updates_defer_button`, and `updates_status_error`.
+/// `updates_defer_button`, `updates_restart_device_button`, and
+/// `updates_status_error`.
 ///
 /// ```dart
 /// QuarkUpdatesStatusCard(
 ///   state: QuarkUpdateState.updateReady,
 ///   headline: 'Update ready',
-///   message: 'Version v0.43.0 is ready and will finish installing next time Quark restarts.',
+///   message: 'Version v0.43.0 is ready and will finish installing when the device restarts.',
 ///   installedVersion: 'v0.42.0',
 ///   availableVersion: 'v0.43.0',
 ///   onCheckNow: controller.checkNow,
+///   canRestartDevice: true,
+///   onRestartDevice: confirmRestart,
 /// );
 /// ```
 class QuarkUpdatesStatusCard extends StatelessWidget {
@@ -51,9 +55,11 @@ class QuarkUpdatesStatusCard extends StatelessWidget {
     this.canCheckNow = false,
     this.canDefer = false,
     this.isDeferring = false,
+    this.canRestartDevice = false,
     this.error,
     this.onCheckNow,
     this.onDefer,
+    this.onRestartDevice,
     this.onOpenInstalledReleaseNotes,
     this.onOpenAvailableReleaseNotes,
     super.key,
@@ -71,7 +77,8 @@ class QuarkUpdatesStatusCard extends StatelessWidget {
   /// Formatted version label currently running on the Quark.
   final String installedVersion;
 
-  /// Formatted version label ready to install on the next restart, or null.
+  /// Formatted version label ready to install when the device restarts, or
+  /// null.
   final String? availableVersion;
 
   /// Optional plain-language explanation when an earlier update rolled back.
@@ -98,6 +105,10 @@ class QuarkUpdatesStatusCard extends StatelessWidget {
   /// True while a postpone request is in flight.
   final bool isDeferring;
 
+  /// Whether a downloaded update is waiting and the device can restart to
+  /// finish it. Shows the Restart device button.
+  final bool canRestartDevice;
+
   /// Caller-composed error sentence to display below the actions, or null.
   final String? error;
 
@@ -106,6 +117,9 @@ class QuarkUpdatesStatusCard extends StatelessWidget {
 
   /// Called when the admin taps Postpone for now. Null disables the button.
   final VoidCallback? onDefer;
+
+  /// Called when the admin taps Restart device. Null disables the button.
+  final VoidCallback? onRestartDevice;
 
   /// Called when the admin taps "What's in this release" for the installed
   /// version. Null hides the link.
@@ -204,7 +218,7 @@ class QuarkUpdatesStatusCard extends StatelessWidget {
                     label: 'Available update',
                     version: availableVersion!,
                     versionKey: const ValueKey('updates_available_version'),
-                    caption: 'Ready on next restart',
+                    caption: 'Installs when the device restarts',
                     releaseNotesLabel: "What's in this update",
                     releaseNotesKey: const ValueKey(
                       'updates_available_notes_button',
@@ -240,6 +254,13 @@ class QuarkUpdatesStatusCard extends StatelessWidget {
                 spacing: tokens.spacingSm,
                 runSpacing: tokens.spacingSm,
                 children: [
+                  if (canRestartDevice)
+                    FilledButton.icon(
+                      key: const ValueKey('updates_restart_device_button'),
+                      onPressed: onRestartDevice,
+                      icon: const Icon(QuarkIcons.restart, size: 18),
+                      label: const Text('Restart device'),
+                    ),
                   FilledButton.icon(
                     key: const ValueKey('updates_check_now_button'),
                     onPressed: canCheckNow ? onCheckNow : null,

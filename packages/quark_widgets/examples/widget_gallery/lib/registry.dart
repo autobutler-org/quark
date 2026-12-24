@@ -9815,13 +9815,15 @@ final List<GalleryEntry> registry = [
           state: QuarkUpdateState.updateReady,
           headline: 'Update ready',
           message:
-              'Version v0.43.0 is ready and will finish installing the next '
-              'time Quark restarts.',
+              'Version v0.43.0 is ready and will finish installing when '
+              'the device restarts.',
           installedVersion: 'v0.42.0',
           availableVersion: 'v0.43.0',
           lastCheckedLabel: 'Last checked: Dec 18, 2026 at 3:00 AM',
           canCheckNow: true,
+          canRestartDevice: true,
           onCheckNow: () => log('QuarkUpdatesStatusCard.onCheckNow'),
+          onRestartDevice: () => log('QuarkUpdatesStatusCard.onRestartDevice'),
           onOpenInstalledReleaseNotes: () =>
               log('QuarkUpdatesStatusCard.onOpenInstalledReleaseNotes'),
           onOpenAvailableReleaseNotes: () =>
@@ -9897,8 +9899,8 @@ final List<GalleryEntry> registry = [
           statusLabel: 'Update ready',
           state: QuarkUpdateState.updateReady,
           detail:
-              'Version v0.43.0 is ready and will finish installing the next '
-              'time Quark restarts.',
+              'Version v0.43.0 is ready and will finish installing when '
+              'the device restarts.',
           timestampLabel: 'Dec 18, 2026 at 3:02 AM',
         ),
         QuarkUpdateActivityItem(

@@ -115,3 +115,20 @@ func dbusOTAStopUnit(ctx context.Context) error {
 	}
 	return nil
 }
+
+// dbusRebootDevice asks logind to reboot. It is not interactive, so polkit
+// answers from its rules (nix/modules/ota.nix) or refuses.
+func dbusRebootDevice(ctx context.Context) error {
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return fmt.Errorf("connect system bus: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	const interactive = false
+	mgr := conn.Object("org.freedesktop.login1", dbus.ObjectPath("/org/freedesktop/login1"))
+	if err := mgr.CallWithContext(ctx, "org.freedesktop.login1.Manager.Reboot", 0, interactive).Err; err != nil {
+		return fmt.Errorf("login1 Reboot: %w", err)
+	}
+	return nil
+}

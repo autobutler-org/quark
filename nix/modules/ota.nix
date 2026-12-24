@@ -317,6 +317,13 @@ in
             return polkit.Result.YES;
           }
         }
+        // Finishing a staged update takes a reboot (#5276). An SSH or desktop
+        // login makes logind ask for reboot-multiple-sessions instead. Power
+        // off and reboot-ignore-inhibit stay refused.
+        if (action.id === "org.freedesktop.login1.reboot" ||
+            action.id === "org.freedesktop.login1.reboot-multiple-sessions") {
+          return polkit.Result.YES;
+        }
         return polkit.Result.NOT_HANDLED;
       });
     '';

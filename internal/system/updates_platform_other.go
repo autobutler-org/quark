@@ -22,3 +22,7 @@ func dbusOTAStartUnit(context.Context) error {
 func dbusOTAStopUnit(context.Context) error {
 	return ErrUpdatesUnavailable
 }
+
+func dbusRebootDevice(context.Context) error {
+	return ErrUpdatesUnavailable
+}
