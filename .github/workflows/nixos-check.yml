@@ -22,6 +22,7 @@ jobs:
       pull-requests: read
     outputs:
       nixos: ${{ steps.filter.outputs.nixos }}
+      nixos_go_modules: ${{ steps.filter.outputs.nixos_go_modules }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,7 +34,29 @@ jobs:
         with:
           filters: .github/path-filters.yml
 
-  nixos-check:
+  # Builds only the vendored Go dependencies, which takes about a minute, so every change
+  # to Go code can check vendorHash. It has no Nix cache on purpose: Nix accepts a cached
+  # output of a stale hash without building it again.
+  nixos-go-modules:
+    needs: changes
+    if: needs.changes.outputs.nixos_go_modules != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+
+      - name: Check vendorHash matches the Go dependencies
+        run: |
+          nix build --no-link --print-build-logs .#quark.goModules || {
+            echo "::error file=nix/packages/quark.nix::If the log shows a hash mismatch, set vendorHash to the value after 'got:'."
+            exit 1
+          }
+
+  nixos-suite:
     needs: changes
     if: needs.changes.outputs.nixos != 'false'
     # errand: group errand, label errand-x64-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
@@ -70,7 +93,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          # quark-nix.tar.gz is the last file a release uploads, minutes after it is published.
+          TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq '[.[] | select((.draft or .prerelease | not) and any(.assets[]; .name == "quark-nix.tar.gz"))][0].tag_name')"
           ./scripts/package-nix-release.bash "${TAG}" "${RUNNER_TEMP}/quark-nix.tar.gz"
           nix build --no-link --print-build-logs "file://${RUNNER_TEMP}/quark-nix.tar.gz"
 
@@ -91,3 +116,17 @@ jobs:
       - name: Run NixOS desktop VM integration test
         run: |
           nix build --no-link --print-build-logs .#checks.x86_64-linux.desktop-vm
+
+  # The check to require. A skipped job reads as a pass, so requiring the jobs above would
+  # let a failed changes job through; this one always reports. It stays out of a canceled
+  # run, because a second run of the same commit replaces that one (#2870).
+  nixos-check:
+    needs: [changes, nixos-go-modules, nixos-suite]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every NixOS job passed
+        run: |
+          [[ "${{ needs.changes.result }}" == success ]]
+          [[ "${{ needs.nixos-go-modules.result }}" =~ ^(success|skipped)$ ]]
+          [[ "${{ needs.nixos-suite.result }}" =~ ^(success|skipped)$ ]]

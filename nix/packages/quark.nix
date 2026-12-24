@@ -22,8 +22,9 @@ buildGoModule (finalAttrs: {
     ];
   };
 
-  # vendorHash is computed after updating go.mod / go.sum.
-  vendorHash = "sha256-4/CpLW/pL8R9mLZWt3A2oYFD7eFZkjvuScZinrsVgYc=";
+  # Covers the third-party packages Quark imports, so a new import of a module go.mod
+  # already requires changes it too. The nixos-go-modules CI job prints the new value.
+  vendorHash = "sha256-77BLvd6Kie3oSpg0WnB4Q6Ro/t3N4f2OoMupcDOelC4=";
 
   subPackages = [ "cmd/quark" ];
 

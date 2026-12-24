@@ -143,3 +143,16 @@ nixos:
   - scripts/release-asset-sri.bash
   - .github/workflows/nixos-check.yml
   - .github/path-filters.yml
+# The Go dependencies the Nix build vendors. Only imported packages are vendored, so any Go
+# file in the build can change vendorHash without a go.mod change (#5403).
+nixos_go_modules:
+  - flake.nix
+  - flake.lock
+  - nix/packages/quark.nix
+  - go.mod
+  - go.sum
+  - cmd/quark/**/*.go
+  - internal/**/*.go
+  - pkg/**/*.go
+  - .github/workflows/nixos-check.yml
+  - .github/path-filters.yml
