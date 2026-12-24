@@ -385,6 +385,7 @@ export 'src/models/job_item.dart';
 export 'src/models/large_media_item.dart';
 export 'src/models/media_usage_item.dart';
 export 'src/models/music_lyric_line.dart';
+export 'src/models/music_queue_shuffle_mode.dart';
 export 'src/models/music_repeat_mode.dart';
 export 'src/models/music_tag_edit.dart';
 export 'src/models/quark_bottom_toolbar_item.dart';

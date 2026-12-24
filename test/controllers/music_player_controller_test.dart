@@ -791,6 +791,62 @@ void main() {
       await player.stop();
       await tester.pump();
     });
+
+    testWidgets(
+      'live playNext updates engine prefetch and advances without a gap',
+      (tester) async {
+        const three = MusicTrack(relPath: 'Music/three.mp3', title: 'Three');
+        canAutoplay = true;
+        queue.playFrom([one, two], one);
+        player.open(media(one.relPath), 'one.mp3');
+        await settle(tester);
+        expect(engine.next, media(two.relPath));
+
+        queue.playNext(three);
+        await tester.pump();
+        expect(engine.next, media(three.relPath));
+
+        engine.advance();
+        await settle(tester);
+
+        expect(player.track, three);
+        expect(engine.loads, [media(one.relPath)]);
+        expect(engine.next, media(two.relPath));
+
+        await player.stop();
+        await tester.pump();
+      },
+    );
+
+    testWidgets(
+      'playQueueCurrent reloads only when current entryId changed (T-08)',
+      (tester) async {
+        const three = MusicTrack(relPath: 'Music/three.mp3', title: 'Three');
+        canAutoplay = true;
+        queue.playFrom([one, two], one);
+        queue.addToQueue(three);
+        player.open(media(one.relPath), 'one.mp3');
+        await settle(tester);
+        expect(engine.loads.length, 1);
+
+        // Clearing queue + undo leaves current entryId unchanged -> no reload.
+        queue.clearQueue();
+        queue.undo();
+        player.playQueueCurrent();
+        await settle(tester);
+        expect(engine.loads.length, 1);
+
+        // Jumping to a queued track changes current entryId -> loads it.
+        queue.jumpToQueued(0);
+        player.playQueueCurrent();
+        await settle(tester);
+        expect(engine.loads.length, 2);
+        expect(player.track, three);
+
+        await player.stop();
+        await tester.pump();
+      },
+    );
   });
 
   // #4766: the music engine is the player's own, made once and kept.

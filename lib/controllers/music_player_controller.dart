@@ -245,8 +245,15 @@ class MusicPlayerController extends ChangeNotifier {
   /// The track [_engine] is for, while one is loading, loaded or failed.
   MusicTrack? _loaded;
 
+  /// The queue entry id matching [_loaded], so duplicate tracks and live
+  /// queue edits are distinguished unambiguously (#3000).
+  int? _loadedEntryId;
+
   /// The track [_engine] was given to play straight after [_loaded].
   MusicTrack? _next;
+
+  /// The queue entry id matching [_next].
+  int? _nextEntryId;
 
   /// The read of [_next]'s ReplayGain values, started early.
   (MusicTrack, Future<MusicGain?>)? _nextGain;
@@ -739,6 +746,18 @@ class MusicPlayerController extends ChangeNotifier {
     }
   }
 
+  /// Syncs the player to [queue]'s current entry after an interactive queue
+  /// sheet action (tap to jump or undo). If the current entry did not change,
+  /// playback continues uninterrupted without reloading audio (#3000).
+  void playQueueCurrent() {
+    final entry = queue.currentEntry;
+    if (entry == null) return;
+    if (entry.entryId == _loadedEntryId && identical(entry.track, _loaded)) {
+      return;
+    }
+    _play(entry.track);
+  }
+
   /// Stops playback and empties the queue, as closing the mini bar does. A
   /// long file's position is saved first.
   Future<void> close() async {
@@ -757,7 +776,9 @@ class MusicPlayerController extends ChangeNotifier {
     _releasePlayer();
     unawaited(_engine?.unload());
     _loaded = null;
+    _loadedEntryId = null;
     _next = null;
+    _nextEntryId = null;
     _nextGain = null;
     _loading = false;
     _error = null;
@@ -789,6 +810,7 @@ class MusicPlayerController extends ChangeNotifier {
     final switched = _switchTo(track);
     // Loading drops whatever the engine had queued.
     _next = null;
+    _nextEntryId = null;
     _ready = false;
     _loading = true;
     notifyListeners();
@@ -847,11 +869,17 @@ class MusicPlayerController extends ChangeNotifier {
   /// what comes next, the queue's track is loaded instead.
   void _onAdvanced() {
     final track = _next;
+    final prefetchedEntryId = _nextEntryId;
     final engine = _engine;
     _next = null;
+    _nextEntryId = null;
     if (track == null || engine == null || !_ready) return;
     final moved = queue.next(ended: true);
-    if (!identical(moved, track)) {
+    final movedEntryId = queue.currentEntry?.entryId;
+    final sameEntry = prefetchedEntryId != null && movedEntryId != null
+        ? movedEntryId == prefetchedEntryId
+        : identical(moved, track);
+    if (!sameEntry) {
       if (moved != null) _play(moved);
       return;
     }
@@ -893,6 +921,7 @@ class MusicPlayerController extends ChangeNotifier {
       _resume = null;
     }
     _loaded = track;
+    _loadedEntryId = queue.currentEntry?.entryId;
     _error = null;
     _ended = false;
     // A chapter's end is a position in the track before, unless it lies ahead
@@ -968,9 +997,12 @@ class MusicPlayerController extends ChangeNotifier {
   void _queueNext() {
     final engine = _engine;
     if (!_ready || engine == null || _disposed) return;
-    final next = _sleepAt == null ? queue.upNext : null;
-    if (identical(next, _next)) return;
+    final nextEntry = _sleepAt == null ? queue.upNextEntry : null;
+    final next = nextEntry?.track;
+    final nextId = nextEntry?.entryId;
+    if (nextId == _nextEntryId && identical(next, _next)) return;
     _next = next;
+    _nextEntryId = nextId;
     if (next != null &&
         _replayGainMode.value != ReplayGainMode.off &&
         !identical(_nextGain?.$1, next)) {

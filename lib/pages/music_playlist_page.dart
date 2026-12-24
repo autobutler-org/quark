@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_playlist_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_playlist.dart';
+import 'package:quark/models/music_queue_models.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
@@ -65,10 +66,23 @@ class _MusicPlaylistPageState extends State<MusicPlaylistPage>
   @override
   Future<void> refresh() => _controller.refresh();
 
-  void _startPlayback(List<MusicTrack> playable, MusicTrack track) {
+  void _startPlayback(
+    List<MusicTrack> playable,
+    MusicTrack track, {
+    int? startIndex,
+  }) {
     if (playable.isEmpty) return;
     final queue = widget.queue ?? PlayQueueController.instance;
-    queue.playFrom(playable, track);
+    queue.playFrom(
+      playable,
+      track,
+      startIndex: startIndex,
+      source: MusicQueueSource(
+        kind: MusicQueueContextKind.playlist,
+        title: _controller.name,
+        id: _controller.name,
+      ),
+    );
     context.go(
       AppRoutes.viewFilePath(
         track.relPath,
@@ -78,8 +92,20 @@ class _MusicPlaylistPageState extends State<MusicPlaylistPage>
     );
   }
 
-  void _playEntry(MusicPlaylistTrack entry) {
+  void _playEntry(int trackIndex, MusicPlaylistTrack entry) {
     final playable = _controller.playableTracks;
+    var playableIndex = -1;
+    for (var i = 0; i <= trackIndex && i < _controller.tracks.length; i++) {
+      if (!_controller.tracks[i].missing) playableIndex++;
+    }
+    if (playableIndex >= 0 && playableIndex < playable.length) {
+      _startPlayback(
+        playable,
+        playable[playableIndex],
+        startIndex: playableIndex,
+      );
+      return;
+    }
     final match = playable.firstWhere(
       (t) => t.serial == entry.serial && t.relPath == entry.relPath,
       orElse: entry.toMusicTrack,
@@ -90,7 +116,7 @@ class _MusicPlaylistPageState extends State<MusicPlaylistPage>
   void _playAll() {
     final playable = _controller.playableTracks;
     if (playable.isEmpty) return;
-    _startPlayback(playable, playable.first);
+    _startPlayback(playable, playable.first, startIndex: 0);
   }
 
   Future<void> _reorder(int oldIndex, int newIndex) async {
@@ -264,7 +290,7 @@ class _MusicPlaylistPageState extends State<MusicPlaylistPage>
                                           : null,
                                       onTap: entry.missing
                                           ? null
-                                          : (_) => _playEntry(entry),
+                                          : (_) => _playEntry(index, entry),
                                       onRemove: () => _removeAt(index),
                                     );
                                   },

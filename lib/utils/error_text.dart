@@ -919,6 +919,15 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// Saving the play queue as a playlist when nothing is playing or queued
+  /// (#3000).
+  static const String musicQueueEmptyToSave =
+      'There are no songs in the queue to save yet.';
+
+  /// Saving the play queue as a playlist failed (#3000).
+  static String musicQueueSavePlaylist(Object? error) =>
+      playlist(error, 'save the queue as a playlist');
+
   /// A photo edit preset name another of the account's presets has, ignoring
   /// case: the Quark's 409 for saving or renaming a preset (#4205).
   static const String presetNameTaken =

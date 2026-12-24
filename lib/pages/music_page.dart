@@ -4,6 +4,7 @@ import 'package:quark/controllers/music_controller.dart';
 import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_album.dart';
+import 'package:quark/models/music_queue_models.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -80,13 +81,38 @@ class _MusicPageState extends State<MusicPage>
   /// Plays [track] with the rest of the list it was tapped in queued after
   /// it: an explicit [queue], the search results while searching, else the
   /// songs.
-  void _play(MusicTrack track, {List<MusicTrack>? queue}) {
+  void _play(
+    MusicTrack track, {
+    List<MusicTrack>? queue,
+    MusicQueueSource? source,
+  }) {
+    final searching = _controller.query.isNotEmpty;
+    final genre = _controller.genre;
+    final resolvedSource =
+        source ??
+        (searching
+            ? MusicQueueSource(
+                kind: MusicQueueContextKind.search,
+                title: 'Search: ${_controller.query}',
+                id: _controller.query,
+              )
+            : genre != null && genre.isNotEmpty
+            ? MusicQueueSource(
+                kind: MusicQueueContextKind.genre,
+                title: genre,
+                id: genre,
+              )
+            : const MusicQueueSource(
+                kind: MusicQueueContextKind.library,
+                title: 'All songs',
+              ));
     PlayQueueController.instance.playFrom(
       queue ??
-          (_controller.query.isNotEmpty
+          (searching
               ? [for (final hit in _controller.results) hit.track]
               : _controller.tracks),
       track,
+      source: resolvedSource,
     );
     context.go(
       AppRoutes.viewFilePath(
@@ -230,7 +256,14 @@ class _MusicPageState extends State<MusicPage>
             onRetry: manualRefresh,
             onTrackTap: _play,
             onEditTrackInfo: _editTrackInfo,
-            onHistoryTrackTap: (track, queue) => _play(track, queue: queue),
+            onHistoryTrackTap: (track, queue) => _play(
+              track,
+              queue: queue,
+              source: const MusicQueueSource(
+                kind: MusicQueueContextKind.history,
+                title: 'Recently played',
+              ),
+            ),
             onAlbumTap: (key) => context.go(AppRoutes.musicAlbum(key)),
             onEditAlbumInfo: _editAlbumInfo,
             onArtistTap: (name) => context.go(AppRoutes.musicArtist(name)),

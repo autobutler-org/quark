@@ -1,11 +1,13 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
 
-/// The play queue list: its three sections, its empty state, and the remove
-/// and clear callbacks.
+/// The play queue list (#2983, #3000): its sections, source heading,
+/// collapsible history (honoring reduced motion), reorder/jump/promote/remove
+/// callbacks, play-order shuffle selector, Undo, Save as playlist, and error
+/// banner across narrow and wide viewports.
 void main() {
   MusicTrackItem item(String name) =>
       MusicTrackItem(path: '$name.flac', title: name, artist: 'Artist');
@@ -67,5 +69,144 @@ void main() {
     expect(find.byKey(const ValueKey('music_queue_remove_0')), findsNothing);
     expect(find.byKey(const ValueKey('music_queue_clear')), findsNothing);
     expect(find.text('Now playing'), findsNothing);
+  });
+
+  testBothViewports('renders source heading, toolbar, history, and actions', (
+    tester,
+    size,
+  ) async {
+    final tappedHistory = <int>[];
+    final tappedQueued = <int>[];
+    final tappedUpcoming = <int>[];
+    final promoted = <int>[];
+    final removedUpcoming = <int>[];
+    final reordered = <(int, int)>[];
+    final modes = <MusicQueueShuffleMode>[];
+    var historyToggled = 0;
+    var reshuffled = 0;
+    var undone = 0;
+    var saved = 0;
+
+    await pumpAt(
+      tester,
+      MusicQueueList(
+        sourceTitle: 'Kind of Blue',
+        history: [item('Earlier')],
+        showHistory: true,
+        nowPlaying: item('Now'),
+        queued: [item('Q1'), item('Q2')],
+        upcoming: [item('U1'), item('U2')],
+        shuffleMode: MusicQueueShuffleMode.trueShuffle,
+        canUndo: true,
+        error: "Couldn't save the queue as a playlist.",
+        onToggleHistory: () => historyToggled++,
+        onTapHistory: tappedHistory.add,
+        onTapQueued: tappedQueued.add,
+        onReorderQueued: (from, to) => reordered.add((from, to)),
+        onRemoveQueued: (_) {},
+        onClearQueue: () {},
+        onTapUpcoming: tappedUpcoming.add,
+        onPromoteUpcoming: promoted.add,
+        onRemoveUpcoming: removedUpcoming.add,
+        onShuffleModeChanged: modes.add,
+        onReshuffle: () => reshuffled++,
+        onUndo: () => undone++,
+        onSaveAsPlaylist: () => saved++,
+      ),
+      size: size,
+    );
+
+    expect(find.text('Played earlier (1)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('music_queue_history_0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('music_queue_error')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(
+      find.byKey(const ValueKey('music_queue_shuffle_mode_album')),
+    );
+    await tester.tap(find.byKey(const ValueKey('music_queue_reshuffle')));
+    await tester.tap(find.byKey(const ValueKey('music_queue_undo')));
+    await tester.tap(find.byKey(const ValueKey('music_queue_save_playlist')));
+    await tester.tap(find.byKey(const ValueKey('music_queue_history_toggle')));
+    await tester.tap(find.byKey(const ValueKey('music_track_Earlier.flac')));
+
+    final scrollable = find.byType(Scrollable).first;
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('music_queue_drag_0')),
+      120,
+      scrollable: scrollable,
+    );
+    expect(find.byKey(const ValueKey('music_queue_drag_0')), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('music_track_Q2.flac')),
+      120,
+      scrollable: scrollable,
+    );
+    await tester.tap(find.byKey(const ValueKey('music_track_Q2.flac')));
+
+    final list = tester.widget<ReorderableListView>(
+      find.byType(ReorderableListView),
+    );
+    list.onReorderItem!(1, 0);
+
+    await tester.scrollUntilVisible(
+      find.text('Next from Kind of Blue'),
+      120,
+      scrollable: scrollable,
+    );
+    expect(find.text('Next from Kind of Blue'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('music_queue_remove_upcoming_1')),
+      120,
+      scrollable: scrollable,
+    );
+    await tester.tap(find.byKey(const ValueKey('music_queue_promote_0')));
+    await tester.tap(
+      find.byKey(const ValueKey('music_queue_remove_upcoming_1')),
+    );
+    await tester.tap(find.byKey(const ValueKey('music_track_U1.flac')));
+
+    expect(modes, [MusicQueueShuffleMode.album]);
+    expect(reshuffled, 1);
+    expect(undone, 1);
+    expect(saved, 1);
+    expect(historyToggled, 1);
+    expect(tappedHistory, [0]);
+    expect(tappedQueued, [1]);
+    expect(reordered, [(1, 0)]);
+    expect(promoted, [0]);
+    expect(removedUpcoming, [1]);
+    expect(tappedUpcoming, [0]);
+  });
+
+  testWidgets('honors reduced motion when expanding history and saving', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: MusicQueueList(
+          history: [item('Earlier')],
+          showHistory: true,
+          nowPlaying: item('Now'),
+          savingPlaylist: true,
+          onToggleHistory: () {},
+          onSaveAsPlaylist: () {},
+        ),
+      ),
+    );
+
+    final crossFade = tester.widget<AnimatedCrossFade>(
+      find.byType(AnimatedCrossFade),
+    );
+    expect(crossFade.duration, Duration.zero);
+    expect(find.byType(QuarkLoader), findsOneWidget);
+    final saveButton = tester.widget<TextButton>(
+      find.byKey(const ValueKey('music_queue_save_playlist')),
+    );
+    expect(saveButton.onPressed, isNull);
   });
 }

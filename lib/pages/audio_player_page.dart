@@ -320,7 +320,10 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     context,
     title: 'Queue',
     scrollable: false,
-    builder: (_) => PlayQueueSheet(queue: _player.queue),
+    builder: (_) => PlayQueueSheet(
+      queue: _player.queue,
+      onTrackChanged: _player.playQueueCurrent,
+    ),
   );
 
   @override

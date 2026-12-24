@@ -6952,41 +6952,102 @@ final List<GalleryEntry> registry = [
   GalleryEntry(
     name: 'MusicQueueList',
     group: 'Music',
-    build: (context, log) => MusicQueueList(
-      nowPlaying: const MusicTrackItem(
-        path: 'Miles Davis/Kind of Blue/01 So What.flac',
-        title: 'So What',
-        artist: 'Miles Davis',
-        album: 'Kind of Blue',
-        duration: Duration(minutes: 9, seconds: 22),
-      ),
-      queued: const [
-        MusicTrackItem(
-          path: 'Nina Simone/I Put a Spell on You/06 Feeling Good.flac',
-          title: 'Feeling Good',
-          artist: 'Nina Simone',
-          album: 'I Put a Spell on You',
-          duration: Duration(minutes: 2, seconds: 53),
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MusicQueueList(
+          sourceTitle: 'Kind of Blue',
+          shuffleMode: MusicQueueShuffleMode.trueShuffle,
+          canUndo: true,
+          showHistory: true,
+          history: const [
+            MusicTrackItem(
+              path: 'Miles Davis/Kind of Blue/00 Flamenco Sketches.flac',
+              title: 'Flamenco Sketches',
+              artist: 'Miles Davis',
+              album: 'Kind of Blue',
+              duration: Duration(minutes: 9, seconds: 26),
+            ),
+          ],
+          nowPlaying: const MusicTrackItem(
+            path: 'Miles Davis/Kind of Blue/01 So What.flac',
+            title: 'So What',
+            artist: 'Miles Davis',
+            album: 'Kind of Blue',
+            duration: Duration(minutes: 9, seconds: 22),
+          ),
+          queued: const [
+            MusicTrackItem(
+              path: 'Nina Simone/I Put a Spell on You/06 Feeling Good.flac',
+              title: 'Feeling Good',
+              artist: 'Nina Simone',
+              album: 'I Put a Spell on You',
+              duration: Duration(minutes: 2, seconds: 53),
+            ),
+          ],
+          upcoming: const [
+            MusicTrackItem(
+              path: 'Miles Davis/Kind of Blue/02 Freddie Freeloader.flac',
+              title: 'Freddie Freeloader',
+              artist: 'Miles Davis',
+              album: 'Kind of Blue',
+              duration: Duration(minutes: 9, seconds: 46),
+            ),
+            MusicTrackItem(
+              path: 'Miles Davis/Kind of Blue/03 Blue in Green.flac',
+              title: 'Blue in Green',
+              artist: 'Miles Davis',
+              album: 'Kind of Blue',
+              duration: Duration(minutes: 5, seconds: 37),
+            ),
+          ],
+          onToggleHistory: () => log('MusicQueueList.onToggleHistory'),
+          onTapHistory: (i) => log('MusicQueueList.onTapHistory($i)'),
+          onTapQueued: (i) => log('MusicQueueList.onTapQueued($i)'),
+          onReorderQueued: (from, to) =>
+              log('MusicQueueList.onReorderQueued($from -> $to)'),
+          onRemoveQueued: (i) => log('MusicQueueList.onRemoveQueued($i)'),
+          onClearQueue: () => log('MusicQueueList.onClearQueue'),
+          onTapUpcoming: (i) => log('MusicQueueList.onTapUpcoming($i)'),
+          onPromoteUpcoming: (i) => log('MusicQueueList.onPromoteUpcoming($i)'),
+          onRemoveUpcoming: (i) => log('MusicQueueList.onRemoveUpcoming($i)'),
+          onShuffleModeChanged: (mode) =>
+              log('MusicQueueList.onShuffleModeChanged(${mode.name})'),
+          onReshuffle: () => log('MusicQueueList.onReshuffle'),
+          onUndo: () => log('MusicQueueList.onUndo'),
+          onSaveAsPlaylist: () => log('MusicQueueList.onSaveAsPlaylist'),
+        ),
+        const SizedBox(height: 16),
+        // Reduced motion variant: Played earlier toggles instantly and saving
+        // shows a pulsing loader instead of spinning.
+        MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: MusicQueueList(
+            sourceTitle: 'Kind of Blue',
+            shuffleMode: MusicQueueShuffleMode.off,
+            savingPlaylist: true,
+            showHistory: false,
+            history: const [
+              MusicTrackItem(
+                path: 'Miles Davis/Kind of Blue/00 Flamenco Sketches.flac',
+                title: 'Flamenco Sketches',
+                artist: 'Miles Davis',
+                album: 'Kind of Blue',
+              ),
+            ],
+            nowPlaying: const MusicTrackItem(
+              path: 'Miles Davis/Kind of Blue/01 So What.flac',
+              title: 'So What',
+              artist: 'Miles Davis',
+              album: 'Kind of Blue',
+            ),
+            onToggleHistory: () =>
+                log('MusicQueueList(reducedMotion).onToggleHistory'),
+            onSaveAsPlaylist: () =>
+                log('MusicQueueList(reducedMotion).onSaveAsPlaylist'),
+          ),
         ),
       ],
-      upcoming: const [
-        MusicTrackItem(
-          path: 'Miles Davis/Kind of Blue/02 Freddie Freeloader.flac',
-          title: 'Freddie Freeloader',
-          artist: 'Miles Davis',
-          album: 'Kind of Blue',
-          duration: Duration(minutes: 9, seconds: 46),
-        ),
-        MusicTrackItem(
-          path: 'Miles Davis/Kind of Blue/03 Blue in Green.flac',
-          title: 'Blue in Green',
-          artist: 'Miles Davis',
-          album: 'Kind of Blue',
-          duration: Duration(minutes: 5, seconds: 37),
-        ),
-      ],
-      onRemoveQueued: (i) => log('MusicQueueList.onRemoveQueued($i)'),
-      onClearQueue: () => log('MusicQueueList.onClearQueue'),
     ),
   ),
   GalleryEntry(
