@@ -182,6 +182,9 @@ class ChatAttachmentTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Semantics(
+                  // Its own node: merged into the message's, a click anywhere on the
+                  // message would be a click on this in a browser.
+                  container: true,
                   button: onTap != null,
                   child: QuarkTappable(
                     key: ValueKey('chat_attachment_${item.id}'),

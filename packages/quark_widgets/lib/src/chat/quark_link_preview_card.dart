@@ -85,6 +85,9 @@ class QuarkLinkPreviewCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Semantics(
+                  // Its own node: merged into the message's, a click anywhere on the
+                  // message would be a click on this in a browser.
+                  container: true,
                   button: onOpen != null,
                   link: onOpen != null,
                   child: QuarkTappable(

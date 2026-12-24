@@ -47,6 +47,9 @@ class ChatMessageQuote extends StatelessWidget {
     final author = quote.authorName;
     final sticker = text == null ? null : quote.sticker;
     return Semantics(
+      // Its own node: merged into the message's, a click anywhere on the
+      // message would be a click on this in a browser.
+      container: true,
       button: onTap != null,
       label: 'Quoted message',
       child: InkWell(
