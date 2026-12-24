@@ -311,6 +311,10 @@ setup/swag: ## Install swag tool
 setup/gremlins: ## Install the gremlins mutation-testing tool (used by test/mutation/backend)
 	$(GO) install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
 
+.PHONY: setup/raw-samples
+setup/raw-samples: ## Download and verify the RAW camera samples the photo tests read (about 286 MB, once)
+	./scripts/fetch-raw-samples.bash
+
 .PHONY: setup/hooks
 setup/hooks: ## Install git hooks
 	ln -sf "$(PWD)/git/hooks/pre-commit" .git/hooks/pre-commit
@@ -1527,7 +1531,7 @@ BACKEND_UNIT_PACKAGES = $(shell $(GO) list ./... | grep -v '/test/chaos')
 TAILNET_FLUTTER_MOD := packages/tailnet_flutter
 
 .PHONY: test/unit/backend
-test/unit/backend: check/db internal/server/public/stub.txt ## Run unit tests for backend
+test/unit/backend: check/db internal/server/public/stub.txt setup/raw-samples ## Run unit tests for backend
 	# Generate coverage report for unit tests (excludes integration test packages)
 	$(GO) test -v $(BACKEND_UNIT_PACKAGES) \
 		-coverprofile=coverage.out \
@@ -1556,7 +1560,7 @@ test/unit/backend: check/db internal/server/public/stub.txt ## Run unit tests fo
 # keeps the alarm a hang guard for the largest package rather than a budget it
 # runs into.
 .PHONY: test/unit/backend/race
-test/unit/backend/race: check/db internal/server/public/stub.txt ## Run backend unit tests with the race detector
+test/unit/backend/race: check/db internal/server/public/stub.txt setup/raw-samples ## Run backend unit tests with the race detector
 	CGO_ENABLED=1 $(GO) test -race -timeout 30m $(BACKEND_UNIT_PACKAGES)
 	CGO_ENABLED=1 $(GO) -C $(TAILNET_FLUTTER_MOD) test -race ./...
 
@@ -1969,7 +1973,7 @@ check/lint/go: internal/server/public/stub.txt ## Check Go code
 POSTGRES_TEST_PACKAGES := ./internal/db/... ./internal/server ./pkg/util/sqlutil ./pkg/util/searchutil ./pkg/backup \
 	./pkg/util/authutil ./internal/chat ./internal/music ./internal/photos ./internal/vault
 .PHONY: test/db/postgres
-test/db/postgres: check/db internal/server/public/stub.txt ## Check the database layer and a first run of the server on PostgreSQL (start it with make serve/postgres)
+test/db/postgres: check/db internal/server/public/stub.txt setup/raw-samples ## Check the database layer and a first run of the server on PostgreSQL (start it with make serve/postgres)
 	QUARK_DATABASE_URL='$(call POSTGRES_URL,127.0.0.1,$(POSTGRES_PORT))' \
 		$(GO) test -count=1 $(POSTGRES_TEST_PACKAGES)
 

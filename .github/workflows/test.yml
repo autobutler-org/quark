@@ -98,6 +98,8 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-client-19
+      - name: Fetch RAW samples
+        uses: ./.github/actions/fetch-raw-samples
       - name: Run unit tests
         env:
           PRINT_COVERAGE: true
@@ -167,6 +169,8 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-client-19
+      - name: Fetch RAW samples
+        uses: ./.github/actions/fetch-raw-samples
       - name: Run unit tests with the race detector
         run: |
           make test/unit/backend/race
@@ -231,6 +235,8 @@ jobs:
             attempt=$((attempt + 1))
             sleep $((attempt * 5))
           done
+      - name: Fetch RAW samples
+        uses: ./.github/actions/fetch-raw-samples
       - name: Check the database layer and a first run of the server on PostgreSQL
         run: |
           make test/db/postgres

@@ -15,7 +15,7 @@ image = "ghcr.io/autobutler-org/quark-factory-worker:3.50.1-a3b6323"
 # the locale and an empty scratch HOME, so it downloads every Go module, pub
 # package and npm package it needs. The worker pod's egress has to allow
 # pub.dev, storage.googleapis.com, proxy.golang.org, registry.npmjs.org,
-# nodejs.org and release-assets.githubusercontent.com beside GitHub. The
+# nodejs.org, raw.pixls.us and release-assets.githubusercontent.com beside GitHub. The
 # updateutil tests also try quarkrelease.blob.core.windows.net and pass without it.
 gate = "flutter pub get && make check test && git diff --exit-code"
 
