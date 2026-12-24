@@ -121,11 +121,11 @@ class PdfReaderController extends ChangeNotifier
   PdfReaderController({
     required this.path,
     this.serial,
-    this.loadReadingState = ReadingStateService.get,
+    LoadReadingStateFn? loadReadingState,
     this.saveReadingState = ReadingStateService.save,
-    this.loadLocalPlace = _readLocalPlace,
-    this.saveLocalPlace = _writeLocalPlace,
-    this.deleteLocalPlace = _deleteLocalPlace,
+    LoadLocalReadingPlaceFn? loadLocalPlace,
+    SaveLocalReadingPlaceFn? saveLocalPlace,
+    DeleteLocalReadingPlaceFn? deleteLocalPlace,
     this.loadDeviceName = readingDeviceName,
     this.saveDelay = BookReaderConfig.saveDelay,
     this.loadViewSettings = _storedViewSettings,
@@ -148,7 +148,19 @@ class PdfReaderController extends ChangeNotifier
     this.annotationRetryAttempts = BookReaderConfig.annotationRetryAttempts,
     this.clock = DateTime.now,
     int initialPageCount = 0,
-  }) : _pageCount = initialPageCount;
+  }) : loadReadingState = loadReadingState ?? ReadingStateService.get,
+       loadLocalPlace =
+           loadLocalPlace ??
+           (loadReadingState == null ? _readLocalPlace : _noLocalPlace),
+       saveLocalPlace =
+           saveLocalPlace ??
+           (loadReadingState == null ? _writeLocalPlace : _noopSaveLocalPlace),
+       deleteLocalPlace =
+           deleteLocalPlace ??
+           (loadReadingState == null
+               ? _deleteLocalPlace
+               : _noopDeleteLocalPlace),
+       _pageCount = initialPageCount;
 
   static BookHighlightColor _storedHighlightColor() =>
       AppSettings.instance.readerSettings?.highlightColor ??
@@ -217,6 +229,22 @@ class PdfReaderController extends ChangeNotifier
 
   static Future<void> _deleteLocalPlace(String relPath, {String? serial}) =>
       ReadingPlaceStore.delete(relPath, serial: serial);
+
+  static Future<LocalReadingPlace?> _noLocalPlace(
+    String relPath, {
+    String? serial,
+  }) async => null;
+
+  static Future<void> _noopSaveLocalPlace(
+    String relPath,
+    LocalReadingPlace place, {
+    String? serial,
+  }) async {}
+
+  static Future<void> _noopDeleteLocalPlace(
+    String relPath, {
+    String? serial,
+  }) async {}
 
   final LoadReadingStateFn loadReadingState;
   final SaveReadingStateFn saveReadingState;

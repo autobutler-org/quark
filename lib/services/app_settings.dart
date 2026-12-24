@@ -2167,7 +2167,12 @@ class AppSettings {
       // (#4221, #4920).
       await PhotoDiskCache.forget(host: _hosts[idx].hostAddress);
       await bookOfflineStorage.forget(host: _hosts[idx].hostAddress);
-      await ReadingPlaceStore.clearScope(host: _hosts[idx].hostAddress);
+      if (_prefs case final prefs?) {
+        await ReadingPlaceStore.clearScope(
+          host: _hosts[idx].hostAddress,
+          prefs: prefs,
+        );
+      }
       // Its cached biometric vault key and autofill ciphertext cache go too
       // (#3595, #3596).
       final hostUsername = _usernames[_hostKey(_hosts[idx].hostAddress)];

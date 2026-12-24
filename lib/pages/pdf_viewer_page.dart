@@ -230,7 +230,14 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   /// Resolved local path to `book.pdf` when this PDF is saved on this device
   /// (#4920); null when streaming over HTTP.
   String? _localPdfPath;
-  bool _localPdfChecked = false;
+  late bool _localPdfChecked =
+      widget.bytes != null ||
+      kIsWeb ||
+      !BookOfflineController.instance.isSupported ||
+      !BookOfflineController.instance.isSaved(
+        widget.filePath,
+        serial: widget.serial,
+      );
 
   static bool _defaultLoadTipsSeen() => AppSettings.instance.pdfReaderTipsSeen;
 
@@ -269,7 +276,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_resolveLocalPdf());
+    if (!_localPdfChecked) unawaited(_resolveLocalPdf());
     _reader?.attachNavigator(
       jumpToLocator: _jumpToLocator,
       jumpToMatch: _jumpToMatch,

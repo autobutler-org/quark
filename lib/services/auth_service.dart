@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/book_offline_controller.dart';
+import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
@@ -14,6 +14,7 @@ import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/book_offline_store.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/feature_flags_service.dart';
@@ -1912,10 +1913,12 @@ class AuthService {
     final host = AppSettings.instance.activeHost;
     final account = AppSettings.instance.username;
     if (host == null || account == null) return;
-    await BookOfflineController.instance.forgetAccount(
-      host: host,
-      account: account,
-    );
+    final offline = BookOfflineController.instance;
+    if (offline.started || offline.savedCount > 0) {
+      await offline.forgetAccount(host: host, account: account);
+    } else {
+      await bookOfflineStorage.forget(host: host, account: account);
+    }
   }
 
   /// Forgets this phone's remote-access node and its pairing with the

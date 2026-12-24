@@ -46,7 +46,12 @@ class IoBookOfflineStore implements BookOfflineStorage {
   @override
   bool get isSupported => true;
 
+  bool get _isDisabledInTest =>
+      identical(_resolveRoot, _defaultRoot) &&
+      Platform.environment.containsKey('FLUTTER_TEST');
+
   Future<Directory?> _root() {
+    if (_isDisabledInTest) return SynchronousFuture<Directory?>(null);
     return _rootFuture ??= Future.sync(_resolveRoot).then<Directory?>(
       (dir) async {
         if (dir == null) return null;
@@ -95,18 +100,21 @@ class IoBookOfflineStore implements BookOfflineStorage {
   }
 
   @override
-  Future<List<BookOfflineRecord>> listBooks(String scope) =>
-      _serializeIndex(() async {
-        final records = await _readIndexLocked(scope);
-        return List.unmodifiable(records.values);
-      });
+  Future<List<BookOfflineRecord>> listBooks(String scope) => _isDisabledInTest
+      ? SynchronousFuture(const <BookOfflineRecord>[])
+      : _serializeIndex(() async {
+          final records = await _readIndexLocked(scope);
+          return List.unmodifiable(records.values);
+        });
 
   @override
   Future<BookOfflineRecord?> getBook(String scope, String bookKey) =>
-      _serializeIndex(() async {
-        final records = await _readIndexLocked(scope);
-        return records[bookKey];
-      });
+      _isDisabledInTest
+      ? SynchronousFuture(null)
+      : _serializeIndex(() async {
+          final records = await _readIndexLocked(scope);
+          return records[bookKey];
+        });
 
   @override
   Future<bool> hasStagingFile(
@@ -335,6 +343,15 @@ class IoBookOfflineStore implements BookOfflineStorage {
     String scope,
     String bookKey,
     String relativePath,
+  ) {
+    if (_isDisabledInTest) return SynchronousFuture(null);
+    return _readBundleBytes(scope, bookKey, relativePath);
+  }
+
+  Future<Uint8List?> _readBundleBytes(
+    String scope,
+    String bookKey,
+    String relativePath,
   ) async {
     final scopeDir = await _scopeDir(scope);
     if (scopeDir == null) return null;
@@ -349,6 +366,15 @@ class IoBookOfflineStore implements BookOfflineStorage {
     String scope,
     String bookKey,
     String relativePath,
+  ) {
+    if (_isDisabledInTest) return SynchronousFuture(null);
+    return _resolveBundleFilePath(scope, bookKey, relativePath);
+  }
+
+  Future<String?> _resolveBundleFilePath(
+    String scope,
+    String bookKey,
+    String relativePath,
   ) async {
     final scopeDir = await _scopeDir(scope);
     if (scopeDir == null) return null;
@@ -359,70 +385,75 @@ class IoBookOfflineStore implements BookOfflineStorage {
   }
 
   @override
-  Future<void> removeBook(String scope, String bookKey) =>
-      _serializeIndex(() async {
-        final scopeDir = await _scopeDir(scope);
-        if (scopeDir == null) return;
-        final hash = _bookDirName(bookKey);
-        final committed = Directory('${scopeDir.path}/$hash');
-        final staging = Directory('${scopeDir.path}/$hash.staging');
-        if (await committed.exists()) {
-          await committed.delete(recursive: true);
-        }
-        if (await staging.exists()) {
-          await staging.delete(recursive: true);
-        }
-        final records = await _readIndexLocked(scope);
-        if (records.remove(bookKey) != null) {
-          await _writeIndexLocked(scope, scopeDir, records);
-        }
-      });
+  Future<void> removeBook(String scope, String bookKey) => _isDisabledInTest
+      ? SynchronousFuture(null)
+      : _serializeIndex(() async {
+          final scopeDir = await _scopeDir(scope);
+          if (scopeDir == null) return;
+          final hash = _bookDirName(bookKey);
+          final committed = Directory('${scopeDir.path}/$hash');
+          final staging = Directory('${scopeDir.path}/$hash.staging');
+          if (await committed.exists()) {
+            await committed.delete(recursive: true);
+          }
+          if (await staging.exists()) {
+            await staging.delete(recursive: true);
+          }
+          final records = await _readIndexLocked(scope);
+          if (records.remove(bookKey) != null) {
+            await _writeIndexLocked(scope, scopeDir, records);
+          }
+        });
 
   @override
-  Future<void> removeAll(String scope) => _serializeIndex(() async {
-    final scopeDir = await _scopeDir(scope);
-    if (scopeDir != null && await scopeDir.exists()) {
-      await scopeDir.delete(recursive: true);
-    }
-  });
+  Future<void> removeAll(String scope) => _isDisabledInTest
+      ? SynchronousFuture(null)
+      : _serializeIndex(() async {
+          final scopeDir = await _scopeDir(scope);
+          if (scopeDir != null && await scopeDir.exists()) {
+            await scopeDir.delete(recursive: true);
+          }
+        });
 
   @override
   Future<void> forget({required String host, String? account}) =>
-      _serializeIndex(() async {
-        final root = await _root();
-        if (root == null || !await root.exists()) return;
-        final trimmedHost = host.trim();
-        if (trimmedHost.isEmpty) return;
+      _isDisabledInTest
+      ? SynchronousFuture(null)
+      : _serializeIndex(() async {
+          final root = await _root();
+          if (root == null || !await root.exists()) return;
+          final trimmedHost = host.trim();
+          if (trimmedHost.isEmpty) return;
 
-        if (account != null && account.trim().isNotEmpty) {
-          final scope = bookOfflineScopeKey(trimmedHost, account);
-          final dir = Directory('${root.path}/${bookOfflineHash(scope)}');
-          if (await dir.exists()) {
-            await dir.delete(recursive: true);
-          }
-          return;
-        }
-
-        // Remove every account directory belonging to [trimmedHost].
-        await for (final entity in root.list()) {
-          if (entity is! Directory) continue;
-          final indexFile = File('${entity.path}/index.json');
-          if (!await indexFile.exists()) continue;
-          try {
-            final decoded = jsonDecode(await indexFile.readAsString());
-            if (decoded is Map<String, dynamic>) {
-              final scope = decoded['scope'] as String? ?? '';
-              final sep = scope.indexOf('\u0000');
-              final dirHost = sep >= 0 ? scope.substring(0, sep) : scope;
-              if (dirHost == trimmedHost) {
-                await entity.delete(recursive: true);
-              }
+          if (account != null && account.trim().isNotEmpty) {
+            final scope = bookOfflineScopeKey(trimmedHost, account);
+            final dir = Directory('${root.path}/${bookOfflineHash(scope)}');
+            if (await dir.exists()) {
+              await dir.delete(recursive: true);
             }
-          } catch (_) {
-            // Skip unreadable directory; never break host removal.
+            return;
           }
-        }
-      });
+
+          // Remove every account directory belonging to [trimmedHost].
+          await for (final entity in root.list()) {
+            if (entity is! Directory) continue;
+            final indexFile = File('${entity.path}/index.json');
+            if (!await indexFile.exists()) continue;
+            try {
+              final decoded = jsonDecode(await indexFile.readAsString());
+              if (decoded is Map<String, dynamic>) {
+                final scope = decoded['scope'] as String? ?? '';
+                final sep = scope.indexOf('\u0000');
+                final dirHost = sep >= 0 ? scope.substring(0, sep) : scope;
+                if (dirHost == trimmedHost) {
+                  await entity.delete(recursive: true);
+                }
+              }
+            } catch (_) {
+              // Skip unreadable directory; never break host removal.
+            }
+          }
+        });
 
   Future<Map<String, BookOfflineRecord>> _readIndexLocked(String scope) async {
     final scopeDir = await _scopeDir(scope);

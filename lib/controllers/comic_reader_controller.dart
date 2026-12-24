@@ -57,15 +57,26 @@ class ComicReaderController extends ChangeNotifier with SafeNotifier {
     this.serial,
     this.loadManifest = _defaultLoadManifest,
     this.loadPageBytes = _defaultLoadPageBytes,
-    this.loadReadingState = ReadingStateService.get,
+    LoadComicReadingStateFn? loadReadingState,
     this.saveReadingState = ReadingStateService.save,
-    this.loadLocalPlace = _readLocalPlace,
-    this.saveLocalPlace = _writeLocalPlace,
-    this.deleteLocalPlace = _deleteLocalPlace,
+    LoadLocalReadingPlaceFn? loadLocalPlace,
+    SaveLocalReadingPlaceFn? saveLocalPlace,
+    DeleteLocalReadingPlaceFn? deleteLocalPlace,
     this.clock = DateTime.now,
     this.saveDelay = BookReaderConfig.saveDelay,
     this.maxCachedPages = 8,
-  });
+  }) : loadReadingState = loadReadingState ?? ReadingStateService.get,
+       loadLocalPlace =
+           loadLocalPlace ??
+           (loadReadingState == null ? _readLocalPlace : _noLocalPlace),
+       saveLocalPlace =
+           saveLocalPlace ??
+           (loadReadingState == null ? _writeLocalPlace : _noopSaveLocalPlace),
+       deleteLocalPlace =
+           deleteLocalPlace ??
+           (loadReadingState == null
+               ? _deleteLocalPlace
+               : _noopDeleteLocalPlace);
 
   static Future<ComicManifest> _defaultLoadManifest(
     String path, {
@@ -112,6 +123,22 @@ class ComicReaderController extends ChangeNotifier with SafeNotifier {
 
   static Future<void> _deleteLocalPlace(String relPath, {String? serial}) =>
       ReadingPlaceStore.delete(relPath, serial: serial);
+
+  static Future<LocalReadingPlace?> _noLocalPlace(
+    String relPath, {
+    String? serial,
+  }) async => null;
+
+  static Future<void> _noopSaveLocalPlace(
+    String relPath,
+    LocalReadingPlace place, {
+    String? serial,
+  }) async {}
+
+  static Future<void> _noopDeleteLocalPlace(
+    String relPath, {
+    String? serial,
+  }) async {}
 
   /// The comic's files-relative path.
   final String path;

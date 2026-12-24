@@ -29,10 +29,11 @@ abstract final class ReadingPlaceStore {
 
   static Future<void> _inOrder(
     String what,
-    Future<void> Function(SharedPreferences prefs) write,
-  ) => _writes = _writes.then((_) async {
+    Future<void> Function(SharedPreferences prefs) write, {
+    SharedPreferences? prefs,
+  }) => _writes = _writes.then((_) async {
     try {
-      await write(await SharedPreferences.getInstance());
+      await write(prefs ?? await SharedPreferences.getInstance());
     } on Object catch (e) {
       debugPrint('[reading_place_store.dart] $what failed: $e');
     }
@@ -190,20 +191,24 @@ abstract final class ReadingPlaceStore {
 
   /// Removes every cached reading place belonging to [host] (and only
   /// [account] when given), used on sign-out and host removal (#4920).
-  static Future<void> clearScope({required String host, String? account}) {
+  static Future<void> clearScope({
+    required String host,
+    String? account,
+    SharedPreferences? prefs,
+  }) {
     final trimmedHost = host.trim();
     if (trimmedHost.isEmpty) return Future.value();
     final exactPrefix = account != null && account.trim().isNotEmpty
         ? '$trimmedHost\u0000${account.trim()}\u0000'
         : '$trimmedHost\u0000';
-    return _inOrder('clearScope', (prefs) async {
-      final map = _decodeAll(prefs.getString(prefsKey));
+    return _inOrder('clearScope', (resolvedPrefs) async {
+      final map = _decodeAll(resolvedPrefs.getString(prefsKey));
       final before = map.length;
       map.removeWhere((k, _) => k.startsWith(exactPrefix));
       if (map.length != before) {
-        await prefs.setString(prefsKey, jsonEncode(map));
+        await resolvedPrefs.setString(prefsKey, jsonEncode(map));
       }
-    });
+    }, prefs: prefs);
   }
 
   static Map<String, Object?> _decodeAll(String? raw) {
