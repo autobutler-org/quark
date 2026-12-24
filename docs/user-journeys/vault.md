@@ -1,6 +1,7 @@
 # Vault Journeys
 
-Covers the Vault (`/vault`) — password manager setup, entry management, folders, import/export.
+Covers the Vault (`/vault`) — password manager setup, entry management, folders, import/export, face or fingerprint
+unlock, and mobile password autofill.
 
 Every account has a vault of its own (#3456), and every journey here works the same for a member and an admin. The
 vault is encrypted and decrypted in the app with a key that opens with the account's login password, so there is no
@@ -521,3 +522,286 @@ a browser extension or imported from a Quark JSON export.
 - Passkeys are encrypted client-side inside Plaintext Layout 1 alongside the entry's other fields; the Quark server
   never sees relying party IDs, credential IDs, or private keys. Relying-party filtering runs locally after
   decryption.
+
+---
+
+### JN-VT-024: Turn on and turn off face or fingerprint unlock for the vault
+
+**Preconditions:** Signed in on an iPhone or iPad with Face ID or Touch ID set up, or an Android phone running
+Android 10 or newer with a face or fingerprint lock set up. The account has a vault (JN-VT-001).
+
+**Steps:**
+
+1. Open Quark, go to **Vault**, and unlock it with your Quark password (JN-VT-003).
+2. On the banner near the top that says "Unlock your vault with your face or fingerprint on this device.", tap
+   **Turn on** (or tap **More** / **Export** in the top bar and tap **Turn on face or fingerprint unlock**).
+3. Confirm with your face or fingerprint when your phone asks.
+4. Tap **Lock vault** in the top bar (JN-VT-005), then open **Vault** again.
+5. Confirm with your face or fingerprint (or tap **Use password instead** to type your Quark password).
+6. To turn it off later, open the unlocked vault, tap **More** / **Export** in the top bar, and tap **Turn off face
+   or fingerprint unlock**.
+
+**Expected result:**
+
+- After step 3, a message says "Face or fingerprint unlock turned on for this device."
+- After step 4, the locked vault shows "Use your face or fingerprint to open your vault on this device." with
+  **Unlock** and **Use password instead**.
+- After step 5, your saved logins appear without typing your Quark password.
+- After step 6, a message says "Face or fingerprint unlock turned off on this device." The next time the vault locks,
+  it asks for your Quark password again, and mobile password autofill stops until you turn it back on.
+
+**Notes:**
+
+- This setting is off by default and applies only to this phone or tablet. Web browsers and desktop apps always use
+  your Quark password.
+- Your phone's passcode is never accepted as a shortcut here — only your face or fingerprint.
+- If you add or remove a face or fingerprint in your phone's settings, Quark clears the saved unlock and says "Your
+  fingerprints or face changed, so unlock with your password once." If you replace your vault from another device
+  (JN-VT-021), Quark says "Your vault changed on another device, so unlock with your password once."
+- Changing your Quark login password (JN-VT-020) keeps face or fingerprint unlock working.
+- Hardware biometric unlock has been tested via automated unit and widget tests, and still needs hands-on
+  verification on physical iOS and Android devices before release.
+
+---
+
+### JN-VT-025: Turn on Quark password autofill on iPhone or iPad, fill a login, and turn it off
+
+**Preconditions:** Signed in to Quark on an iPhone or iPad (iOS 15 or newer) using an iOS build that includes the
+wired and signed AutoFill extension (see Notes). Face or fingerprint unlock is turned on (JN-VT-024), and the vault
+has at least one saved login with a website address (JN-VT-006).
+
+**Steps:**
+
+1. Open your iPhone or iPad's **Settings** app:
+   - On iOS 18 and later: tap **General** › **AutoFill & Passwords**.
+   - On iOS 17 and earlier: tap **Passwords** › **Password Options**.
+2. Turn on **AutoFill Passwords and Passkeys** (if off) and turn on **Quark**.
+3. Open **Safari** (or another app that asks you to sign in) and go to a website saved in your vault.
+4. Tap the username or password box, tap **Passwords** above the keyboard, and choose **Quark**.
+5. Confirm with Face ID or Touch ID when asked.
+6. Tap the suggested login under **Suggested for &lt;site&gt;** (or type a website or name in **Search by website or
+   name** to pick another saved login).
+7. To turn Quark autofill off later, return to your phone's **Settings** › **AutoFill & Passwords** (or **Password
+   Options**) and turn off **Quark**, or turn off face or fingerprint unlock inside Quark (JN-VT-024).
+
+**Expected result:**
+
+- Quark asks for Face ID or Touch ID every time before showing or filling a login.
+- Tapping the login fills both your username and password into Safari or the app, even when your phone is offline.
+- Turning Quark off in iPhone Settings (or turning off face or fingerprint unlock in Quark) stops Quark from filling
+  logins.
+
+**Notes:**
+
+- **Not yet shipped in iOS builds:** The Swift extension code lives in `ios/CredentialProvider/`, but
+  `ios/Runner.xcodeproj/project.pbxproj` is intentionally not wired yet until the Apple Developer Portal capabilities
+  and provisioning profiles (#3662) and Xcode target steps in `ios/CredentialProvider/README.md` are completed, and
+  until end-to-end AutoFill and Instruments memory usage are tested on a physical iPhone or iPad. See
+  [Native password autofill](../architecture/native-autofill.md#what-is-not-done-yet).
+- Saving a brand-new login from the iOS AutoFill sheet is not built yet; add new logins inside Quark's Vault
+  (JN-VT-006).
+
+---
+
+### JN-VT-026: Show (and stop showing) saved logins above the keyboard on iPhone or iPad
+
+**Preconditions:** Quark is turned on as an iOS AutoFill provider (JN-VT-025), face or fingerprint unlock is turned
+on (JN-VT-024), and the vault has at least one saved login with a website and username.
+
+**Steps:**
+
+1. Open Quark and go to **Settings** › **Apps and notifications**.
+2. Under **Password autofill**, read the note under **Show my logins above the keyboard**.
+3. Turn **Show my logins above the keyboard** on. (If the note says "Open Vault and unlock it once so your saved
+   logins can appear.", open **Vault** and unlock it once.)
+4. Open **Safari** on a website saved in your vault and tap the username or password box.
+5. Tap your Quark login directly above the keyboard and confirm with Face ID or Touch ID.
+6. To stop showing logins above the keyboard, return to Quark's **Settings** › **Apps and notifications** and turn
+   **Show my logins above the keyboard** off.
+
+**Expected result:**
+
+- The switch starts off by default and explains plainly: "Quark lists the sites and usernames on this phone so you
+  can tap one; passwords stay locked until you confirm. To do this, iOS stores site addresses and usernames
+  unencrypted on this phone."
+- When turned on, matching Quark logins appear right above the keyboard, and tapping one still requires Face ID or
+  Touch ID before filling the password.
+- Turning the switch off clears those keyboard suggestions immediately.
+
+**Notes:**
+
+- Depends on the same Apple Developer Portal (#3662) and Xcode wiring (`VaultAutofillQuickTypeChannel.swift` and
+  `Runner.entitlements`) and physical-device testing described in `docs/architecture/native-autofill.md`.
+- Entries with no website or username, folders, and entries set to never match are never listed above the keyboard.
+  Signing out or turning off face or fingerprint unlock also clears the list immediately.
+
+---
+
+### JN-VT-027: Turn on Quark password autofill on Android, fill a login in a browser, and turn it off
+
+**Preconditions:** Signed in to Quark on an Android phone running Android 10 (API 29) or newer with a strong face or
+fingerprint lock. Face or fingerprint unlock is turned on (JN-VT-024), and the vault has at least one saved login
+with a website address (JN-VT-006).
+
+**Steps:**
+
+1. Open Quark and go to **Settings** › **Apps and notifications**.
+2. Under **Password autofill**, tap **Autofill passwords**.
+3. In Android's chooser screen, select **Quark** and return to Quark.
+4. Open **Chrome** (or Firefox, Brave, Samsung Internet, Microsoft Edge, DuckDuckGo, or Vivaldi) and go to a website
+   saved in your vault.
+5. Tap the username or password box, then tap **Unlock Quark** when Android offers it.
+6. Read the confirmation line ("Fill your &lt;site&gt; login into &lt;browser&gt;?") and confirm with your face or
+   fingerprint.
+7. If more than one login matches the website, tap the login you want from the list.
+8. To turn Quark autofill off later, return to Quark's **Settings** › **Apps and notifications** › **Password
+   autofill**, tap **Autofill passwords**, and choose **None** (or another service) in Android's chooser — or turn
+   off face or fingerprint unlock in **Vault** (JN-VT-024).
+
+**Expected result:**
+
+- After step 3, the **Autofill passwords** switch turns on and says "Quark is your autofill service on this device."
+- After step 6 (or step 7), your username and password are filled into the browser form, even when your phone is
+  offline.
+- Turning Quark off in Android's chooser (or turning off face or fingerprint unlock in Quark) stops Quark from
+  offering or filling logins.
+
+**Notes:**
+
+- Before trusting a website address from a browser, Quark checks that the browser is a genuine release of a supported
+  browser so a fake app cannot pretend to be your bank's website.
+- Phones running Android 7–7.1 (API 24–25) keep the autofill service disabled and hide the **Password autofill**
+  setting; phones running Android 8–9 (API 26–28) cannot enable strong biometric vault unlock and continue unlocking
+  the vault inside Quark with a password.
+- The Android autofill code is compiled into the APK and covered by automated Dart and contract tests, but has not
+  yet been verified end-to-end on a physical Android phone. See
+  [Native password autofill](../architecture/native-autofill.md#what-is-not-done-yet).
+
+---
+
+### JN-VT-028: Fill a login in another Android app (and unlink it later)
+
+**Preconditions:** Quark is turned on as the Android autofill service (JN-VT-027), face or fingerprint unlock is
+turned on (JN-VT-024), and the vault has a saved login you use in another Android app.
+
+**Steps:**
+
+1. Open another Android app on its sign-in screen, tap the username or password box, and tap **Unlock Quark**.
+2. Read the prompt ("Fill a login into &lt;app name&gt;?") and confirm with your face or fingerprint.
+3. If Quark already recognizes the app (because you linked it before, or the app's own website confirms it), your
+   matching login fills directly (or appears in the picker if more than one matches).
+4. If no saved login is linked to that app yet, use **Search saved logins** to find your login and tap it.
+5. On the confirmation screen ("Use this login for &lt;app name&gt;?"), tap **Use and remember** so Quark recognizes
+   this app next time, or tap **Just this once** to fill without saving the link.
+6. To remove a remembered app link later, open Quark, unlock **Vault**, tap the login entry, scroll to **Linked
+   Android apps**, tap **Unlink** beside the app, and confirm **Unlink**.
+
+**Expected result:**
+
+- Quark fills the username and password into the app.
+- Choosing **Use and remember** makes the login match that app automatically next time (even offline), and saves the
+  encrypted link back to your vault the next time you open and unlock Quark.
+- After tapping **Unlink** on the entry details screen, the app disappears from **Linked Android apps** and Quark no
+  longer offers that login automatically for that app.
+
+**Notes:**
+
+- Quark checks each Android app's digital signing certificate before matching or remembering it, so a look-alike fake
+  app with the same name cannot steal your login. If an app cannot be verified, Quark refuses to fill and says "Quark
+  couldn't verify &lt;app name&gt;, so it won't fill a login there."
+- Automatic website-to-app checks contact the website's own `/.well-known/assetlinks.json` directly over HTTPS and
+  never query Google's Digital Asset Links API.
+- End-to-end verification on a physical Android device (including live app links and look-alike APK rejection) is
+  still pending.
+
+---
+
+### JN-VT-029: Save a new login from Android autofill
+
+**Preconditions:** Quark is turned on as the Android autofill service (JN-VT-027), you are signed in to Quark, and
+your account has a vault (JN-VT-001). Your phone can reach your Quark server.
+
+**Steps:**
+
+1. In a supported Android browser (JN-VT-027) or a verified native Android app, type a new username and password that
+   are not saved in Quark yet and sign in.
+2. When Android asks whether to save the password with Quark, tap **Save**.
+3. On Quark's **"Save this login to Quark?"** prompt, check the website or app name and username shown (your
+   password is never displayed).
+4. Tap **Unlock and save** and confirm with your face or fingerprint — or tap **Use password**, type your Quark
+   password, and tap **Save**. (To skip saving, tap **Not now**.)
+
+**Expected result:**
+
+- After step 4, a short confirmation says **"Saved to Quark"**.
+- The new login appears in Quark's **Vault** (JN-VT-007) and is ready to autofill the next time you visit that site
+  or app, even offline.
+- Tapping **Not now** or canceling stores nothing and immediately discards the password from memory.
+- If you are signed out, have not set up a vault yet, or cannot reach your Quark server, Quark explains why in plain
+  words (for example, "You're signed out of Quark. Open Quark and sign in to save this login.") and saves nothing.
+
+**Notes:**
+
+- Works both when Quark is open in the background and when Quark is closed.
+- Two-step login forms (username on the first screen, password on the next) carry your username forward when the site
+  or app matches.
+- Updating an existing login's password from Android autofill is not built yet — edit existing passwords inside
+  Quark's Vault (JN-VT-008).
+- End-to-end verification on a physical Android device (with Quark open and closed) is still pending.
+
+---
+
+### JN-VT-030: Autofill when the vault is locked, not set up, or has no matching login
+
+**Preconditions:** Quark is turned on as the phone's autofill provider on iOS (JN-VT-025) or Android (JN-VT-027).
+
+**Steps:**
+
+1. Try to autofill a website when face or fingerprint unlock is turned off, when no vault has been set up, or right
+   after adding or removing a face or fingerprint in your phone's settings.
+2. With face or fingerprint unlock turned on, visit a website that has no matching entry in your vault and trigger
+   autofill.
+3. On another visit, tap **Cancel** on the Face ID, Touch ID, or fingerprint prompt.
+
+**Expected result:**
+
+- In step 1, Quark fills nothing and explains the next step in plain words (such as "Open Quark and unlock your vault
+  to use autofill.", "Open Quark, unlock your vault with your password, and turn on Face ID unlock.", or "Your
+  fingerprints or face changed, so unlock with your password once."), with an **Open Quark** button.
+- In step 2, Quark fills nothing automatically and shows "No saved login for &lt;site&gt;." You can still search your
+  other saved logins or tap **Open Quark** to add one.
+- In step 3, canceling the face or fingerprint check fills nothing and shows no alarming error.
+
+**Notes:**
+
+- If your phone has not connected to your Quark server for more than 7 days, the bottom of the autofill list shows
+  "Last updated &lt;date&gt;. Open Quark to refresh."
+- On iOS, if the operating system does not allow the autofill sheet to open Quark directly, Quark replaces the button
+  with a plain instruction: "Switch to the Quark app on your Home Screen and unlock your vault with your password."
+
+---
+
+### JN-VT-031: Signing out clears what autofill can open
+
+**Preconditions:** Signed in to Quark on iOS or Android with face or fingerprint unlock (JN-VT-024) and native
+password autofill (JN-VT-025 or JN-VT-027) turned on, and optionally iOS keyboard suggestions (JN-VT-026).
+
+**Steps:**
+
+1. Open Quark, go to **Settings** › **Account**, and tap **Sign out**.
+2. Open a browser or another app on a sign-in screen and trigger password autofill.
+
+**Expected result:**
+
+- Quark does not offer or fill any saved logins from the signed-out account, and shows no logins above the iOS
+  keyboard.
+- Opening Quark from autofill prompts to sign in again; nothing from the previous account remains readable by the
+  extension or autofill service.
+
+**Notes:**
+
+- Switching to a different account or Quark server, removing a saved Quark, deleting the account, choosing **Start
+  over** on the vault (JN-VT-021), or turning off face or fingerprint unlock (JN-VT-024) performs the same cleanup
+  immediately.
+- Because autofill works offline from an encrypted copy on the phone, signing that phone out remotely from another
+  device clears its autofill copy the next time Quark connects on that phone.

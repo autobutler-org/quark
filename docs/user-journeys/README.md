@@ -38,7 +38,7 @@ Journey IDs are stable — don't renumber when adding new ones.
 | [feeds.md](feeds.md)                     | Feeds reader (RSS/Atom library, offline cache, image proxy) |
 | [music.md](music.md)                     | Music page (songs, albums, artists, genres, search)    |
 | [videos.md](videos.md)                   | Videos page (Movies and TV folders, posters, watched)  |
-| [vault.md](vault.md)                     | Each account's password vault (setup, entries, import/export) |
+| [vault.md](vault.md)                     | Each account's password vault (setup, entries, passkeys, import/export, biometric unlock, mobile autofill) |
 | [health.md](health.md)                   | Settings, Health section: live metrics                  |
 | [storage-devices.md](storage-devices.md) | Settings, Storage section: drive management             |
 | [jobs.md](jobs.md)                       | Settings, Jobs section: the job queue                   |

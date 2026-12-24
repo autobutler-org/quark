@@ -476,5 +476,7 @@ what an item is, and its name, URL, username, password, notes, two-factor secret
 ciphertext, so no column says anything about the content. Every query in `sql/queries/vault.sql` takes the
 account's `user_id`, so no call, an admin's included, reaches another account's rows. The Quark never sees a key or
 a plaintext: the app derives and opens everything ([Chat security](../chat-security.md#split-keys-2430) has the key
-derivation). Both tables are in the database backup ([Backup](backup.md#the-database-dump)). The household vault of `005_vault`, one master password for everyone, is
+derivation). On iOS and Android, users who opt into biometric unlock can also cache the unwrapped vault key in the
+platform keystore and mirror the server's ciphertext locally for native password autofill without changing what the
+server stores or sees ([Native password autofill](native-autofill.md)). Both tables are in the database backup ([Backup](backup.md#the-database-dump)). The household vault of `005_vault`, one master password for everyone, is
 dropped by `038_drop_household_vault`.
