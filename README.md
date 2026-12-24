@@ -16,6 +16,8 @@ Quark is a self-hosted personal cloud that runs on a device in your home. Think 
 
 You buy the hardware once. No subscriptions. No data mining. It's yours.
 
+It includes files, photos, videos, music, books, calendar, household chat (end-to-end encrypted), documents/sheets/slides, RSS/Atom feeds, and a per-account end-to-end encrypted password vault (with opt-in biometric unlock and native mobile password autofill — see [Native Password Autofill](docs/architecture/native-autofill.md) for architecture and current iOS/Android setup status).
+
 ## Stack
 
 - **Go** + Gin — backend server
