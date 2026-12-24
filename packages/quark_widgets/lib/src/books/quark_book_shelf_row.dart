@@ -54,6 +54,12 @@ class QuarkBookShelfRow extends StatefulWidget {
     this.onMarkUnread,
     this.onAbout,
     this.onAddToCollection,
+    this.onSaveOffline,
+    this.onCancelOffline,
+    this.onRemoveOffline,
+    this.saveOfflineLabel = 'Save on this phone',
+    this.removeOfflineLabel = 'Remove from this phone',
+    this.savedOfflineLabel = 'Saved on this phone',
     super.key,
   });
 
@@ -90,6 +96,24 @@ class QuarkBookShelfRow extends StatefulWidget {
 
   /// Called with the book whose menu's **Add to collection…** was chosen.
   final ValueChanged<BookItem>? onAddToCollection;
+
+  /// Called with the book whose menu's **Save on this phone** was chosen.
+  final ValueChanged<BookItem>? onSaveOffline;
+
+  /// Called with the book whose menu's **Cancel download** was chosen.
+  final ValueChanged<BookItem>? onCancelOffline;
+
+  /// Called with the book whose menu's **Remove from this phone** was chosen.
+  final ValueChanged<BookItem>? onRemoveOffline;
+
+  /// Menu label for [onSaveOffline].
+  final String saveOfflineLabel;
+
+  /// Menu label for [onRemoveOffline].
+  final String removeOfflineLabel;
+
+  /// Plain badge label shown on saved books.
+  final String savedOfflineLabel;
 
   @override
   State<QuarkBookShelfRow> createState() => _QuarkBookShelfRowState();
@@ -216,6 +240,12 @@ class _QuarkBookShelfRowState extends State<QuarkBookShelfRow> {
                           onMarkUnread: widget.onMarkUnread,
                           onAbout: widget.onAbout,
                           onAddToCollection: widget.onAddToCollection,
+                          onSaveOffline: widget.onSaveOffline,
+                          onCancelOffline: widget.onCancelOffline,
+                          onRemoveOffline: widget.onRemoveOffline,
+                          saveOfflineLabel: widget.saveOfflineLabel,
+                          removeOfflineLabel: widget.removeOfflineLabel,
+                          savedOfflineLabel: widget.savedOfflineLabel,
                           showProgressLabel: true,
                           keyPrefix: prefix,
                         ),

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep saved offline books out of Android Auto Backup (API < 31, #4920). -->
+<full-backup-content>
+    <exclude domain="file" path="offline_books" />
+</full-backup-content>

@@ -8,7 +8,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:quark/controllers/book_lookup_controller.dart';
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
+import 'package:quark/models/book.dart';
+import 'package:quark/models/book_offline_record.dart';
 import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_annotation.dart';
@@ -16,6 +19,8 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/book_notebook_actions.dart';
+import 'package:quark/utils/book_offline_media.dart';
+import 'package:quark/utils/book_offline_text.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/book_selection_actions.dart';
 import 'package:quark/utils/browser_pdf_viewer.dart';
@@ -222,6 +227,18 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   /// pdfrx laying out, not the reader reading.
   bool _placed = false;
 
+  /// Resolved local path to `book.pdf` when this PDF is saved on this device
+  /// (#4920); null when streaming over HTTP.
+  String? _localPdfPath;
+  late bool _localPdfChecked =
+      widget.bytes != null ||
+      kIsWeb ||
+      !BookOfflineController.instance.isSupported ||
+      !BookOfflineController.instance.isSaved(
+        widget.filePath,
+        serial: widget.serial,
+      );
+
   static bool _defaultLoadTipsSeen() => AppSettings.instance.pdfReaderTipsSeen;
 
   static Future<void> _defaultSaveTipsSeen(bool seen) =>
@@ -259,6 +276,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (!_localPdfChecked) unawaited(_resolveLocalPdf());
     _reader?.attachNavigator(
       jumpToLocator: _jumpToLocator,
       jumpToMatch: _jumpToMatch,
@@ -850,6 +868,59 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     name: widget.name,
   );
 
+  Future<void> _resolveLocalPdf() async {
+    if (widget.bytes != null ||
+        kIsWeb ||
+        !BookOfflineController.instance.isSupported) {
+      _localPdfChecked = true;
+      return;
+    }
+    final local = await BookOfflineController.instance.resolvePdfPath(
+      widget.filePath,
+      serial: widget.serial,
+    );
+    if (!mounted) return;
+    setState(() {
+      _localPdfPath = local;
+      _localPdfChecked = true;
+    });
+  }
+
+  Book get _offlineBook => Book(
+    path: widget.filePath,
+    fileName: widget.name,
+    deviceSerial: widget.serial ?? '',
+    title: widget.name,
+    format: 'pdf',
+  );
+
+  Future<void> _saveOffline() async {
+    try {
+      await BookOfflineController.instance.saveBook(_offlineBook);
+      await _resolveLocalPdf();
+      if (mounted) {
+        showMessage(context, BookOfflineText.savedNotice(widget.name));
+      }
+    } on BookOfflineCanceledException {
+      return;
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'save this book'));
+      }
+    }
+  }
+
+  void _cancelOffline() =>
+      BookOfflineController.instance.cancelDownload(_offlineBook.key);
+
+  Future<void> _removeOffline() async {
+    await BookOfflineController.instance.removeBook(_offlineBook.key);
+    if (mounted) {
+      setState(() => _localPdfPath = null);
+      showMessage(context, BookOfflineText.removedNotice(widget.name));
+    }
+  }
+
   void _openInBrowser() => widget.openInBrowser(
     FilesService.constructMediaUrl(widget.filePath, serial: widget.serial),
   );
@@ -933,12 +1004,30 @@ class _PdfViewerPageState extends State<PdfViewerPage>
                 selected: reader.settingsOpen,
                 onPressed: reader.toggleSettings,
               ),
-              BookReaderMenu(
-                onDownload: _download,
-                onOpenWith: kIsWeb ? null : _openWith,
-                onOpenInBrowser: kIsWeb && browserHasPdfViewer
-                    ? _openInBrowser
-                    : null,
+              ListenableBuilder(
+                listenable: BookOfflineController.instance,
+                builder: (context, _) {
+                  final offline = BookOfflineController.instance;
+                  return BookReaderMenu(
+                    onDownload: _download,
+                    onOpenWith: kIsWeb ? null : _openWith,
+                    onOpenInBrowser: kIsWeb && browserHasPdfViewer
+                        ? _openInBrowser
+                        : null,
+                    offlineState: offline.isSupported
+                        ? offline.stateFor(_offlineBook.key)
+                        : null,
+                    onSaveOffline: offline.isSupported ? _saveOffline : null,
+                    onCancelOffline: offline.isSupported
+                        ? _cancelOffline
+                        : null,
+                    onRemoveOffline: offline.isSupported
+                        ? _removeOffline
+                        : null,
+                    saveOfflineLabel: BookOfflineText.saveAction(),
+                    removeOfflineLabel: BookOfflineText.removeAction(),
+                  );
+                },
               ),
             ],
             body: SafeArea(
@@ -1094,16 +1183,32 @@ class _PdfViewerPageState extends State<PdfViewerPage>
                                 ),
                                 null => null,
                               },
-                              viewer: PdfViewer.uri(
-                                FilesService.downloadUrl(
-                                  widget.filePath,
-                                  serial: widget.serial,
-                                ),
-                                headers: FilesService.instance.authHeaders,
-                                preferRangeAccess: true,
-                                controller: _pdf,
-                                params: _paramsForView(view, reader.marginTrim),
-                              ),
+                              viewer: !_localPdfChecked
+                                  ? const Center(child: QuarkLoader())
+                                  : (_localPdfPath != null
+                                            ? bookOfflinePdfViewer(
+                                                filePath: _localPdfPath!,
+                                                controller: _pdf,
+                                                params: _paramsForView(
+                                                  view,
+                                                  reader.marginTrim,
+                                                ),
+                                              )
+                                            : null) ??
+                                        PdfViewer.uri(
+                                          FilesService.downloadUrl(
+                                            widget.filePath,
+                                            serial: widget.serial,
+                                          ),
+                                          headers:
+                                              FilesService.instance.authHeaders,
+                                          preferRangeAccess: true,
+                                          controller: _pdf,
+                                          params: _paramsForView(
+                                            view,
+                                            reader.marginTrim,
+                                          ),
+                                        ),
                             ),
                           ),
                         ),

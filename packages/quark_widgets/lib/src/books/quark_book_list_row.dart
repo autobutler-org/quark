@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/book_item.dart';
+import '../models/book_offline_state.dart';
 import '../theme/quark_tokens.dart';
 import 'book_menu_button.dart';
+import 'book_offline_badge.dart';
 import 'book_select_check.dart';
 import 'quark_book_cover.dart';
 
@@ -48,6 +50,12 @@ class QuarkBookListRow extends StatelessWidget {
     this.onAddToCollection,
     this.onRemoveFromCollection,
     this.onSelect,
+    this.onSaveOffline,
+    this.onCancelOffline,
+    this.onRemoveOffline,
+    this.saveOfflineLabel = 'Save on this phone',
+    this.removeOfflineLabel = 'Remove from this phone',
+    this.savedOfflineLabel = 'Saved on this phone',
     this.selected,
     super.key,
   });
@@ -86,6 +94,24 @@ class QuarkBookListRow extends StatelessWidget {
   /// Called with [book] when its menu's **Select** is chosen.
   final ValueChanged<BookItem>? onSelect;
 
+  /// Called with [book] when its menu's **Save on this phone** is chosen.
+  final ValueChanged<BookItem>? onSaveOffline;
+
+  /// Called with [book] when its menu's **Cancel download** is chosen.
+  final ValueChanged<BookItem>? onCancelOffline;
+
+  /// Called with [book] when its menu's **Remove from this phone** is chosen.
+  final ValueChanged<BookItem>? onRemoveOffline;
+
+  /// Menu label for [onSaveOffline].
+  final String saveOfflineLabel;
+
+  /// Menu label for [onRemoveOffline].
+  final String removeOfflineLabel;
+
+  /// Plain badge label shown on saved books.
+  final String savedOfflineLabel;
+
   /// Whether [book] is selected while books are being selected; null when
   /// they are not, which draws no check.
   final bool? selected;
@@ -115,6 +141,9 @@ class QuarkBookListRow extends StatelessWidget {
           onAddToCollection: onAddToCollection,
           onRemoveFromCollection: onRemoveFromCollection,
           onSelect: onSelect,
+          onSaveOffline: onSaveOffline,
+          onCancelOffline: onCancelOffline,
+          onRemoveOffline: onRemoveOffline,
         );
     return Material(
       type: MaterialType.transparency,
@@ -133,6 +162,11 @@ class QuarkBookListRow extends StatelessWidget {
                   onAddToCollection: onAddToCollection,
                   onRemoveFromCollection: onRemoveFromCollection,
                   onSelect: onSelect,
+                  onSaveOffline: onSaveOffline,
+                  onCancelOffline: onCancelOffline,
+                  onRemoveOffline: onRemoveOffline,
+                  saveOfflineLabel: saveOfflineLabel,
+                  removeOfflineLabel: removeOfflineLabel,
                 )
               : null,
           child: ConstrainedBox(
@@ -195,6 +229,17 @@ class QuarkBookListRow extends StatelessWidget {
                               fontSize: 13,
                             ),
                           ),
+                        if (book.offlineState != null &&
+                            book.offlineState!.status !=
+                                BookOfflineStatus.notSaved) ...[
+                          SizedBox(height: tokens.spacingXs),
+                          BookOfflineBadge(
+                            state: book.offlineState!,
+                            savedLabel: savedOfflineLabel,
+                            showSize: true,
+                            keyPrefix: 'book_row_offline_${book.id}',
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -207,6 +252,11 @@ class QuarkBookListRow extends StatelessWidget {
                       onAddToCollection: onAddToCollection,
                       onRemoveFromCollection: onRemoveFromCollection,
                       onSelect: onSelect,
+                      onSaveOffline: onSaveOffline,
+                      onCancelOffline: onCancelOffline,
+                      onRemoveOffline: onRemoveOffline,
+                      saveOfflineLabel: saveOfflineLabel,
+                      removeOfflineLabel: removeOfflineLabel,
                     ),
                 ],
               ),

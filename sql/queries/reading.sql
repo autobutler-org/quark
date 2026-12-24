@@ -38,6 +38,32 @@ ON CONFLICT (user_id, device_serial, rel_path) DO UPDATE SET
 RETURNING
     *;
 
+-- SaveReadingPlaceIfNewer is SaveReadingPlace with last-write-wins conflict
+-- protection for offline reading-position sync (#4920): an update whose
+-- timestamp is strictly older than the stored updated_at is ignored and
+-- returns no row so the caller can return the winning state.
+-- name: SaveReadingPlaceIfNewer :one
+INSERT INTO
+    reading_state (user_id, device_serial, rel_path, locator, progress, finished, device_name, started_at, finished_at, updated_at)
+VALUES
+    (
+        sqlc.arg(user_id), sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(locator), sqlc.arg(progress),
+        sqlc.arg(finished), sqlc.arg(device_name), sqlc.arg(now),
+        CASE WHEN CAST(sqlc.arg(finished) AS BOOLEAN) THEN CAST(sqlc.arg(now) AS TIMESTAMPTZ) END,
+        sqlc.arg(now)
+    )
+ON CONFLICT (user_id, device_serial, rel_path) DO UPDATE SET
+    locator = excluded.locator,
+    progress = excluded.progress,
+    finished = reading_state.finished OR excluded.finished,
+    device_name = excluded.device_name,
+    finished_at = COALESCE(reading_state.finished_at, excluded.finished_at),
+    updated_at = excluded.updated_at
+WHERE
+    reading_state.updated_at <= excluded.updated_at
+RETURNING
+    *;
+
 -- MarkReadingFinished marks a book finished by hand, keeping the stored place.
 -- name: MarkReadingFinished :one
 INSERT INTO

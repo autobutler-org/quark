@@ -19,9 +19,10 @@ import 'quark_book_filter_bar/book_filter_chip.dart';
 ///
 /// Key prefixes: `book_filter_<status>` on each chip (`book_filter_all`,
 /// `book_filter_unread`, `book_filter_reading`, `book_filter_finished`),
-/// `book_filter_more` on **More filters**, and in its menu
-/// `book_filter_kind_<kind>` (`all`, `epub`, `pdf`, `cbz`, `audiobook`),
-/// `book_filter_drive_all` and `book_filter_drive_<id>` for each of [drives].
+/// `book_filter_saved` when [onSavedOnly] is set, `book_filter_more` on
+/// **More filters**, and in its menu `book_filter_kind_<kind>` (`all`, `epub`,
+/// `pdf`, `cbz`, `audiobook`), `book_filter_drive_all` and
+/// `book_filter_drive_<id>` for each of [drives].
 ///
 /// ```dart
 /// QuarkBookFilterBar(
@@ -47,6 +48,9 @@ class QuarkBookFilterBar extends StatelessWidget {
     this.drives = const [],
     this.drive,
     this.onDrive,
+    this.savedOnly,
+    this.onSavedOnly,
+    this.savedLabel = 'Saved',
     super.key,
   });
 
@@ -72,6 +76,16 @@ class QuarkBookFilterBar extends StatelessWidget {
   /// Called with the id of the drive picked in **More filters**, or null for
   /// **All drives**.
   final ValueChanged<String?>? onDrive;
+
+  /// Whether the library is narrowed to books saved on this device; null hides
+  /// the chip (for example on web).
+  final bool? savedOnly;
+
+  /// Called when the **Saved** chip is toggled; null hides the chip.
+  final ValueChanged<bool>? onSavedOnly;
+
+  /// Label for the offline filter chip; defaults to `'Saved'`.
+  final String savedLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -120,6 +134,13 @@ class QuarkBookFilterBar extends StatelessWidget {
               label: s.label,
               selected: s == status,
               onPressed: () => onStatus(s),
+            ),
+          if (savedOnly != null && onSavedOnly != null)
+            BookFilterChip(
+              key: const ValueKey('book_filter_saved'),
+              label: savedLabel,
+              selected: savedOnly!,
+              onPressed: () => onSavedOnly!(!savedOnly!),
             ),
           // The menu drops from the chip, so it needs the chip's context.
           Builder(

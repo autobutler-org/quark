@@ -349,6 +349,54 @@ func TestReading_DeletedBookLosesItsPlace(t *testing.T) {
 	}
 }
 
+func TestReading_ClientUpdatedAtLastWriteWins(t *testing.T) {
+	h := newHarness(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	earlier := now.Add(-10 * time.Minute).Format(time.RFC3339)
+	middle := now.Add(-5 * time.Minute).Format(time.RFC3339)
+	future := now.Add(24 * time.Hour).Format(time.RFC3339)
+
+	// Initial online save at middle timestamp.
+	first := h.state(t, http.MethodPut, "/api/v0/reading",
+		`{"relPath":"shared/novel.epub","locator":"ch-5","progress":0.5,"deviceName":"Tablet","clientUpdatedAt":"`+middle+`"}`)
+	if first.Locator != "ch-5" || first.UpdatedAt != middle {
+		t.Fatalf("first save = %+v, want locator ch-5 at %s", first, middle)
+	}
+
+	// A stale offline push from an earlier timestamp must NOT overwrite the newer
+	// server state, and must return the winning newer state.
+	stale := h.state(t, http.MethodPut, "/api/v0/reading",
+		`{"relPath":"shared/novel.epub","locator":"ch-2","progress":0.2,"deviceName":"Phone","clientUpdatedAt":"`+earlier+`"}`)
+	if stale.Locator != "ch-5" || stale.Progress != 0.5 || stale.DeviceName != "Tablet" || stale.UpdatedAt != middle {
+		t.Errorf("stale push returned %+v, want winning state %+v", stale, first)
+	}
+
+	// A newer offline push (with a fast client clock in the future) wins and is
+	// clamped to <= server now so future clocks cannot lock out subsequent reads.
+	beforeFutureSave := time.Now().UTC().Truncate(time.Second)
+	newer := h.state(t, http.MethodPut, "/api/v0/reading",
+		`{"relPath":"shared/novel.epub","locator":"ch-8","progress":0.8,"deviceName":"Phone","clientUpdatedAt":"`+future+`"}`)
+	afterFutureSave := time.Now().UTC().Truncate(time.Second).Add(time.Second)
+	if newer.Locator != "ch-8" || newer.Progress != 0.8 || newer.DeviceName != "Phone" {
+		t.Fatalf("newer push = %+v, want locator ch-8 progress 0.8", newer)
+	}
+	parsedUpdated, err := time.Parse(time.RFC3339, newer.UpdatedAt)
+	if err != nil {
+		t.Fatalf("parse updatedAt %q: %v", newer.UpdatedAt, err)
+	}
+	if parsedUpdated.Before(beforeFutureSave) || parsedUpdated.After(afterFutureSave) {
+		t.Errorf("future clientUpdatedAt was not clamped to server now: got %s (server window %s..%s)",
+			parsedUpdated, beforeFutureSave, afterFutureSave)
+	}
+
+	// Malformed clientUpdatedAt is refused with 400.
+	w := h.do(http.MethodPut, "/api/v0/reading",
+		`{"relPath":"shared/novel.epub","locator":"ch-9","progress":0.9,"clientUpdatedAt":"not-a-date"}`)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("malformed clientUpdatedAt status = %d, want 400", w.Code)
+	}
+}
+
 func newBus(t *testing.T) *eventbus.Bus {
 	bus, _ := testkit.NewEventBus(t)
 	return bus

@@ -17,6 +17,7 @@ class BookFilters {
     this.status = BookStatusFilter.all,
     this.kind = BookKindFilter.all,
     this.drive,
+    this.savedOnly = false,
   });
 
   /// Part of a title, an author or a series; empty for every book.
@@ -32,14 +33,18 @@ class BookFilters {
   /// drive.
   final String? drive;
 
-  /// Whether the Quark has to narrow the listing: anything but [drive] set.
+  /// Whether to show only books saved on this device (#4920).
+  final bool savedOnly;
+
+  /// Whether the Quark has to narrow the listing: anything but [drive] and
+  /// [savedOnly] set.
   bool get narrowsListing =>
       query.isNotEmpty ||
       status != BookStatusFilter.all ||
       kind != BookKindFilter.all;
 
   /// Whether any filter is set.
-  bool get isActive => narrowsListing || drive != null;
+  bool get isActive => narrowsListing || drive != null || savedOnly;
 
   /// These filters with the ones given changed. [drive] takes a function so
   /// it can be set back to null.
@@ -48,10 +53,12 @@ class BookFilters {
     BookStatusFilter? status,
     BookKindFilter? kind,
     String? Function()? drive,
+    bool? savedOnly,
   }) => BookFilters(
     query: query ?? this.query,
     status: status ?? this.status,
     kind: kind ?? this.kind,
     drive: drive == null ? this.drive : drive(),
+    savedOnly: savedOnly ?? this.savedOnly,
   );
 }

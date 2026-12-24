@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/account_keys.dart';
@@ -13,6 +14,7 @@ import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/book_offline_store.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/feature_flags_service.dart';
@@ -1702,6 +1704,7 @@ class AuthService {
     final signedIn = AppSettings.instance.sessionToken != null;
     final authorization = _authorization;
     await _forgetPhotos();
+    await _forgetOfflineBooks();
     await _forgetVaultBiometricKey();
     await _forgetVaultAutofillCache();
     await _forgetVaultAutofillQuickType();
@@ -1829,6 +1832,7 @@ class AuthService {
     }
     await _forgetPhotos();
     await _forgetVaultIntegrityPin();
+    await _forgetOfflineBooks();
     await _forgetLocalSession();
     await _forgetDevice();
     return DeleteAccountResult(
@@ -1901,6 +1905,20 @@ class AuthService {
     final account = AppSettings.instance.username;
     if (host == null || account == null) return;
     await PhotoDiskCache.forget(host: host, account: account);
+  }
+
+  /// Deletes the books kept offline on this device for the account signed in
+  /// on the current Quark (#4920), along with its cached reading places.
+  static Future<void> _forgetOfflineBooks() async {
+    final host = AppSettings.instance.activeHost;
+    final account = AppSettings.instance.username;
+    if (host == null || account == null) return;
+    final offline = BookOfflineController.instance;
+    if (offline.started || offline.savedCount > 0) {
+      await offline.forgetAccount(host: host, account: account);
+    } else {
+      await bookOfflineStorage.forget(host: host, account: account);
+    }
   }
 
   /// Forgets this phone's remote-access node and its pairing with the

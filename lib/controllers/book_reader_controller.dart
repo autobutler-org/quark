@@ -10,6 +10,7 @@ import 'package:flutter/services.dart'
         LogicalKeyboardKey,
         SystemChrome;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/reading_annotations_mixin.dart';
@@ -311,8 +312,8 @@ class BookReaderController extends ChangeNotifier
   BookReaderController({
     required this.path,
     this.serial,
-    this.loadManifest = BookReaderService.manifest,
-    this.loadChapter = BookReaderService.chapter,
+    this.loadManifest = _defaultLoadManifest,
+    this.loadChapter = _defaultLoadChapter,
     this.searchBook = BookReaderService.search,
     this.loadReadingState = ReadingStateService.get,
     this.saveReadingState = ReadingStateService.save,
@@ -376,6 +377,32 @@ class BookReaderController extends ChangeNotifier
           persistPending: _hasSignedInSession,
         );
     _listenForReachability();
+  }
+
+  static Future<BookManifest> _defaultLoadManifest(
+    String path, {
+    String? serial,
+  }) async {
+    final local = await BookOfflineController.instance.readManifest(
+      path,
+      serial: serial,
+    );
+    if (local != null) return local;
+    return BookReaderService.manifest(path, serial: serial);
+  }
+
+  static Future<List<QuarkDocumentBlock>> _defaultLoadChapter(
+    String path,
+    int index, {
+    String? serial,
+  }) async {
+    final local = await BookOfflineController.instance.readChapter(
+      path,
+      index,
+      serial: serial,
+    );
+    if (local != null) return local;
+    return BookReaderService.chapter(path, index, serial: serial);
   }
 
   static bool get _isAndroid =>
@@ -3554,28 +3581,65 @@ class BookReaderController extends ChangeNotifier
                 pendingSync: true,
               );
       await _safeSaveLocal(entry);
+      if (BookOfflineController.instance.started) {
+        unawaited(BookOfflineController.instance.refreshPendingCount());
+      }
 
-      final stored = await saveReadingState(
-        path,
-        serial: serial,
-        locator: entry.locator,
-        progress: entry.progress,
-        deviceName: deviceName,
-      );
+      final stored = identical(saveReadingState, ReadingStateService.save)
+          ? await ReadingStateService.save(
+              path,
+              serial: serial,
+              locator: entry.locator,
+              progress: entry.progress,
+              deviceName: deviceName,
+              clientUpdatedAt: entry.updatedAt.toUtc(),
+            )
+          : await saveReadingState(
+              path,
+              serial: serial,
+              locator: entry.locator,
+              progress: entry.progress,
+              deviceName: deviceName,
+            );
       succeeded = true;
       _retryAttempt = 0;
       final finishedNow = stored.finished || entry.progress >= 1.0;
       if (_saveSeq == seq) {
         _pending = null;
         _pendingLocal = null;
-        _saved = locator;
-        _savedProgress = entry.progress;
-        await _safeSaveLocal(
-          entry.copyWith(
-            updatedAt: stored.updatedAt?.toUtc() ?? entry.updatedAt,
-            pendingSync: false,
-          ),
-        );
+        final remoteTime = stored.updatedAt?.toUtc();
+        final remoteWonConflict =
+            remoteTime != null &&
+            remoteTime.isAfter(entry.updatedAt.toUtc()) &&
+            stored.locator.isNotEmpty &&
+            (stored.locator != entry.locator ||
+                stored.progress != entry.progress);
+        if (remoteWonConflict) {
+          _saved = stored.bookLocator ?? locator;
+          _savedProgress = stored.progress;
+          await _safeSaveLocal(
+            LocalReadingPlace(
+              locator: stored.locator,
+              progress: stored.progress,
+              updatedAt: remoteTime,
+              deviceId: '',
+              deviceName: stored.deviceName,
+              pendingSync: false,
+            ),
+          );
+        } else {
+          _saved = locator;
+          _savedProgress = entry.progress;
+          await _safeSaveLocal(
+            entry.copyWith(
+              updatedAt: remoteTime ?? entry.updatedAt,
+              pendingSync: false,
+            ),
+          );
+        }
+        if (BookOfflineController.instance.started) {
+          unawaited(BookOfflineController.instance.refreshPendingCount());
+        }
       }
       if (finishedNow && !_finished && !isDisposed) {
         _finished = true;

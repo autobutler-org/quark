@@ -1,6 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/comic_reader_controller.dart';
+import 'package:quark/models/book.dart';
+import 'package:quark/models/book_offline_record.dart';
+import 'package:quark/utils/book_offline_text.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
@@ -77,6 +83,39 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
     name: _name,
   );
 
+  Book get _offlineBook => Book(
+    path: widget.filePath,
+    fileName: _name,
+    deviceSerial: widget.deviceSerial,
+    title: _controller.title,
+    format: _name.contains('.') ? _name.split('.').last.toLowerCase() : 'cbz',
+  );
+
+  Future<void> _saveOffline() async {
+    try {
+      await BookOfflineController.instance.saveBook(_offlineBook);
+      if (mounted) {
+        showMessage(context, BookOfflineText.savedNotice(_controller.title));
+      }
+    } on BookOfflineCanceledException {
+      return;
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'save this comic'));
+      }
+    }
+  }
+
+  void _cancelOffline() =>
+      BookOfflineController.instance.cancelDownload(_offlineBook.key);
+
+  Future<void> _removeOffline() async {
+    await BookOfflineController.instance.removeBook(_offlineBook.key);
+    if (mounted) {
+      showMessage(context, BookOfflineText.removedNotice(_controller.title));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -108,9 +147,23 @@ class _ComicReaderPageState extends State<ComicReaderPage> {
                 selected: _controller.rightToLeft,
                 onPressed: _controller.toggleRightToLeft,
               ),
-            BookReaderMenu(
-              onDownload: _download,
-              onOpenWith: kIsWeb ? null : _openWith,
+            ListenableBuilder(
+              listenable: BookOfflineController.instance,
+              builder: (context, _) {
+                final offline = BookOfflineController.instance;
+                return BookReaderMenu(
+                  onDownload: _download,
+                  onOpenWith: kIsWeb ? null : _openWith,
+                  offlineState: offline.isSupported
+                      ? offline.stateFor(_offlineBook.key)
+                      : null,
+                  onSaveOffline: offline.isSupported ? _saveOffline : null,
+                  onCancelOffline: offline.isSupported ? _cancelOffline : null,
+                  onRemoveOffline: offline.isSupported ? _removeOffline : null,
+                  saveOfflineLabel: BookOfflineText.saveAction(),
+                  removeOfflineLabel: BookOfflineText.removeAction(),
+                );
+              },
             ),
           ],
           body: SafeArea(

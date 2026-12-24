@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/db"
@@ -54,11 +55,11 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /reading": {
 		Summary:         "Save the caller's place in a book",
-		Description:     "Stores where the caller has got to. The locator is the reader's own spelling of the place, up to 512 bytes, and is not read by the server. Progress 1 marks the book finished; an earlier place keeps a finished book finished. Needs read access on the book.",
+		Description:     "Stores where the caller has got to. The locator is the reader's own spelling of the place, up to 512 bytes, and is not read by the server. Progress 1 marks the book finished; an earlier place keeps a finished book finished. Optional clientUpdatedAt (RFC 3339, clamped to <= server time) enables conflict-safe offline sync: if a newer place is already stored, the newer winning state is returned unchanged. Needs read access on the book.",
 		Tags:            []string{"reading"},
 		Request:         saveRequest{},
 		RequestRequired: true,
-		RequestDesc:     "Book reference, locator, progress from 0 to 1 and the saving device's name",
+		RequestDesc:     "Book reference, locator, progress from 0 to 1, saving device name, and optional clientUpdatedAt",
 		Response:        State{},
 		Errors:          []int{400, 404, 500},
 	},
@@ -156,11 +157,12 @@ func (r *router) Routes() []*serverutil.Route {
 }
 
 type saveRequest struct {
-	RelPath      string  `json:"relPath"`
-	DeviceSerial string  `json:"deviceSerial"`
-	Locator      string  `json:"locator"`
-	Progress     float64 `json:"progress"`
-	DeviceName   string  `json:"deviceName"`
+	RelPath         string  `json:"relPath"`
+	DeviceSerial    string  `json:"deviceSerial"`
+	Locator         string  `json:"locator"`
+	Progress        float64 `json:"progress"`
+	DeviceName      string  `json:"deviceName"`
+	ClientUpdatedAt string  `json:"clientUpdatedAt,omitempty"`
 }
 
 type setFinishedRequest struct {
@@ -293,18 +295,27 @@ func (r *router) saveState(c *gin.Context) *serverutil.Response {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		return serverutil.BadRequest(errors.New("invalid request body"))
 	}
+	var clientUpdatedAt *time.Time
+	if req.ClientUpdatedAt != "" {
+		parsed, err := time.Parse(time.RFC3339, req.ClientUpdatedAt)
+		if err != nil {
+			return serverutil.BadRequest(errors.New("invalid clientUpdatedAt timestamp"))
+		}
+		clientUpdatedAt = &parsed
+	}
 	userID, refusal := r.resolveBook(c, req.DeviceSerial, req.RelPath)
 	if refusal != nil {
 		return refusal
 	}
 	result, err := Save(c.Request.Context(), SaveParams{
-		Queries:      r.deps.Database.Queries,
-		UserID:       userID,
-		DeviceSerial: req.DeviceSerial,
-		RelPath:      req.RelPath,
-		Locator:      req.Locator,
-		Progress:     req.Progress,
-		DeviceName:   req.DeviceName,
+		Queries:         r.deps.Database.Queries,
+		UserID:          userID,
+		DeviceSerial:    req.DeviceSerial,
+		RelPath:         req.RelPath,
+		Locator:         req.Locator,
+		Progress:        req.Progress,
+		DeviceName:      req.DeviceName,
+		ClientUpdatedAt: clientUpdatedAt,
 	})
 	return stateResponse(result.State, err)
 }

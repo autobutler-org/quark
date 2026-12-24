@@ -14,6 +14,7 @@ class Book {
     this.series = '',
     this.seriesIndex = 0,
     this.size = 0,
+    this.mtime = 0,
     this.format = '',
     this.type = '',
     this.hasCover = false,
@@ -39,6 +40,7 @@ class Book {
     series: json['series']?.toString() ?? '',
     seriesIndex: (json['seriesIndex'] as num?)?.toDouble() ?? 0,
     size: (json['size'] as num?)?.toInt() ?? 0,
+    mtime: (json['mtime'] as num?)?.toInt() ?? 0,
     format: json['format']?.toString() ?? '',
     type: json['type']?.toString() ?? '',
     hasCover: json['hasCover'] == true,
@@ -76,6 +78,10 @@ class Book {
 
   /// The file's size in bytes.
   final int size;
+
+  /// The file's last modification time in Unix seconds, for offline staleness
+  /// detection (#4920).
+  final int mtime;
 
   /// `epub`, `pdf`, `fb2`, `mobi`, `azw3`, `azw`, `cbz`, `cbr`, `cb7`, `cbt`,
   /// `txt`, or `audiobook`.
@@ -167,6 +173,7 @@ class Book {
     series: edit.current.series,
     seriesIndex: edit.current.seriesNumber,
     size: size,
+    mtime: mtime,
     format: format,
     type: type,
     hasCover: edit.hasCover,
@@ -187,6 +194,7 @@ class Book {
     series: series,
     seriesIndex: seriesIndex,
     size: size,
+    mtime: mtime,
     format: format,
     type: type,
     hasCover: hasCover,

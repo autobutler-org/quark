@@ -40,7 +40,9 @@ class ReadingStateService with AuthenticatedService {
 
   /// Saves [locator], [progress] (0 to 1) through the book, and [deviceName]
   /// (resolving this device's name when omitted) as the reader's place in the
-  /// book at [relPath], and returns the state as stored.
+  /// book at [relPath], and returns the state as stored. When
+  /// [clientUpdatedAt] is set, the Quark applies last-write-wins semantics and
+  /// returns the winning state if a newer place is already stored (#4920).
   ///
   /// api: PUT /api/v0/reading
   static Future<ReadingState> save(
@@ -49,6 +51,7 @@ class ReadingStateService with AuthenticatedService {
     required String locator,
     required double progress,
     String? deviceName,
+    DateTime? clientUpdatedAt,
   }) async {
     final resolvedDeviceName = trimReadingDeviceName(
       deviceName ?? await readingDeviceName(),
@@ -62,6 +65,8 @@ class ReadingStateService with AuthenticatedService {
         'locator': locator,
         'progress': progress,
         'deviceName': resolvedDeviceName,
+        if (clientUpdatedAt != null)
+          'clientUpdatedAt': clientUpdatedAt.toUtc().toIso8601String(),
       }),
     );
     return _parse(response, 'save the reading place');

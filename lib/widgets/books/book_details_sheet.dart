@@ -26,6 +26,12 @@ class BookDetailsSheet extends StatelessWidget {
     required this.onShowInFiles,
     required this.onAddToCollection,
     required this.onEdit,
+    this.onSaveOffline,
+    this.onCancelOffline,
+    this.onRemoveOffline,
+    this.saveOfflineLabel = 'Save on this phone',
+    this.removeOfflineLabel = 'Remove from this phone',
+    this.savedOfflineLabel = 'Saved on this phone',
     super.key,
   });
 
@@ -53,6 +59,24 @@ class BookDetailsSheet extends StatelessWidget {
   /// Called by Edit details with the book, offered to someone who can change
   /// it (#5228).
   final ValueChanged<Book> onEdit;
+
+  /// Called by Save on this phone with the book (#4920).
+  final ValueChanged<BookItem>? onSaveOffline;
+
+  /// Called by Cancel download with the book (#4920).
+  final ValueChanged<BookItem>? onCancelOffline;
+
+  /// Called by Remove from this phone with the book (#4920).
+  final ValueChanged<BookItem>? onRemoveOffline;
+
+  /// Button label for [onSaveOffline].
+  final String saveOfflineLabel;
+
+  /// Button label for [onRemoveOffline].
+  final String removeOfflineLabel;
+
+  /// Badge label when saved locally.
+  final String savedOfflineLabel;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -84,6 +108,18 @@ class BookDetailsSheet extends StatelessWidget {
         onMarkFinished: () => onMarkFinished(item),
         onMarkUnread: () => onMarkUnread(item),
         onDownload: book.isFolder ? null : () => onDownload(item),
+        onSaveOffline: onSaveOffline == null
+            ? null
+            : () => onSaveOffline!(item),
+        onCancelOffline: onCancelOffline == null
+            ? null
+            : () => onCancelOffline!(item),
+        onRemoveOffline: onRemoveOffline == null
+            ? null
+            : () => onRemoveOffline!(item),
+        saveOfflineLabel: saveOfflineLabel,
+        removeOfflineLabel: removeOfflineLabel,
+        savedOfflineLabel: savedOfflineLabel,
         onShowInFiles: () => onShowInFiles(item),
         onAddToCollection: () => onAddToCollection(item),
         onEdit: controller.canEditAbout ? () => onEdit(book) : null,

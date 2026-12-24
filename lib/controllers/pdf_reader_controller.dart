@@ -2,18 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Orientation, Rect;
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/book_reader_controller.dart'
     show
         DeleteAnnotationFn,
+        DeleteLocalReadingPlaceFn,
         GenerateAnnotationIdFn,
         ListAnnotationsFn,
         ListBookExportFilesFn,
         LoadDeviceNameFn,
+        LoadLocalReadingPlaceFn,
         LoadReadingStateFn,
         SaveAnnotationFn,
+        SaveLocalReadingPlaceFn,
         SaveReadingStateFn,
         UploadBookNotesFn;
 import 'package:quark/controllers/reading_annotations_mixin.dart';
+import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_text_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
@@ -22,8 +27,10 @@ import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/reading_annotations_service.dart';
+import 'package:quark/services/reading_place_store.dart';
 import 'package:quark/services/reading_state_service.dart';
 import 'package:quark/utils/book_notebook_export.dart';
+import 'package:quark/utils/book_offline_sync.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/pdf_reader_utils.dart';
@@ -114,8 +121,11 @@ class PdfReaderController extends ChangeNotifier
   PdfReaderController({
     required this.path,
     this.serial,
-    this.loadReadingState = ReadingStateService.get,
+    LoadReadingStateFn? loadReadingState,
     this.saveReadingState = ReadingStateService.save,
+    LoadLocalReadingPlaceFn? loadLocalPlace,
+    SaveLocalReadingPlaceFn? saveLocalPlace,
+    DeleteLocalReadingPlaceFn? deleteLocalPlace,
     this.loadDeviceName = readingDeviceName,
     this.saveDelay = BookReaderConfig.saveDelay,
     this.loadViewSettings = _storedViewSettings,
@@ -138,7 +148,19 @@ class PdfReaderController extends ChangeNotifier
     this.annotationRetryAttempts = BookReaderConfig.annotationRetryAttempts,
     this.clock = DateTime.now,
     int initialPageCount = 0,
-  }) : _pageCount = initialPageCount;
+  }) : loadReadingState = loadReadingState ?? ReadingStateService.get,
+       loadLocalPlace =
+           loadLocalPlace ??
+           (loadReadingState == null ? _readLocalPlace : _noLocalPlace),
+       saveLocalPlace =
+           saveLocalPlace ??
+           (loadReadingState == null ? _writeLocalPlace : _noopSaveLocalPlace),
+       deleteLocalPlace =
+           deleteLocalPlace ??
+           (loadReadingState == null
+               ? _deleteLocalPlace
+               : _noopDeleteLocalPlace),
+       _pageCount = initialPageCount;
 
   static BookHighlightColor _storedHighlightColor() =>
       AppSettings.instance.readerSettings?.highlightColor ??
@@ -194,8 +216,41 @@ class PdfReaderController extends ChangeNotifier
   @override
   final DateTime Function() clock;
 
+  static Future<LocalReadingPlace?> _readLocalPlace(
+    String relPath, {
+    String? serial,
+  }) => ReadingPlaceStore.read(relPath, serial: serial);
+
+  static Future<void> _writeLocalPlace(
+    String relPath,
+    LocalReadingPlace place, {
+    String? serial,
+  }) => ReadingPlaceStore.write(relPath, place, serial: serial);
+
+  static Future<void> _deleteLocalPlace(String relPath, {String? serial}) =>
+      ReadingPlaceStore.delete(relPath, serial: serial);
+
+  static Future<LocalReadingPlace?> _noLocalPlace(
+    String relPath, {
+    String? serial,
+  }) async => null;
+
+  static Future<void> _noopSaveLocalPlace(
+    String relPath,
+    LocalReadingPlace place, {
+    String? serial,
+  }) async {}
+
+  static Future<void> _noopDeleteLocalPlace(
+    String relPath, {
+    String? serial,
+  }) async {}
+
   final LoadReadingStateFn loadReadingState;
   final SaveReadingStateFn saveReadingState;
+  final LoadLocalReadingPlaceFn loadLocalPlace;
+  final SaveLocalReadingPlaceFn saveLocalPlace;
+  final DeleteLocalReadingPlaceFn deleteLocalPlace;
   final LoadDeviceNameFn loadDeviceName;
 
   /// How long the reader rests on a place before it is saved.
@@ -517,6 +572,10 @@ class PdfReaderController extends ChangeNotifier
       path,
       serial: serial,
     ).then<ReadingState?>((state) => state, onError: (Object _) => null);
+    final localFuture = loadLocalPlace(
+      path,
+      serial: serial,
+    ).then<LocalReadingPlace?>((place) => place, onError: (Object _) => null);
     final here = loadDeviceName().then(
       trimReadingDeviceName,
       onError: (Object _) => '',
@@ -528,18 +587,63 @@ class PdfReaderController extends ChangeNotifier
             onError: (Object _) => const <BookContentsEntry>[],
           );
     final saved = await state;
+    final localEntry = await localFuture;
     final deviceName = await here;
     final outline = outlineFuture == null ? null : await outlineFuture;
     final loadedMarks = await marks;
     if (generation != _generation || isDisposed) return;
     setLoadedAnnotations(loadedMarks, marksError);
-    _start = saved?.pdfLocator;
-    _saved = _start;
     if (outline != null) _contents = List.unmodifiable(outline);
-    final savedOn = saved?.deviceName.trim() ?? '';
+
+    final merge = resolveBookOfflinePosition(
+      local: localEntry,
+      remote: saved,
+      remoteReachable: saved != null,
+    );
+    final winningLocator = PdfLocator.parse(merge.winningLocator);
+    switch (merge.resolution) {
+      case BookOfflinePositionResolution.pushLocal:
+        _start = winningLocator;
+        _saved = null;
+        _pending = winningLocator;
+        unawaited(flush());
+      case BookOfflinePositionResolution.keepLocal:
+        _start = winningLocator;
+        _saved = localEntry?.pendingSync == true ? null : winningLocator;
+      case BookOfflinePositionResolution.adoptRemote:
+        _start = winningLocator;
+        _saved = winningLocator;
+        if (saved != null && saved.locator.isNotEmpty) {
+          unawaited(
+            saveLocalPlace(
+              path,
+              LocalReadingPlace(
+                locator: saved.locator,
+                progress: saved.progress,
+                updatedAt: saved.updatedAt?.toUtc() ?? clock().toUtc(),
+                deviceName: saved.deviceName,
+                pendingSync: false,
+              ),
+              serial: serial,
+            ).catchError((Object _) {}),
+          );
+        }
+      case BookOfflinePositionResolution.clearLocal:
+        _start = null;
+        _saved = null;
+        unawaited(
+          deleteLocalPlace(path, serial: serial).catchError((Object _) {}),
+        );
+      case BookOfflinePositionResolution.alreadyInSync:
+        _start = winningLocator;
+        _saved = winningLocator;
+    }
+
+    final savedOn = merge.winningDeviceName.trim();
     // Only a place another device saved needs saying; a device that cannot
     // name itself cannot tell, so it says nothing.
     if (_start != null &&
+        merge.resolution == BookOfflinePositionResolution.adoptRemote &&
         savedOn.isNotEmpty &&
         deviceName.isNotEmpty &&
         savedOn != deviceName) {
@@ -1058,21 +1162,85 @@ class PdfReaderController extends ChangeNotifier
     }
   }
 
-  /// Saves a place still waiting for [saveDelay] now. A save that fails is
-  /// dropped; the next move saves again.
+  /// Saves a place still waiting for [saveDelay] now. Always caches the place
+  /// locally with `pendingSync: true` first so offline reading syncs back when
+  /// the connection returns (#4920).
   Future<void> flush() async {
     _saveTimer?.cancel();
     final place = _pending;
     _pending = null;
     if (place == null) return;
+    final encoded = place.encode();
+    final progress = progressAt(place);
+    final updatedAt = clock().toUtc();
+    final deviceName = await loadDeviceName().then(
+      trimReadingDeviceName,
+      onError: (Object _) => '',
+    );
+    final localEntry = LocalReadingPlace(
+      locator: encoded,
+      progress: progress,
+      updatedAt: updatedAt,
+      deviceName: deviceName,
+      pendingSync: true,
+    );
     try {
-      await saveReadingState(
-        path,
-        serial: serial,
-        locator: place.encode(),
-        progress: progressAt(place),
-      );
-      _saved = place;
+      await saveLocalPlace(path, localEntry, serial: serial);
+      if (BookOfflineController.instance.started) {
+        unawaited(BookOfflineController.instance.refreshPendingCount());
+      }
+    } catch (e) {
+      debugPrint('PdfReaderController: could not cache local place: $e');
+    }
+    try {
+      final stored = identical(saveReadingState, ReadingStateService.save)
+          ? await ReadingStateService.save(
+              path,
+              serial: serial,
+              locator: encoded,
+              progress: progress,
+              deviceName: deviceName.isEmpty ? null : deviceName,
+              clientUpdatedAt: updatedAt,
+            )
+          : await saveReadingState(
+              path,
+              serial: serial,
+              locator: encoded,
+              progress: progress,
+            );
+      final remoteTime = stored.updatedAt?.toUtc();
+      final remoteWon =
+          remoteTime != null &&
+          remoteTime.isAfter(updatedAt) &&
+          stored.locator.isNotEmpty &&
+          (stored.locator != encoded || stored.progress != progress);
+      if (remoteWon) {
+        _saved = stored.pdfLocator ?? place;
+        await saveLocalPlace(
+          path,
+          LocalReadingPlace(
+            locator: stored.locator,
+            progress: stored.progress,
+            updatedAt: remoteTime,
+            deviceName: stored.deviceName,
+            pendingSync: false,
+          ),
+          serial: serial,
+        ).catchError((Object _) {});
+      } else {
+        _saved = place;
+        await saveLocalPlace(
+          path,
+          localEntry.copyWith(
+            updatedAt: remoteTime ?? updatedAt,
+            pendingSync: false,
+          ),
+          serial: serial,
+        ).catchError((Object _) {});
+      }
+      if (BookOfflineController.instance.started) {
+        unawaited(BookOfflineController.instance.refreshPendingCount());
+      }
     } catch (e) {
       debugPrint('PdfReaderController: could not save the place: $e');
     }

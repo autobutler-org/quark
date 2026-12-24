@@ -12,6 +12,7 @@ import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
@@ -191,6 +192,9 @@ Future<void> _startServices() async {
   // Resumes downloading the albums kept on this phone (#4222). Not awaited:
   // a sync runs as long as its downloads do.
   if (!kIsWeb) unawaited(KeptAlbumsController.instance.start());
+  // Loads saved offline books and syncs pending reading positions when the
+  // Quark becomes reachable (#4920).
+  if (!kIsWeb) unawaited(BookOfflineController.instance.start());
   // Music plays on from page to page, and the queue this account left on
   // this device comes back, ready to play (#4764). Not awaited: the saved
   // queue is not worth holding the first frame.

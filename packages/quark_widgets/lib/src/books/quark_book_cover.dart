@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
+import '../models/book_offline_state.dart';
 import '../theme/quark_tokens.dart';
+import 'book_offline_badge.dart';
 
 /// A book's cover at a book's shape, 2 wide by 3 tall: the image from
 /// [coverBuilder] over a drawn placeholder, with the reader's progress on it.
@@ -41,6 +43,8 @@ class QuarkBookCover extends StatelessWidget {
     this.finished = false,
     this.isPdf = false,
     this.isAudiobook = false,
+    this.offlineState,
+    this.savedOfflineLabel = 'Saved on this phone',
     super.key,
   });
 
@@ -72,6 +76,13 @@ class QuarkBookCover extends StatelessWidget {
   /// Whether the book is an audiobook, which shows the audio badge and a
   /// headphones glyph on a compact placeholder.
   final bool isAudiobook;
+
+  /// On-device offline status; non-null draws a compact saved mark or progress
+  /// ring in the top-left corner on non-compact covers.
+  final BookOfflineItemState? offlineState;
+
+  /// Semantic label used when [offlineState] is saved.
+  final String savedOfflineLabel;
 
   /// The tint for [title]: the same for the same title, on every platform.
   static Color colorFor(String title, QuarkTokens tokens) {
@@ -160,6 +171,19 @@ class QuarkBookCover extends StatelessWidget {
                           ),
                   ),
                   if (coverBuilder != null) coverBuilder(context),
+                  if (offlineState != null &&
+                      offlineState!.status != BookOfflineStatus.notSaved &&
+                      !compact)
+                    Positioned(
+                      top: tokens.spacingXs,
+                      left: tokens.spacingXs,
+                      child: BookOfflineBadge(
+                        state: offlineState!,
+                        savedLabel: savedOfflineLabel,
+                        compact: true,
+                        keyPrefix: 'book_cover_offline',
+                      ),
+                    ),
                   if ((isPdf || isAudiobook) && !compact)
                     Positioned(
                       top: tokens.spacingXs,

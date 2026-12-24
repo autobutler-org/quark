@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/photo_bytes_cache.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/music_track.dart';
@@ -109,9 +110,15 @@ class _FileViewerPageState extends State<FileViewerPage> {
       : null;
 
   /// Whether the Quark has the file, for a kind whose viewer loads it from a
-  /// URL and so never sees a refusal; null for every other kind.
+  /// URL and so never sees a refusal; null for every other kind and for PDFs
+  /// already saved on this device (#4920).
   late final Future<void>? _available =
-      const {FileKind.pdf, FileKind.video, FileKind.audio}.contains(_kind)
+      const {FileKind.pdf, FileKind.video, FileKind.audio}.contains(_kind) &&
+          !(_kind == FileKind.pdf &&
+              BookOfflineController.instance.isSaved(
+                widget.filePath,
+                serial: _serial,
+              ))
       ? widget.statFile(widget.filePath, serial: _serial)
       : null;
 

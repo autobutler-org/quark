@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/book_details_item.dart';
+import '../../models/book_offline_state.dart';
 import '../../theme/quark_tokens.dart';
 
 /// The buttons of `QuarkBookDetails`, wrapping onto more lines on a narrow
@@ -22,6 +23,11 @@ class BookDetailsActions extends StatelessWidget {
     this.onMarkUnread,
     this.onAddToCollection,
     this.onDownload,
+    this.onSaveOffline,
+    this.onCancelOffline,
+    this.onRemoveOffline,
+    this.saveOfflineLabel = 'Save on this phone',
+    this.removeOfflineLabel = 'Remove from this phone',
     this.onEdit,
     super.key,
   });
@@ -44,6 +50,21 @@ class BookDetailsActions extends StatelessWidget {
   /// Called by **Download**.
   final VoidCallback? onDownload;
 
+  /// Called by **Save on this phone**.
+  final VoidCallback? onSaveOffline;
+
+  /// Called by **Cancel download**.
+  final VoidCallback? onCancelOffline;
+
+  /// Called by **Remove from this phone**.
+  final VoidCallback? onRemoveOffline;
+
+  /// Button label for [onSaveOffline].
+  final String saveOfflineLabel;
+
+  /// Button label for [onRemoveOffline].
+  final String removeOfflineLabel;
+
   /// Called by **Edit details**.
   final VoidCallback? onEdit;
 
@@ -54,8 +75,13 @@ class BookDetailsActions extends StatelessWidget {
     final markUnread = onMarkUnread;
     final addToCollection = onAddToCollection;
     final download = onDownload;
+    final saveOffline = onSaveOffline;
+    final cancelOffline = onCancelOffline;
+    final removeOffline = onRemoveOffline;
     final edit = onEdit;
     final canMarkUnread = book.finished || book.started;
+    final offlineStatus =
+        book.offlineState?.status ?? BookOfflineStatus.notSaved;
     return Wrap(
       spacing: tokens.spacingSm,
       runSpacing: tokens.spacingSm,
@@ -76,6 +102,34 @@ class BookDetailsActions extends StatelessWidget {
                 : 'Read',
           ),
         ),
+        if (!book.isAudiobook &&
+            (offlineStatus == BookOfflineStatus.notSaved ||
+                offlineStatus == BookOfflineStatus.failed) &&
+            saveOffline != null)
+          OutlinedButton.icon(
+            key: const ValueKey('book_details_save_offline'),
+            onPressed: saveOffline,
+            icon: const Icon(QuarkIcons.download_outlined),
+            label: Text(saveOfflineLabel),
+          ),
+        if (!book.isAudiobook &&
+            offlineStatus == BookOfflineStatus.downloading &&
+            cancelOffline != null)
+          OutlinedButton.icon(
+            key: const ValueKey('book_details_cancel_offline'),
+            onPressed: cancelOffline,
+            icon: const Icon(QuarkIcons.close),
+            label: const Text('Cancel download'),
+          ),
+        if (!book.isAudiobook &&
+            offlineStatus == BookOfflineStatus.saved &&
+            removeOffline != null)
+          OutlinedButton.icon(
+            key: const ValueKey('book_details_remove_offline'),
+            onPressed: removeOffline,
+            icon: const Icon(QuarkIcons.delete_outline),
+            label: Text(removeOfflineLabel),
+          ),
         if (!book.finished && markFinished != null)
           OutlinedButton.icon(
             key: const ValueKey('book_details_mark_finished'),

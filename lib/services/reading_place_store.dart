@@ -4,6 +4,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/book_offline_sync.dart'
+    show BookOfflinePendingPlace;
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,10 +29,11 @@ abstract final class ReadingPlaceStore {
 
   static Future<void> _inOrder(
     String what,
-    Future<void> Function(SharedPreferences prefs) write,
-  ) => _writes = _writes.then((_) async {
+    Future<void> Function(SharedPreferences prefs) write, {
+    SharedPreferences? prefs,
+  }) => _writes = _writes.then((_) async {
     try {
-      await write(await SharedPreferences.getInstance());
+      await write(prefs ?? await SharedPreferences.getInstance());
     } on Object catch (e) {
       debugPrint('[reading_place_store.dart] $what failed: $e');
     }
@@ -113,6 +116,99 @@ abstract final class ReadingPlaceStore {
         await prefs.setString(prefsKey, jsonEncode(map));
       }
     });
+  }
+
+  /// Lists every cached reading place under [scope] (defaults to
+  /// [quarkAccountScope]), keyed by `Book.key`.
+  static Future<Map<String, LocalReadingPlace>> listForScope({
+    String? scope,
+  }) async {
+    await _writes;
+    final activeScope = scope ?? quarkAccountScope;
+    final prefix = '$activeScope\u0000';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final map = _decodeAll(prefs.getString(prefsKey));
+      final result = <String, LocalReadingPlace>{};
+      for (final entry in map.entries) {
+        if (!entry.key.startsWith(prefix)) continue;
+        final raw = entry.value;
+        if (raw is! Map<String, dynamic>) continue;
+        final place = LocalReadingPlace.fromJson(raw);
+        if (place == null) continue;
+        final rest = entry.key.substring(prefix.length);
+        final sep = rest.indexOf('\u0000');
+        if (sep < 0) continue;
+        final serial = rest.substring(0, sep);
+        final relPath = rest.substring(sep + 1);
+        final bookKey = serial.isEmpty ? relPath : '${serial}_$relPath';
+        result[bookKey] = place;
+      }
+      return result;
+    } on Object catch (e) {
+      debugPrint('[reading_place_store.dart] listForScope failed: $e');
+      return const {};
+    }
+  }
+
+  /// Lists every unsynced (`pendingSync == true`) reading place under [scope]
+  /// (defaults to [quarkAccountScope]) for reconnect sync-back (#4920).
+  static Future<List<BookOfflinePendingPlace>> listPending({
+    String? scope,
+  }) async {
+    await _writes;
+    final activeScope = scope ?? quarkAccountScope;
+    final prefix = '$activeScope\u0000';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final map = _decodeAll(prefs.getString(prefsKey));
+      final pending = <BookOfflinePendingPlace>[];
+      for (final entry in map.entries) {
+        if (!entry.key.startsWith(prefix)) continue;
+        final raw = entry.value;
+        if (raw is! Map<String, dynamic>) continue;
+        final place = LocalReadingPlace.fromJson(raw);
+        if (place == null || !place.pendingSync) continue;
+        final rest = entry.key.substring(prefix.length);
+        final sep = rest.indexOf('\u0000');
+        if (sep < 0) continue;
+        final serial = rest.substring(0, sep);
+        final relPath = rest.substring(sep + 1);
+        pending.add(
+          BookOfflinePendingPlace(
+            relPath: relPath,
+            serial: serial,
+            place: place,
+          ),
+        );
+      }
+      return pending;
+    } on Object catch (e) {
+      debugPrint('[reading_place_store.dart] listPending failed: $e');
+      return const [];
+    }
+  }
+
+  /// Removes every cached reading place belonging to [host] (and only
+  /// [account] when given), used on sign-out and host removal (#4920).
+  static Future<void> clearScope({
+    required String host,
+    String? account,
+    SharedPreferences? prefs,
+  }) {
+    final trimmedHost = host.trim();
+    if (trimmedHost.isEmpty) return Future.value();
+    final exactPrefix = account != null && account.trim().isNotEmpty
+        ? '$trimmedHost\u0000${account.trim()}\u0000'
+        : '$trimmedHost\u0000';
+    return _inOrder('clearScope', (resolvedPrefs) async {
+      final map = _decodeAll(resolvedPrefs.getString(prefsKey));
+      final before = map.length;
+      map.removeWhere((k, _) => k.startsWith(exactPrefix));
+      if (map.length != before) {
+        await resolvedPrefs.setString(prefsKey, jsonEncode(map));
+      }
+    }, prefs: prefs);
   }
 
   static Map<String, Object?> _decodeAll(String? raw) {

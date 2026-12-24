@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/book_item.dart';
+import '../models/book_offline_state.dart';
 import '../theme/quark_tokens.dart';
 import 'book_menu_button.dart';
+import 'book_offline_badge.dart';
 import 'book_select_check.dart';
 import 'quark_book_cover.dart';
 
@@ -33,6 +35,12 @@ class BookGridTile extends StatelessWidget {
     this.onAddToCollection,
     this.onRemoveFromCollection,
     this.onSelect,
+    this.onSaveOffline,
+    this.onCancelOffline,
+    this.onRemoveOffline,
+    this.saveOfflineLabel = 'Save on this phone',
+    this.removeOfflineLabel = 'Remove from this phone',
+    this.savedOfflineLabel = 'Saved on this phone',
     this.selected,
     this.showProgressLabel = false,
     this.keyPrefix = 'book',
@@ -67,6 +75,24 @@ class BookGridTile extends StatelessWidget {
   /// Called with [book] when **Select** is chosen from its menu.
   final ValueChanged<BookItem>? onSelect;
 
+  /// Called with [book] when **Save on this phone** is chosen from its menu.
+  final ValueChanged<BookItem>? onSaveOffline;
+
+  /// Called with [book] when **Cancel download** is chosen from its menu.
+  final ValueChanged<BookItem>? onCancelOffline;
+
+  /// Called with [book] when **Remove from this phone** is chosen from its menu.
+  final ValueChanged<BookItem>? onRemoveOffline;
+
+  /// Menu label for [onSaveOffline].
+  final String saveOfflineLabel;
+
+  /// Menu label for [onRemoveOffline].
+  final String removeOfflineLabel;
+
+  /// Plain badge label shown when [book] is saved on this device.
+  final String savedOfflineLabel;
+
   /// Whether [book] is selected while books are being selected; null when
   /// they are not, which draws no check.
   final bool? selected;
@@ -95,6 +121,9 @@ class BookGridTile extends StatelessWidget {
           onAddToCollection: onAddToCollection,
           onRemoveFromCollection: onRemoveFromCollection,
           onSelect: onSelect,
+          onSaveOffline: onSaveOffline,
+          onCancelOffline: onCancelOffline,
+          onRemoveOffline: onRemoveOffline,
         );
     void openMenu() => showBookMenu(
       context,
@@ -105,6 +134,11 @@ class BookGridTile extends StatelessWidget {
       onAddToCollection: onAddToCollection,
       onRemoveFromCollection: onRemoveFromCollection,
       onSelect: onSelect,
+      onSaveOffline: onSaveOffline,
+      onCancelOffline: onCancelOffline,
+      onRemoveOffline: onRemoveOffline,
+      saveOfflineLabel: saveOfflineLabel,
+      removeOfflineLabel: removeOfflineLabel,
     );
     final muted = TextStyle(color: tokens.mutedForeground);
     return Stack(
@@ -116,6 +150,7 @@ class BookGridTile extends StatelessWidget {
             if (book.author.isNotEmpty) 'by ${book.author}',
             if (book.isPdf) 'PDF',
             if (book.isAudiobook) 'Audiobook',
+            if (book.offlineState?.isSaved == true) savedOfflineLabel,
             if (book.progressLabel.isNotEmpty) book.progressLabel,
           ].join(', '),
           // The words below are folded into the label, so the tap is given
@@ -145,6 +180,8 @@ class BookGridTile extends StatelessWidget {
                       finished: book.finished,
                       isPdf: book.isPdf,
                       isAudiobook: book.isAudiobook,
+                      offlineState: book.offlineState,
+                      savedOfflineLabel: savedOfflineLabel,
                       coverBuilder: book.hasCover && coverBuilder != null
                           ? (context) => coverBuilder(context, book)
                           : null,
@@ -188,6 +225,19 @@ class BookGridTile extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: muted,
                             ),
+                          if (book.offlineState != null &&
+                              book.offlineState!.status !=
+                                  BookOfflineStatus.notSaved) ...[
+                            SizedBox(height: tokens.spacingXs),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: BookOfflineBadge(
+                                state: book.offlineState!,
+                                savedLabel: savedOfflineLabel,
+                                keyPrefix: '${keyPrefix}_offline_${book.id}',
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -220,6 +270,11 @@ class BookGridTile extends StatelessWidget {
               onAddToCollection: onAddToCollection,
               onRemoveFromCollection: onRemoveFromCollection,
               onSelect: onSelect,
+              onSaveOffline: onSaveOffline,
+              onCancelOffline: onCancelOffline,
+              onRemoveOffline: onRemoveOffline,
+              saveOfflineLabel: saveOfflineLabel,
+              removeOfflineLabel: removeOfflineLabel,
               keyPrefix: keyPrefix,
             ),
           ),

@@ -1,11 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/book_offline_controller.dart';
+import 'package:quark/controllers/book_reader_controller.dart'
+    show
+        DeleteLocalReadingPlaceFn,
+        LoadLocalReadingPlaceFn,
+        SaveLocalReadingPlaceFn;
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/comic_manifest.dart';
+import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/comic_reader_service.dart';
+import 'package:quark/services/reading_place_store.dart';
 import 'package:quark/services/reading_state_service.dart';
+import 'package:quark/utils/book_offline_sync.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
@@ -46,13 +55,90 @@ class ComicReaderController extends ChangeNotifier with SafeNotifier {
   ComicReaderController({
     required this.path,
     this.serial,
-    this.loadManifest = ComicReaderService.manifest,
-    this.loadPageBytes = ComicReaderService.pageBytes,
-    this.loadReadingState = ReadingStateService.get,
+    this.loadManifest = _defaultLoadManifest,
+    this.loadPageBytes = _defaultLoadPageBytes,
+    LoadComicReadingStateFn? loadReadingState,
     this.saveReadingState = ReadingStateService.save,
+    LoadLocalReadingPlaceFn? loadLocalPlace,
+    SaveLocalReadingPlaceFn? saveLocalPlace,
+    DeleteLocalReadingPlaceFn? deleteLocalPlace,
+    this.clock = DateTime.now,
     this.saveDelay = BookReaderConfig.saveDelay,
     this.maxCachedPages = 8,
-  });
+  }) : loadReadingState = loadReadingState ?? ReadingStateService.get,
+       loadLocalPlace =
+           loadLocalPlace ??
+           (loadReadingState == null ? _readLocalPlace : _noLocalPlace),
+       saveLocalPlace =
+           saveLocalPlace ??
+           (loadReadingState == null ? _writeLocalPlace : _noopSaveLocalPlace),
+       deleteLocalPlace =
+           deleteLocalPlace ??
+           (loadReadingState == null
+               ? _deleteLocalPlace
+               : _noopDeleteLocalPlace);
+
+  static Future<ComicManifest> _defaultLoadManifest(
+    String path, {
+    String? serial,
+  }) async {
+    final local = await BookOfflineController.instance.readComicManifest(
+      path,
+      serial: serial,
+    );
+    if (local != null) return local;
+    return ComicReaderService.manifest(path, serial: serial);
+  }
+
+  static Future<Uint8List> _defaultLoadPageBytes(
+    String path,
+    int index, {
+    String? serial,
+    int maxBytes = ComicManifest.defaultMaxPageBytes,
+  }) async {
+    final local = await BookOfflineController.instance.readComicPageBytes(
+      path,
+      index,
+      serial: serial,
+    );
+    if (local != null) return local;
+    return ComicReaderService.pageBytes(
+      path,
+      index,
+      serial: serial,
+      maxBytes: maxBytes,
+    );
+  }
+
+  static Future<LocalReadingPlace?> _readLocalPlace(
+    String relPath, {
+    String? serial,
+  }) => ReadingPlaceStore.read(relPath, serial: serial);
+
+  static Future<void> _writeLocalPlace(
+    String relPath,
+    LocalReadingPlace place, {
+    String? serial,
+  }) => ReadingPlaceStore.write(relPath, place, serial: serial);
+
+  static Future<void> _deleteLocalPlace(String relPath, {String? serial}) =>
+      ReadingPlaceStore.delete(relPath, serial: serial);
+
+  static Future<LocalReadingPlace?> _noLocalPlace(
+    String relPath, {
+    String? serial,
+  }) async => null;
+
+  static Future<void> _noopSaveLocalPlace(
+    String relPath,
+    LocalReadingPlace place, {
+    String? serial,
+  }) async {}
+
+  static Future<void> _noopDeleteLocalPlace(
+    String relPath, {
+    String? serial,
+  }) async {}
 
   /// The comic's files-relative path.
   final String path;
@@ -64,6 +150,10 @@ class ComicReaderController extends ChangeNotifier with SafeNotifier {
   final LoadComicPageBytesFn loadPageBytes;
   final LoadComicReadingStateFn loadReadingState;
   final SaveComicReadingStateFn saveReadingState;
+  final LoadLocalReadingPlaceFn loadLocalPlace;
+  final SaveLocalReadingPlaceFn saveLocalPlace;
+  final DeleteLocalReadingPlaceFn deleteLocalPlace;
+  final DateTime Function() clock;
 
   /// Debounce delay before persisting the current page to the Quark.
   final Duration saveDelay;
@@ -159,19 +249,59 @@ class ComicReaderController extends ChangeNotifier with SafeNotifier {
       path,
       serial: serial,
     ).then<ReadingState?>((s) => s, onError: (Object _) => null);
+    final localFuture = loadLocalPlace(
+      path,
+      serial: serial,
+    ).then<LocalReadingPlace?>((p) => p, onError: (Object _) => null);
 
     try {
       final manifest = await loadManifest(path, serial: serial);
-      final savedPage = (await placeFuture)?.comicPage;
+      final remoteState = await placeFuture;
+      final localEntry = await localFuture;
       if (generation != _generation) return;
       _manifest = manifest;
       _rightToLeft = manifest.rightToLeft;
+
+      final merge = resolveBookOfflinePosition(
+        local: localEntry,
+        remote: remoteState,
+        remoteReachable: remoteState != null,
+      );
+      final savedPage = ReadingState(locator: merge.winningLocator).comicPage;
       _startPage =
           savedPage != null && savedPage >= 0 && savedPage < manifest.pageCount
           ? savedPage
           : 0;
       _currentPage = _startPage;
-      _savedPage = _startPage;
+      if (merge.resolution == BookOfflinePositionResolution.pushLocal) {
+        _savedPage = null;
+        _pendingPage = _startPage;
+        unawaited(flush());
+      } else if (merge.resolution == BookOfflinePositionResolution.clearLocal) {
+        _savedPage = null;
+        unawaited(
+          deleteLocalPlace(path, serial: serial).catchError((Object _) {}),
+        );
+      } else {
+        _savedPage = _startPage;
+        if (merge.resolution == BookOfflinePositionResolution.adoptRemote &&
+            remoteState != null &&
+            remoteState.locator.isNotEmpty) {
+          unawaited(
+            saveLocalPlace(
+              path,
+              LocalReadingPlace(
+                locator: remoteState.locator,
+                progress: remoteState.progress,
+                updatedAt: remoteState.updatedAt?.toUtc() ?? clock().toUtc(),
+                deviceName: remoteState.deviceName,
+                pendingSync: false,
+              ),
+              serial: serial,
+            ).catchError((Object _) {}),
+          );
+        }
+      }
       if (manifest.pageCount > 0) {
         ensurePage(_startPage);
         if (_startPage + 1 < manifest.pageCount) {
@@ -287,20 +417,79 @@ class ComicReaderController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Persists any pending page position immediately.
+  /// Persists any pending page position immediately: caches locally with
+  /// `pendingSync: true` first so offline reading syncs back on reconnect
+  /// (#4920).
   Future<void> flush() async {
     _saveTimer?.cancel();
     final page = _pendingPage;
     _pendingPage = null;
     if (page == null) return;
+    final locator = ReadingState.encodeComicPage(page);
+    final progress = progressAt(page);
+    final updatedAt = clock().toUtc();
+    final localEntry = LocalReadingPlace(
+      locator: locator,
+      progress: progress,
+      updatedAt: updatedAt,
+      pendingSync: true,
+    );
     try {
-      await saveReadingState(
-        path,
-        serial: serial,
-        locator: ReadingState.encodeComicPage(page),
-        progress: progressAt(page),
-      );
-      _savedPage = page;
+      await saveLocalPlace(path, localEntry, serial: serial);
+      if (BookOfflineController.instance.started) {
+        unawaited(BookOfflineController.instance.refreshPendingCount());
+      }
+    } catch (e) {
+      debugPrint('Caching the comic reading place failed: $e');
+    }
+    try {
+      final stored = identical(saveReadingState, ReadingStateService.save)
+          ? await ReadingStateService.save(
+              path,
+              serial: serial,
+              locator: locator,
+              progress: progress,
+              clientUpdatedAt: updatedAt,
+            )
+          : await saveReadingState(
+              path,
+              serial: serial,
+              locator: locator,
+              progress: progress,
+            );
+      final remoteTime = stored.updatedAt?.toUtc();
+      final remoteWon =
+          remoteTime != null &&
+          remoteTime.isAfter(updatedAt) &&
+          stored.locator.isNotEmpty &&
+          (stored.locator != locator || stored.progress != progress);
+      if (remoteWon) {
+        _savedPage = stored.comicPage ?? page;
+        await saveLocalPlace(
+          path,
+          LocalReadingPlace(
+            locator: stored.locator,
+            progress: stored.progress,
+            updatedAt: remoteTime,
+            deviceName: stored.deviceName,
+            pendingSync: false,
+          ),
+          serial: serial,
+        ).catchError((Object _) {});
+      } else {
+        _savedPage = page;
+        await saveLocalPlace(
+          path,
+          localEntry.copyWith(
+            updatedAt: remoteTime ?? updatedAt,
+            pendingSync: false,
+          ),
+          serial: serial,
+        ).catchError((Object _) {});
+      }
+      if (BookOfflineController.instance.started) {
+        unawaited(BookOfflineController.instance.refreshPendingCount());
+      }
     } catch (e) {
       debugPrint('Saving the comic reading place failed: $e');
     }
