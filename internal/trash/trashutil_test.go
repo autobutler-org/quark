@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -215,5 +216,44 @@ func TestPurgeExpiredSweepsEveryDevice(t *testing.T) {
 	slices.Sort(got)
 	if want := []string{"trash_changed@", "trash_changed@A"}; !slices.Equal(got, want) {
 		t.Errorf("purge published %v, want %v", got, want)
+	}
+}
+
+// TestFinishDeletePublishesBeforeReturning verifies that FinishDelete publishes
+// EventTrashChanged and EventDelete synchronously before returning so HTTP
+// handlers never answer before the event stream knows the files are gone.
+func TestFinishDeletePublishesBeforeReturning(t *testing.T) {
+	bus := eventbus.New()
+	events, unsub := bus.Subscribe("finish-delete-sync-test")
+	defer unsub()
+
+	var bg sync.WaitGroup
+	t.Cleanup(bg.Wait)
+
+	for i := range 20 {
+		if err := trash.FinishDelete(trash.FinishDeleteParams{
+			Background: &bg,
+			EventBus:   bus,
+			Serial:     "USB-1",
+			RootDir:    "docs",
+			FilePaths:  []string{"a.txt"},
+		}); err != nil {
+			t.Fatalf("iteration %d: FinishDelete: %v", i, err)
+		}
+
+		var got []eventbus.Event
+		for draining := true; draining; {
+			select {
+			case e := <-events:
+				got = append(got, e)
+			default:
+				draining = false
+			}
+		}
+		if len(got) != 2 ||
+			got[0].Kind != eventbus.EventTrashChanged || got[0].DeviceSerial != "USB-1" ||
+			got[1].Kind != eventbus.EventDelete || got[1].Path != "docs/a.txt" || got[1].DeviceSerial != "USB-1" {
+			t.Fatalf("iteration %d: events immediately after FinishDelete = %+v, want [trash_changed, delete docs/a.txt]", i, got)
+		}
 	}
 }
