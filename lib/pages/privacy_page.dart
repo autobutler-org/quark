@@ -484,6 +484,23 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'server.',
                             ),
                             PrivacyTopic(
+                              title: 'Looking up lyrics online',
+                              body:
+                                  'Off by default. If an admin turns on Look '
+                                  'up lyrics online, a person can ask for the '
+                                  'lyrics of one song that has none. Only '
+                                  'then, and only after they check what will '
+                                  'be sent, your Quark sends that song\'s '
+                                  'title, artist, album, and length to LRCLIB '
+                                  '(lrclib.net), a free lyrics database.\n\n'
+                                  'LRCLIB can see your home\'s IP address, the '
+                                  'time, and those song details. The request '
+                                  'carries no account, device ID, file, or '
+                                  'file name, and Quark never looks up lyrics '
+                                  'by itself. Lyrics are kept with the song '
+                                  'only when the person taps Save.',
+                            ),
+                            PrivacyTopic(
                               title: 'Device updates',
                               body:
                                   'A Quark device looks for updates only when '

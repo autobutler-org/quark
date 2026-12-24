@@ -579,6 +579,11 @@ lib/widgets/
                                 confirmation and what was removed; drives
                                 PhoneFreeUpController, words errors with
                                 Errors
+    lyrics_lookup_setting_section.dart
+                                the Apps tab's Online lyrics section, admins
+                                only: hosts LyricsLookupSetting over the
+                                LyricsLookupSettingController, words errors
+                                with Errors
     photo_folders_setting.dart  the General tab's Folders in Photos section
                                 (#4172): the mode, the folders and Add
                                 folder; drives PhotoFoldersController and
@@ -823,7 +828,10 @@ lib/widgets/
                                 on phones (#3002)
     audio_lyrics_panel.dart     hosts MusicLyricsView over the
                                 LyricsController, at the player's position
-                                (#4767)
+                                (#4767); for a track with no lyrics, hosts
+                                LyricsLookupPanel over the
+                                LyricsLookupController when the household
+                                allows looking lyrics up online
     audio_trim_panel.dart       hosts TrimBar over the player's recording,
                                 at its position, seeking it to the handle
                                 dragged (#4930)

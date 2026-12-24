@@ -9,6 +9,10 @@ storage and indexing cost, and the license and privacy review for an optional lo
 tickets. No app code is changed in this pull request; the [questions at the end](#9-questions-waiting-for-sign-off)
 wait for sign-off from Brandon, James, and Elrond before follow-up tickets are filed.
 
+**Update:** Tickets 5 and 6 (the optional lookup, Option L1) are built: an admin switch that starts off, a per-song
+lookup against `lrclib.net` after the person confirms what is sent, and saving to a `.lrc` file only on **Save**
+(`docs/user-journeys/music.md`, JN-MU-027). The custom server URL from Option L1 is not built; the host is fixed.
+
 ## The problem
 
 Reading lyrics while a song plays is one of the most repeated requests across self-hosted and commercial music

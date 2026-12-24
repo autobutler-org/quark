@@ -1074,6 +1074,34 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// The household has looking up lyrics online turned off: the Quark's 403
+  /// for a lookup.
+  static const String lyricsLookupOff =
+      'Looking up lyrics online is turned off for this Quark.';
+
+  /// Too many lyrics searches in a short time: the Quark's 429.
+  static const String lyricsLookupBusy =
+      'Too many lyrics searches just now. Wait a minute, then try again.';
+
+  /// The lyrics service did not answer, or sent something the Quark could
+  /// not read: its 502 and 504.
+  static const String lyricsLookupNoAnswer =
+      "The lyrics service didn't answer. Try again in a little while.";
+
+  /// The song already has a lyrics file: the Quark's 409 for saving
+  /// looked-up lyrics.
+  static const String lyricsAlreadySaved =
+      'This song already has lyrics saved with it.';
+
+  /// A failed online lyrics search or save. [action] is as in [message].
+  static String lyricsLookup(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 403) => lyricsLookupOff,
+    ApiException(statusCode: 409) => lyricsAlreadySaved,
+    ApiException(statusCode: 429) => lyricsLookupBusy,
+    ApiException(statusCode: 502 || 504) => lyricsLookupNoAnswer,
+    _ => message(error, action),
+  };
+
   /// A playlist file larger than Quark's 4 MiB playlist limit (#3001).
   static const String playlistTooLarge =
       'That playlist file is too large. Playlist files can be at most 4 MB.';

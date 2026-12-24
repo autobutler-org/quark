@@ -103,6 +103,8 @@ linters:
             # The household emoji library beside the avatars, which only the Quark names and writes (#5366).
             - "!**/internal/chat/emoji.go"
             - "!**/internal/chat/poll_voters.go"
+            # Bounded data-dir cache of online lyrics lookup answers, never the user's files.
+            - "!**/internal/music/lyrics_lookup_cache.go"
             - "!**/internal/files/upload.go"
             # Google Drive OAuth refresh tokens stored under <DataDir>/gdrive-tokens outside FilesDir and backups (#3985).
             - "!**/internal/gdrive/tokens.go"
