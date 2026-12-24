@@ -52,9 +52,7 @@ func openSite(ctx context.Context, deps Deps, slug string) (siteFS, error) {
 	if err != nil {
 		return siteFS{}, err
 	}
-	marked, err := deps.Database.Queries.ListPrivatePhotosUnder(ctx, db.ListPrivatePhotosUnderParams{
-		DeviceSerial: folder.DeviceSerial, RelPath: folder.RelPath,
-	})
+	marked, err := deps.Database.Queries.ListPrivatePhotosUnder(ctx, db.ListPrivatePhotosUnderParams(folder))
 	if err != nil {
 		return siteFS{}, err
 	}
