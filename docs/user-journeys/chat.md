@@ -353,7 +353,8 @@ Both have the channel open.
 
 - **Add reaction** opens the emoji in the same place (JN-CHAT-016). A **Viewer**, without **Add reactions**, does not
   get it.
-- On a computer, dragging across messages selects their text, and the copy shortcut copies the selection. On a phone
+- On a computer, dragging across messages selects their text, double-clicking a word selects it, and the copy shortcut
+  copies the selection. A click elsewhere clears it. On a phone
   or tablet a long press opens the menu instead, so **Copy text** is how a message is copied.
 - A deleted message, a message waiting for its key, and a system line have no menu.
 

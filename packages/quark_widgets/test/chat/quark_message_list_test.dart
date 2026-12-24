@@ -980,6 +980,26 @@ void main() {
         expect(key('message_menu_m1'), findsOneWidget);
       }, variant: desktop);
 
+      // Flutter web's semantics layer swallows the clicks on a node with a tap
+      // action, so text under one cannot be selected or deselected.
+      testWidgets('a message is not announced as clickable', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pumpAt(
+          tester,
+          QuarkMessageList(messages: messages, onCopy: (_) {}),
+        );
+
+        SemanticsNode? node = tester.getSemantics(find.text('morning'));
+        while (node != null) {
+          expect(
+            node.getSemanticsData().hasAction(SemanticsAction.tap),
+            isFalse,
+          );
+          node = node.parent;
+        }
+        semantics.dispose();
+      }, variant: desktop);
+
       testWidgets('a link still opens inside the selection area', (
         tester,
       ) async {

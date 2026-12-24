@@ -557,6 +557,10 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
       ),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        // A right-click handler alone is announced as a tap action, and on
+        // the web that swallows the clicks that select text. The three-dot
+        // button is the pointer menu's way in for a screen reader.
+        excludeFromSemantics: !touchMenu,
         onLongPress: hasMenu && touchMenu ? _openContextMenu : null,
         onSecondaryTapUp: hasMenu
             ? (details) => _openMenu(details.globalPosition)
