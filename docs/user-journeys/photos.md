@@ -2840,6 +2840,9 @@ file has a GPS position, and a second photo with none.
 
 - A location is a pin, typed as latitude and longitude. Quark looks up no place names, so it makes no request
   to anyone else; the place shown is the nearest town from its own offline list.
+- In the United States, Canada and Australia the place includes the state, province or territory: "Portland, Oregon,
+  United States of America". Everywhere else it is the town and country: "Paris, France". Near a state line the
+  nearest town, and so the state, can be the neighbor's.
 - The change belongs to the photo, so every account that can see it sees it, on the info panel and on the map.
   An account that can only read the photo sees the location in use and has no **Edit location**.
 - Moving or renaming the photo keeps the change; deleting it drops it.
@@ -3033,7 +3036,7 @@ more than two days between them. The index has read their dates and positions.
   whether that is home. No trips are listed yet. **Choose home** sets it by hand instead: a latitude, a longitude
   and a radius.
 - Once home is set, the card says where home is and the radius, and the trips are listed newest first, each with a
-  cover photo, the nearest town ("Lisbon, Portugal") or its dates, and a line such as "12–19 Jun 2025 · 340 photos".
+  cover photo, the nearest town ("Lisbon, Portugal", or "Portland, Oregon, United States of America") or its dates, and a line such as "12–19 Jun 2025 · 340 photos".
   Photos taken at home before and after are not on a trip, and a lunch or an evening out nearby is not a trip.
 - A trip opens at `/photos/trips/<the day it started>` with its photos oldest first, including photos without a
   position taken during it. Tapping one opens the viewer.

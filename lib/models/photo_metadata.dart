@@ -14,7 +14,8 @@ class PhotoExif {
   final double? latitude;
   final double? longitude;
 
-  /// Where the photo was taken, such as "Paris, France": the city or town
+  /// Where the photo was taken, such as "Paris, France" or
+  /// "Portland, Oregon, United States of America": the city or town
   /// nearest its GPS position, named by the Quark itself with no request
   /// leaving the device (#4334). Null without a position, or when no place
   /// lies near it.
