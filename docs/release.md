@@ -24,6 +24,9 @@ GoReleaser handles building, packaging, and uploading to DigitalOcean Spaces, Az
 The `nix-package` job then attaches `quark-nix.tar.gz`, a small flake that installs that release with Nix
 ([`nix/release/flake.nix`](../nix/release/flake.nix)). It is built after the release because it holds the hashes of the
 release tarballs. To write it for a version by hand, run `./scripts/package-nix-release.bash X.Y.Z quark-nix.tar.gz`.
+The job also commits the flake to the `nix-release` branch, which NixOS machines follow to update on their own.
+Yanking a release does not move that branch back: publish the version before it with
+`./scripts/publish-nix-branch.bash X.Y.Z quark-nix.tar.gz`.
 
 ## Yanking a release
 

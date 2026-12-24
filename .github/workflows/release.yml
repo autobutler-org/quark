@@ -124,6 +124,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${GITHUB_REF_NAME}" quark-nix.tar.gz --clobber
+      # Only the latest release, so re-running an old tag's workflow cannot move the branch back.
+      - name: Move the nix-release branch to it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: |
+          set -euo pipefail
+          LATEST="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)"
+          if [ "${LATEST}" = "${GITHUB_REF_NAME}" ]; then
+            ./scripts/publish-nix-branch.bash "${GITHUB_REF_NAME}" quark-nix.tar.gz
+          else
+            echo "${GITHUB_REF_NAME} is not the latest release (${LATEST}); leaving nix-release alone."
+          fi
 
   # The Raspberry Pi kernel is compiled here, at most once and only when it changed since the last
   # published release; the three NixOS jobs below restore it (#5194, #5202).
