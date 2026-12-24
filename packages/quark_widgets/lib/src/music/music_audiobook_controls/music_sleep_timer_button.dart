@@ -20,11 +20,15 @@ class MusicSleepTimerButton extends StatelessWidget {
     required this.onSleepAfter,
     required this.onSleepOff,
     this.onSleepAtChapterEnd,
+    this.atChapterEnd = false,
     super.key,
   });
 
   /// How long until the timer pauses playback; null while it is off.
   final Duration? remaining;
+
+  /// Whether the timer is set to pause at the end of the current chapter.
+  final bool atChapterEnd;
 
   /// The lengths the menu offers.
   final List<Duration> after;
@@ -43,7 +47,7 @@ class MusicSleepTimerButton extends StatelessWidget {
       : '${d.inMinutes} minutes';
 
   void _open(BuildContext context) {
-    final atChapterEnd = onSleepAtChapterEnd;
+    final onChapterEnd = onSleepAtChapterEnd;
     showQuarkMenu(
       context,
       position: quarkMenuAnchor(context),
@@ -54,13 +58,13 @@ class MusicSleepTimerButton extends StatelessWidget {
             label: _label(d),
             onSelected: () => onSleepAfter(d),
           ),
-        if (atChapterEnd != null)
+        if (onChapterEnd != null)
           QuarkMenuEntry(
             key: const ValueKey('music_sleep_chapter_end'),
             label: 'End of chapter',
-            onSelected: atChapterEnd,
+            onSelected: onChapterEnd,
           ),
-        if (remaining != null)
+        if (remaining != null || atChapterEnd)
           QuarkMenuEntry(
             key: const ValueKey('music_sleep_off'),
             label: 'Turn off timer',
@@ -74,20 +78,27 @@ class MusicSleepTimerButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final left = remaining;
     const icon = Icon(QuarkIcons.bedtime);
-    return left == null
-        ? IconButton(
-            tooltip: 'Sleep timer',
-            icon: icon,
-            onPressed: () => _open(context),
-          )
-        : Tooltip(
-            message: 'Sleep timer',
-            child: TextButton.icon(
-              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-              icon: icon,
-              label: Text(VideoBadge.format(left)),
-              onPressed: () => _open(context),
-            ),
-          );
+    if (left == null && !atChapterEnd) {
+      return IconButton(
+        tooltip: 'Sleep timer',
+        icon: icon,
+        style: const ButtonStyle(
+          minimumSize: WidgetStatePropertyAll(Size.square(48)),
+        ),
+        onPressed: () => _open(context),
+      );
+    }
+    final label = left != null ? VideoBadge.format(left) : 'Chapter';
+    return Tooltip(
+      message: atChapterEnd && left == null
+          ? 'Sleep timer: end of chapter'
+          : 'Sleep timer',
+      child: TextButton.icon(
+        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+        icon: icon,
+        label: Text(label),
+        onPressed: () => _open(context),
+      ),
+    );
   }
 }

@@ -543,6 +543,38 @@ abstract final class Errors {
   /// Why an audiobook or folder book cannot be saved offline in v1 (#4920).
   static const String bookOfflineUnsupported =
       "This kind of book can't be saved offline yet.";
+
+  /// Shown when Read Aloud starts on a device with no offline/local speech
+  /// voices installed (#4912).
+  static String readAloudNoOfflineVoice([TargetPlatform? platform]) =>
+      'No offline voice is installed on ${thisDevice(platform)}. Install one '
+      'in Settings under Text-to-speech.';
+
+  /// Shown when Read Aloud reaches a chapter that is not cached and cannot be
+  /// fetched while offline (#4912).
+  static const String readAloudOfflineChapter =
+      "Can't load the next chapter while offline.";
+
+  /// Shown when the platform speech engine reports an error while reading
+  /// aloud (#4912).
+  static const String readAloudFailed =
+      "Couldn't read aloud right now. Try again.";
+
+  /// Plain-language tip in the Read Aloud voice picker explaining where free
+  /// higher-quality built-in system voices live on [platform] (#4912).
+  static String? readAloudVoiceTip([TargetPlatform? platform]) {
+    final target = platform ?? defaultTargetPlatform;
+    return switch (target) {
+      TargetPlatform.iOS =>
+        "More voices are available free in your iPhone's Settings → "
+            'Accessibility → Spoken Content → Voices.',
+      TargetPlatform.android =>
+        'More offline voices are available free in Settings → Accessibility → '
+            'Text-to-speech output.',
+      _ => null,
+    };
+  }
+
   static String unsupportedVideoFormat(String extension) =>
       "This video format ($extension) isn't supported for in-browser "
       'playback. Download the file to watch it locally.';

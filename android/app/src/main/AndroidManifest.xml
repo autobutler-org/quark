@@ -166,6 +166,11 @@
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />
         </intent>
+        <!-- Text-to-speech engines for Read Aloud (#4912), required on API 30+
+             so Android TextToSpeech can bind to installed offline voices. -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- Allowlisted browsers whose signing certificates QuarkAutofillService
              verifies before trusting AssistStructure ViewNode.webDomain (#3600,
              #3706). Declaring them here avoids QUERY_ALL_PACKAGES on API 30+. -->

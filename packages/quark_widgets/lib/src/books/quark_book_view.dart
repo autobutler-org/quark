@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
@@ -14,6 +15,7 @@ import '../models/book_locator.dart';
 import '../models/book_locator_range.dart';
 import '../models/book_page_animation.dart';
 import '../models/book_page_metrics.dart';
+import '../models/book_read_aloud_highlight.dart';
 import '../models/book_reader_style.dart';
 import '../models/book_reading_mode.dart';
 import '../models/book_scroll_step_status.dart';
@@ -47,6 +49,20 @@ class QuarkBookViewController {
   /// characters in. A chapter that is still loading is shown from [locator]
   /// once its blocks arrive.
   void jumpTo(BookLocator locator) => _view?._jumpTo(locator);
+
+  /// Brings [locator] into view while reading aloud (#4912): turns the page in
+  /// paged mode when [locator] is off the current spread, or scrolls it into
+  /// the upper third in scrolling mode when it reaches the bottom third.
+  /// Switches immediately when [reducedMotion] is true.
+  void ensureLocatorVisible(
+    BookLocator locator, {
+    bool reducedMotion = false,
+  }) => _view?._ensureLocatorVisible(locator, reducedMotion: reducedMotion);
+
+  /// Resolves [globalPosition] to the nearest character [BookLocator] in the
+  /// currently visible text, or null when detached or outside text.
+  BookLocator? locatorAtGlobalOffset(Offset globalPosition) =>
+      _view?._selectionController.locatorAtGlobalOffset(globalPosition);
 
   /// Turns forward one page (or two-page spread) in paged mode; does nothing
   /// in scrolling mode or at the end of the book.
@@ -179,6 +195,7 @@ class QuarkBookView extends StatefulWidget {
     this.onSelectionChanged,
     this.selectionActionsBuilder,
     this.highlightedRange,
+    this.readAloudHighlight,
     this.highlights = const [],
     this.bookmarks = const [],
     this.onHighlightColorChanged,
@@ -325,6 +342,9 @@ class QuarkBookView extends StatefulWidget {
   /// An active search match highlighted on the page, or null for none.
   final BookLocatorRange? highlightedRange;
 
+  /// Repaint-only live Read Aloud sentence and word highlight (#4912).
+  final ValueListenable<BookReadAloudHighlight?>? readAloudHighlight;
+
   /// Saved highlights drawn behind matching text in both paged and scrolling
   /// modes.
   final List<BookHighlight> highlights;
@@ -396,6 +416,23 @@ class _QuarkBookViewState extends State<QuarkBookView> {
       _pagedActions?.jumpTo(locator);
     } else {
       _scrollActions?.jumpTo(locator);
+    }
+  }
+
+  void _ensureLocatorVisible(
+    BookLocator locator, {
+    bool reducedMotion = false,
+  }) {
+    if (widget.mode == BookReadingMode.paged) {
+      _pagedActions?.ensureLocatorVisible(
+        locator,
+        reducedMotion: reducedMotion,
+      );
+    } else {
+      _scrollActions?.ensureLocatorVisible(
+        locator,
+        reducedMotion: reducedMotion,
+      );
     }
   }
 
@@ -487,6 +524,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
         bookmarks: widget.bookmarks,
         selectionActionsBuilder: widget.selectionActionsBuilder,
         highlightedRange: widget.highlightedRange,
+        readAloudHighlight: widget.readAloudHighlight,
         onHighlightColorChanged: widget.onHighlightColorChanged,
         onHighlightNoteTap: widget.onHighlightNoteTap,
         onHighlightCopy: widget.onHighlightCopy,

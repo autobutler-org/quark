@@ -35,6 +35,7 @@ class QuarkBookTapRegion extends StatefulWidget {
     required this.onCenterTap,
     this.shouldIgnoreTap,
     this.onTap,
+    this.onTapAt,
     this.edgeFraction = defaultEdgeFraction,
     super.key,
   }) : assert(edgeFraction > 0 && edgeFraction < 0.5);
@@ -57,6 +58,10 @@ class QuarkBookTapRegion extends StatefulWidget {
   /// Called after a tap lands anywhere in [child]; takes precedence over
   /// [onCenterTap] while non-null.
   final VoidCallback? onTap;
+
+  /// Called with the global tap position after a tap lands anywhere in [child];
+  /// takes precedence over [onCenterTap] when [onTap] is null.
+  final ValueChanged<Offset>? onTapAt;
 
   /// The share of the width each side area takes, between 0 and one half; the
   /// middle is what is left.
@@ -112,6 +117,12 @@ class _QuarkBookTapRegionState extends State<QuarkBookTapRegion> {
     final onTap = widget.onTap;
     if (onTap != null) {
       onTap();
+      return;
+    }
+    final onTapAt = widget.onTapAt;
+    if (onTapAt != null) {
+      if (_hitsInteractive(box, event.localPosition)) return;
+      onTapAt(event.position);
       return;
     }
     final onCenterTap = widget.onCenterTap;

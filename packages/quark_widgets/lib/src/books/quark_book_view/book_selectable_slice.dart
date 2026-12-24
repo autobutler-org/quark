@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +10,7 @@ import '../../models/book_highlight.dart';
 import '../../models/book_hyphenation.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
+import '../../models/book_read_aloud_highlight.dart';
 import '../../theme/quark_reader_palette.dart';
 import '../../theme/quark_tokens.dart';
 import 'book_hyphenation_runs.dart';
@@ -25,7 +26,8 @@ import 'book_selection_text.dart';
 /// (such as `QuarkReaderPalettes.standard.sepia.selection`) and palette
 /// highlight tokens never obscure the foreground text.
 class BookSliceHighlightPainter extends CustomPainter {
-  /// Creates a highlight painter listening directly to [controller].
+  /// Creates a highlight painter listening directly to [controller] and
+  /// optional [readAloudHighlight].
   BookSliceHighlightPainter({
     required this.controller,
     required this.color,
@@ -34,7 +36,14 @@ class BookSliceHighlightPainter extends CustomPainter {
     this.highlightColor,
     this.highlights = const [],
     this.highlightColors = const [],
-  }) : super(repaint: controller);
+    this.readAloudHighlight,
+    this.readAloudSentenceColor,
+    this.readAloudWordColor,
+  }) : super(
+         repaint: readAloudHighlight == null
+             ? controller
+             : Listenable.merge([controller, readAloudHighlight]),
+       );
 
   /// Selection controller whose changes trigger a lightweight repaint.
   final BookSelectionController controller;
@@ -54,40 +63,56 @@ class BookSliceHighlightPainter extends CustomPainter {
   /// Four palette highlight colors in `BookHighlightColor` order.
   final List<Color> highlightColors;
 
+  /// Repaint-only Read Aloud sentence and word highlight (#4912).
+  final ValueListenable<BookReadAloudHighlight?>? readAloudHighlight;
+
+  /// Palette-safe behind-text tint for the active spoken sentence.
+  final Color? readAloudSentenceColor;
+
+  /// Palette-safe behind-text tint for the active spoken word.
+  final Color? readAloudWordColor;
+
   /// Resolves the slice's local highlight rects for a locator range.
   final List<Rect> Function(BookLocatorRange range) rectsForRange;
 
   static const Radius _highlightRadius = Radius.circular(2);
 
+  void _paintRange(Canvas canvas, BookLocatorRange range, Color fill) {
+    final rects = rectsForRange(range);
+    if (rects.isEmpty) return;
+    final paint = Paint()..color = fill;
+    for (final rect in rects) {
+      canvas.drawRRect(RRect.fromRectAndRadius(rect, _highlightRadius), paint);
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (highlights.isNotEmpty && highlightColors.isNotEmpty) {
       for (final highlight in highlights) {
-        final rects = rectsForRange(highlight.range);
-        if (rects.isEmpty) continue;
-        final paint = Paint()
-          ..color =
-              highlightColors[highlight.color.index % highlightColors.length];
-        for (final rect in rects) {
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(rect, _highlightRadius),
-            paint,
-          );
-        }
+        _paintRange(
+          canvas,
+          highlight.range,
+          highlightColors[highlight.color.index % highlightColors.length],
+        );
       }
     }
     final match = highlightedRange;
     final matchColor = highlightColor;
     if (match != null && matchColor != null) {
-      final rects = rectsForRange(match);
-      if (rects.isNotEmpty) {
-        final paint = Paint()..color = matchColor;
-        for (final rect in rects) {
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(rect, _highlightRadius),
-            paint,
-          );
-        }
+      _paintRange(canvas, match, matchColor);
+    }
+    final spoken = readAloudHighlight?.value;
+    if (spoken != null) {
+      final sentence = spoken.sentenceRange;
+      final sentenceColor = readAloudSentenceColor;
+      if (sentence != null && sentenceColor != null) {
+        _paintRange(canvas, sentence, sentenceColor);
+      }
+      final word = spoken.wordRange;
+      final wordColor = readAloudWordColor;
+      if (word != null && wordColor != null) {
+        _paintRange(canvas, word, wordColor);
       }
     }
     final selection = controller.selection;
@@ -106,6 +131,9 @@ class BookSliceHighlightPainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.highlightedRange != highlightedRange ||
       oldDelegate.highlightColor != highlightColor ||
+      oldDelegate.readAloudHighlight != readAloudHighlight ||
+      oldDelegate.readAloudSentenceColor != readAloudSentenceColor ||
+      oldDelegate.readAloudWordColor != readAloudWordColor ||
       !listEquals(oldDelegate.highlights, highlights) ||
       !listEquals(oldDelegate.highlightColors, highlightColors) ||
       oldDelegate.rectsForRange != rectsForRange;
@@ -639,6 +667,12 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
         Theme.of(context).textSelectionTheme.selectionColor ??
         tokens.primary.withValues(alpha: 0.25);
     final highlightedRange = BookSelectionScope.maybeHighlightOf(context);
+    final readAloudHighlight = BookSelectionScope.maybeReadAloudHighlightOf(
+      context,
+    );
+    final readAloudColors = readAloudHighlight == null
+        ? null
+        : QuarkReaderPalette.readAloudColorsOf(context);
     final sliceHighlights = [
       for (final highlight in _highlights)
         if (_localRangeFor(highlight.range) != null) highlight,
@@ -654,6 +688,9 @@ class _BookSelectableSliceState extends State<BookSelectableSlice>
         highlightColor: tokens.warning.withValues(alpha: 0.35),
         highlights: sliceHighlights,
         highlightColors: highlightColors,
+        readAloudHighlight: readAloudHighlight,
+        readAloudSentenceColor: readAloudColors?.sentence,
+        readAloudWordColor: readAloudColors?.word,
         rectsForRange: _localHighlightRects,
       ),
       child: widget.child,

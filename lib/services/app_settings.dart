@@ -34,6 +34,7 @@ import 'package:quark/utils/emulator_loopback.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/photo_disk_cache_config.dart';
+import 'package:quark/utils/read_aloud_config.dart';
 import 'package:quark/utils/session_cookie.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show
@@ -333,6 +334,13 @@ class AppSettings {
   /// device (#4931), 0.5 to 3, set with [setLongAudioSpeed]. Music plays at
   /// its own speed whatever this is.
   final ValueNotifier<double> longAudioSpeed = ValueNotifier(1.0);
+
+  /// How fast Read Aloud speaks books on this device (#4912), 0.5 to 3, set
+  /// with [setReadAloudSpeed]. Kept separate from [longAudioSpeed] so speech
+  /// pace never alters human-narrated audiobooks.
+  final ValueNotifier<double> readAloudSpeed = ValueNotifier(
+    ReadAloudConfig.defaultSpeed,
+  );
 
   /// How many bytes of photo previews this device keeps on disk (#4221),
   /// picked in Settings from `PhotoDiskCacheConfig.previewBudgetChoices`.
@@ -688,6 +696,8 @@ class AppSettings {
   static const _leftHandedKey = 'leftHanded';
   static const _replayGainModeKey = 'replayGainMode';
   static const _longAudioSpeedKey = 'longAudioSpeed';
+  static const _readAloudSpeedKey = 'readAloudSpeed';
+  static const _readAloudVoicesKey = 'readAloudVoices';
 
   /// Holds [readerSettings]: a JSON object in a [_personalSettings] slot, or
   /// the same object as a JSON string device-wide when no account is signed
@@ -841,6 +851,9 @@ class AppSettings {
         ReplayGainMode.off;
     longAudioSpeed.value = clampLongAudioSpeed(
       _prefs!.getDouble(_longAudioSpeedKey) ?? 1.0,
+    );
+    readAloudSpeed.value = ReadAloudConfig.clampSpeed(
+      _prefs!.getDouble(_readAloudSpeedKey) ?? ReadAloudConfig.defaultSpeed,
     );
     final previewBytes = _prefs!.getInt(_photoPreviewCacheBytesKey);
     photoPreviewCacheBytes.value =
@@ -2314,6 +2327,64 @@ class AppSettings {
   Future<void> setLongAudioSpeed(double speed) async {
     longAudioSpeed.value = clampLongAudioSpeed(speed);
     await _prefs?.setDouble(_longAudioSpeedKey, longAudioSpeed.value);
+  }
+
+  /// Speaks books aloud on this device at [speed], kept within 0.5 to 3
+  /// (#4912).
+  Future<void> setReadAloudSpeed(double speed) async {
+    readAloudSpeed.value = ReadAloudConfig.clampSpeed(speed);
+    await _prefs?.setDouble(_readAloudSpeedKey, readAloudSpeed.value);
+  }
+
+  /// The device-local Read Aloud voice identifier remembered for primary
+  /// [language] (such as `en` or `fr`), or null when none was saved (#4912).
+  String? readAloudVoiceForLanguage(String language) {
+    final key = language.trim().toLowerCase();
+    if (key.isEmpty) return null;
+    final raw = _prefs?.getString(_readAloudVoicesKey);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final value = decoded[key];
+        return value is String && value.isNotEmpty ? value : null;
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
+  /// Remembers [voiceId] for primary [language] on this device; null forgets
+  /// the saved voice for [language] (#4912).
+  Future<void> setReadAloudVoiceForLanguage(
+    String language,
+    String? voiceId,
+  ) async {
+    final key = language.trim().toLowerCase();
+    if (key.isEmpty) return;
+    final map = <String, String>{};
+    final raw = _prefs?.getString(_readAloudVoicesKey);
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            if (entry.key is String && entry.value is String) {
+              map[entry.key as String] = entry.value as String;
+            }
+          }
+        }
+      } on FormatException {
+        // Start fresh if the preference string was corrupted.
+      }
+    }
+    if (voiceId == null || voiceId.isEmpty) {
+      map.remove(key);
+    } else {
+      map[key] = voiceId;
+    }
+    await _prefs?.setString(_readAloudVoicesKey, jsonEncode(map));
   }
 
   /// How the current Quark and account like their books to look (#4853), or

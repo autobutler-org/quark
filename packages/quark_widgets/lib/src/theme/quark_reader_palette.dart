@@ -193,6 +193,12 @@ class QuarkReaderPalette {
     Color(0x801D4ED8), // blue
     Color(0x80BE185D), // pink
   ];
+  // Indigo tints for Read Aloud (#4912), visually distinct from the four saved
+  // highlight colors (yellow, green, blue, pink).
+  static const Color _readAloudSentenceLight = Color(0x266366F1);
+  static const Color _readAloudWordLight = Color(0x526366F1);
+  static const Color _readAloudSentenceDark = Color(0x33818CF8);
+  static const Color _readAloudWordDark = Color(0x61818CF8);
 
   /// What a choice of this palette is stored as: `white`, `paper`, `sepia`,
   /// `gray`, `dark`, `black`, or [customId].
@@ -236,6 +242,50 @@ class QuarkReaderPalette {
   /// The fill color for [color] in [context]'s active reader theme.
   static Color highlightOf(BuildContext context, BookHighlightColor color) =>
       highlightsOf(context)[color.index];
+
+  /// Soft behind-text tint marking the sentence currently being spoken by Read
+  /// Aloud (#4912), guaranteed to keep [text] readable on [page].
+  Color get readAloudSentenceColor => _readAloudColor(
+    isDark ? _readAloudSentenceDark : _readAloudSentenceLight,
+  );
+
+  /// Crisper behind-text tint marking the single word currently being spoken
+  /// by Read Aloud (#4912), guaranteed to keep [text] readable on [page].
+  Color get readAloudWordColor =>
+      _readAloudColor(isDark ? _readAloudWordDark : _readAloudWordLight);
+
+  Color _readAloudColor(Color candidate) {
+    if (contrastRatio(text, page) < minimumContrast) return candidate;
+    return _readableHighlight(
+      candidate,
+      page: page,
+      text: text,
+      darkFill: text.computeLuminance() > page.computeLuminance(),
+    );
+  }
+
+  /// The Read Aloud sentence and word behind-text highlight colors in
+  /// [context]'s active reader theme, falling back to the built-in dark or
+  /// white palette when the reader matches the app (#4912).
+  static ({Color sentence, Color word}) readAloudColorsOf(
+    BuildContext context,
+  ) {
+    final theme = Theme.of(context);
+    final ext = theme.extension<QuarkReaderHighlightColors>();
+    if (ext != null &&
+        ext.readAloudSentence != null &&
+        ext.readAloudWord != null) {
+      return (sentence: ext.readAloudSentence!, word: ext.readAloudWord!);
+    }
+    final palettes = QuarkReaderPalettes.of(context);
+    final fallback = theme.brightness == Brightness.dark
+        ? palettes.dark
+        : palettes.white;
+    return (
+      sentence: fallback.readAloudSentenceColor,
+      word: fallback.readAloudWordColor,
+    );
+  }
 
   /// Whether the page is dark, so pictures may be dimmed on it.
   bool get isDark => page.computeLuminance() < _darkLuminance;
@@ -362,7 +412,11 @@ class QuarkReaderPalette {
               extension is! QuarkReaderHighlightColors)
             extension,
         tokens,
-        QuarkReaderHighlightColors(highlights: highlights),
+        QuarkReaderHighlightColors(
+          highlights: highlights,
+          readAloudSentence: readAloudSentenceColor,
+          readAloudWord: readAloudWordColor,
+        ),
       ],
       textSelectionTheme: themed.textSelectionTheme.copyWith(
         selectionColor: selection,
@@ -579,15 +633,32 @@ class QuarkReaderPalettes extends ThemeExtension<QuarkReaderPalettes> {
 class QuarkReaderHighlightColors
     extends ThemeExtension<QuarkReaderHighlightColors> {
   /// Creates a highlight-color extension holding four colors in
-  /// [BookHighlightColor] order.
-  const QuarkReaderHighlightColors({required this.highlights});
+  /// [BookHighlightColor] order and optional Read Aloud sentence/word tints.
+  const QuarkReaderHighlightColors({
+    required this.highlights,
+    this.readAloudSentence,
+    this.readAloudWord,
+  });
 
   /// The four highlight colors: yellow, green, blue, and pink.
   final List<Color> highlights;
 
+  /// Behind-text tint for the active Read Aloud sentence (#4912).
+  final Color? readAloudSentence;
+
+  /// Behind-text tint for the active Read Aloud word (#4912).
+  final Color? readAloudWord;
+
   @override
-  QuarkReaderHighlightColors copyWith({List<Color>? highlights}) =>
-      QuarkReaderHighlightColors(highlights: highlights ?? this.highlights);
+  QuarkReaderHighlightColors copyWith({
+    List<Color>? highlights,
+    Color? readAloudSentence,
+    Color? readAloudWord,
+  }) => QuarkReaderHighlightColors(
+    highlights: highlights ?? this.highlights,
+    readAloudSentence: readAloudSentence ?? this.readAloudSentence,
+    readAloudWord: readAloudWord ?? this.readAloudWord,
+  );
 
   @override
   QuarkReaderHighlightColors lerp(
@@ -598,8 +669,11 @@ class QuarkReaderHighlightColors
   @override
   bool operator ==(Object other) =>
       other is QuarkReaderHighlightColors &&
-      listEquals(other.highlights, highlights);
+      listEquals(other.highlights, highlights) &&
+      other.readAloudSentence == readAloudSentence &&
+      other.readAloudWord == readAloudWord;
 
   @override
-  int get hashCode => Object.hashAll(highlights);
+  int get hashCode =>
+      Object.hash(Object.hashAll(highlights), readAloudSentence, readAloudWord);
 }

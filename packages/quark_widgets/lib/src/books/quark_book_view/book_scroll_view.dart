@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -13,6 +14,7 @@ import '../../models/book_highlight.dart';
 import '../../models/book_highlight_color.dart';
 import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
+import '../../models/book_read_aloud_highlight.dart';
 import '../../models/book_reader_style.dart';
 import '../../models/book_scroll_step_status.dart';
 import '../../models/book_selection.dart';
@@ -34,6 +36,7 @@ import 'book_selection_scope.dart';
 /// `QuarkBookViewController` can drive it.
 typedef BookScrollActions = ({
   void Function(BookLocator locator) jumpTo,
+  void Function(BookLocator locator, {bool reducedMotion}) ensureLocatorVisible,
   BookScrollStepStatus Function(double deltaPixels) scrollBy,
 });
 
@@ -61,6 +64,7 @@ class BookScrollView extends StatefulWidget {
     this.bookmarks = const [],
     this.selectionActionsBuilder,
     this.highlightedRange,
+    this.readAloudHighlight,
     this.onHighlightColorChanged,
     this.onHighlightNoteTap,
     this.onHighlightCopy,
@@ -108,6 +112,9 @@ class BookScrollView extends StatefulWidget {
 
   /// An active search match highlighted on the page, or null for none.
   final BookLocatorRange? highlightedRange;
+
+  /// Repaint-only live Read Aloud sentence and word highlight (#4912).
+  final ValueListenable<BookReadAloudHighlight?>? readAloudHighlight;
 
   /// Called when the reader picks a new color in the highlight edit menu.
   final void Function(BookHighlight highlight, BookHighlightColor color)?
@@ -197,7 +204,11 @@ class _BookScrollViewState extends State<BookScrollView> {
     _anchorChapter = _clampChapter(initial?.chapter ?? 0);
     _anchorBlock = initial?.block ?? 0;
     _pendingOffset = initial?.offset ?? 0;
-    widget.onActionsRegistered((jumpTo: _jumpTo, scrollBy: _scrollBy));
+    widget.onActionsRegistered((
+      jumpTo: _jumpTo,
+      ensureLocatorVisible: _ensureLocatorVisible,
+      scrollBy: _scrollBy,
+    ));
     _scroll.addListener(_onScroll);
   }
 
@@ -237,6 +248,42 @@ class _BookScrollViewState extends State<BookScrollView> {
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _onScroll();
+  }
+
+  void _ensureLocatorVisible(
+    BookLocator locator, {
+    bool reducedMotion = false,
+  }) {
+    if (_scroll.hasClients) {
+      final viewportBox = _viewportKey.currentContext?.findRenderObject();
+      if (viewportBox is RenderBox && viewportBox.hasSize) {
+        final rect = widget.selectionController.computeLocatorRect(
+          viewportBox,
+          locator,
+        );
+        if (rect != null) {
+          final height = viewportBox.size.height;
+          if (rect.top >= 0 && rect.bottom <= height * 0.68) return;
+          final target = (_scroll.offset + rect.top - height * 0.25).clamp(
+            0.0,
+            _scroll.position.maxScrollExtent,
+          );
+          if (reducedMotion || (target - _scroll.offset).abs() < 1) {
+            _scroll.jumpTo(target);
+          } else {
+            unawaited(
+              _scroll.animateTo(
+                target,
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+              ),
+            );
+          }
+          return;
+        }
+      }
+    }
+    _jumpTo(locator);
   }
 
   BookScrollStepStatus _scrollBy(double deltaPixels) {
@@ -689,6 +736,7 @@ class _BookScrollViewState extends State<BookScrollView> {
             controller: widget.selectionController,
             highlightedRange: widget.highlightedRange,
             highlights: widget.highlights,
+            readAloudHighlight: widget.readAloudHighlight,
             child: Stack(
               fit: StackFit.expand,
               children: [

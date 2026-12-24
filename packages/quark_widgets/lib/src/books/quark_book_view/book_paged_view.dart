@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
@@ -18,6 +19,7 @@ import '../../models/book_locator.dart';
 import '../../models/book_locator_range.dart';
 import '../../models/book_page_animation.dart';
 import '../../models/book_page_metrics.dart';
+import '../../models/book_read_aloud_highlight.dart';
 import '../../models/book_reader_style.dart';
 import '../../models/book_selection.dart';
 import '../../models/book_selection_action.dart';
@@ -42,6 +44,7 @@ import 'book_selection_scope.dart';
 /// `QuarkBookViewController` can drive it.
 typedef BookPagedActions = ({
   void Function(BookLocator locator) jumpTo,
+  void Function(BookLocator locator, {bool reducedMotion}) ensureLocatorVisible,
   VoidCallback nextPage,
   VoidCallback previousPage,
 });
@@ -122,6 +125,7 @@ class BookPagedView extends StatefulWidget {
     this.bookmarks = const [],
     this.selectionActionsBuilder,
     this.highlightedRange,
+    this.readAloudHighlight,
     this.onHighlightColorChanged,
     this.onHighlightNoteTap,
     this.onHighlightCopy,
@@ -185,6 +189,9 @@ class BookPagedView extends StatefulWidget {
 
   /// An active search match highlighted on the page, or null for none.
   final BookLocatorRange? highlightedRange;
+
+  /// Repaint-only live Read Aloud sentence and word highlight (#4912).
+  final ValueListenable<BookReadAloudHighlight?>? readAloudHighlight;
 
   /// Called when the reader picks a new color in the highlight edit menu.
   final void Function(BookHighlight highlight, BookHighlightColor color)?
@@ -321,6 +328,7 @@ class _BookPagedViewState extends State<BookPagedView>
     );
     widget.onActionsRegistered((
       jumpTo: _jumpTo,
+      ensureLocatorVisible: _ensureLocatorVisible,
       nextPage: _nextPage,
       previousPage: _previousPage,
     ));
@@ -701,6 +709,32 @@ class _BookPagedViewState extends State<BookPagedView>
     _notifyChaptersNeeded(targetChapter);
     _reportLocator(_anchorLocator);
     _scheduleBackgroundChunk();
+  }
+
+  void _ensureLocatorVisible(
+    BookLocator locator, {
+    bool reducedMotion = false,
+  }) {
+    final targetChapter = _clampChapter(locator.chapter);
+    final metrics = _metrics;
+    if (metrics != null) {
+      final content = widget.chapterBuilder(targetChapter);
+      if (content is BookChapterLoaded) {
+        final paginator = _paginatorFor(targetChapter, content.blocks, metrics);
+        final rawPage = paginator.paginateUpToLocator(locator);
+        final targetSpread = _alignToSpread(rawPage, metrics.spreadSize);
+        if (targetChapter == _chapter && targetSpread == _pageIndex) {
+          return;
+        }
+        if (!reducedMotion &&
+            targetChapter == _chapter &&
+            targetSpread == _pageIndex + metrics.spreadSize) {
+          _nextPage(animate: true);
+          return;
+        }
+      }
+    }
+    _jumpTo(locator);
   }
 
   bool get _canGoPrevious => _pageIndex > 0 || _chapter > 0;
@@ -1724,6 +1758,7 @@ class _BookPagedViewState extends State<BookPagedView>
               controller: widget.selectionController,
               highlightedRange: widget.highlightedRange,
               highlights: widget.highlights,
+              readAloudHighlight: widget.readAloudHighlight,
               child: Semantics(
                 explicitChildNodes: true,
                 child: Stack(

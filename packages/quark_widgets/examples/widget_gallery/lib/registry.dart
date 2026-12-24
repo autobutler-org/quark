@@ -3105,6 +3105,113 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkBookReadAloudBar',
+    group: 'Books',
+    build: (context, log) {
+      var playing = true;
+      var speed = 1.0;
+      Duration? sleepRemaining;
+      var sleepAtChapterEnd = false;
+      return StatefulBuilder(
+        builder: (context, setState) => Center(
+          child: QuarkBookReadAloudBar(
+            isPlaying: playing,
+            speed: speed,
+            sleepRemaining: sleepRemaining,
+            sleepAtChapterEnd: sleepAtChapterEnd,
+            onPreviousSentence: () =>
+                log('QuarkBookReadAloudBar.onPreviousSentence'),
+            onTogglePlayPause: () {
+              setState(() => playing = !playing);
+              log('QuarkBookReadAloudBar.onTogglePlayPause -> $playing');
+            },
+            onNextSentence: () => log('QuarkBookReadAloudBar.onNextSentence'),
+            onSpeedSelected: (value) {
+              setState(() => speed = value);
+              log('QuarkBookReadAloudBar.onSpeedSelected -> ${value}x');
+            },
+            onSleepAfter: (duration) {
+              setState(() {
+                sleepRemaining = duration;
+                sleepAtChapterEnd = false;
+              });
+              log(
+                'QuarkBookReadAloudBar.onSleepAfter -> '
+                '${duration.inMinutes}m',
+              );
+            },
+            onSleepAtChapterEnd: () {
+              setState(() {
+                sleepRemaining = null;
+                sleepAtChapterEnd = true;
+              });
+              log('QuarkBookReadAloudBar.onSleepAtChapterEnd');
+            },
+            onSleepOff: () {
+              setState(() {
+                sleepRemaining = null;
+                sleepAtChapterEnd = false;
+              });
+              log('QuarkBookReadAloudBar.onSleepOff');
+            },
+            onOpenVoices: () => log('QuarkBookReadAloudBar.onOpenVoices'),
+            onStop: () => log('QuarkBookReadAloudBar.onStop'),
+          ),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'QuarkBookReadAloudVoiceSheet',
+    group: 'Books',
+    build: (context, log) {
+      var selected = 'samantha';
+      String? sampling;
+      var showAll = false;
+      const voices = [
+        ReadAloudVoiceItem(
+          id: 'samantha',
+          name: 'Samantha (Enhanced)',
+          locale: 'en-US',
+          detail: 'Enhanced',
+        ),
+        ReadAloudVoiceItem(id: 'daniel', name: 'Daniel', locale: 'en-GB'),
+        ReadAloudVoiceItem(id: 'thomas', name: 'Thomas', locale: 'fr-FR'),
+      ];
+      return StatefulBuilder(
+        builder: (context, setState) {
+          final visible = showAll
+              ? voices
+              : voices.where((v) => v.locale.startsWith('en')).toList();
+          return QuarkBookReadAloudVoiceSheet(
+            voices: visible,
+            selectedVoiceId: selected,
+            samplingVoiceId: sampling,
+            showAllLanguages: showAll,
+            onSelectVoice: (id) {
+              setState(() => selected = id);
+              log('QuarkBookReadAloudVoiceSheet.onSelectVoice -> $id');
+            },
+            onPlaySample: (id) {
+              setState(() => sampling = sampling == id ? null : id);
+              log('QuarkBookReadAloudVoiceSheet.onPlaySample -> $id');
+            },
+            onShowAllLanguagesChanged: (value) {
+              setState(() => showAll = value);
+              log(
+                'QuarkBookReadAloudVoiceSheet.onShowAllLanguagesChanged -> '
+                '$value',
+              );
+            },
+            onClose: () => log('QuarkBookReadAloudVoiceSheet.onClose'),
+            systemVoiceTip:
+                'More voices are available free in your device settings.',
+          );
+        },
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'QuarkBookCountdownLine',
     group: 'Books',
     build: (context, log) => const Column(

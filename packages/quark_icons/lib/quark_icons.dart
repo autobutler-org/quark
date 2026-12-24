@@ -205,6 +205,9 @@ class QuarkIcons {
   /// Open a book's notebook of bookmarks, highlights, and notes. Outlined.
   static const IconData reader_notebook = Icons.collections_bookmark_outlined;
 
+  /// Start or stop reading a book aloud with the words highlighted. Outlined.
+  static const IconData reader_read_aloud = Icons.record_voice_over_outlined;
+
   // ── Slide editing ────────────────────────────────────────────────────────────────
   /// The pointer tool that selects, moves and resizes slide elements.
   static const IconData select_tool = Icons.near_me_outlined;

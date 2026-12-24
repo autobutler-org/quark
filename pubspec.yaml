@@ -136,6 +136,12 @@ dependencies:
   # cspell:ignore mpris
   audio_service: ^0.18.19
   audio_service_mpris: ^0.2.1
+  # Read Aloud (#4912): on-device speech synthesis on iOS and Android via
+  # flutter_tts (MIT), plus audio_session (already resolved via audio_service)
+  # for headphone-unplug and call-interruption pauses. Web uses package:web
+  # directly to enforce localService-only voices.
+  flutter_tts: ^4.2.5
+  audio_session: ^0.2.4
 
 # desktop_drop pinned to upstream's merge commit of MixinNetwork/flutter-plugins#503
 # (the #1831 fix): upstream's web handler called webkitGetAsEntry()! on every

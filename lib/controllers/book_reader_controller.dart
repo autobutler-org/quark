@@ -680,6 +680,7 @@ class BookReaderController extends ChangeNotifier
   Duration _turnElapsed = Duration.zero;
   double _scrollStepAccumulatorPx = 0;
   bool _wakelockHeld = false;
+  bool _readAloudAwake = false;
   // Whether a recent page turn keeps the screen awake (#4864).
   bool _screenAwake = false;
   Timer? _screenIdleTimer;
@@ -1720,9 +1721,27 @@ class BookReaderController extends ChangeNotifier
     return metrics.chapter >= chapterCount - 1 && metrics.isLastPageInChapter;
   }
 
-  /// Holds the stay-awake lock while hands-free reading runs or a recent page
-  /// turn keeps the screen on.
-  void _updateWakelock() => _setWakelock(autoAdvanceRunning || _screenAwake);
+  /// Holds the stay-awake lock while hands-free reading or Read Aloud runs, or
+  /// a recent page turn keeps the screen on.
+  void _updateWakelock() =>
+      _setWakelock(autoAdvanceRunning || _readAloudAwake || _screenAwake);
+
+  /// Updates whether Read Aloud holds the stay-awake screen wakelock (#4912).
+  void setReadAloudAwake(bool awake) {
+    if (_readAloudAwake == awake) return;
+    _readAloudAwake = awake;
+    _updateWakelock();
+  }
+
+  /// The book's BCP-47 language tag from its manifest metadata, or empty.
+  String get bookLanguage => _manifest?.language ?? '';
+
+  /// Records a spoken Read Aloud place and optionally flushes it immediately
+  /// (on pause, stop, sleep timer end, or app background) (#4912).
+  void saveReadAloudPosition(BookLocator locator, {bool flushNow = false}) {
+    savePosition(locator);
+    if (flushNow) unawaited(flush());
+  }
 
   void _setWakelock(bool enable) {
     if (_wakelockHeld == enable) return;
