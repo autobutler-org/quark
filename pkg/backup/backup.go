@@ -110,6 +110,8 @@ type Run struct {
 	DBFile string `json:"-"`
 	// DBHostDir is the host staging directory path archived by restic for the DB dump.
 	DBHostDir string `json:"-"`
+	// quarkVersion is the release that made the run, "" when unknown.
+	quarkVersion string
 	// serials is every drive serial the snapshot recorded, including a drive
 	// Drives leaves out; nil when the run was not read from a snapshot.
 	serials []string

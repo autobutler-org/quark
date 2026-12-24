@@ -31,6 +31,19 @@ type Deps struct {
 	// Offsite reaches the off-site backup's bucket; nil is restic's own S3
 	// backend ([backup.OpenOffsiteRepository]). Tests set a fake.
 	Offsite backup.OffsiteOpener
+	// DBConfig is how to reach Database; a restore from a backup drive
+	// stages the backup's dump beside it.
+	DBConfig db.Config
+	// DataDir overrides the Quark's data directory, where the Backup Key is.
+	DataDir string
+}
+
+// dataDir is the Quark's data directory.
+func (r *adminRouter) dataDir() string {
+	if r.deps.DataDir != "" {
+		return r.deps.DataDir
+	}
+	return storageutil.GetDataDir()
 }
 
 // NewRouter returns the read-only router for /api/v0/storage.
@@ -253,11 +266,13 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return serverutil.AttachOperations([]*serverutil.Route{
+	return append(serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/storage/devices/status", r.listDeviceStatuses),
 		serverutil.ApiRoute("GET", "/storage/protection", r.getProtectionStatus),
 		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/status/:jobId", r.getSnapshotBackupStatus),
-	}, routeOps)
+	}, routeOps), serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("GET", "/storage/drive-restore", r.getDriveRestore),
+	}, driveRestoreOps)...)
 }
 
 // adminRouter holds the routes that mount, re-role, rename or back up drives.
@@ -266,7 +281,7 @@ type adminRouter struct {
 }
 
 func (r *adminRouter) Routes() []*serverutil.Route {
-	return serverutil.AttachOperations([]*serverutil.Route{
+	return append(serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("DELETE", "/storage/devices/usb/:serial", r.disableUsbStorageDevice),
 		serverutil.ApiRoute("POST", "/storage/devices/usb/:serial", r.enableUsbStorageDevice),
 		serverutil.ApiRoute("PATCH", "/storage/devices/rename", r.renameDevice),
@@ -285,7 +300,10 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/storage/offsite", r.setOffsite, serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("DELETE", "/storage/offsite", r.removeOffsite),
 		serverutil.ApiRoute("POST", "/storage/offsite/backup", r.startOffsiteBackup),
-	}, routeOps)
+	}, routeOps), serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("POST", "/storage/drive-restore/dismiss", r.dismissDriveRestore),
+		serverutil.ApiRoute("POST", "/storage/backup-key", r.showBackupKey, serverutil.WithAuthRateLimit()),
+	}, driveRestoreOps)...)
 }
 
 // setBackupScheduleBody is what setting a backup drive's schedule reads.

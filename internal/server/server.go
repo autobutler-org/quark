@@ -219,6 +219,15 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
+		Kind: backup.DriveRestoreKind,
+		Handler: backup.NewDriveRestoreHandler(backup.NewDriveRestoreHandlerParams{
+			Database:    deps.Database,
+			Registry:    deps.VFSRegistry,
+			EventBus:    deps.EventBus,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy),
+		}),
+	})
+	jobs.Register(jobutil.RegisterParams{
 		Kind: albums.Kind,
 		Handler: albums.NewHandler(albums.NewHandlerParams{
 			Database:    deps.Database,
@@ -846,7 +855,16 @@ func watchUsbDevices(ctx context.Context, deps *Deps) {
 		ctx,
 		func() ([]storageutil.UsbDevice, error) { return storageutil.ListUsbDevices(true) },
 		events,
-		storageutil.AutoMountDevice,
+		func(device storageutil.UsbDevice) (*storageutil.AutoMountResult, error) {
+			// Until the Quark has an account, a drive just plugged in may be
+			// the household's only backup: it is mounted read-only, and left
+			// that way when it holds one (#5226).
+			setUp, err := authutil.IsSetupComplete(ctx, deps.Database.Queries)
+			if err != nil || !setUp {
+				return storageutil.AutoMountDeviceForRestore(device)
+			}
+			return storageutil.AutoMountDevice(device)
+		},
 		deps.StorageService.InvalidateDeviceCache,
 	)
 }

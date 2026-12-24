@@ -43,6 +43,8 @@ type fakeSnapshotRecord struct {
 	SizeBytes   int64                     `json:"sizeBytes"`
 	DBFile      string                    `json:"dbFile,omitempty"`
 	Files       map[string]fakeFileRecord `json:"files"`
+	// QuarkVersion is the release the snapshot says made it.
+	QuarkVersion string `json:"quarkVersion,omitempty"`
 }
 
 // FakeResticRunner is a VFS-backed [ResticRunner] for deterministic unit and
@@ -64,6 +66,8 @@ type SeedRunParams struct {
 	// DBDumpDir and DBFile optionally attach a host DB dump (and its .mac) to the run.
 	DBDumpDir string
 	DBFile    string
+	// QuarkVersion is the release the run says made it.
+	QuarkVersion string
 }
 
 // SeedRun inserts a completed snapshot directly into target's fake restic repo.
@@ -87,6 +91,8 @@ func (f *FakeResticRunner) SeedRun(ctx context.Context, target vfs.VFS, params S
 		Drives:      params.Drives,
 		DBFile:      params.DBFile,
 		Files:       map[string]fakeFileRecord{},
+
+		QuarkVersion: params.QuarkVersion,
 	}
 	if rec.Drives == nil {
 		rec.Drives = []ManifestDrive{}
@@ -122,6 +128,9 @@ func (f *FakeResticRunner) Init(ctx context.Context, target vfs.VFS) error {
 		return nil
 	}
 	if err := target.MkdirAll(ctx, ResticRepoDir); err != nil {
+		return err
+	}
+	if err := f.initMarkers(ctx, target); err != nil {
 		return err
 	}
 	return target.Write(ctx, fakeConfigPath, strings.NewReader(`{"version":2}`), vfs.WriteOptions{ContentType: "application/json"})
@@ -487,6 +496,8 @@ func (rec fakeSnapshotRecord) toRun() Run {
 		SizeBytes:   rec.SizeBytes,
 		SnapshotID:  rec.ID,
 		DBFile:      rec.DBFile,
+
+		quarkVersion: rec.QuarkVersion,
 	}
 }
 

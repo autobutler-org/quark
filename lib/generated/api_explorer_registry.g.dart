@@ -20246,6 +20246,161 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/setup/backup-drives',
+    inSwagger: true,
+    tags: ['setup'],
+    summary: 'List the backup drives a new Quark can restore from',
+    description: 'Lists the attached USB drives that hold a Quark\'s backups, read without their key: kind is restorable (it has a Backup Key slot), no-backup-key (only the Quark that wrote it can open it) or legacy (a folder backup from before restic). lastBackupAt and quarkVersion come from the drive\'s unauthenticated descriptor and are hints. Nothing is written to any drive. Needs no session and works only while the Quark has no account: 409 with code already_set_up once it has one.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_DriveRestoreDrivesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"drives":{"items":{"additionalProperties":false,"properties":{"kind":{"type":"string"},"lastBackupAt":{"format":"date-time","type":"string"},"name":{"type":"string"},"quarkVersion":{"type":"string"},"serial":{"type":"string"}},"required":["serial","name","kind"],"type":"object"},"type":["array","null"]}},"required":["drives"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/setup/backup-drives/inspect',
+    inSwagger: true,
+    tags: ['setup'],
+    summary: 'Check a backup drive before restoring from it',
+    description: 'Unlocks the drive\'s repository with the 16-word Backup Key, read-only and without a restic lock, and checks the chosen backup in full: the database dump is whole and bound to the household it holds, this build can read its schema, an admin could sign in afterward, and the files fit. Returns what would come back. Nothing is written to the drive or to this Quark. A refusal is a JSON body with error, in plain words, and code: invalid_backup_key (400), wrong_backup_key (401), drive_not_found (404), already_set_up, no_backup_key, legacy_backup, no_complete_backup, not_enough_space with neededBytes and freeBytes, backup_from_newer_version with requiredQuarkVersion (all 409), or backup_unreadable with earlierRuns (422). Shares the sign-in rate limit.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The drive, the Backup Key, and the choices made',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_DriveRestoreBody.json"],"format":"uri","readOnly":true,"type":"string"},"backupKey":{"type":"string"},"missingToBuiltIn":{"type":"boolean"},"run":{"type":"string"},"serial":{"type":"string"}},"required":["serial","backupKey","run","missingToBuiltIn"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_DriveRestoreSummary.json"],"format":"uri","readOnly":true,"type":"string"},"accounts":{"format":"int64","type":"integer"},"admins":{"items":{"type":"string"},"type":["array","null"]},"backupAt":{"format":"date-time","type":"string"},"driveName":{"type":"string"},"folders":{"items":{"additionalProperties":false,"properties":{"attached":{"type":"boolean"},"folder":{"type":"string"},"name":{"type":"string"},"serial":{"type":"string"},"sizeBytes":{"format":"int64","type":"integer"},"target":{"type":"string"}},"required":["folder","name","serial","sizeBytes","attached","target"],"type":"object"},"type":["array","null"]},"restoreBytes":{"format":"int64","type":"integer"},"run":{"type":"string"},"runs":{"items":{"additionalProperties":false,"properties":{"completedAt":{"format":"date-time","type":"string"},"run":{"type":"string"}},"required":["run","completedAt"],"type":"object"},"type":["array","null"]},"serial":{"type":"string"}},"required":["serial","driveName","run","backupAt","runs","accounts","admins","folders","restoreBytes"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/setup/backup-drives/restore',
+    inSwagger: true,
+    tags: ['setup'],
+    summary: 'Restore this Quark from a backup drive',
+    description: 'Makes every check POST /setup/backup-drives/inspect makes, then restores the whole database in one transaction that refuses if an account has appeared: accounts, vaults, chats, albums and settings come back as they were, the old Quark\'s sessions, sign-in lockouts and running jobs do not, and every backup drive\'s schedule is paused. It queues a drive-restore job that copies the files without overwriting any, and keeps the Backup Key in the data directory for it. The drive is never written to. After a 202 the Quark has accounts: this route and its siblings answer 409, and the app signs in. Refusals are those of inspect.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The drive, the Backup Key, and the choices made',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_DriveRestoreBody.json"],"format":"uri","readOnly":true,"type":"string"},"backupKey":{"type":"string"},"missingToBuiltIn":{"type":"boolean"},"run":{"type":"string"},"serial":{"type":"string"}},"required":["serial","backupKey","run","missingToBuiltIn"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Accepted',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_StartDriveRestoreResult.json"],"format":"uri","readOnly":true,"type":"string"},"jobId":{"type":"string"},"summary":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_DriveRestoreSummary.json"],"format":"uri","readOnly":true,"type":"string"},"accounts":{"format":"int64","type":"integer"},"admins":{"items":{"type":"string"},"type":["array","null"]},"backupAt":{"format":"date-time","type":"string"},"driveName":{"type":"string"},"folders":{"items":{"additionalProperties":false,"properties":{"attached":{"type":"boolean"},"folder":{"type":"string"},"name":{"type":"string"},"serial":{"type":"string"},"sizeBytes":{"format":"int64","type":"integer"},"target":{"type":"string"}},"required":["folder","name","serial","sizeBytes","attached","target"],"type":"object"},"type":["array","null"]},"restoreBytes":{"format":"int64","type":"integer"},"run":{"type":"string"},"runs":{"items":{"additionalProperties":false,"properties":{"completedAt":{"format":"date-time","type":"string"},"run":{"type":"string"}},"required":["run","completedAt"],"type":"object"},"type":["array","null"]},"serial":{"type":"string"}},"required":["serial","driveName","run","backupAt","runs","accounts","admins","folders","restoreBytes"],"type":"object"}},"required":["jobId","summary"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/shares',
     inSwagger: true,
     tags: ['shares'],
@@ -20800,6 +20955,66 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['SshAccessService.getStatus'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/storage/backup-key',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Show this Quark\'s Backup Key',
+    description: 'Returns the 16 words that open this Quark\'s backup drives on a replacement Quark, making the key on first use. Re-confirms the caller with password, the auth key of the admin\'s login password, exactly as POST /storage/devices/snapshot-backup/restore-vault takes it: a wrong or missing key is a 403 and a raw password a 426. Shares the sign-in rate limit. The words are a secret: the app shows them once to be written down by hand and never stores them.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The admin\'s auth key; deviceSerial and run are ignored',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_RestoreSnapshotBody.json"],"format":"uri","readOnly":true,"type":"string"},"deviceSerial":{"type":"string"},"password":{"type":"string"},"run":{"type":"string"}},"required":["deviceSerial","password","run"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_BackupKeyResponse.json"],"format":"uri","readOnly":true,"type":"string"},"words":{"items":{"type":"string"},"type":["array","null"]}},"required":["words"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '426',
+        description: 'Upgrade Required',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -21656,6 +21871,61 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['StorageService.unmountDevice'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/storage/drive-restore',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Read the restore this Quark came back from',
+    description: 'Reports whether this Quark was restored from a backup drive and how the copy of its files is going: phase is copying, interrupted (the copy stopped, usually because the drive was unplugged; retrying its job carries on) or done. restored is false, and the rest empty, on a Quark that was set up new or whose restore an admin has dismissed.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_DriveRestoreStatus.json"],"format":"uri","readOnly":true,"type":"string"},"backupAt":{"format":"date-time","type":"string"},"backupSerial":{"type":"string"},"driveName":{"type":"string"},"filesRestored":{"format":"int64","type":"integer"},"jobId":{"type":"string"},"leftOut":{"items":{"type":"string"},"type":["array","null"]},"phase":{"type":"string"},"progress":{"format":"double","type":"number"},"restored":{"type":"boolean"}},"required":["restored","progress","filesRestored","leftOut"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/storage/drive-restore/dismiss',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Dismiss the finished restore',
+    description: 'Stops GET /storage/drive-restore from reporting a restore whose files are all copied. 409 while the copy is still going.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_DriveRestoreStatus.json"],"format":"uri","readOnly":true,"type":"string"},"backupAt":{"format":"date-time","type":"string"},"backupSerial":{"type":"string"},"driveName":{"type":"string"},"filesRestored":{"format":"int64","type":"integer"},"jobId":{"type":"string"},"leftOut":{"items":{"type":"string"},"type":["array","null"]},"phase":{"type":"string"},"progress":{"format":"double","type":"number"},"restored":{"type":"boolean"}},"required":["restored","progress","filesRestored","leftOut"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',

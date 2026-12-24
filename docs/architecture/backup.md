@@ -33,7 +33,8 @@ backups/
 - **The repository key.** restic encrypts the repository under the password in `restic.key` in the data directory,
   32 random bytes written the first time a backup runs (`EnsurePasswordFile`), or the file
   `QUARK_RESTIC_PASSWORD_FILE` names. The key is not in any snapshot, so the drive alone opens nothing. A Quark
-  rebuilt without that file cannot read its old backup drives.
+  rebuilt without that file opens its old backup drives with the Backup Key instead
+  ([Restoring onto a replacement Quark](#restoring-onto-a-replacement-quark)).
 - **Run name.** `YYYY-MM-DD HH.MM` (`runFolderLayout`), the minute the run started in the Quark's local time (#4032).
   It is a name, not a folder: it lives in the snapshot's `run:` and `meta:` tags. A second run started in the same
   minute is `<minute> (2)`, then `(3)`, and so on (`newRunFolder`). Delete takes that name; restore and verify also take
@@ -420,6 +421,51 @@ Every table: the dump is the whole database. A table a migration adds is in the 
 `pkg/backup`. Only the tables `chatTables`, `vaultTables` and `libraryTables` name come back through a restore route; a
 table holding per-account photo data that should come back with albums and favorites joins `libraryTables`, and the
 `occupiedSQL` check that guards the restore, in the change that adds it.
+
+## Restoring onto a replacement Quark
+
+When the Quark that wrote a backup drive is gone, a Quark with no account restores the household from the drive
+(`drive_restore*.go`, designed in [`docs/design/backup-drive-restore.md`](../design/backup-drive-restore.md)).
+
+- **The Backup Key.** `EnsureBackupKey` writes 16 random bytes to `backup-recovery.key` in the data directory,
+  `0600`, beside `restic.key` and like it in no snapshot and no database dump. Each byte names one of the 256
+  recovery-phrase words (`authutil.WordsFromBytes`), and the 16 words joined by single spaces are the password of a
+  second restic key slot. Every `SnapshotBackup` that completes enrolls it (`enrollBackupKey`, `restic key add`) and
+  writes `backups/quark-backup.json`, a descriptor that names nobody and holds no key material: the format version,
+  the Quark's release, the time of the last backup, and whether the slot is there. Enrolling is best effort and never
+  fails the backup. An admin reads the words back with `POST /storage/backup-key`, after confirming a password. The words reach restic on its
+  standard input (`ExecResticRunner.AddKey`, shared with the off-site bucket's recovery key), never in a file. An
+  off-site copy is not enrolled: the bucket has the recovery key its setup asked for.
+- **Read-only until restored.** While the Quark has no account, `watchUsbDevices` mounts through
+  `storageutil.AutoMountDeviceForRestore`: read-only, and a drive that holds `backups/restic/config`
+  (`HoldsQuarkBackup`) stays that way with no data directory created on it. Any other drive is mounted again as
+  usual. Reading goes through `ResticReader` (`ExecResticRunner.ReadOnly`), which passes `--no-lock` on every
+  command and has no command that writes.
+- **Finding and checking a drive.** `ListRestoreDrives` sorts attached drives into `restorable`, `no-backup-key`
+  (a repository from before Backup Keys) and `legacy` (a folder backup from before restic) from the descriptor and
+  the directory layout alone. `InspectDriveRestore` unlocks the repository with the typed words, written only to a
+  `0600` file under `<data dir>/tmp` that is removed when the call returns, and checks everything a restore depends
+  on: a complete run exists, its dump is whole and its MAC matches a key derived from the dump's own
+  `authSaltSecret` (`checkDumpSelfBinding`), the dump's schema is no newer than this build
+  (`db.InspectDriveRestoreDump`), it holds an admin, and the files fit (`checkRestoreSpace`). It writes nothing.
+- **The restore.** `StartDriveRestore` makes the same checks again, then `db.ApplyDriveRestoreDump` loads the dump
+  into a scratch schema at the dump's own migration version, migrates the scratch schema forward, and in one
+  transaction on the live schema locks `users`, refuses if an account exists, and copies every table across. The
+  tables in `driveRestoreSkippedTables` (sessions, sign-in lockouts, jobs, upload sessions, the search index) stay
+  empty. In the same transaction it marks every backup drive's schedule `PausedByRestore`, queues the
+  `drive-restore` job and records the restore under the `driveRestore` setting. The Backup Key becomes this Quark's
+  `backup-recovery.key`.
+- **Copying the files.** The `drive-restore` job streams each drive's files out of the snapshot as a tar
+  (`restic dump --archive tar`) straight into `vfs.Write` with `IfNoneMatch: "*"`, so it never holds a file in
+  memory, never overwrites one, and picks up where it stopped when it is retried after the drive was unplugged. A
+  source drive that is not attached is copied into a folder on built-in storage or left on the backup drive, as the
+  request chose.
+- **Refusals.** Every reason a restore is turned away is a `DriveRestoreRefusal`: an HTTP status, a `code` the app
+  switches on, and a sentence in plain words. `backup_unreadable` lists the earlier runs that can be tried,
+  `backup_from_newer_version` names the release that can read the drive, and `not_enough_space` carries both sizes.
+- **Afterward.** A scheduled backup or check never starts on a paused schedule, and saving a schedule clears the
+  mark. A backup this Quark starts onto a drive it holds no key for fails with `ErrForeignBackupDrive` and changes
+  nothing on the drive.
 
 ## Binding a backup to this Quark
 

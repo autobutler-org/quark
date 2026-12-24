@@ -41,9 +41,13 @@ linters:
             - "**/pkg/**"
             - "!$test"
             - "!**/internal/db/bundle.go"
+            # pg_restore and psql stage a backup drive's database dump for a replacement Quark.
+            - "!**/internal/db/drive_restore.go"
             - "!**/internal/photos/decode.go"
             - "!**/pkg/backup/postgres_backup.go"
             - "!**/pkg/backup/restic.go"
+            # restic reading a backup drive without locking or writing to it.
+            - "!**/pkg/backup/drive_restore_restic.go"
           deny:
             - pkg: os/exec
               desc: "shelling out is restricted to host/storage/decoder packages"
@@ -91,6 +95,11 @@ linters:
             - "!**/pkg/backup/restic_fake.go"
             # The machine key sealing the off-site bucket's access keys, under <DataDir>/secrets (#4448).
             - "!**/pkg/backup/offsite_credentials.go"
+            # The Backup Key in the data directory and the 0600 password files and staged dumps a restore
+            # from a backup drive hands restic and pg_restore; never user files.
+            - "!**/pkg/backup/drive_restore_key.go"
+            - "!**/pkg/backup/drive_restore_restic.go"
+            - "!**/pkg/backup/drive_restore_restic_fake.go"
             # Explicitly allowlisted domain files that own data outside user files (staging, caches, host helpers, data-dir ciphertext).
             - "!**/internal/admin/requestlog.go"
             - "!**/internal/admin/restart.go"
