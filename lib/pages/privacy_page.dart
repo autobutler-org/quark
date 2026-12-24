@@ -89,10 +89,9 @@ class _PrivacyPageState extends State<PrivacyPage> {
   void _scrollToSection(PrivacySectionAnchor anchor, {required bool animate}) {
     final targetContext = _sectionKeys[anchor]?.currentContext;
     if (targetContext == null) return;
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
     Scrollable.ensureVisible(
       targetContext,
-      duration: (!animate || reducedMotion)
+      duration: (!animate || reduceMotionOf(context))
           ? Duration.zero
           : const Duration(milliseconds: 250),
       curve: Curves.easeOut,

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/widgets/image_viewer/metadata_drawer.dart';
+import 'package:quark_widgets/quark_widgets.dart' show reduceMotionOf;
 
 /// The photo viewer at phone widths: the photo, full screen, with the
 /// metadata drawer dragged up over it only while [sidebarOpen].
@@ -88,7 +89,7 @@ class MobileBody extends StatelessWidget {
               onEditLocation: onEditLocation,
               onEditDate: onEditDate,
               onHandleDrag: _dragBy,
-              onHandleDragEnd: _settle,
+              onHandleDragEnd: (velocity) => _settle(context, velocity),
             ),
           ),
       ],
@@ -102,8 +103,9 @@ class MobileBody extends StatelessWidget {
   }
 
   /// Snaps the sheet after a handle drag: to the next snap in the fling's
-  /// direction, or to the nearest one when the handle was let go at rest.
-  void _settle(double velocity) {
+  /// direction, or to the nearest one when the handle was let go at rest. Under
+  /// reduced motion it jumps there.
+  void _settle(BuildContext context, double velocity) {
     if (!drawerController.isAttached) return;
     final size = drawerController.size;
     final double target;
@@ -115,6 +117,10 @@ class MobileBody extends StatelessWidget {
       target = _snapSizes.reduce(
         (a, b) => (a - size).abs() <= (b - size).abs() ? a : b,
       );
+    }
+    if (reduceMotionOf(context)) {
+      drawerController.jumpTo(target);
+      return;
     }
     drawerController.animateTo(
       target,

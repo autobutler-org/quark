@@ -80,6 +80,27 @@ void main() {
 
   Finder handle() => find.byKey(const ValueKey('photo_info_handle'));
 
+  testWidgets('a handle let go settles without a slide under reduced motion', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(reduceMotion: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final controller = await pumpBody(tester, const Size(412, 915));
+
+    await tester.timedDrag(
+      handle(),
+      const Offset(0, -300),
+      const Duration(seconds: 1),
+    );
+    await tester.pump();
+    final settled = controller.size;
+    await tester.pumpAndSettle();
+
+    expect(settled, 0.85);
+    expect(controller.size, settled);
+  });
+
   for (final size in const [Size(412, 915), Size(360, 640)]) {
     group('at ${size.width.toInt()}x${size.height.toInt()}', () {
       testWidgets('dragging the handle up opens the sheet to every row', (

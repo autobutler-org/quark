@@ -149,6 +149,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a jump chip does not scroll in steps under iOS Reduce Motion', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(reduceMotion: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await pumpPrivacy(tester, size: const Size(390, 640));
+    final position = tester
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byKey(const ValueKey('privacy_scroll')),
+            matching: find.byType(Scrollable),
+          ),
+        )
+        .position;
+
+    await tester.tap(find.byKey(const ValueKey('privacy_jump_permissions')));
+    await tester.pump();
+    final jumped = position.pixels;
+    await tester.pumpAndSettle();
+
+    expect(jumped, greaterThan(0));
+    expect(position.pixels, jumped);
+  });
+
   testWidgets('renders cleanly in light mode and under reduced motion', (
     tester,
   ) async {
