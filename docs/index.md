@@ -27,6 +27,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Looking up a word in a book](./design/book-lookup.md) — proposed: offline Quark dictionary packs, privacy boundary, opt-in Wikipedia and translation, and lookup UI
 - [Reading a book aloud](./design/read-aloud.md) — proposed: on-device voices, word and sentence highlighting, controls, background playback, and offline behavior
 - [Offline books](./design/offline-books.md) — proposed: keeping books on this device, offline reading, and syncing progress and notes back
+- [Book catalog for other reading apps](./design/opds-catalog.md) — proposed: browsing and downloading your Quark books from KOReader and other reading apps with scoped device passwords
 - [Public holidays on the calendar](./design/calendar-holidays.md) — proposed: offline holiday data, country/region and observance choices, read-only layer, and follow-up tickets
 - [Phone photo backup status](./design/phone-backup-status.md) — proposed: how phones and the Quark agree photos are safe, unified per-phone and library status, and honesty after deletes and edits
 - [Taking over a smart frame or tablet](./guides/frame-owner-safety.md) — the risks you take on: warranty, bricking, backups, privacy, updates and your home network
