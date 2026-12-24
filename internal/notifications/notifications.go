@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 )
 
@@ -43,6 +44,9 @@ const (
 	// TypeOffsiteBackupStale means the newest whole off-site copy is out of
 	// date (#4448).
 	TypeOffsiteBackupStale = usersettingsutil.NotificationTypeOffsiteBackupStale
+	// TypePhotoComments means other people commented on photos in an album
+	// the account owns or is a member of (#4182).
+	TypePhotoComments = usersettingsutil.NotificationTypePhotoComments
 )
 
 // BackupStaleAfter is how old the last snapshot backup gets before it is
@@ -70,6 +74,10 @@ const OneAdminAfter = 7 * 24 * time.Hour
 // PeopleLink is the app route TypeOneAdmin opens: Settings > People, where
 // an admin makes another account an admin.
 const PeopleLink = "/settings/people"
+
+// AlbumLink is the app route a photo comments notification opens, followed by
+// the album's id: the Photos page showing that album.
+const AlbumLink = "/photos?album="
 
 // Types returns every notification type.
 func Types() []Type {
@@ -115,6 +123,13 @@ type Notification struct {
 	EventTitle string     `json:"eventTitle,omitempty"`
 	StartsAt   *time.Time `json:"startsAt,omitempty"`
 	AllDay     bool       `json:"allDay,omitempty"`
+	// AlbumID, AlbumName and CommentCount are set for TypePhotoComments
+	// (#4182): the album, and how many comments other people wrote there that
+	// the account has not looked at. Comment text and authors are never
+	// included.
+	AlbumID      int64  `json:"albumId,omitempty"`
+	AlbumName    string `json:"albumName,omitempty"`
+	CommentCount int64  `json:"commentCount,omitempty"`
 }
 
 // ListParams describes the account to list notifications for.
@@ -177,6 +192,11 @@ type ListResult struct {
 // TypeFeedNewEntries goes to any signed-in account (unless globally muted or
 // inside QuietHours), summarizing active feed notification batches into at
 // most one immediate ('all') and one digest notification (#3717).
+//
+// TypePhotoComments goes to any signed-in account (unless muted or inside
+// QuietHours): one per album it owns or is a member of that holds comments by
+// other people it has not looked at, carrying the album and the count and
+// never the text (#4182). Looking at a photo's comments clears them.
 //
 // TypeCalendarReminder is one per reminder due at Now, as
 // [calendar.DueReminders] decides, for the events [calendar.Event.Reminds]
@@ -259,6 +279,24 @@ func List(ctx context.Context, params ListParams) (ListResult, error) {
 			return ListResult{}, fmt.Errorf("list notifications: %w", err)
 		}
 		result.Notifications = append(result.Notifications, feedNotifications...)
+	}
+	if params.UserID > 0 &&
+		params.Queries != nil &&
+		!slices.Contains(params.Disabled, TypePhotoComments) &&
+		!params.QuietHours.IsQuiet(params.Now) {
+		albums, err := params.Queries.ListUnseenPhotoCommentCounts(ctx, params.UserID)
+		if err != nil {
+			return ListResult{}, fmt.Errorf("list notifications: %w", err)
+		}
+		for _, album := range albums {
+			result.Notifications = append(result.Notifications, Notification{
+				Type:         TypePhotoComments,
+				Link:         AlbumLink + strconv.FormatInt(album.AlbumID, 10),
+				AlbumID:      album.AlbumID,
+				AlbumName:    album.AlbumName,
+				CommentCount: album.CommentCount,
+			})
+		}
 	}
 	if params.UserID > 0 &&
 		params.Queries != nil &&

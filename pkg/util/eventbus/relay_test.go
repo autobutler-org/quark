@@ -148,6 +148,10 @@ func TestRelayWireEnvelopeRoundTripAllKinds(t *testing.T) {
 			event: Event{Kind: EventAlbumsChanged, Data: AlbumsChanged{AlbumID: 42, Audience: []int64{1, 2, 3}}},
 		},
 		{
+			name:  "photo_comments_changed",
+			event: Event{Kind: EventPhotoCommentsChanged, Data: PhotoCommentsChanged{AlbumID: 42, ItemID: 7, Audience: []int64{1, 2}}},
+		},
+		{
 			name:  "account_changed",
 			event: Event{Kind: EventAccountChanged},
 		},

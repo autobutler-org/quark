@@ -260,6 +260,13 @@ const (
 	// or existence changes (#1952). Data is an AlbumsChanged; Path is empty.
 	// It reaches only the accounts in its Audience (never admins outside it).
 	EventAlbumsChanged EventKind = "albums_changed"
+
+	// EventPhotoCommentsChanged fires when a comment or a reaction on a photo
+	// in a shared album is added, edited or removed, or when an account marks
+	// a photo's comments seen (#4182). Data is a PhotoCommentsChanged; Path is
+	// empty. It reaches only the accounts in its Audience (never admins
+	// outside it) and never carries comment text.
+	EventPhotoCommentsChanged EventKind = "photo_comments_changed"
 )
 
 // HostnameChanged is the data of a hostname_changed event.
@@ -660,6 +667,19 @@ type ShareLinksChanged struct {
 type AlbumsChanged struct {
 	// AlbumID is the album that changed, or 0 for a broad change.
 	AlbumID int64 `json:"albumId,omitempty"`
+	// Audience is every account that should hear this event. It is never sent.
+	Audience []int64 `json:"-"`
+}
+
+// PhotoCommentsChanged is the data of a photo_comments_changed event (#4182).
+// It names the album and the album item whose comments or reactions changed
+// and nothing else: no text, no author. It reaches only the accounts in
+// Audience.
+type PhotoCommentsChanged struct {
+	// AlbumID is the album the photo sits in.
+	AlbumID int64 `json:"albumId"`
+	// ItemID is the album item whose comments or reactions changed.
+	ItemID int64 `json:"itemId"`
 	// Audience is every account that should hear this event. It is never sent.
 	Audience []int64 `json:"-"`
 }

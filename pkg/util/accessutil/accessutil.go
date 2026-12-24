@@ -846,6 +846,10 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		changed, ok := evt.Data.(eventbus.AlbumsChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && access.principal.UserID != 0 && slices.Contains(changed.Audience, access.principal.UserID)}
 	}
+	if evt.Kind == eventbus.EventPhotoCommentsChanged {
+		changed, ok := evt.Data.(eventbus.PhotoCommentsChanged)
+		return FilterEventResult{Event: evt, Deliver: ok && access.principal.UserID != 0 && slices.Contains(changed.Audience, access.principal.UserID)}
+	}
 	if evt.Kind == eventbus.EventMusicCommand {
 		command, ok := evt.Data.(eventbus.MusicCommand)
 		return FilterEventResult{Event: evt, Deliver: ok && command.UserID != 0 && command.UserID == access.principal.UserID}

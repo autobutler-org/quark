@@ -478,7 +478,7 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	return serverutil.AttachOperations([]*serverutil.Route{
+	return append(serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/albums", r.listAlbums, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("GET", "/albums/:id", r.getAlbum),
 		serverutil.ApiRoute("POST", "/albums", r.createAlbum),
@@ -505,7 +505,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/albums/:id/guest-upload-links", r.createGuestUploadLink),
 		serverutil.ApiRoute("PATCH", "/albums/:id/guest-upload-links/:linkId", r.updateGuestUploadLink),
 		serverutil.ApiRoute("DELETE", "/albums/:id/guest-upload-links/:linkId", r.deleteGuestUploadLink),
-	}, routeOps)
+	}, routeOps), r.photoCommentRoutes()...)
 }
 
 type setAlbumShareRequest struct {
