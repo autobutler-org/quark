@@ -91,12 +91,15 @@ void main() {
 
   test('verifyHashes delegates to injected batched hash checker', () async {
     final controller = BackupStatusController(
-      checkHashes: (hashes) async => BackupHashesResult(
-        known: {hashes.first},
-        unavailable: {hashes.last},
-        indexComplete: true,
-        hashEpoch: 42,
-      ),
+      checkHashes: (hashes, {onProgress}) async {
+        onProgress?.call(2, 2);
+        return BackupHashesResult(
+          known: {hashes.first},
+          unavailable: {hashes.last},
+          indexComplete: true,
+          hashEpoch: 42,
+        );
+      },
     );
     addTearDown(controller.dispose);
 
@@ -104,6 +107,261 @@ void main() {
     expect(res.known, {'hash-a'});
     expect(res.unavailable, {'hash-b'});
     expect(res.hashEpoch, 42);
+    expect(controller.lastVerifiedEpoch, 42);
+    expect(controller.progressMessage, isNull);
+  });
+
+  test('recomputes every phone and Quark edit/delete transition without a full '
+      'rescan across multiple libraries and shared albums', () async {
+    var hashChecks = 0;
+    final retried = <List<String>>[];
+    final t0 = DateTime.utc(2026, 12, 24, 10);
+    final t1 = DateTime.utc(2026, 12, 24, 11);
+
+    final controller = BackupStatusController(
+      deviceId: () async => 'phone-1',
+      platform: () => 'ios',
+      now: () => now,
+      readLocalPhone: () async => LocalPhoneBackupSnapshot(
+        label: "Mom's iPhone",
+        backupEnabled: true,
+        access: BackupLibraryAccess.full,
+        libraryCount: 3,
+        safeCount: 3,
+        pendingCount: 0,
+        lastFinishedAt: t0,
+      ),
+      readLocalRecords: () async => [
+        BackupStatusPhotoRecord(
+          id: 'p1',
+          libraryId: 'personal',
+          libraryName: 'Personal library',
+          libraryKind: BackupLibraryKind.personal,
+          fileName: 'IMG_0001.HEIC',
+          sha256: 'hash-p1',
+          modified: t0,
+          uploadedSha256: 'hash-p1',
+          uploadedModified: t0,
+          isSafe: true,
+        ),
+        BackupStatusPhotoRecord(
+          id: 's1',
+          libraryId: 'shared_library',
+          libraryName: 'Shared library',
+          libraryKind: BackupLibraryKind.sharedLibrary,
+          fileName: 'IMG_0002.HEIC',
+          sha256: 'hash-s1',
+          modified: t0,
+          uploadedSha256: 'hash-s1',
+          uploadedModified: t0,
+          isSafe: true,
+        ),
+        BackupStatusPhotoRecord(
+          id: 'a1',
+          libraryId: 'album:7',
+          libraryName: 'Summer trip',
+          libraryKind: BackupLibraryKind.sharedAlbum,
+          fileName: 'IMG_0003.JPG',
+          sha256: 'hash-a1',
+          modified: t0,
+          uploadedSha256: 'hash-a1',
+          uploadedModified: t0,
+          isSafe: true,
+        ),
+      ],
+      reportLibrary:
+          (
+            id,
+            platform,
+            library, {
+            label,
+            backupEnabled,
+            targetSerial,
+            lastFinishedAt,
+          }) async {},
+      listStatus: () async => const BackupDevicesStatusResponse(
+        library: BackupLibrarySummary(
+          indexComplete: true,
+          hashEpoch: 10,
+          libraries: [
+            BackupLibraryBucket(
+              id: 'personal',
+              name: 'Personal library',
+              kind: BackupLibraryKind.personal,
+              itemCount: 1,
+            ),
+            BackupLibraryBucket(
+              id: 'shared_library',
+              name: 'Shared library',
+              kind: BackupLibraryKind.sharedLibrary,
+              itemCount: 1,
+            ),
+            BackupLibraryBucket(
+              id: 'album:7',
+              name: 'Summer trip',
+              kind: BackupLibraryKind.sharedAlbum,
+              itemCount: 1,
+              ownerUsername: 'bob',
+            ),
+          ],
+        ),
+        devices: [],
+      ),
+      checkHashes: (hashes, {onProgress}) async {
+        hashChecks++;
+        final list = hashes.toList();
+        onProgress?.call(list.length, list.length);
+        return BackupHashesResult(
+          known: list.toSet(),
+          indexComplete: true,
+          hashEpoch: 10,
+        );
+      },
+      retryItems: (ids) async => retried.add(List.of(ids)),
+    );
+    addTearDown(controller.dispose);
+
+    // 1. Initial load verifies hashes once and populates 3 libraries.
+    await controller.load();
+    expect(hashChecks, 1);
+    expect(controller.libraries, hasLength(3));
+    expect(controller.notYetItems, isEmpty);
+    expect(
+      controller.devices.single.headline,
+      'All 3 photos on this phone are safe',
+    );
+
+    // 2. Second load with unchanged hashEpoch (< 24h) skips full rescan (0 calls).
+    await controller.load();
+    expect(hashChecks, 1);
+
+    // 3. Phone adds a new photo waiting for Wi-Fi (no rescan).
+    controller.applyLocalAdd(
+      BackupStatusPhotoRecord(
+        id: 'p2',
+        libraryId: 'personal',
+        libraryName: 'Personal library',
+        libraryKind: BackupLibraryKind.personal,
+        fileName: 'IMG_0004.HEIC',
+        sha256: 'hash-p2',
+        modified: t1,
+        waitingForWifi: true,
+      ),
+    );
+    expect(hashChecks, 1);
+    expect(controller.notYetItems, hasLength(1));
+    expect(controller.notYetItems.single.reason, 'Waiting for Wi-Fi');
+
+    // 4. Phone edits a backed-up photo in the shared album -> "File changed since upload" (no rescan).
+    controller.applyLocalEdit('a1', modified: t1, newSha256: 'hash-a1-v2');
+    expect(hashChecks, 1);
+    expect(controller.notYetItems, hasLength(2));
+    expect(
+      controller.notYetItems.firstWhere((i) => i.id == 'a1').reason,
+      'File changed since upload',
+    );
+
+    // 5. Filtering by shared album shows only its not-yet item.
+    controller.selectLibrary('album:7');
+    expect(controller.notYetTitle, 'Not yet in Summer trip');
+    expect(controller.notYetItems.map((i) => i.id), ['a1']);
+    controller.selectLibrary('album:7'); // toggle off
+    expect(controller.notYetItems, hasLength(2));
+
+    // 6. Quark delete marks shared library photo "Deleted on your Quark" (no rescan).
+    controller.applyQuarkDelete({'hash-s1'}, newHashEpoch: 11);
+    expect(hashChecks, 1);
+    expect(
+      controller.notYetItems.firstWhere((i) => i.id == 's1').reason,
+      'Deleted on your Quark',
+    );
+
+    // 7. Quark restore returns it to safe immediately (no rescan).
+    controller.applyQuarkRestore({'hash-s1'}, newHashEpoch: 12);
+    expect(controller.notYetItems.where((i) => i.id == 's1'), isEmpty);
+
+    // 8. Quark edit preserving original keeps p1 safe (no false deleted).
+    controller.applyQuarkEdit(originalSha256: 'hash-p1', newHashEpoch: 13);
+    expect(controller.notYetItems.where((i) => i.id == 'p1'), isEmpty);
+
+    // 9. Phone deletes p2 -> immediately leaves not-yet list (no rescan).
+    controller.applyLocalDelete('p2');
+    expect(controller.notYetItems.map((i) => i.id), ['a1']);
+
+    // 10. Retry action retries a1 and restores all-safe status.
+    await controller.retryItem('a1');
+    expect(retried, [
+      ['a1'],
+    ]);
+    expect(controller.notYetItems, isEmpty);
+    expect(
+      controller.devices.single.headline,
+      'All 3 photos on this phone are safe',
+    );
+  });
+
+  test(
+    'emits determinate progress messages while checking a large library',
+    () async {
+      final seenMessages = <String>[];
+      final seenFractions = <double?>[];
+      late BackupStatusController controller;
+      controller = BackupStatusController(
+        checkHashes: (hashes, {onProgress}) async {
+          onProgress?.call(0, 100000);
+          onProgress?.call(1000, 100000);
+          onProgress?.call(50000, 100000);
+          onProgress?.call(100000, 100000);
+          return const BackupHashesResult(
+            known: {},
+            indexComplete: true,
+            hashEpoch: 99,
+          );
+        },
+      );
+      controller.addListener(() {
+        if (controller.progressMessage != null) {
+          seenMessages.add(controller.progressMessage!);
+          seenFractions.add(controller.progressFraction);
+        }
+      });
+      addTearDown(controller.dispose);
+
+      await controller.verifyHashes(['h1', 'h2']);
+      expect(seenMessages, [
+        'Checking 0 of 100,000 photos…',
+        'Checking 1,000 of 100,000 photos…',
+        'Checking 50,000 of 100,000 photos…',
+        'Checking 100,000 of 100,000 photos…',
+      ]);
+      expect(seenFractions, [0.0, 0.01, 0.5, 1.0]);
+      expect(controller.progressMessage, isNull);
+    },
+  );
+
+  test('surfaces Errors.backupStatus when retry fails', () async {
+    final controller = BackupStatusController(
+      retryItems: (_) async => throw const ApiException(500),
+    );
+    addTearDown(controller.dispose);
+    controller.setLocalRecords([
+      BackupStatusPhotoRecord(
+        id: 'fail-1',
+        libraryId: 'personal',
+        libraryName: 'Personal library',
+        fileName: 'IMG_1.JPG',
+        sha256: 'h1',
+        modified: now,
+        waitingForWifi: true,
+      ),
+    ]);
+
+    await controller.retryItem('fail-1');
+    expect(controller.errorAction, 'retry that photo');
+    expect(
+      Errors.backupStatus(controller.error, controller.errorAction),
+      isNotEmpty,
+    );
   });
 
   test('surfaces Errors.backupStatus on load and forget failures', () async {

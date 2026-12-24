@@ -10,6 +10,49 @@ import (
 	"database/sql"
 )
 
+const clearPhotoOriginalHash = `-- name: ClearPhotoOriginalHash :exec
+INSERT INTO photo_hashes (device_serial, rel_path, content_hash, original_content_hash, file_size, file_mtime, computed_at)
+VALUES (
+    $1,
+    $2,
+    $3,
+    NULL,
+    $4,
+    $5,
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT (device_serial, rel_path)
+DO UPDATE SET
+    dhash = NULL,
+    content_hash = excluded.content_hash,
+    original_content_hash = NULL,
+    file_size = excluded.file_size,
+    file_mtime = excluded.file_mtime,
+    computed_at = CURRENT_TIMESTAMP
+`
+
+type ClearPhotoOriginalHashParams struct {
+	DeviceSerial string
+	RelPath      string
+	ContentHash  sql.NullString
+	FileSize     sql.NullInt64
+	FileMtime    sql.NullTime
+}
+
+// ClearPhotoOriginalHash restores a reverted photo's content hash and clears
+// original_content_hash once the kept pre-edit original is restored onto disk
+// (#3701). Clears dhash so duplicate detection re-hashes the restored pixels.
+func (q *Queries) ClearPhotoOriginalHash(ctx context.Context, arg ClearPhotoOriginalHashParams) error {
+	_, err := q.db.ExecContext(ctx, clearPhotoOriginalHash,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.ContentHash,
+		arg.FileSize,
+		arg.FileMtime,
+	)
+	return err
+}
+
 const deletePhotoHash = `-- name: DeletePhotoHash :exec
 DELETE FROM photo_hashes
 WHERE device_serial = $1 AND rel_path = $2
@@ -48,6 +91,38 @@ func (q *Queries) DeletePhotoHashesUnder(ctx context.Context, arg DeletePhotoHas
 	return err
 }
 
+const getPhotoHash = `-- name: GetPhotoHash :one
+SELECT content_hash, original_content_hash, file_size, file_mtime
+FROM photo_hashes
+WHERE device_serial = $1 AND rel_path = $2
+`
+
+type GetPhotoHashParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+type GetPhotoHashRow struct {
+	ContentHash         sql.NullString
+	OriginalContentHash sql.NullString
+	FileSize            sql.NullInt64
+	FileMtime           sql.NullTime
+}
+
+// GetPhotoHash returns the stored content hash, preserved pre-edit hash, and
+// file metadata for one photo or video (#3701).
+func (q *Queries) GetPhotoHash(ctx context.Context, arg GetPhotoHashParams) (GetPhotoHashRow, error) {
+	row := q.db.QueryRowContext(ctx, getPhotoHash, arg.DeviceSerial, arg.RelPath)
+	var i GetPhotoHashRow
+	err := row.Scan(
+		&i.ContentHash,
+		&i.OriginalContentHash,
+		&i.FileSize,
+		&i.FileMtime,
+	)
+	return i, err
+}
+
 const getPinnedPhotoTakenAt = `-- name: GetPinnedPhotoTakenAt :one
 SELECT taken_at
 FROM photo_hashes
@@ -66,6 +141,44 @@ func (q *Queries) GetPinnedPhotoTakenAt(ctx context.Context, arg GetPinnedPhotoT
 	var taken_at sql.NullTime
 	err := row.Scan(&taken_at)
 	return taken_at, err
+}
+
+const listContentHashedPhotoPaths = `-- name: ListContentHashedPhotoPaths :many
+SELECT device_serial, rel_path
+FROM photo_hashes
+WHERE content_hash IS NOT NULL
+ORDER BY id
+`
+
+type ListContentHashedPhotoPathsRow struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// ListContentHashedPhotoPaths returns every indexed photo or video path that
+// carries a content hash, for per-library backup status counts (#3701).
+// Callers filter rows by accessutil.Read.
+func (q *Queries) ListContentHashedPhotoPaths(ctx context.Context) ([]ListContentHashedPhotoPathsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listContentHashedPhotoPaths)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListContentHashedPhotoPathsRow
+	for rows.Next() {
+		var i ListContentHashedPhotoPathsRow
+		if err := rows.Scan(&i.DeviceSerial, &i.RelPath); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listExactDuplicates = `-- name: ListExactDuplicates :many
@@ -537,6 +650,39 @@ func (q *Queries) ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhoto
 	return items, nil
 }
 
+const movePhotoHashes = `-- name: MovePhotoHashes :exec
+UPDATE photo_hashes
+SET
+    device_serial = $1,
+    rel_path = $2 || substr(photo_hashes.rel_path, length(CAST($3 AS TEXT)) + 1)
+WHERE
+    photo_hashes.device_serial = $4
+    AND (
+        photo_hashes.rel_path = $3
+        OR substr(photo_hashes.rel_path, 1, length($3) + 1) = $3 || '/'
+    )
+`
+
+type MovePhotoHashesParams struct {
+	NewDeviceSerial string
+	NewRelPath      string
+	OldRelPath      string
+	OldDeviceSerial string
+}
+
+// MovePhotoHashes re-keys photo_hashes rows when a photo or folder is moved or
+// renamed so backup status stays honest without waiting for a full rescan
+// (#3701).
+func (q *Queries) MovePhotoHashes(ctx context.Context, arg MovePhotoHashesParams) error {
+	_, err := q.db.ExecContext(ctx, movePhotoHashes,
+		arg.NewDeviceSerial,
+		arg.NewRelPath,
+		arg.OldRelPath,
+		arg.OldDeviceSerial,
+	)
+	return err
+}
+
 const pinPhotoTakenAt = `-- name: PinPhotoTakenAt :exec
 INSERT INTO photo_hashes (device_serial, rel_path, taken_at, taken_pinned)
 VALUES ($1, $2, $3, TRUE)
@@ -556,6 +702,52 @@ type PinPhotoTakenAtParams struct {
 // the date: the backfill fills in its hashes and position.
 func (q *Queries) PinPhotoTakenAt(ctx context.Context, arg PinPhotoTakenAtParams) error {
 	_, err := q.db.ExecContext(ctx, pinPhotoTakenAt, arg.DeviceSerial, arg.RelPath, arg.TakenAt)
+	return err
+}
+
+const setPhotoEditHash = `-- name: SetPhotoEditHash :exec
+INSERT INTO photo_hashes (device_serial, rel_path, content_hash, original_content_hash, file_size, file_mtime, computed_at)
+VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT (device_serial, rel_path)
+DO UPDATE SET
+    dhash = NULL,
+    content_hash = excluded.content_hash,
+    original_content_hash = COALESCE(photo_hashes.original_content_hash, excluded.original_content_hash),
+    file_size = excluded.file_size,
+    file_mtime = excluded.file_mtime,
+    computed_at = CURRENT_TIMESTAMP
+`
+
+type SetPhotoEditHashParams struct {
+	DeviceSerial        string
+	RelPath             string
+	ContentHash         sql.NullString
+	OriginalContentHash sql.NullString
+	FileSize            sql.NullInt64
+	FileMtime           sql.NullTime
+}
+
+// SetPhotoEditHash records the edited file's content hash and metadata after a
+// replace edit on the Quark, preserving the first pre-edit hash in
+// original_content_hash so phones never falsely flag edited photos as deleted
+// (#3701). Clears dhash so duplicate detection re-hashes the edited pixels.
+func (q *Queries) SetPhotoEditHash(ctx context.Context, arg SetPhotoEditHashParams) error {
+	_, err := q.db.ExecContext(ctx, setPhotoEditHash,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.ContentHash,
+		arg.OriginalContentHash,
+		arg.FileSize,
+		arg.FileMtime,
+	)
 	return err
 }
 

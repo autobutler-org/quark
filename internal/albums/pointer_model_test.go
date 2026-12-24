@@ -10,8 +10,8 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/autobutler-org/quark/internal/albums"
 	"github.com/autobutler-org/quark/internal/db"
@@ -211,41 +211,22 @@ func (f *pointerFixture) expect(album int64, want ...string) {
 }
 
 // deleteFiles trashes paths the way the Files delete route does and waits
-// for the database cleanup it starts in the background to finish. Dropping
-// photo hashes is that cleanup's last step for each path, so a hash row
-// planted at every path is gone once nothing else is left to run.
+// for the background database cleanup to finish via Background WaitGroup.
 func (f *pointerFixture) deleteFiles(paths ...string) {
 	f.t.Helper()
-	for _, p := range paths {
-		if err := f.database.Queries.UpsertPhotoHash(f.ctx, db.UpsertPhotoHashParams{
-			RelPath: p,
-			Dhash:   sql.NullString{String: "0000000000000000", Valid: true},
-		}); err != nil {
-			f.t.Fatal(err)
-		}
-	}
+	var bg sync.WaitGroup
 	if err := files.DeleteFiles(files.DeleteFilesParams{
-		Registry:  f.registry,
-		EventBus:  eventbus.New(),
-		Database:  f.database,
-		RootDir:   "/",
-		FilePaths: paths,
-		TrashedBy: f.owner,
+		Background: &bg,
+		Registry:   f.registry,
+		EventBus:   eventbus.New(),
+		Database:   f.database,
+		RootDir:    "/",
+		FilePaths:  paths,
+		TrashedBy:  f.owner,
 	}); err != nil {
 		f.t.Fatalf("DeleteFiles(%v): %v", paths, err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		states, err := f.database.Queries.ListPhotoHashStates(f.ctx)
-		if err != nil {
-			f.t.Fatal(err)
-		}
-		if len(states) == 0 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	f.t.Fatalf("the cleanup after deleting %v had not finished after five seconds", paths)
+	bg.Wait()
 }
 
 // move moves or renames a file the way the Files move route does.

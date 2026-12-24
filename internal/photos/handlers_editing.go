@@ -16,6 +16,13 @@ import (
 	"time"
 )
 
+func (r *router) photoQueries() db.Querier {
+	if r.deps.Database == nil {
+		return nil
+	}
+	return r.deps.Database.Queries
+}
+
 func (r *router) savePhotoEdit(c *gin.Context) *serverutil.Response {
 	relPath, serial := c.Query("relPath"), c.Query("serial")
 	if relPath == "" {
@@ -43,7 +50,7 @@ func (r *router) savePhotoEdit(c *gin.Context) *serverutil.Response {
 		saved = result.Path
 		r.recordCopy(c, access, view, serial, relPath, saved)
 	} else if _, err := r.deps.PhotoEdits.Save(SaveEditParams{
-		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: serial,
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Queries: r.photoQueries(), Serial: serial,
 		Path: relPath, Content: c.Request.Body,
 	}); err != nil {
 		return serverutil.ErrorResponse(err)
@@ -74,7 +81,7 @@ func (r *router) revertPhotoEdit(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 	if err := r.deps.PhotoEdits.Revert(RevertParams{
-		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: req.Serial, Path: req.RelPath,
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Queries: r.photoQueries(), Serial: req.Serial, Path: req.RelPath,
 	}); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
@@ -194,7 +201,7 @@ func (r *router) savePhotoAdjustments(c *gin.Context) *serverutil.Response {
 		return busy
 	}
 	result, err := SaveAdjust(SaveAdjustParams{
-		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: req.Serial,
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Queries: r.photoQueries(), Serial: req.Serial,
 		Store: r.deps.PhotoEdits, Path: req.RelPath, AsCopy: req.Mode == editModeCopy,
 		DestDir: req.DestDir, Adjustments: req.Adjustments,
 	})
@@ -312,7 +319,7 @@ func (r *router) savePhotoGeometry(c *gin.Context) *serverutil.Response {
 		return busy
 	}
 	result, err := SaveGeometry(SaveGeometryParams{
-		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: req.Serial,
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Queries: r.photoQueries(), Serial: req.Serial,
 		Store: r.deps.PhotoEdits, Path: req.RelPath, AsCopy: req.Mode == editModeCopy,
 		DestDir: req.DestDir, Geometry: req.Geometry,
 	})
@@ -359,7 +366,7 @@ func (r *router) savePhotoRetouch(c *gin.Context) *serverutil.Response {
 		return busy
 	}
 	result, err := SaveRetouch(SaveRetouchParams{
-		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: req.Serial,
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Queries: r.photoQueries(), Serial: req.Serial,
 		Store: r.deps.PhotoEdits, Path: req.RelPath, AsCopy: req.Mode == editModeCopy,
 		DestDir: req.DestDir, Retouch: retouch,
 	})
@@ -761,7 +768,7 @@ func (r *router) savePhotoMarkup(c *gin.Context) *serverutil.Response {
 		return busy
 	}
 	result, err := SaveMarkup(SaveMarkupParams{
-		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Serial: req.Serial,
+		Ctx: c.Request.Context(), FS: fsys, Bus: r.deps.EventBus, Queries: r.photoQueries(), Serial: req.Serial,
 		Store: r.deps.PhotoEdits, Path: req.RelPath, AsCopy: req.Mode == editModeCopy,
 		DestDir: req.DestDir, Markup: req.Markup,
 	})

@@ -3564,3 +3564,42 @@ uploading photos from a device.
   immediately while keeping every photo already uploaded in the album and folder.
 - Favorites, To-Do, rule-based collections, and shared-with-me albums refuse guest upload links (**403**), and
   non-members (including admins) receive **404**.
+
+---
+
+### JN-PH-098: Review per-library backup status, see why items are not yet safe, and retry
+
+**Preconditions:** Signed in (JN-AUTH-002), with automatic phone backup configured on a phone that uses multiple
+libraries or shares a household library (JN-PH-092) or shared album (JN-PH-094).
+
+**Steps:**
+
+1. Open **Photo backup** (`/photos/backup`) on a phone with photos across its personal library, household shared
+   library, or a shared album.
+2. Edit a backed-up photo on the Quark (in-place replace edit), then revert it, and check **Photo backup**.
+3. Trash a backed-up photo on the Quark, check **Photo backup**, then restore the photo from Trash and check again.
+4. On the phone, take a new photo while away from Wi-Fi (with Wi-Fi only enabled) and edit another previously
+   backed-up photo on the phone.
+5. Open **Photo backup**, tap a library or shared album card under **Libraries**, inspect the **Not yet on your Quark**
+   list, and tap **Retry** on an item (or **Retry all**).
+6. Refresh **Photo backup** on a large library (50,000–100,000 photos) when the library hash epoch has not changed,
+   and again after a change triggers a batched hash check.
+
+**Expected result:**
+
+- Step 1 lists each library and shared album under **Libraries** (personal library, household shared library when
+  enabled, and each shared album) with its own plain-English status and count, strictly scoped to photos the
+  signed-in account can read.
+- Step 2 keeps the phone's original content hash recognized via `original_content_hash` while `.quark-originals/`
+  exists and restores direct matching on revert, so editing on the Quark never falsely flags **"Deleted on your
+  Quark"**.
+- Step 3 drops trashed hashes and upload provenance synchronously on delete (immediately showing **"Deleted on your
+  Quark"** and incrementing remote `deletedSinceReport`) and re-indexes restored photos immediately on restore.
+  Moving or merging exact duplicates on the Quark preserves backup status without a full rescan.
+- Step 4 recomputes counts locally without a full rescan, listing each pending item with a plain reason such as
+  **"Waiting for Wi-Fi"** or **"File changed since upload"**.
+- Step 5 filters the not-yet list to the selected library or shared album, and tapping **Retry** retries that item and
+  updates its status in place.
+- Step 6 skips re-sending hashes when `hashEpoch` is unchanged within 24 hours; when a batched check runs, requests
+  stay bounded to 1,000 hashes each and the screen displays a plain progress message (such as **"Checking 12,000 of
+  100,000 photos…"**) with a determinate bar instead of an indeterminate spinner.

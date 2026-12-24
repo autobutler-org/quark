@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:quark/models/account_keys.dart';
+import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/book_offline_record.dart';
 import 'package:quark/models/chat_outbox_entry.dart';
@@ -847,6 +848,38 @@ abstract final class Errors {
       "Couldn't check your photo backup status right now. Try again.",
     _ => message(error, action),
   };
+
+  /// Plain-English reason why one photo or video is in the backup status
+  /// "not yet" list (#3701).
+  static String backupStatusNotYetReason(BackupNotYetReason reason) =>
+      switch (reason) {
+        BackupNotYetReason.waitingForWifi => 'Waiting for Wi-Fi',
+        BackupNotYetReason.fileChangedSinceUpload =>
+          'File changed since upload',
+        BackupNotYetReason.deletedOnQuark => 'Deleted on your Quark',
+        BackupNotYetReason.waitingOnICloud => 'Only in iCloud',
+        BackupNotYetReason.waitingForDrive => 'Waiting for storage drive',
+        BackupNotYetReason.waitingToBackUp => 'Waiting to back up',
+        BackupNotYetReason.uploading => 'Backing up now',
+        BackupNotYetReason.unreadable => phoneBackupFailure(
+          PhoneBackupFailureReason.unreadable,
+        ),
+        BackupNotYetReason.emptyFile => phoneBackupFailure(
+          PhoneBackupFailureReason.empty,
+        ),
+        BackupNotYetReason.checksumMismatch => phoneBackupFailure(
+          PhoneBackupFailureReason.mismatch,
+        ),
+        BackupNotYetReason.refused => phoneBackupFailure(
+          PhoneBackupFailureReason.refused,
+        ),
+        BackupNotYetReason.canceled => phoneBackupFailure(
+          PhoneBackupFailureReason.canceled,
+        ),
+        BackupNotYetReason.expired => phoneBackupFailure(
+          PhoneBackupFailureReason.expired,
+        ),
+      };
 
   /// An action on a selection of photos that failed for [failed] of the
   /// [total] it ran on (#4154). Names how many, and adds why when the reason

@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"unicode/utf8"
 
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -189,6 +190,8 @@ type SaveMarkupParams struct {
 	FS  vfs.VFS
 	// Bus hears about the file written. Nil publishes nothing.
 	Bus *eventbus.Bus
+	// Queries, when set, updates photo_hashes on replace edits and reverts (#3701).
+	Queries db.Querier
 	// Serial is the device FS belongs to, empty for the internal drive.
 	Serial string
 	// Store finishes the edit and keeps the original.
@@ -230,7 +233,7 @@ func SaveMarkup(params SaveMarkupParams) (string, error) {
 	}
 	if len(params.Markup.Marks) == 0 && kept.Original != "" && !params.AsCopy {
 		if err := params.Store.Revert(RevertParams{
-			Ctx: params.Ctx, FS: params.FS, Bus: params.Bus, Serial: params.Serial, Path: params.Path,
+			Ctx: params.Ctx, FS: params.FS, Bus: params.Bus, Queries: params.Queries, Serial: params.Serial, Path: params.Path,
 		}); err != nil {
 			return "", err
 		}
@@ -244,7 +247,7 @@ func SaveMarkup(params SaveMarkupParams) (string, error) {
 		instructions = &EditInstructions{Markup: &params.Markup}
 	}
 	saved, err := SaveRendered(SaveRenderedParams{
-		Ctx: params.Ctx, FS: params.FS, Bus: params.Bus, Serial: params.Serial,
+		Ctx: params.Ctx, FS: params.FS, Bus: params.Bus, Queries: params.Queries, Serial: params.Serial,
 		Store: params.Store, Path: params.Path, Source: kept.Original, AsCopy: params.AsCopy, DestDir: params.DestDir,
 		Prepare: func(p *LoadedPhoto) (Output, error) {
 			return prepareMarkup(params.Ctx, p, params.Markup), nil

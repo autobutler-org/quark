@@ -1056,7 +1056,11 @@ func mergeReadersOf(params MergeDuplicateParams, deletePath, keepPath string) (m
 	if err != nil {
 		return nil, err
 	}
-	accounts := make([]int64, 0, len(favorites)+len(items)+len(tagItems))
+	backupUploads, err := q.ListPhotoBackupUploadsAt(params.Ctx, db.ListPhotoBackupUploadsAtParams{DeviceSerial: params.DeleteSerial, RelPath: deletePath})
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]int64, 0, len(favorites)+len(items)+len(tagItems)+len(backupUploads))
 	for _, f := range favorites {
 		accounts = append(accounts, f.UserID)
 	}
@@ -1067,6 +1071,9 @@ func mergeReadersOf(params MergeDuplicateParams, deletePath, keepPath string) (m
 	}
 	for _, item := range tagItems {
 		accounts = append(accounts, item.UserID)
+	}
+	for _, u := range backupUploads {
+		accounts = append(accounts, u.UserID)
 	}
 	readers := map[int64]bool{}
 	for _, id := range accounts {
@@ -1123,6 +1130,27 @@ func carryPhotoRows(ctx context.Context, q db.Querier, fromSerial, fromPath, toS
 		}
 		if err := q.CopyPhotoTagItem(ctx, db.CopyPhotoTagItemParams{
 			TagID: item.TagID, DeviceSerial: toSerial, RelPath: toPath, AddedAt: item.AddedAt,
+		}); err != nil {
+			return err
+		}
+	}
+	// Carry device backup upload provenance onto the kept copy so merging an
+	// exact duplicate never drops backup counts or triggers a false remote
+	// deletion (#3701).
+	backupUploads, err := q.ListPhotoBackupUploadsAt(ctx, db.ListPhotoBackupUploadsAtParams{
+		DeviceSerial: fromSerial, RelPath: fromPath,
+	})
+	if err != nil {
+		return err
+	}
+	for _, u := range backupUploads {
+		if !readers[u.UserID] {
+			continue
+		}
+		if _, err := q.AddPhotoBackupUpload(ctx, db.AddPhotoBackupUploadParams{
+			BackupDeviceID: u.BackupDeviceID,
+			DeviceSerial:   toSerial,
+			RelPath:        toPath,
 		}); err != nil {
 			return err
 		}

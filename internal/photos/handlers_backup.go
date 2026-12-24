@@ -67,10 +67,6 @@ func (r *router) listBackupDevices(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	epoch, err := ReadPhotoHashEpoch(c.Request.Context(), r.deps.Database.Queries)
-	if err != nil {
-		return serverutil.InternalServerError(err)
-	}
 
 	offlineSeen := map[string]bool{}
 	offlineDrives := []string{}
@@ -109,12 +105,18 @@ func (r *router) listBackupDevices(c *gin.Context) *serverutil.Response {
 		}
 		devices = append(devices, device)
 	}
+	librarySummary, err := SummarizeBackupLibraries(
+		c.Request.Context(),
+		r.deps.Database.Queries,
+		access,
+		r.deps.PhotoIndex,
+		offlineDrives,
+	)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
 	return serverutil.Ok().WithData(listBackupDevicesResponse{
-		Library: &BackupLibrarySummary{
-			IndexComplete: PhotoIndexComplete(r.deps.PhotoIndex),
-			HashEpoch:     epoch,
-			OfflineDrives: offlineDrives,
-		},
+		Library: librarySummary,
 		Devices: devices,
 	})
 }

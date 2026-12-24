@@ -94,6 +94,10 @@ type Querier interface {
 	// ClearFeedGroups unpublishes a feed: with no groups it is its user_id's
 	// personal feed again.
 	ClearFeedGroups(ctx context.Context, feedID int64) error
+	// ClearPhotoOriginalHash restores a reverted photo's content hash and clears
+	// original_content_hash once the kept pre-edit original is restored onto disk
+	// (#3701). Clears dhash so duplicate detection re-hashes the restored pixels.
+	ClearPhotoOriginalHash(ctx context.Context, arg ClearPhotoOriginalHashParams) error
 	// ClearVaultKeyManifest resets manifest metadata when a pre-enforcement legacy
 	// item write lands on a vault that already carries a manifest (#3703).
 	ClearVaultKeyManifest(ctx context.Context, userID int64) error
@@ -757,6 +761,9 @@ type Querier interface {
 	// GetPhotoDateEdit reads one photo's corrected capture date and its time
 	// zone, when it has one (#4174).
 	GetPhotoDateEdit(ctx context.Context, arg GetPhotoDateEditParams) (GetPhotoDateEditRow, error)
+	// GetPhotoHash returns the stored content hash, preserved pre-edit hash, and
+	// file metadata for one photo or video (#3701).
+	GetPhotoHash(ctx context.Context, arg GetPhotoHashParams) (GetPhotoHashRow, error)
 	// GetPhotoKeyFrame reads the key photo an account sees for a Live Photo
 	// (#4159): its own choice when it made one, or else the shared one. The
 	// image itself is read by GetPhotoKeyFrameImage, only when a thumbnail is cut.
@@ -1119,6 +1126,10 @@ type Querier interface {
 	ListChatSavedMessagesBefore(ctx context.Context, arg ListChatSavedMessagesBeforeParams) ([]ListChatSavedMessagesBeforeRow, error)
 	ListChildAlbums(ctx context.Context, parentID sql.NullInt64) ([]PhotoAlbum, error)
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
+	// ListContentHashedPhotoPaths returns every indexed photo or video path that
+	// carries a content hash, for per-library backup status counts (#3701).
+	// Callers filter rows by accessutil.Read.
+	ListContentHashedPhotoPaths(ctx context.Context) ([]ListContentHashedPhotoPathsRow, error)
 	// Soft-deleted events, newest deleted first, with who deleted each (#4828).
 	ListDeletedCalendarEvents(ctx context.Context, viewerID int64) ([]ListDeletedCalendarEventsRow, error)
 	// ListDevicePasswordsByPrefixForAuth returns active and recently-revoked rows
@@ -1295,6 +1306,10 @@ type Querier interface {
 	// TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
 	ListPendingJobs(ctx context.Context, kinds string) ([]ListPendingJobsRow, error)
 	ListPhotoBackupDevices(ctx context.Context, userID int64) ([]PhotoBackupDevice, error)
+	// ListPhotoBackupUploadsAt returns every device upload provenance row pointing
+	// at one photo, alongside its owning user_id, so duplicate merges can carry
+	// backup provenance onto the kept copy for accounts that can read it (#3701).
+	ListPhotoBackupUploadsAt(ctx context.Context, arg ListPhotoBackupUploadsAtParams) ([]ListPhotoBackupUploadsAtRow, error)
 	// ListPhotoCaptionTexts is the caption every photo shows: the typed one, or
 	// the one its file carries when nobody has typed one. Search matches it in
 	// Go, so case folds the same way for every alphabet. The
@@ -1384,6 +1399,11 @@ type Querier interface {
 	ListSettings(ctx context.Context) ([]Setting, error)
 	ListShareLinksByPath(ctx context.Context, arg ListShareLinksByPathParams) ([]ListShareLinksByPathRow, error)
 	ListShareLinksByUser(ctx context.Context, createdBy int64) ([]ListShareLinksByUserRow, error)
+	// ListSharedAlbumBackupSummariesForUser lists every shared album visible to
+	// user_id (either owned by user_id and shared with someone, or shared with
+	// user_id by another active account) with its count of non-private photos
+	// (#3701).
+	ListSharedAlbumBackupSummariesForUser(ctx context.Context, userID int64) ([]ListSharedAlbumBackupSummariesForUserRow, error)
 	// ListSharedAlbumPhotoPathsForUser returns every photo path currently in an
 	// ordinary album that grants user_id view access through album sharing (#1952):
 	// either an album another active account shared with user_id, or an album
@@ -1552,6 +1572,10 @@ type Querier interface {
 	// The caller clears the destination with DeletePhotoEditsUnder first, so no
 	// moved row collides with one already there.
 	MovePhotoEdits(ctx context.Context, arg MovePhotoEditsParams) error
+	// MovePhotoHashes re-keys photo_hashes rows when a photo or folder is moved or
+	// renamed so backup status stays honest without waiting for a full rescan
+	// (#3701).
+	MovePhotoHashes(ctx context.Context, arg MovePhotoHashesParams) error
 	// MovePhotoImports points the records at a moved file or folder. The count
 	// guard skips a row whose destination the account already has, as in
 	// MovePhotoBackupUploads; DeletePhotoImportsUnder on the old path clears
@@ -1835,6 +1859,11 @@ type Querier interface {
 	// SetPhotoDateEdit records a photo's corrected capture date and time zone,
 	// leaving a location edit on the same row as it is.
 	SetPhotoDateEdit(ctx context.Context, arg SetPhotoDateEditParams) error
+	// SetPhotoEditHash records the edited file's content hash and metadata after a
+	// replace edit on the Quark, preserving the first pre-edit hash in
+	// original_content_hash so phones never falsely flag edited photos as deleted
+	// (#3701). Clears dhash so duplicate detection re-hashes the edited pixels.
+	SetPhotoEditHash(ctx context.Context, arg SetPhotoEditHashParams) error
 	// SetPhotoEmbeddedCaption records the caption the file of a photo whose
 	// hashes are already stored carries, '' for a photo without one (#4176).
 	SetPhotoEmbeddedCaption(ctx context.Context, arg SetPhotoEmbeddedCaptionParams) error

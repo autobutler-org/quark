@@ -3,19 +3,33 @@ package photos_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/testkit"
+	"github.com/autobutler-org/quark/internal/trash"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
+	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
@@ -417,5 +431,673 @@ func TestBackupDevicesEndpoint_PerPhoneStatusAndRemoteDeletion(t *testing.T) {
 	// Keep unused import check happy on os/filepath by verifying disk file exists.
 	if _, err := os.Stat(filepath.Join(h.filesDir, "shared", "a.jpg")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func solidJPEG(t *testing.T, c color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := range 8 {
+		for x := range 8 {
+			img.Set(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func sha256Bytes(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func (h photoHarness) checkKnownHashes(t *testing.T, hashes ...string) struct {
+	Known         []string `json:"known"`
+	Unavailable   []string `json:"unavailable"`
+	IndexComplete bool     `json:"indexComplete"`
+	HashEpoch     int64    `json:"hashEpoch"`
+} {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"hashes": append([]string{}, hashes...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := h.do(http.MethodPost, "/api/v0/photos/known-hashes", string(body))
+	if w.Code != http.StatusOK {
+		t.Fatalf("known-hashes = %d: %s", w.Code, w.Body.String())
+	}
+	var out struct {
+		Known         []string `json:"known"`
+		Unavailable   []string `json:"unavailable"`
+		IndexComplete bool     `json:"indexComplete"`
+		HashEpoch     int64    `json:"hashEpoch"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode known-hashes %s: %v", w.Body.String(), err)
+	}
+	return out
+}
+
+func TestBackupStatus_EditAndRevertPreserveOriginalHashAndBumpEpoch(t *testing.T) {
+	h := newPhotoHarness(t)
+	ctx := context.Background()
+	fsys, err := vfs.FilesFS(h.deps.VFSRegistry, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	origHash := h.fileSHA(t, "shared/a.jpg")
+	if err := photos.StoreContentHash(photos.StoreContentHashParams{
+		Ctx:         ctx,
+		Queries:     h.database.Queries,
+		FS:          fsys,
+		RelPath:     "shared/a.jpg",
+		ContentHash: origHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := h.checkKnownHashes(t, origHash)
+	if !reflect.DeepEqual(before.Known, []string{origHash}) {
+		t.Fatalf("before edit known = %v, want [%s]", before.Known, origHash)
+	}
+
+	// First replace edit: preserves original_content_hash, updates content_hash, bumps epoch.
+	edit1Bytes := solidJPEG(t, color.RGBA{R: 220, G: 40, B: 40, A: 255})
+	edit1Hash := sha256Bytes(edit1Bytes)
+	if w, _ := h.saveEdit("shared/a.jpg", "replace", "", edit1Bytes); w.Code != http.StatusOK {
+		t.Fatalf("first edit = %d: %s", w.Code, w.Body.String())
+	}
+	after1 := h.checkKnownHashes(t, origHash, edit1Hash)
+	if !reflect.DeepEqual(after1.Known, []string{origHash, edit1Hash}) {
+		t.Errorf("after edit 1 known = %v, want [%s %s]", after1.Known, origHash, edit1Hash)
+	}
+	if after1.HashEpoch <= before.HashEpoch {
+		t.Errorf("epoch after edit 1 = %d, want > %d", after1.HashEpoch, before.HashEpoch)
+	}
+
+	// Second replace edit: keeps the FIRST original_content_hash intact.
+	edit2Bytes := solidJPEG(t, color.RGBA{R: 40, G: 200, B: 60, A: 255})
+	edit2Hash := sha256Bytes(edit2Bytes)
+	if w, _ := h.saveEdit("shared/a.jpg", "replace", "", edit2Bytes); w.Code != http.StatusOK {
+		t.Fatalf("second edit = %d: %s", w.Code, w.Body.String())
+	}
+	after2 := h.checkKnownHashes(t, origHash, edit1Hash, edit2Hash)
+	if !reflect.DeepEqual(after2.Known, []string{origHash, edit2Hash}) {
+		t.Errorf("after edit 2 known = %v, want [%s %s]", after2.Known, origHash, edit2Hash)
+	}
+	if after2.HashEpoch <= after1.HashEpoch {
+		t.Errorf("epoch after edit 2 = %d, want > %d", after2.HashEpoch, after1.HashEpoch)
+	}
+
+	// Revert edit: original stays known, edited hash is dropped, epoch bumps.
+	w := h.do(http.MethodPost, "/api/v0/photos/edit/revert", `{"relPath":"shared/a.jpg"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("revert = %d: %s", w.Code, w.Body.String())
+	}
+	afterRevert := h.checkKnownHashes(t, origHash, edit2Hash)
+	if !reflect.DeepEqual(afterRevert.Known, []string{origHash}) {
+		t.Errorf("after revert known = %v, want [%s]", afterRevert.Known, origHash)
+	}
+	if afterRevert.HashEpoch <= after2.HashEpoch {
+		t.Errorf("epoch after revert = %d, want > %d", afterRevert.HashEpoch, after2.HashEpoch)
+	}
+}
+
+func TestBackupStatus_SynchronousDeleteAndRestoreReindex(t *testing.T) {
+	h := newPhotoHarness(t)
+	h.asUser(t, "shared")
+	ctx := context.Background()
+	fsys, err := vfs.FilesFS(h.deps.VFSRegistry, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	origHash := h.fileSHA(t, "shared/a.jpg")
+	if err := photos.StoreContentHash(photos.StoreContentHashParams{
+		Ctx:         ctx,
+		Queries:     h.database.Queries,
+		FS:          fsys,
+		RelPath:     "shared/a.jpg",
+		ContentHash: origHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.recordUploads(t, "shared/a.jpg"); got != 1 {
+		t.Fatalf("recorded = %d, want 1", got)
+	}
+	if w := h.do(http.MethodPut, "/api/v0/photos/backup-devices/"+phone,
+		`{"platform":"ios","label":"Phone","backupEnabled":true,"library":{"access":"full","count":1,"safeCount":1,"pendingCount":0}}`,
+	); w.Code != http.StatusNoContent {
+		t.Fatalf("PUT report = %d: %s", w.Code, w.Body.String())
+	}
+	before := h.checkKnownHashes(t, origHash)
+
+	// Trash synchronously; pass Background wg only for test cleanup of unrelated
+	// async tables, while asserting hash and backup rows drop BEFORE wg.Wait().
+	var bg sync.WaitGroup
+	t.Cleanup(bg.Wait)
+	trashed, trashErr := trash.Trash(trash.TrashParams{
+		Device: trash.Device{Ctx: ctx, Registry: h.deps.VFSRegistry},
+		Paths:  []string{"shared/a.jpg"},
+	})
+	if err := trash.FinishDelete(trash.FinishDeleteParams{
+		Background: &bg,
+		Database:   h.database,
+		EventBus:   h.deps.EventBus,
+		FilePaths:  []string{"shared/a.jpg"},
+		Trashed:    trashed,
+		TrashErr:   trashErr,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	afterTrash := h.checkKnownHashes(t, origHash)
+	if len(afterTrash.Known) != 0 {
+		t.Errorf("known immediately after FinishDelete = %v, want empty", afterTrash.Known)
+	}
+	if afterTrash.HashEpoch <= before.HashEpoch {
+		t.Errorf("epoch after delete = %d, want > %d", afterTrash.HashEpoch, before.HashEpoch)
+	}
+	w := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET backup-devices = %d: %s", w.Code, w.Body.String())
+	}
+	var devResp struct {
+		Devices []struct {
+			PhotoCount         int64 `json:"photoCount"`
+			DeletedSinceReport int64 `json:"deletedSinceReport"`
+		} `json:"devices"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &devResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(devResp.Devices) != 1 || devResp.Devices[0].PhotoCount != 0 || devResp.Devices[0].DeletedSinceReport != 1 {
+		t.Errorf("after delete devices = %+v, want photoCount=0 deletedSinceReport=1", devResp.Devices)
+	}
+
+	// Restore from Trash: immediately re-indexes content_hash and bumps epoch.
+	if _, err := trash.Restore(trash.RestoreParams{
+		Device:   trash.Device{Ctx: ctx, Registry: h.deps.VFSRegistry},
+		Items:    []vfs.TrashRef{{TrashName: trashed.Trashed[0].TrashName}},
+		Database: h.database,
+		EventBus: h.deps.EventBus,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterRestore := h.checkKnownHashes(t, origHash)
+	if !reflect.DeepEqual(afterRestore.Known, []string{origHash}) {
+		t.Errorf("known immediately after restore = %v, want [%s]", afterRestore.Known, origHash)
+	}
+	if afterRestore.HashEpoch <= afterTrash.HashEpoch {
+		t.Errorf("epoch after restore = %d, want > %d", afterRestore.HashEpoch, afterTrash.HashEpoch)
+	}
+}
+
+func TestBackupStatus_MoveAndDuplicateMergePreserveStatus(t *testing.T) {
+	h := newPhotoHarness(t)
+	h.asUser(t, "shared")
+	ctx := context.Background()
+	fsys, err := vfs.FilesFS(h.deps.VFSRegistry, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	origHash := h.fileSHA(t, "shared/a.jpg")
+	if err := photos.StoreContentHash(photos.StoreContentHashParams{
+		Ctx:         ctx,
+		Queries:     h.database.Queries,
+		FS:          fsys,
+		RelPath:     "shared/a.jpg",
+		ContentHash: origHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.recordUploads(t, "shared/a.jpg"); got != 1 {
+		t.Fatalf("recorded = %d, want 1", got)
+	}
+	if w := h.do(http.MethodPut, "/api/v0/photos/backup-devices/"+phone,
+		`{"platform":"ios","label":"Phone","backupEnabled":true,"library":{"access":"full","count":1,"safeCount":1,"pendingCount":0}}`,
+	); w.Code != http.StatusNoContent {
+		t.Fatalf("PUT report = %d", w.Code)
+	}
+
+	// Move file: hash and backup upload provenance both follow without rescan.
+	if err := files.MoveFile(files.MoveFileParams{
+		Ctx:         ctx,
+		Registry:    h.deps.VFSRegistry,
+		EventBus:    eventbus.New(),
+		Database:    h.database,
+		OldFilePath: "shared/a.jpg",
+		NewFilePath: "shared/sub/renamed.jpg",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterMove := h.checkKnownHashes(t, origHash)
+	if !reflect.DeepEqual(afterMove.Known, []string{origHash}) {
+		t.Errorf("known after move = %v, want [%s]", afterMove.Known, origHash)
+	}
+
+	// Create exact duplicate copy and merge renamed.jpg into dup.jpg.
+	raw, err := os.ReadFile(filepath.Join(h.filesDir, "shared", "sub", "renamed.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.filesDir, "shared", "dup.jpg"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := photos.StoreContentHash(photos.StoreContentHashParams{
+		Ctx:         ctx,
+		Queries:     h.database.Queries,
+		FS:          fsys,
+		RelPath:     "shared/dup.jpg",
+		ContentHash: origHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var bg sync.WaitGroup
+	t.Cleanup(bg.Wait)
+	if err := photos.MergeDuplicate(photos.MergeDuplicateParams{
+		Ctx:        ctx,
+		Background: &bg,
+		Registry:   h.deps.VFSRegistry,
+		EventBus:   h.deps.EventBus,
+		Database:   h.database,
+		KeepPath:   "shared/dup.jpg",
+		DeletePath: "shared/sub/renamed.jpg",
+		TrashedBy:  h.userID,
+		ReadableBy: func(userID int64, serial, relPath string) (bool, error) {
+			return true, nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	afterMerge := h.checkKnownHashes(t, origHash)
+	if !reflect.DeepEqual(afterMerge.Known, []string{origHash}) {
+		t.Errorf("known after exact duplicate merge = %v, want [%s]", afterMerge.Known, origHash)
+	}
+	devices, err := photos.ListBackupDevices(photos.ListBackupDevicesParams{
+		Ctx:      ctx,
+		Queries:  h.database.Queries,
+		UserID:   h.userID,
+		Registry: h.deps.VFSRegistry,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 || devices[0].PhotoCount != 1 || devices[0].DeletedSinceReport != 0 {
+		t.Errorf("after exact duplicate merge devices = %+v, want photoCount=1 deletedSinceReport=0", devices)
+	}
+}
+
+func TestBackupStatus_PerLibrarySummaryPersonalSharedLibraryAndSharedAlbum(t *testing.T) {
+	h := newPhotoHarness(t)
+	ctx := context.Background()
+	fsys, err := vfs.FilesFS(h.deps.VFSRegistry, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	alice := testkit.CreateUser(t, h.database, "alice")
+	carol := testkit.CreateUser(t, h.database, "carol")
+
+	// Set up household group "Family" with shared library for Alice and Bob.
+	group, err := h.database.Queries.CreateGroup(ctx, "Family")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := settingsutil.NewStore(h.database.Queries).SetSharedLibraryGroup(group.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write and index photos across personal, shared library, and Bob's album.
+	for _, rel := range []string{
+		"alice/p1.jpg",
+		"alice/p2.jpg",
+		"groups/Family/Shared library/s1.jpg",
+		"bob/vac1.jpg",
+		"bob/secret.jpg",
+	} {
+		h.writeJPEG(t, rel)
+		if err := photos.StoreContentHash(photos.StoreContentHashParams{
+			Ctx:         ctx,
+			Queries:     h.database.Queries,
+			FS:          fsys,
+			RelPath:     rel,
+			ContentHash: h.fileSHA(t, rel),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Grant Alice read/write on her personal folder and the shared library folder.
+	for _, grant := range []struct {
+		userID int64
+		path   string
+		level  accessutil.Level
+	}{
+		{alice.ID, "alice", accessutil.Write},
+		{alice.ID, "groups/Family/Shared library", accessutil.Write},
+		{h.userID, "bob", accessutil.Write},
+		{carol.ID, "carol", accessutil.Write},
+	} {
+		if err := h.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
+			UserID:  sql.NullInt64{Int64: grant.userID, Valid: true},
+			RelPath: grant.path,
+			Level:   grant.level.String(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Bob creates a shared album "Vacation" with one public photo and one private photo, shared with Alice.
+	album, err := h.database.Queries.CreateAlbum(ctx, db.CreateAlbumParams{
+		Name:   "Vacation",
+		UserID: h.userID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"bob/vac1.jpg", "bob/secret.jpg"} {
+		if _, err := h.database.Queries.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{
+			AlbumID: album.ID,
+			RelPath: rel,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := visibilityutil.MarkPhotos(visibilityutil.MarkPhotosParams{
+		Ctx:     ctx,
+		Queries: h.database.Queries,
+		UserID:  h.userID,
+		State:   visibilityutil.StatePrivate,
+		Marked:  true,
+		Photos:  []visibilityutil.Photo{{RelPath: "bob/secret.jpg"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.database.Queries.UpsertAlbumShare(ctx, db.UpsertAlbumShareParams{
+		AlbumID:  album.ID,
+		UserID:   alice.ID,
+		Role:     "viewer",
+		SharedBy: sql.NullInt64{Int64: h.userID, Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Query as Alice: sees Personal (2), Shared library (1), and Vacation (1, excluding Bob's private photo).
+	*h.principal = accessutil.Principal{UserID: alice.ID}
+	w := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("alice GET backup-devices = %d: %s", w.Code, w.Body.String())
+	}
+	var aliceResp struct {
+		Library *photos.BackupLibrarySummary `json:"library"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &aliceResp); err != nil {
+		t.Fatal(err)
+	}
+	if aliceResp.Library == nil {
+		t.Fatal("alice library summary is nil")
+	}
+	if !aliceResp.Library.SharedLibraryEnabled || aliceResp.Library.SharedLibraryItems != 1 || aliceResp.Library.TotalItems != 3 {
+		t.Errorf("alice library totals = %+v, want sharedEnabled=true shared=1 total=3", aliceResp.Library)
+	}
+	wantBuckets := []photos.BackupLibraryBucket{
+		{ID: "personal", Name: "Personal library", Kind: "personal", ItemCount: 2},
+		{ID: "shared_library", Name: "Shared library", Kind: "shared_library", ItemCount: 1},
+		{ID: fmt.Sprintf("album:%d", album.ID), Name: "Vacation", Kind: "shared_album", ItemCount: 1, OwnerUsername: "bob"},
+	}
+	if !reflect.DeepEqual(aliceResp.Library.Libraries, wantBuckets) {
+		t.Errorf("alice libraries = %+v, want %+v", aliceResp.Library.Libraries, wantBuckets)
+	}
+
+	// Query as Carol: sees only her empty Personal library, never Family or Vacation.
+	*h.principal = accessutil.Principal{UserID: carol.ID}
+	cw := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	if cw.Code != http.StatusOK {
+		t.Fatalf("carol GET backup-devices = %d: %s", cw.Code, cw.Body.String())
+	}
+	var carolResp struct {
+		Library *photos.BackupLibrarySummary `json:"library"`
+	}
+	if err := json.Unmarshal(cw.Body.Bytes(), &carolResp); err != nil {
+		t.Fatal(err)
+	}
+	if carolResp.Library == nil || carolResp.Library.SharedLibraryEnabled || carolResp.Library.TotalItems != 0 || len(carolResp.Library.Libraries) != 1 {
+		t.Errorf("carol library leaked another account's libraries: %+v", carolResp.Library)
+	}
+}
+
+// Verifies that an account cannot learn whether another account holds a photo
+// by probing POST /api/v0/photos/known-hashes (online files, edited originals,
+// unplugged USB drives, trashed files, revoked shares) or /backup-devices.
+func TestBackupStatus_HashProbingCannotLearnAnotherAccountsPhotos(t *testing.T) {
+	h := newPhotoHarness(t)
+	ctx := context.Background()
+	fsys, err := vfs.FilesFS(h.deps.VFSRegistry, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	alice := testkit.CreateUser(t, h.database, "alice")
+	bob := testkit.CreateUser(t, h.database, "bob_probe")
+
+	for _, grant := range []struct {
+		userID int64
+		path   string
+		level  accessutil.Level
+	}{
+		{alice.ID, "alice", accessutil.Write},
+		{alice.ID, "shared", accessutil.Write},
+		{bob.ID, "bob_probe", accessutil.Write},
+		{bob.ID, "shared", accessutil.Read},
+	} {
+		if err := h.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
+			UserID:  sql.NullInt64{Int64: grant.userID, Valid: true},
+			RelPath: grant.path,
+			Level:   grant.level.String(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1. Alice's private photo on built-in storage (distinct bytes).
+	writeDistinctJPEG := func(rel string, c color.RGBA) string {
+		full := filepath.Join(h.filesDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		data := solidJPEG(t, c)
+		if err := os.WriteFile(full, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return sha256Bytes(data)
+	}
+	aliceSecretHash := writeDistinctJPEG("alice/secret.jpg", color.RGBA{R: 200, G: 10, B: 10, A: 255})
+	if err := photos.StoreContentHash(photos.StoreContentHashParams{
+		Ctx: ctx, Queries: h.database.Queries, FS: fsys, RelPath: "alice/secret.jpg", ContentHash: aliceSecretHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Alice's edited photo with preserved original_content_hash + .quark-originals/.
+	aliceOrigHash := writeDistinctJPEG("alice/edited.jpg", color.RGBA{R: 10, G: 200, B: 10, A: 255})
+	if err := photos.StoreContentHash(photos.StoreContentHashParams{
+		Ctx: ctx, Queries: h.database.Queries, FS: fsys, RelPath: "alice/edited.jpg", ContentHash: aliceOrigHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	*h.principal = accessutil.Principal{UserID: alice.ID}
+	editedBytes := solidJPEG(t, color.RGBA{R: 10, G: 20, B: 220, A: 255})
+	aliceEditedHash := sha256Bytes(editedBytes)
+	if w, _ := h.saveEdit("alice/edited.jpg", "replace", "", editedBytes); w.Code != http.StatusOK {
+		t.Fatalf("alice edit = %d: %s", w.Code, w.Body.String())
+	}
+
+	// 3. Alice's photo on an unplugged USB drive.
+	aliceUSBHash := hashOf("alice-offline-usb")
+	if err := h.database.Queries.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{
+		DeviceSerial: "USB-ALICE",
+		RelPath:      "alice/usb.jpg",
+		ContentHash:  sql.NullString{String: aliceUSBHash, Valid: true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.database.Queries.SetUserPathAccess(ctx, db.SetUserPathAccessParams{
+		UserID:       sql.NullInt64{Int64: alice.ID, Valid: true},
+		DeviceSerial: "USB-ALICE",
+		RelPath:      "alice",
+		Level:        accessutil.Write.String(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. Shared photo readable by both Alice and Bob initially.
+	sharedHash := h.fileSHA(t, "shared/a.jpg")
+	if err := photos.StoreContentHash(photos.StoreContentHashParams{
+		Ctx: ctx, Queries: h.database.Queries, FS: fsys, RelPath: "shared/a.jpg", ContentHash: sharedHash,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 5. Alice registers her phone pointing at USB-ALICE.
+	if w := h.do(http.MethodPut, "/api/v0/photos/backup-devices/"+phone,
+		`{"platform":"ios","label":"Alice Phone","backupEnabled":true,"targetSerial":"USB-ALICE","library":{"access":"full","count":3,"safeCount":3,"pendingCount":0}}`,
+	); w.Code != http.StatusNoContent {
+		t.Fatalf("alice PUT backup-device = %d: %s", w.Code, w.Body.String())
+	}
+
+	// Sanity check: Alice sees all of her own hashes (online + original + unavailable USB).
+	aliceRes := h.checkKnownHashes(t, aliceSecretHash, aliceOrigHash, aliceEditedHash, aliceUSBHash, sharedHash)
+	if !reflect.DeepEqual(aliceRes.Known, []string{aliceSecretHash, aliceOrigHash, aliceEditedHash, sharedHash}) {
+		t.Fatalf("alice known = %v", aliceRes.Known)
+	}
+	if !reflect.DeepEqual(aliceRes.Unavailable, []string{aliceUSBHash}) {
+		t.Fatalf("alice unavailable = %v, want [%s]", aliceRes.Unavailable, aliceUSBHash)
+	}
+
+	// Probe as Bob: cannot learn about Alice's private, edited, original, or offline USB hashes.
+	*h.principal = accessutil.Principal{UserID: bob.ID}
+	unknownHash := hashOf("never-existed-anywhere")
+	bobRes := h.checkKnownHashes(t, aliceSecretHash, aliceOrigHash, aliceEditedHash, aliceUSBHash, unknownHash, sharedHash)
+	if !reflect.DeepEqual(bobRes.Known, []string{sharedHash}) {
+		t.Errorf("bob probe known = %v, want only [%s]", bobRes.Known, sharedHash)
+	}
+	if len(bobRes.Unavailable) != 0 {
+		t.Errorf("bob probe leaked unavailable USB hashes = %v, want empty", bobRes.Unavailable)
+	}
+
+	// Probing only Alice's unreadable hashes is indistinguishable from probing a nonexistent hash.
+	probeAlice := h.checkKnownHashes(t, aliceSecretHash, aliceOrigHash, aliceEditedHash, aliceUSBHash)
+	probeUnknown := h.checkKnownHashes(t, unknownHash)
+	if len(probeAlice.Known) != 0 || len(probeAlice.Unavailable) != 0 ||
+		len(probeUnknown.Known) != 0 || len(probeUnknown.Unavailable) != 0 {
+		t.Errorf("unreadable probe differed from unknown probe: alice=%+v unknown=%+v", probeAlice, probeUnknown)
+	}
+
+	// Revoke Bob's access to shared/: probing sharedHash now returns empty.
+	if _, err := h.database.Queries.DeleteUserPathAccess(ctx, db.DeleteUserPathAccessParams{
+		UserID:  sql.NullInt64{Int64: bob.ID, Valid: true},
+		RelPath: "shared",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bobAfterRevoke := h.checkKnownHashes(t, sharedHash)
+	if len(bobAfterRevoke.Known) != 0 {
+		t.Errorf("bob still learned revoked shared hash: %v", bobAfterRevoke.Known)
+	}
+
+	// Bob cannot view, delete, or overwrite Alice's backup device or learn about USB-ALICE.
+	w := h.do(http.MethodGet, "/api/v0/photos/backup-devices", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("bob GET backup-devices = %d", w.Code)
+	}
+	var bobList struct {
+		Library *photos.BackupLibrarySummary `json:"library"`
+		Devices []any                        `json:"devices"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &bobList); err != nil {
+		t.Fatal(err)
+	}
+	if len(bobList.Devices) != 0 || (bobList.Library != nil && len(bobList.Library.OfflineDrives) != 0) {
+		t.Errorf("bob backup-devices leaked Alice's devices or drives: %+v", bobList)
+	}
+	if dw := h.do(http.MethodDelete, "/api/v0/photos/backup-devices/"+phone, ""); dw.Code != http.StatusNotFound {
+		t.Errorf("bob DELETE Alice's client_id = %d, want 404", dw.Code)
+	}
+}
+
+// Verifies that checking a 100,000-hash library in bounded batches of
+// MaxKnownHashes (1,000) stays within the design document's time budget
+// (docs/design/phone-backup-status.md: 50k hashes in ~0.5-2s warm cache).
+func TestCheckBackupHashes_100000HashesWithinTimeBudget(t *testing.T) {
+	const (
+		totalHashes = 100000
+		timeBudget  = 15 * time.Second
+	)
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+
+	// Populate 100,000 indexed rows in one set-based PostgreSQL INSERT so setup
+	// stays sub-second while exercising real B-tree indexes on photo_hashes.
+	// cspell:ignore lpad
+	if _, err := database.Db.ExecContext(ctx, `
+		INSERT INTO photo_hashes (device_serial, rel_path, content_hash, file_size)
+		SELECT
+			'',
+			'library/img_' || g || '.jpg',
+			lpad(to_hex(g), 64, '0'),
+			1024
+		FROM generate_series(1, $1) AS g
+	`, totalHashes); err != nil {
+		t.Fatalf("seed %d photo_hashes rows: %v", totalHashes, err)
+	}
+
+	allHashes := make([]string, totalHashes)
+	for i := range totalHashes {
+		allHashes[i] = fmt.Sprintf("%064x", i+1)
+	}
+
+	stat := func(serial, relPath string, needOriginal bool) photos.FileStat {
+		return photos.FileStat{
+			Presence:    photos.FilePresent,
+			HasMetadata: true,
+			Size:        1024,
+		}
+	}
+
+	start := time.Now()
+	totalKnown := 0
+	batches := 0
+	for offset := 0; offset < len(allHashes); offset += photos.MaxKnownHashes {
+		end := min(offset+photos.MaxKnownHashes, len(allHashes))
+		res, err := photos.CheckBackupHashes(photos.CheckBackupHashesParams{
+			Ctx:     ctx,
+			Queries: database.Queries,
+			Hashes:  allHashes[offset:end],
+			Access:  systemAccess(t),
+			Stat:    stat,
+		})
+		if err != nil {
+			t.Fatalf("batch %d failed: %v", batches, err)
+		}
+		totalKnown += len(res.Known)
+		batches++
+	}
+	elapsed := time.Since(start)
+	t.Logf("checked %d hashes in %d batches in %v", totalHashes, batches, elapsed)
+
+	if batches != totalHashes/photos.MaxKnownHashes {
+		t.Errorf("batches = %d, want %d", batches, totalHashes/photos.MaxKnownHashes)
+	}
+	if totalKnown != totalHashes {
+		t.Errorf("totalKnown = %d, want %d", totalKnown, totalHashes)
+	}
+	if elapsed > timeBudget {
+		t.Errorf("100,000-hash check took %v, exceeding budget %v", elapsed, timeBudget)
 	}
 }

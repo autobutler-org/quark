@@ -81,6 +81,32 @@ func FinishDelete(params FinishDeleteParams) error {
 		return nil
 	}
 
+	// Drop backup upload provenance and photo hashes synchronously before
+	// returning so known-hashes and backup-devices immediately reflect the
+	// delete without a stale-read window (#3701).
+	syncCtx := context.Background()
+	for _, p := range relPaths {
+		key := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(p)), "/")
+		if key == "." {
+			key = ""
+		}
+		if err := database.Queries.DeletePhotoBackupUploadsUnder(syncCtx, db.DeletePhotoBackupUploadsUnderParams{
+			DeviceSerial: serial,
+			RelPath:      key,
+		}); err != nil {
+			log.Printf("quark: delete cleanup: remove backup records for %q (serial=%q): %v", p, serial, err)
+		}
+		if err := database.Queries.DeletePhotoHashesUnder(syncCtx, db.DeletePhotoHashesUnderParams{
+			DeviceSerial: serial,
+			RelPath:      key,
+		}); err != nil {
+			log.Printf("quark: delete cleanup: remove photo hashes for %q (serial=%q): %v", p, serial, err)
+		}
+	}
+	if _, err := database.Queries.BumpPhotoHashEpoch(syncCtx); err != nil {
+		log.Printf("quark: delete cleanup: bump photo hash epoch: %v", err)
+	}
+
 	cleanup := func() {
 		for _, p := range relPaths {
 			ctx := context.Background()
@@ -108,12 +134,6 @@ func FinishDelete(params FinishDeleteParams) error {
 			}
 			if err := reading.DeleteUnder(ctx, database.Queries, serial, key); err != nil {
 				log.Printf("quark: delete cleanup: update reading state, reading days, book marks and collection items for %q (serial=%q): %v", p, serial, err)
-			}
-			if err := database.Queries.DeletePhotoBackupUploadsUnder(ctx, db.DeletePhotoBackupUploadsUnderParams{
-				DeviceSerial: serial,
-				RelPath:      key,
-			}); err != nil {
-				log.Printf("quark: delete cleanup: remove backup records for %q (serial=%q): %v", p, serial, err)
 			}
 			if err := database.Queries.DeletePhotoImportsUnder(ctx, db.DeletePhotoImportsUnderParams{
 				DeviceSerial: serial,
@@ -150,12 +170,6 @@ func FinishDelete(params FinishDeleteParams) error {
 				RelPath:      key,
 			}); err != nil {
 				log.Printf("quark: delete cleanup: remove key photos for %q (serial=%q): %v", p, serial, err)
-			}
-			if err := database.Queries.DeletePhotoHashesUnder(ctx, db.DeletePhotoHashesUnderParams{
-				DeviceSerial: serial,
-				RelPath:      key,
-			}); err != nil {
-				log.Printf("quark: delete cleanup: remove photo hashes for %q (serial=%q): %v", p, serial, err)
 			}
 		}
 	}

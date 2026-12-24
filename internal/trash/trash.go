@@ -2,14 +2,19 @@ package trash
 
 import (
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/reading"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/visibilityutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"io"
 	"log/slog"
 	"path"
 	"strings"
@@ -213,11 +218,15 @@ func Restore(params RestoreParams) (RestoreResult, error) {
 	}
 	restored, err := trasher.RestoreTrash(ctxOf(params.Device), params.Items)
 	if params.Database != nil {
+		restoreCtx := context.WithoutCancel(ctxOf(params.Device))
 		for _, item := range restored {
-			if rowErr := reading.MoveBookEdits(context.WithoutCancel(ctxOf(params.Device)), params.Database.Queries,
+			if rowErr := reading.MoveBookEdits(restoreCtx, params.Database.Queries,
 				params.Serial, item.Source, params.Serial, item.Path); rowErr != nil {
 				slog.Error("trash: could not bring book corrections back", "from", item.Source, "to", item.Path, "err", rowErr)
 			}
+		}
+		if fsys, fsErr := vfs.FilesFS(params.Registry, params.Serial); fsErr == nil {
+			reindexRestoredMedia(restoreCtx, params.Database.Queries, fsys, params.Serial, restored)
 		}
 	}
 	publishRestored(params.EventBus, params.Serial, restored)
@@ -449,4 +458,92 @@ func trashedPhotos(ctx context.Context, trasher vfs.Trasher, item vfs.TrashItem)
 // photo library decides what it lists.
 func isImage(name string) bool {
 	return strings.HasPrefix(vfs.MimeTypeForName(name), "image/")
+}
+
+// reindexRestoredMedia synchronously hashes restored images and videos back
+// into photo_hashes and bumps the library hash epoch so backup status stops
+// reporting restored items as deleted on the Quark (#3701).
+func reindexRestoredMedia(
+	ctx context.Context,
+	queries db.Querier,
+	fsys vfs.VFS,
+	serial string,
+	restored []vfs.RestoredItem,
+) {
+	if queries == nil || fsys == nil || len(restored) == 0 {
+		return
+	}
+	indexedAny := false
+	for _, item := range restored {
+		if !item.IsDir {
+			if indexRestoredMediaFile(ctx, queries, fsys, serial, item.Path) {
+				indexedAny = true
+			}
+			continue
+		}
+		dirs := []string{item.Path}
+		for len(dirs) > 0 {
+			dir := dirs[0]
+			dirs = dirs[1:]
+			entries, err := fsys.List(ctx, dir, nil)
+			if err != nil {
+				slog.Warn("trash: list restored folder for photo hash reindex", "path", dir, "err", err)
+				continue
+			}
+			for _, entry := range entries {
+				child := path.Join(dir, entry.Name)
+				if entry.IsDir {
+					dirs = append(dirs, child)
+					continue
+				}
+				if indexRestoredMediaFile(ctx, queries, fsys, serial, child) {
+					indexedAny = true
+				}
+			}
+		}
+	}
+	if indexedAny {
+		if _, err := queries.BumpPhotoHashEpoch(ctx); err != nil {
+			slog.Warn("trash: bump photo hash epoch after restore", "err", err)
+		}
+	}
+}
+
+func indexRestoredMediaFile(ctx context.Context, queries db.Querier, fsys vfs.VFS, serial, relPath string) bool {
+	clean := accessutil.Canonical(relPath)
+	if clean == "" || storageutil.IsTrashPath(clean) || storageutil.IsBackupPath(clean) {
+		return false
+	}
+	ft := storageutil.DetermineFileTypeFromPath(clean)
+	if ft != storageutil.FileTypeImage && ft != storageutil.FileTypeVideo {
+		return false
+	}
+	info, err := fsys.Stat(ctx, clean)
+	if err != nil {
+		slog.Warn("trash: stat restored media for hash reindex", "path", clean, "err", err)
+		return false
+	}
+	f, err := fsys.Open(ctx, clean)
+	if err != nil {
+		slog.Warn("trash: open restored media for hash reindex", "path", clean, "err", err)
+		return false
+	}
+	h := sha256.New()
+	n, copyErr := io.Copy(h, f)
+	_ = f.Close()
+	if copyErr != nil {
+		slog.Warn("trash: hash restored media", "path", clean, "err", copyErr)
+		return false
+	}
+	if err := queries.UpsertPhotoHash(ctx, db.UpsertPhotoHashParams{
+		DeviceSerial: serial,
+		RelPath:      clean,
+		ContentHash:  sql.NullString{String: hex.EncodeToString(h.Sum(nil)), Valid: true},
+		FileSize:     sql.NullInt64{Int64: n, Valid: true},
+		FileMtime:    sql.NullTime{Time: info.ModTime.UTC(), Valid: !info.ModTime.IsZero()},
+	}); err != nil {
+		slog.Warn("trash: store restored media hash", "path", clean, "err", err)
+		return false
+	}
+	return true
 }

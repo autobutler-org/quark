@@ -6020,11 +6020,82 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'BackupStatusLibraryCard',
+    group: 'Photos',
+    build: (context, log) => BackupStatusLibraryCard(
+      library: const BackupStatusLibraryItem(
+        id: 'shared-album-1',
+        name: 'Summer trip',
+        kindLabel: 'Shared album',
+        headline: '12 not yet on your Quark',
+        detail: '248 of 260 photos are safe · Shared by bob',
+        tone: BackupStatusTone.warning,
+        pendingLabel: '12 not yet',
+      ),
+      onTap: () => log('BackupStatusLibraryCard.onTap'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'BackupStatusNotYetList',
+    group: 'Photos',
+    build: (context, log) => BackupStatusNotYetList(
+      items: const [
+        BackupStatusNotYetItem(
+          id: 'asset-1',
+          title: 'IMG_4812.HEIC',
+          reason: 'Waiting for Wi-Fi',
+          libraryName: 'Personal library',
+        ),
+        BackupStatusNotYetItem(
+          id: 'asset-2',
+          title: 'IMG_4815.JPG',
+          reason: 'File changed since upload',
+          libraryName: 'Summer trip',
+        ),
+      ],
+      onRetryItem: (id) => log('BackupStatusNotYetList.onRetryItem($id)'),
+      onRetryAll: () => log('BackupStatusNotYetList.onRetryAll'),
+    ),
+  ),
+  GalleryEntry(
     name: 'BackupStatusList',
     group: 'Photos',
     build: (context, log) => SizedBox(
       height: 520,
       child: BackupStatusList(
+        progressMessage: 'Checking 12,000 of 100,000 photos…',
+        progressValue: 0.12,
+        libraries: const [
+          BackupStatusLibraryItem(
+            id: 'personal',
+            name: 'Personal library',
+            kindLabel: 'Personal library',
+            headline: 'All 3,120 photos are safe',
+            tone: BackupStatusTone.safe,
+          ),
+          BackupStatusLibraryItem(
+            id: 'album:1',
+            name: 'Summer trip',
+            kindLabel: 'Shared album',
+            headline: '2 not yet on your Quark',
+            tone: BackupStatusTone.warning,
+            pendingLabel: '2 not yet',
+          ),
+        ],
+        notYetItems: const [
+          BackupStatusNotYetItem(
+            id: 'asset-1',
+            title: 'IMG_4812.HEIC',
+            reason: 'Waiting for Wi-Fi',
+            libraryName: 'Summer trip',
+          ),
+          BackupStatusNotYetItem(
+            id: 'asset-2',
+            title: 'IMG_4815.JPG',
+            reason: 'File changed since upload',
+            libraryName: 'Summer trip',
+          ),
+        ],
         devices: const [
           BackupStatusDeviceItem(
             id: 'this-phone',
@@ -6045,6 +6116,9 @@ final List<GalleryEntry> registry = [
             facts: ['Checked 3 hours ago'],
           ),
         ],
+        onSelectLibrary: (id) => log('BackupStatusList.onSelectLibrary($id)'),
+        onRetryItem: (id) => log('BackupStatusList.onRetryItem($id)'),
+        onRetryNotYetAll: () => log('BackupStatusList.onRetryNotYetAll'),
         onTapPending: (id) => log('BackupStatusList.onTapPending($id)'),
         onForget: (id) => log('BackupStatusList.onForget($id)'),
       ),

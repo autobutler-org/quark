@@ -129,7 +129,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /photos/backup-devices": {
 		Summary:     "List the devices the account copies photos from",
-		Description: "For each phone or computer the signed-in account has copied photos from, or that has checked in: how many of its photos are on the Quark, when it last copied one, the latest capture date among them, its user-chosen label, backup settings, target drive online state, how many uploaded photos were deleted on the Quark since its last report, and what the device last said its own photo library held (including verified safe and pending counts). Also returns a library summary with indexComplete, hashEpoch, and any unplugged target drives.",
+		Description: "For each phone or computer the signed-in account has copied photos from, or that has checked in: how many of its photos are on the Quark, when it last copied one, the latest capture date among them, its user-chosen label, backup settings, target drive online state, how many uploaded photos were deleted on the Quark since its last report, and what the device last said its own photo library held (including verified safe and pending counts). Also returns an account-scoped library summary with indexComplete, indexIndexed, indexTotal, hashEpoch, offlineDrives, totalItems, sharedLibraryEnabled, sharedLibraryItems, and per-library/shared-album counts.",
 		Tags:        []string{"photos"},
 		Response:    listBackupDevicesResponse{},
 		Errors:      []int{500},

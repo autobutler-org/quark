@@ -70,6 +70,10 @@ class PhotoHashesService with AuthenticatedService {
   /// hashes, combining `known`, `unavailable`, `indexComplete`, and
   /// `hashEpoch` across all batches (#3701).
   ///
+  /// When [onProgress] is provided, calls it with `(checked, total)` before
+  /// the first batch and after each completed batch so large libraries show a
+  /// plain progress message instead of an indeterminate spinner.
+  ///
   /// Throws without returning a partial answer if any request fails.
   ///
   /// api: none
@@ -77,18 +81,24 @@ class PhotoHashesService with AuthenticatedService {
     Iterable<String> hashes, {
     Future<BackupHashesResult> Function(List<String> hashes) knownHashesStatus =
         PhotoHashesService.knownHashesStatus,
+    void Function(int checked, int total)? onProgress,
   }) async {
     final unique = {
       for (final hash in hashes)
         if (hash.isNotEmpty) hash,
     }.toList();
     if (unique.isEmpty) return BackupHashesResult.empty;
+    onProgress?.call(0, unique.length);
     final known = <String>{};
     final unavailable = <String>{};
     var indexComplete = true;
     var hashEpoch = 0;
+    var checked = 0;
     for (var start = 0; start < unique.length; start += maxHashesPerRequest) {
-      final batch = unique.skip(start).take(maxHashesPerRequest).toList();
+      final end = start + maxHashesPerRequest < unique.length
+          ? start + maxHashesPerRequest
+          : unique.length;
+      final batch = unique.sublist(start, end);
       final batchSet = batch.toSet();
       final answer = await knownHashesStatus(batch);
       known.addAll(answer.known.intersection(batchSet));
@@ -97,6 +107,8 @@ class PhotoHashesService with AuthenticatedService {
       );
       indexComplete = indexComplete && answer.indexComplete;
       if (answer.hashEpoch > hashEpoch) hashEpoch = answer.hashEpoch;
+      checked += batch.length;
+      onProgress?.call(checked, unique.length);
     }
     return BackupHashesResult(
       known: known,

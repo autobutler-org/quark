@@ -124,4 +124,111 @@ void main() {
       findsOneWidget,
     );
   });
+
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    testWidgets('shows per-library view, not-yet reasons, and retry action '
+        '(${size.width.toInt()} wide)', (tester) async {
+      setViewport(tester, size);
+      final retried = <List<String>>[];
+      final t0 = DateTime.utc(2026, 12, 24, 10);
+      final t1 = DateTime.utc(2026, 12, 24, 11);
+
+      final controller = BackupStatusController(
+        deviceId: () async => 'phone-1',
+        platform: () => 'ios',
+        now: () => now,
+        readLocalPhone: () async => LocalPhoneBackupSnapshot(
+          label: "Mom's iPhone",
+          backupEnabled: true,
+          access: BackupLibraryAccess.full,
+          libraryCount: 2,
+          safeCount: 0,
+          pendingCount: 2,
+          lastFinishedAt: t0,
+        ),
+        readLocalRecords: () async => [
+          BackupStatusPhotoRecord(
+            id: 'wifi-1',
+            libraryId: 'personal',
+            libraryName: 'Personal library',
+            libraryKind: BackupLibraryKind.personal,
+            fileName: 'IMG_4812.HEIC',
+            sha256: 'h-wifi',
+            modified: t1,
+            waitingForWifi: true,
+          ),
+          BackupStatusPhotoRecord(
+            id: 'edit-1',
+            libraryId: 'album:9',
+            libraryName: 'Summer trip',
+            libraryKind: BackupLibraryKind.sharedAlbum,
+            fileName: 'IMG_4815.JPG',
+            sha256: 'h-edit-v2',
+            modified: t1,
+            uploadedSha256: 'h-edit-v1',
+            uploadedModified: t0,
+          ),
+        ],
+        reportLibrary:
+            (
+              id,
+              platform,
+              library, {
+              label,
+              backupEnabled,
+              targetSerial,
+              lastFinishedAt,
+            }) async {},
+        listStatus: () async => const BackupDevicesStatusResponse(
+          library: BackupLibrarySummary(indexComplete: true, hashEpoch: 3),
+          devices: [],
+        ),
+        checkHashes: (hashes, {onProgress}) async => const BackupHashesResult(
+          known: {},
+          indexComplete: true,
+          hashEpoch: 3,
+        ),
+        retryItems: (ids) async => retried.add(List.of(ids)),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          home: PhotoBackupPage(statusController: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Personal library'), findsWidgets);
+      expect(find.text('Summer trip'), findsOneWidget);
+      expect(find.text('Shared album'), findsOneWidget);
+      expect(find.text('Waiting for Wi-Fi · Personal library'), findsOneWidget);
+      expect(
+        find.text('File changed since upload · Summer trip'),
+        findsOneWidget,
+      );
+
+      // Tap Summer trip library card to filter not-yet list to that shared album.
+      await tester.tap(
+        find.byKey(const ValueKey('backup_status_library_card_album:9')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Not yet in Summer trip'), findsOneWidget);
+      expect(find.text('Waiting for Wi-Fi · Personal library'), findsNothing);
+
+      // Tap Retry on IMG_4815.JPG (scroll into view on narrow phone viewport).
+      final retryButton = find.byKey(
+        const ValueKey('backup_status_not_yet_retry_edit-1'),
+      );
+      await tester.ensureVisible(retryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(retryButton);
+      await tester.pumpAndSettle();
+      expect(retried, [
+        ['edit-1'],
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
