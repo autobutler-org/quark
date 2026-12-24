@@ -11756,7 +11756,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['music'],
     summary: 'Get a track\'s lyrics',
-    description: 'Returns the lyrics of an audio file, read from the Quark alone and never looked up online: a .lrc file beside it with the same name, then its own tags (ID3 synced or unsynced lyrics frames, a Vorbis LYRICS comment, an MP4 lyrics atom), then a .txt file beside it. Timed LRC lines and synced lyrics frames come back synced, each with the millisecond it starts at. A sidecar above 256 KiB is passed over. lyrics is null when the file has none. Needs read access on the file, and on a sidecar for it to be read.',
+    description: 'Returns the lyrics of an audio file, read from the Quark alone and never looked up online: a .lrc file beside it with the same name, then its own tags (ID3 synced or unsynced lyrics frames, a Vorbis LYRICS comment, an MP4 lyrics atom, WAV embedded ID3 tags, or WMA lyrics descriptors), then a .txt file beside it. Timed LRC lines and synced lyrics frames come back synced, each with the millisecond it starts at. A sidecar above 256 KiB is passed over. lyrics is null when the file has none. editable reports whether the caller has write access on the track, and canEmbed reports whether the file\'s format supports writing embedded tags too. Needs read access on the file, and on a sidecar for it to be read.',
     parameters: [
       ApiParameter(
         name: 'relPath',
@@ -11776,7 +11776,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"lyrics":{"additionalProperties":false,"properties":{"lines":{"items":{"additionalProperties":false,"properties":{"text":{"type":"string"},"timeMs":{"format":"int64","type":"integer"}},"required":["timeMs","text"],"type":"object"},"type":["array","null"]},"source":{"enum":["lrc","embedded","txt"],"type":"string"},"synced":{"type":"boolean"}},"required":["source","synced","lines"],"type":"object"}},"required":["lyrics"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"canEmbed":{"type":"boolean"},"editable":{"type":"boolean"},"lyrics":{"additionalProperties":false,"properties":{"lines":{"items":{"additionalProperties":false,"properties":{"text":{"type":"string"},"timeMs":{"format":"int64","type":"integer"}},"required":["timeMs","text"],"type":"object"},"type":["array","null"]},"source":{"enum":["lrc","embedded","txt"],"type":"string"},"synced":{"type":"boolean"}},"required":["source","synced","lines"],"type":"object"}},"required":["lyrics","editable","canEmbed"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

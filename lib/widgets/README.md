@@ -783,6 +783,9 @@ lib/widgets/
     audio_chapters_panel.dart   hosts MusicChapterBar over the
                                 VideoChaptersController, at the player's
                                 position, seeking it (#2984)
+    audio_compact_controls.dart hosts MusicCompactPlaybackBar over the
+                                MusicEngine, anchored under full-height lyrics
+                                on phones (#3002)
     audio_lyrics_panel.dart     hosts MusicLyricsView over the
                                 LyricsController, at the player's position
                                 (#4767)

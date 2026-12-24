@@ -114,9 +114,13 @@ type nowPlayingCommandRequest struct {
 	RelPath string `json:"relPath"`
 }
 
-// LyricsResponse is a track's lyrics, Lyrics null when it has none.
+// LyricsResponse is a track's lyrics, Lyrics null when it has none, plus
+// whether the caller may edit lyrics for the track and whether the file's
+// format supports embedding lyrics in its tags.
 type LyricsResponse struct {
-	Lyrics *Lyrics `json:"lyrics"`
+	Lyrics   *Lyrics `json:"lyrics"`
+	Editable bool    `json:"editable"`
+	CanEmbed bool    `json:"canEmbed"`
 }
 
 // GainResponse is a track's ReplayGain values, Gain null when its tags carry
@@ -239,7 +243,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /music/lyrics": {
 		Summary:     "Get a track's lyrics",
-		Description: "Returns the lyrics of an audio file, read from the Quark alone and never looked up online: a .lrc file beside it with the same name, then its own tags (ID3 synced or unsynced lyrics frames, a Vorbis LYRICS comment, an MP4 lyrics atom), then a .txt file beside it. Timed LRC lines and synced lyrics frames come back synced, each with the millisecond it starts at. A sidecar above 256 KiB is passed over. lyrics is null when the file has none. Needs read access on the file, and on a sidecar for it to be read.",
+		Description: "Returns the lyrics of an audio file, read from the Quark alone and never looked up online: a .lrc file beside it with the same name, then its own tags (ID3 synced or unsynced lyrics frames, a Vorbis LYRICS comment, an MP4 lyrics atom, WAV embedded ID3 tags, or WMA lyrics descriptors), then a .txt file beside it. Timed LRC lines and synced lyrics frames come back synced, each with the millisecond it starts at. A sidecar above 256 KiB is passed over. lyrics is null when the file has none. editable reports whether the caller has write access on the track, and canEmbed reports whether the file's format supports writing embedded tags too. Needs read access on the file, and on a sidecar for it to be read.",
 		Tags:        []string{"music"},
 		Params: []serverutil.ParamSpec{
 			{Name: "relPath", In: "query", Required: true, Description: "The audio file's path within the device's files namespace"},
@@ -729,7 +733,12 @@ func (r *router) getLyrics(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return trackError(err)
 	}
-	return serverutil.Ok().WithData(LyricsResponse{Lyrics: lyrics})
+	editable := track.access.Check(track.serial, track.relPath, accessutil.Write).Allowed
+	return serverutil.Ok().WithData(LyricsResponse{
+		Lyrics:   lyrics,
+		Editable: editable,
+		CanEmbed: editable && CanWriteTags(track.relPath),
+	})
 }
 
 func (r *router) getGain(c *gin.Context) *serverutil.Response {

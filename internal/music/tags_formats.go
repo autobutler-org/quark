@@ -1,6 +1,6 @@
 package music
 
-// cspell:ignore chpl
+// cspell:ignore chpl Synchronised
 
 import (
 	"bytes"
@@ -147,6 +147,14 @@ func asfExtendedTags(b []byte, found *parsed) error {
 			zeroBasedTrack = leadingInt(asfText(kind, value))
 		case "WM/PartOfSet":
 			t.DiscNo = clampCount(leadingInt(asfText(kind, value)))
+		case "WM/Lyrics":
+			if kind == asfString && len(value) > 0 && len(value) <= MaxLyricsBytes {
+				found.lyrics.asfTexts = append(found.lyrics.asfTexts, value)
+			}
+		case "WM/Lyrics_Synchronised":
+			if kind == asfBytes && len(value) > 0 && len(value) <= MaxLyricsBytes {
+				found.lyrics.asfSynced = append(found.lyrics.asfSynced, value)
+			}
 		case "WM/Picture":
 			if kind != asfBytes {
 				break

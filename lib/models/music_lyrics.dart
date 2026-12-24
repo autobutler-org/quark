@@ -6,10 +6,40 @@ class MusicLyrics {
     required this.source,
     required this.synced,
     required this.lines,
+    this.editable = false,
+    this.canEmbed = false,
   });
 
+  /// Reads the full `GET /api/v0/music/lyrics` response (`lyrics`, `editable`,
+  /// `canEmbed`). When the track has no lyrics, [source] is empty, [synced] is
+  /// false, and [lines] is empty, while [editable] and [canEmbed] still reflect
+  /// the caller's permissions on the track.
+  factory MusicLyrics.fromResponse(Map<String, dynamic> json) {
+    final editable = json['editable'] == true;
+    final canEmbed = json['canEmbed'] == true;
+    final lyrics = json['lyrics'];
+    if (lyrics is Map<String, dynamic>) {
+      return MusicLyrics.fromJson(
+        lyrics,
+        editable: editable,
+        canEmbed: canEmbed,
+      );
+    }
+    return MusicLyrics(
+      source: '',
+      synced: false,
+      lines: const [],
+      editable: editable,
+      canEmbed: canEmbed,
+    );
+  }
+
   /// Reads the `lyrics` object of `GET /api/v0/music/lyrics`.
-  factory MusicLyrics.fromJson(Map<String, dynamic> json) => MusicLyrics(
+  factory MusicLyrics.fromJson(
+    Map<String, dynamic> json, {
+    bool editable = false,
+    bool canEmbed = false,
+  }) => MusicLyrics(
     source: json['source']?.toString() ?? '',
     synced: json['synced'] == true,
     lines: [
@@ -21,9 +51,12 @@ class MusicLyrics {
           text: line['text']?.toString() ?? '',
         ),
     ],
+    editable: editable,
+    canEmbed: canEmbed,
   );
 
-  /// Where they came from: `lrc`, `embedded` or `txt`.
+  /// Where they came from: `lrc`, `embedded`, `txt`, or empty when the track
+  /// has no lyrics.
   final String source;
 
   /// Whether every line carries the time it is sung at.
@@ -31,4 +64,15 @@ class MusicLyrics {
 
   /// The lines, in time order when [synced]; each time is zero otherwise.
   final List<({Duration time, String text})> lines;
+
+  /// Whether the signed-in account has write access to edit lyrics for this
+  /// track.
+  final bool editable;
+
+  /// Whether the track's format supports writing embedded lyrics tags and the
+  /// caller has write access.
+  final bool canEmbed;
+
+  /// Whether the track carries any lyrics lines.
+  bool get hasLyrics => lines.isNotEmpty;
 }

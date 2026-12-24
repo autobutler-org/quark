@@ -18,6 +18,7 @@ import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/audio_player/add_bookmark_dialog.dart';
 import 'package:quark/widgets/audio_player/audio_bookmarks_sheet.dart';
 import 'package:quark/widgets/audio_player/audio_chapters_panel.dart';
+import 'package:quark/widgets/audio_player/audio_compact_controls.dart';
 import 'package:quark/widgets/audio_player/audio_controls.dart';
 import 'package:quark/widgets/audio_player/audio_lyrics_panel.dart';
 import 'package:quark/widgets/audio_player/audio_trim_panel.dart';
@@ -38,9 +39,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// the page stays, the next file loads, and [onTrackChanged] says which file
 /// is playing now.
 ///
-/// The Lyrics button shows the track's lyrics under the controls (#4767),
-/// read from the Quark's own files and following playback when they are
-/// timed; they move on with the queue while shown.
+/// The Lyrics button opens the track's lyrics (#4767), read from the Quark's
+/// own files and following playback when they are timed; they move on with the
+/// queue while shown. On phones lyrics fill the height above an anchored
+/// compact playback bar, and on wide screens they sit side by side with the
+/// controls.
 ///
 /// A file with chapters, from a chapter file beside it or its own tags (an
 /// audiobook's), shows the chapter playing under the controls with buttons
@@ -493,76 +496,80 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
             onPressed: _download,
           ),
       ],
-      body: Center(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _player.loading
-                  ? const QuarkLoader()
-                  : error != null
-                  ? ErrorView(
-                      message: error,
-                      onDownload: _download,
-                      downloading: _downloading,
-                    )
-                  : player != null
-                  ? AudioControls(
-                      controller: player,
-                      muted: _player.muted,
-                      onToggleMute: _player.toggleMute,
-                      onTogglePlay: _player.togglePlay,
-                      speed: _player.speed,
-                      speeds: _player.speeds,
-                      onSpeed: _player.setSpeed,
-                      showSeekButtons: !_player.isLongAudio,
-                      peaks: _waveform.peaks,
-                    )
-                  : const SizedBox.shrink(),
-              if (player != null && error == null && _player.isLongAudio)
-                MusicAudiobookControls(
-                  key: const ValueKey('audio_player_audiobook_controls'),
-                  onSkipBack: _player.skipBack,
-                  onSkipForward: _player.skipForward,
-                  skipBackBy: MusicPlayerController.skipBackBy,
-                  skipForwardBy: MusicPlayerController.skipForwardBy,
-                  sleepRemaining: _player.sleepRemaining,
-                  onSleepAfter: _player.sleepAfter,
-                  onSleepAtChapterEnd: hasChapters ? _sleepAtChapterEnd : null,
-                  onSleepOff: _player.cancelSleep,
-                  onAddBookmark: _addBookmark,
-                  onOpenBookmarks: _showBookmarks,
-                ),
-              if (_edit.trimming && player != null)
-                AudioTrimPanel(
-                  player: player,
-                  start: _edit.trimStart,
-                  end: _edit.trimEnd,
-                  onStartChanged: _edit.setTrimStart,
-                  onEndChanged: _edit.setTrimEnd,
-                ),
-              if (hasChapters && player != null)
-                AudioChaptersPanel(
-                  chapters: chapters,
-                  player: player,
-                  listenable: book != null ? _player : null,
-                  position: book != null ? () => _player.bookPosition : null,
-                  onSeek: book != null ? _player.seekAudiobook : null,
-                  onOpenList: _showChapters,
-                ),
-              if (track != null)
-                MusicQueueControls(
-                  shuffle: queue.shuffle,
-                  repeat: queue.repeat,
-                  onShuffle: queue.toggleShuffle,
-                  onPrevious: _player.previous,
-                  onNext: queue.hasNext ? _player.next : null,
-                  onRepeat: queue.cycleRepeat,
-                ),
-              if (track != null && _showLyrics)
-                AudioLyricsPanel(lyrics: _lyrics, player: player),
-            ],
-          ),
+      body: MusicPlayerLyricsLayout(
+        showLyrics: track != null && _showLyrics,
+        controls: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _player.loading
+                ? const QuarkLoader()
+                : error != null
+                ? ErrorView(
+                    message: error,
+                    onDownload: _download,
+                    downloading: _downloading,
+                  )
+                : player != null
+                ? AudioControls(
+                    controller: player,
+                    muted: _player.muted,
+                    onToggleMute: _player.toggleMute,
+                    onTogglePlay: _player.togglePlay,
+                    speed: _player.speed,
+                    speeds: _player.speeds,
+                    onSpeed: _player.setSpeed,
+                    showSeekButtons: !_player.isLongAudio,
+                    peaks: _waveform.peaks,
+                  )
+                : const SizedBox.shrink(),
+            if (player != null && error == null && _player.isLongAudio)
+              MusicAudiobookControls(
+                key: const ValueKey('audio_player_audiobook_controls'),
+                onSkipBack: _player.skipBack,
+                onSkipForward: _player.skipForward,
+                skipBackBy: MusicPlayerController.skipBackBy,
+                skipForwardBy: MusicPlayerController.skipForwardBy,
+                sleepRemaining: _player.sleepRemaining,
+                onSleepAfter: _player.sleepAfter,
+                onSleepAtChapterEnd: hasChapters ? _sleepAtChapterEnd : null,
+                onSleepOff: _player.cancelSleep,
+                onAddBookmark: _addBookmark,
+                onOpenBookmarks: _showBookmarks,
+              ),
+            if (_edit.trimming && player != null)
+              AudioTrimPanel(
+                player: player,
+                start: _edit.trimStart,
+                end: _edit.trimEnd,
+                onStartChanged: _edit.setTrimStart,
+                onEndChanged: _edit.setTrimEnd,
+              ),
+            if (hasChapters && player != null)
+              AudioChaptersPanel(
+                chapters: chapters,
+                player: player,
+                listenable: book != null ? _player : null,
+                position: book != null ? () => _player.bookPosition : null,
+                onSeek: book != null ? _player.seekAudiobook : null,
+                onOpenList: _showChapters,
+              ),
+            if (track != null)
+              MusicQueueControls(
+                shuffle: queue.shuffle,
+                repeat: queue.repeat,
+                onShuffle: queue.toggleShuffle,
+                onPrevious: _player.previous,
+                onNext: queue.hasNext ? _player.next : null,
+                onRepeat: queue.cycleRepeat,
+              ),
+          ],
+        ),
+        lyrics: AudioLyricsPanel(lyrics: _lyrics, player: player),
+        compactControls: AudioCompactControls(
+          player: player,
+          onTogglePlay: _player.togglePlay,
+          onPrevious: _player.previous,
+          onNext: queue.hasNext ? _player.next : null,
         ),
       ),
     );
