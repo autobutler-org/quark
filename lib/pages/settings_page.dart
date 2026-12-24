@@ -72,6 +72,7 @@ import 'package:quark/widgets/settings/shared_library_setting.dart';
 import 'package:quark/widgets/settings/totp/totp_disable_dialog.dart';
 import 'package:quark/widgets/settings/totp/totp_password_prompt_dialog.dart';
 import 'package:quark/widgets/settings/totp/totp_section.dart';
+import 'package:quark/widgets/settings/vault_autofill_quicktype_setting.dart';
 import 'package:quark/widgets/settings/vault_autofill_setting.dart';
 import 'package:quark/widgets/users/user_avatar.dart';
 
@@ -684,9 +685,14 @@ class _SettingsPageState extends State<SettingsPage> {
                       onChanged: settings.setMusicEqualizer,
                     )
                   : null,
-              // Password autofill service chooser on Android (#3600).
+              // Password autofill service chooser on Android (#3600) and
+              // opt-in QuickType login suggestions on iOS (#3599).
               vaultAutofill: VaultAutofillSetting.isSupportedPlatform
                   ? const VaultAutofillSetting()
+                  : VaultAutofillQuickTypeSetting.isSupportedPlatform &&
+                        hasHost &&
+                        signedIn
+                  ? const VaultAutofillQuickTypeSetting()
                   : null,
               onImportCloud: hasHost && signedIn
                   ? () => context.push(AppRoutes.cloudImport)

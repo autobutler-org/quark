@@ -19,6 +19,7 @@ import 'package:quark/services/feature_flags_service.dart';
 import 'package:quark/services/identity_service.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
+import 'package:quark/services/vault_autofill_quicktype.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/services/vault_service.dart';
@@ -1702,6 +1703,7 @@ class AuthService {
     await _forgetPhotos();
     await _forgetVaultBiometricKey();
     await _forgetVaultAutofillCache();
+    await _forgetVaultAutofillQuickType();
     await AppSettings.instance.setSessionToken(null);
     await _forgetDevice();
     if (!signedIn) return;
@@ -1854,6 +1856,7 @@ class AuthService {
   static Future<void> _forgetLocalSession() async {
     await _forgetVaultBiometricKey();
     await _forgetVaultAutofillCache();
+    await _forgetVaultAutofillQuickType();
     await AppSettings.instance.setUsername(null);
     await AppSettings.instance.setSessionToken(null);
   }
@@ -1873,6 +1876,12 @@ class AuthService {
     host: AppSettings.instance.activeHost,
     username: AppSettings.instance.username,
   );
+
+  /// Clears iOS QuickType login suggestions and resets the opt-in on sign-out
+  /// or account deletion (#3599), even if `VaultAutofillQuickTypeController`
+  /// has not run yet.
+  static Future<void> _forgetVaultAutofillQuickType() =>
+      forgetVaultAutofillQuickType();
 
   /// Deletes the photos this device keeps for the account signed in on the
   /// current Quark (#4221), so they leave the phone with the account. Called

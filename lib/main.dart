@@ -27,6 +27,7 @@ import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/vault_autofill_controller.dart';
+import 'package:quark/controllers/vault_autofill_quicktype_controller.dart';
 import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -156,6 +157,12 @@ Future<void> _startServices() async {
   // Keeps the encrypted vault ciphertext cache current for native autofill
   // on iOS and Android (#3596).
   VaultAutofillController.instance.start(vault: VaultController.instance);
+  // Keeps opt-in iOS QuickType login suggestions in sync with the vault and
+  // clears them on opt-out, sign-out, lockout, or deletion (#3599).
+  VaultAutofillQuickTypeController.instance.start(
+    vault: VaultController.instance,
+    autofill: VaultAutofillController.instance,
+  );
   // Resumes downloading the albums kept on this phone (#4222). Not awaited:
   // a sync runs as long as its downloads do.
   if (!kIsWeb) unawaited(KeptAlbumsController.instance.start());
