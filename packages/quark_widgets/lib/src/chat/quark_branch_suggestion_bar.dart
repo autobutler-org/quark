@@ -4,6 +4,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../models/chat_branch_suggestion_item.dart';
 import '../theme/quark_tokens.dart';
 import 'chat_markdown.dart';
+import 'chat_preview_text.dart';
 
 /// A calm card above the chat composer suggesting that a run of quote-replies
 /// continue in a side conversation (#4435), so the main channel stays easy to
@@ -35,6 +36,7 @@ class QuarkBranchSuggestionBar extends StatelessWidget {
     required this.suggestion,
     required this.onAccept,
     required this.onDismiss,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -46,6 +48,10 @@ class QuarkBranchSuggestionBar extends StatelessWidget {
 
   /// Called when the user dismisses the suggestion for now.
   final VoidCallback onDismiss;
+
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// the message named.
+  final Map<String, ImageProvider> householdEmoji;
 
   /// Plain-spoken heading for [suggestion].
   static String titleFor(ChatBranchSuggestionItem suggestion) =>
@@ -116,10 +122,10 @@ class QuarkBranchSuggestionBar extends StatelessWidget {
                         ),
                       ),
                       SizedBox(height: tokens.spacingXs),
-                      Text(
+                      ChatPreviewText(
                         bodyFor(suggestion),
                         maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
+                        householdEmoji: householdEmoji,
                         style: TextStyle(color: tokens.mutedForeground),
                       ),
                       Wrap(

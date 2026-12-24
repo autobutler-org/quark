@@ -56,6 +56,7 @@ class QuarkBranchList extends StatelessWidget {
     this.error,
     this.hasMore = false,
     this.onLoadMore,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -89,6 +90,10 @@ class QuarkBranchList extends StatelessWidget {
   /// Loads the next page. Null leaves the Load more button out.
   final VoidCallback? onLoadMore;
 
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// each message's line.
+  final Map<String, ImageProvider> householdEmoji;
+
   /// The heading over the quiet rows.
   static const String quietTitle = 'Quiet';
 
@@ -120,6 +125,7 @@ class QuarkBranchList extends StatelessWidget {
     BranchListRow row(ChatMessageItem message) => BranchListRow(
       key: ValueKey('branch_row_${message.id}'),
       message: message,
+      householdEmoji: householdEmoji,
       now: now,
       onTap: () => onOpen(message.id),
     );

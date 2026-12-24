@@ -6,6 +6,7 @@ import '../layout/quark_bar_icon_button.dart';
 import '../layout/quark_sheet.dart';
 import '../models/chat_message_item.dart';
 import '../theme/quark_tokens.dart';
+import 'chat_preview_text.dart';
 import 'quark_message_list.dart';
 import 'quark_message_list/chat_message_row.dart';
 import 'quark_message_list/chat_message_row/chat_message_quote.dart';
@@ -54,6 +55,7 @@ class QuarkBranchPanel extends StatelessWidget {
     required this.onClose,
     this.composer,
     this.parentAvatar,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -76,6 +78,10 @@ class QuarkBranchPanel extends StatelessWidget {
   /// The parent author's avatar, [QuarkMessageList.avatarSize] across. Null
   /// draws a [QuarkAvatar] with their initials.
   final Widget? parentAvatar;
+
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// the title and [parent].
+  final Map<String, ImageProvider> householdEmoji;
 
   /// Whether [parent] can be drawn: it is there, not deleted, and its key
   /// has arrived.
@@ -114,11 +120,10 @@ class QuarkBranchPanel extends StatelessWidget {
               children: [
                 SizedBox(width: tokens.spacingSm),
                 Expanded(
-                  child: Text(
+                  child: ChatPreviewText(
                     titleFor(parent),
                     key: const ValueKey('branch_panel_title'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    householdEmoji: householdEmoji,
                     style: TextStyle(
                       color: tokens.foreground,
                       fontWeight: FontWeight.w600,
@@ -144,6 +149,7 @@ class QuarkBranchPanel extends StatelessWidget {
             child: parent != null && isAvailable(parent)
                 ? ChatMessageRow(
                     message: parent,
+                    householdEmoji: householdEmoji,
                     avatarSize: QuarkMessageList.avatarSize,
                     avatar:
                         parentAvatar ??

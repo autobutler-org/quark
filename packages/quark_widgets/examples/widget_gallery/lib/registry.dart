@@ -8588,6 +8588,7 @@ final List<GalleryEntry> registry = [
           height: 360,
           child: QuarkChannelList(
             serverName: 'Lovelace home',
+            householdEmoji: galleryHouseholdEmoji,
             channels: galleryChatChannels,
             // Each with its newest message's text and time (#4675), and
             // one whose key has not arrived: a time and no text.
@@ -8609,7 +8610,8 @@ final List<GalleryEntry> registry = [
                 name: 'bob, cy, grace',
                 isPrivate: true,
                 isDirect: true,
-                preview: 'Photos from the lake are in the shared folder',
+                preview:
+                    ':our-dog: Photos from the lake are in the shared folder',
                 lastActivity: DateTime.now().subtract(const Duration(days: 3)),
               ),
               ChatChannelItem(
@@ -9326,6 +9328,22 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ChatPreviewText',
+    group: 'Chat',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final text in [
+          'Walk :our-dog: at noon?',
+          'Nobody has added :no-such-dog:',
+          'Too long for its line: ${':our-dog: ' * 30}',
+        ])
+          ChatPreviewText(text, householdEmoji: galleryHouseholdEmoji),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'ChatHouseholdEmojiImage',
     group: 'Chat',
     build: (context, log) => Wrap(
@@ -9469,7 +9487,8 @@ final List<GalleryEntry> registry = [
       child: QuarkComposerContextBar(
         icon: QuarkIcons.edit_outlined,
         title: 'Editing message',
-        text: 'Dinner at 7, traffic permitting',
+        text: 'Dinner at 7, and :our-dog: is coming',
+        householdEmoji: galleryHouseholdEmoji,
         onCancel: () => log('QuarkComposerContextBar.onCancel'),
       ),
     ),

@@ -1872,7 +1872,9 @@ taken with location on. The Quark has an emoji called `:grandma:`.
   and after each change, and never asks the Quark for one because a message, a reaction, the picker or a suggestion
   shows it. That request would tell the Quark which emoji the message holds ([`docs/chat-security.md`](../chat-security.md)).
 - Until the pictures have arrived, and when offline from the start, names show as text.
-- Quotes, search results, saved messages and the channel list's previews show `:our-dog:` as text.
+- The channel list's previews, quotes, search results, saved messages, the list of side conversations, waiting
+  messages and the bar over the composer draw the picture too, and none of them asks the Quark for it. They draw it
+  even where the message had it as code. A side conversation's title on a phone shows `:our-dog:` as text.
 - The picker for a reaction has no **Add emoji** or **Remove**. Those are in the composer's.
 - An app from before custom emoji shows the reaction as `:our-dog:`.
 - Keys: `message_react_composer_:<name>:` in the picker, `message_react_<messageId>_:<name>:` in a reaction's,

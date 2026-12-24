@@ -3,6 +3,7 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/chat_message_item.dart';
 import '../../theme/quark_tokens.dart';
+import '../chat_preview_text.dart';
 import '../quark_branch_panel.dart';
 import '../quark_message_list/chat_message_row/chat_branch_chip.dart';
 import '../quark_message_list/chat_message_row/chat_message_quote.dart';
@@ -20,6 +21,7 @@ class BranchListRow extends StatelessWidget {
     required this.message,
     required this.now,
     required this.onTap,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -32,6 +34,10 @@ class BranchListRow extends StatelessWidget {
   /// Opens the side conversation.
   final VoidCallback onTap;
 
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// the message's line.
+  final Map<String, ImageProvider> householdEmoji;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -39,12 +45,11 @@ class BranchListRow extends StatelessWidget {
     final branch = message.branch;
     return ListTile(
       leading: Icon(QuarkIcons.side_conversation, color: tokens.primary),
-      title: Text(
+      title: ChatPreviewText(
         available
             ? QuarkBranchPanel.titleFor(message)
             : ChatMessageQuote.unavailableText,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        householdEmoji: householdEmoji,
         style: TextStyle(
           color: available ? tokens.foreground : tokens.mutedForeground,
           fontStyle: available ? null : FontStyle.italic,

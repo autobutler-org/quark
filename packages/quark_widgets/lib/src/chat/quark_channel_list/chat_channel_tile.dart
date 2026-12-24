@@ -5,6 +5,7 @@ import '../../calendar/calendar_labels.dart';
 import '../../models/chat_channel_item.dart';
 import '../../models/chat_permission_preset.dart';
 import '../../theme/quark_tokens.dart';
+import '../chat_preview_text.dart';
 import '../quark_message_list/chat_message_row.dart';
 import '../quark_presence_badge.dart';
 import 'chat_unread_pill.dart';
@@ -36,6 +37,7 @@ class ChatChannelTile extends StatelessWidget {
     required this.channel,
     this.isSelected = false,
     this.onSelect,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -47,6 +49,10 @@ class ChatChannelTile extends StatelessWidget {
 
   /// Called with the channel's id when tapped. Null makes the tile inert.
   final ValueChanged<String>? onSelect;
+
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// the preview.
+  final Map<String, ImageProvider> householdEmoji;
 
   /// When [at] was, as the row's end says it on [now]'s day: `HH:mm` the
   /// same day, `Yesterday`, the weekday within a week, `Dec 3` within the
@@ -127,11 +133,10 @@ class ChatChannelTile extends StatelessWidget {
         style: hasUnread ? const TextStyle(fontWeight: FontWeight.w700) : null,
       ),
       subtitle: preview != null
-          ? Text(
+          ? ChatPreviewText(
               preview,
               key: ValueKey('channel_preview_${channel.id}'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              householdEmoji: householdEmoji,
               style: muted,
             )
           : permissions == null

@@ -109,6 +109,7 @@ class ChatBranchPane extends StatelessWidget {
     return QuarkBranchPanel(
       parent: parent,
       onClose: onClose,
+      householdEmoji: householdEmoji,
       parentAvatar: parent == null
           ? null
           : avatarBuilder(context, parent.authorId),
@@ -148,6 +149,7 @@ class ChatBranchPane extends StatelessWidget {
           for (final item in c.branchOutboundItems)
             ChatOutboxRow(
               item: item,
+              householdEmoji: householdEmoji,
               onRetry: item.canRetry ? () => unawaited(c.retry(item.id)) : null,
               onEdit: item.canEdit ? () => c.startEditWaiting(item.id) : null,
               onCopyToDraft: item.canCopyToDraft
@@ -160,6 +162,7 @@ class ChatBranchPane extends StatelessWidget {
             ),
           if (editing != null)
             QuarkComposerContextBar(
+              householdEmoji: householdEmoji,
               icon: QuarkIcons.edit_outlined,
               title: 'Editing message',
               text: c.editingText,
@@ -168,6 +171,7 @@ class ChatBranchPane extends StatelessWidget {
             ),
           if (editingWaiting != null)
             QuarkComposerContextBar(
+              householdEmoji: householdEmoji,
               icon: QuarkIcons.edit_outlined,
               title: 'Editing waiting message',
               text: c.editingOutboxText,

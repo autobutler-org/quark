@@ -3,6 +3,7 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../../models/chat_saved_item.dart';
 import '../../theme/quark_tokens.dart';
+import '../chat_preview_text.dart';
 import '../quark_message_list/chat_day_separator.dart';
 import '../quark_saved_message_list.dart';
 
@@ -19,6 +20,7 @@ class SavedMessageRow extends StatelessWidget {
     required this.item,
     required this.onTap,
     this.onRemove,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -31,6 +33,10 @@ class SavedMessageRow extends StatelessWidget {
   /// Takes the message off the list. Null leaves the button out.
   final VoidCallback? onRemove;
 
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// the message's line.
+  final Map<String, ImageProvider> householdEmoji;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -38,10 +44,10 @@ class SavedMessageRow extends StatelessWidget {
     final onRemove = this.onRemove;
     return ListTile(
       leading: Icon(QuarkIcons.saved_message_filled, color: tokens.primary),
-      title: Text(
+      title: ChatPreviewText(
         line ?? QuarkSavedMessageList.waitingText,
         maxLines: 2,
-        overflow: TextOverflow.ellipsis,
+        householdEmoji: householdEmoji,
         style: TextStyle(
           color: line == null ? tokens.mutedForeground : tokens.foreground,
           fontStyle: line == null ? FontStyle.italic : null,

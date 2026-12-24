@@ -372,6 +372,7 @@ class _ChatPageState extends State<ChatPage>
       scrollable: false,
       builder: (sheetContext) => ChatSavedListSheet(
         saved: saved,
+        emoji: _emoji,
         channelName: _controller.channelNameOf,
         onOpen: (item) {
           Navigator.of(sheetContext).pop();
@@ -1084,6 +1085,7 @@ class _ChatPageState extends State<ChatPage>
       scrollable: false,
       builder: (sheetContext) => ChatBranchListSheet(
         chat: _controller,
+        emoji: _emoji,
         onOpen: (id) {
           Navigator.of(sheetContext).pop();
           _openBranch(id);
@@ -1361,6 +1363,7 @@ class _ChatPageState extends State<ChatPage>
                                     : null,
                               ),
                         channelList: QuarkChannelList(
+                          householdEmoji: _emoji.emoji,
                           serverName: serverName,
                           channels: _channelsWithoutOwnBadge(
                             c.channelItems,
@@ -1433,6 +1436,7 @@ class _ChatPageState extends State<ChatPage>
                                   : saved != null
                                   ? ChatSearchResults(
                                       results: saved,
+                                      householdEmoji: _emoji.emoji,
                                       nameOf: c.nameOf,
                                       onOpen: c.openSearchResult,
                                     )
@@ -1554,6 +1558,7 @@ class _ChatPageState extends State<ChatPage>
                               ),
                             for (final item in c.outboundItems)
                               ChatOutboxRow(
+                                householdEmoji: _emoji.emoji,
                                 item: item,
                                 onRetry: item.canRetry
                                     ? () => unawaited(c.retry(item.id))
@@ -1573,6 +1578,7 @@ class _ChatPageState extends State<ChatPage>
                             QuarkTypingIndicator(names: c.typingNames),
                             if (branchSuggestion != null)
                               QuarkBranchSuggestionBar(
+                                householdEmoji: _emoji.emoji,
                                 suggestion: branchSuggestion,
                                 onAccept: _acceptBranchSuggestion,
                                 onDismiss: () => c.dismissBranchSuggestion(
@@ -1581,6 +1587,7 @@ class _ChatPageState extends State<ChatPage>
                               ),
                             if (editing != null)
                               QuarkComposerContextBar(
+                                householdEmoji: _emoji.emoji,
                                 icon: QuarkIcons.edit_outlined,
                                 title: 'Editing message',
                                 text: c.editingText,
@@ -1589,6 +1596,7 @@ class _ChatPageState extends State<ChatPage>
                               ),
                             if (editingWaiting != null)
                               QuarkComposerContextBar(
+                                householdEmoji: _emoji.emoji,
                                 icon: QuarkIcons.edit_outlined,
                                 title: 'Editing waiting message',
                                 text: c.editingOutboxText,
@@ -1597,6 +1605,7 @@ class _ChatPageState extends State<ChatPage>
                               ),
                             if (replying != null)
                               QuarkComposerContextBar(
+                                householdEmoji: _emoji.emoji,
                                 icon: QuarkIcons.reply,
                                 title: replying.authorName == null
                                     ? 'Replying'

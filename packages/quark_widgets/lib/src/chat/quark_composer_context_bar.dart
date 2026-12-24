@@ -3,6 +3,7 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../theme/quark_tokens.dart';
 import 'chat_markdown.dart';
+import 'chat_preview_text.dart';
 
 /// A strip above a message composer saying what the next send does to an
 /// existing message, such as editing it (#2426), with a button to stop.
@@ -32,6 +33,7 @@ class QuarkComposerContextBar extends StatelessWidget {
     required this.onCancel,
     this.text,
     this.cancelTooltip = 'Cancel',
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -49,6 +51,10 @@ class QuarkComposerContextBar extends StatelessWidget {
 
   /// The close button's tooltip.
   final String cancelTooltip;
+
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// [text].
+  final Map<String, ImageProvider> householdEmoji;
 
   @override
   Widget build(BuildContext context) {
@@ -83,10 +89,9 @@ class QuarkComposerContextBar extends StatelessWidget {
                   ),
                 ),
                 if (text != null && text.isNotEmpty)
-                  Text(
+                  ChatPreviewText(
                     ChatMarkdown.oneLine(text),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    householdEmoji: householdEmoji,
                     style: TextStyle(color: tokens.mutedForeground),
                   ),
               ],

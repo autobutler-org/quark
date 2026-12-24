@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -2175,6 +2176,69 @@ void main() {
 
       expect(chat.opened[1]!.reacted, ['5 :grandma:']);
       expect(emoji.requests, isEmpty);
+    });
+
+    testWidgets('previews draw it, follow the set, and ask the Quark for '
+        'nothing', (tester) async {
+      final chat = FakeChat(
+        channels: [
+          ChatChannel(
+            id: 1,
+            name: 'general',
+            isDefault: true,
+            permissions: memberSet,
+            lastMessageId: 5,
+          ),
+        ],
+      );
+      final sent = entry(5, 'look :our-dog:').message;
+      chat.unreadMessages[1] = [
+        ChatMessage(
+          id: sent.id,
+          channelId: 1,
+          authorId: sent.authorId,
+          keyVersion: 1,
+          ciphertext: utf8.encode('look :our-dog:'),
+          createdAt: sent.createdAt,
+        ),
+      ];
+      final root = ChatTimelineMessage(
+        message: sent.copyWith(
+          branch: ChatBranch(
+            replyCount: 2,
+            lastReplyAt: DateTime.now().toUtc(),
+          ),
+        ),
+        state: ChatMessageState.ready,
+        text: 'look :our-dog:',
+      );
+      chat.entries[1] = [root];
+      chat.branchLists[1] = [root];
+      await pumpChat(tester, wide, chat: chat, emoji: emoji);
+      emoji.requests.clear();
+      Finder pictureIn(String key) => find.descendant(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byType(ChatHouseholdEmojiImage),
+      );
+
+      expect(pictureIn('channel_preview_1'), findsOneWidget);
+      await tester.longPress(find.byKey(const ValueKey('message_body_5')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('message_reply_5')));
+      await tester.pumpAndSettle();
+      expect(pictureIn('composer_context'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat_channel_branches')));
+      await tester.pumpAndSettle();
+      expect(pictureIn('branch_row_5'), findsOneWidget);
+      expect(emoji.requests, isEmpty);
+
+      // Removed with the list still open.
+      emoji.emoji = const {};
+      await emoji.controller.refresh();
+      await tester.pumpAndSettle();
+      expect(find.byType(ChatHouseholdEmojiImage), findsNothing);
+      expect(find.text('look :our-dog:'), findsWidgets);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('a Quark without them shows names, no group and no error', (
