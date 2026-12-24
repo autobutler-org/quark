@@ -896,6 +896,7 @@
     "pubspecs",
     "pwhash",
     "pyaml",
+    "qdict",
     "qdoc",
     "QKIL",
     "QNAP",
@@ -1283,6 +1284,10 @@
     "zstd",
     "zsync",
     "Zuiko",
+    "guillemets",
+    "Kaikki",
+    "reflowable",
+    "Wiktextract",
     "zzznomatch"
   ],
   "flagWords": []

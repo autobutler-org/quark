@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/cast"
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
@@ -91,6 +92,9 @@ type Deps struct {
 	// MapPacks is where the offline map tile pack is downloaded from and
 	// installed to (#4278).
 	MapPacks *photos.MapPackSource
+	// BookDictionaries is where per-language .qdict book dictionary packs are
+	// downloaded from and installed to (#4879).
+	BookDictionaries *books.BookLookupPackSource
 	// MultiInstance disables single-host features (remote access, USB storage
 	// hardware management, SSH, hostname, host restart, Avahi queries) when
 	// multiple instances share one PostgreSQL database and files root (#2969).
@@ -149,6 +153,7 @@ func NewDeps() *Deps {
 		PhotoIndex:            photos.NewIndexControl(),
 		Lensfun:               photos.NewLensfunSource(""),
 		MapPacks:              photos.NewMapPackSource(),
+		BookDictionaries:      books.NewBookLookupPackSource(),
 		Remote:                settings.NewManager(nil),
 	}
 	d.Doctor = doctorutil.NewCache(doctorutil.NewCacheParams{

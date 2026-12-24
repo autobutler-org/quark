@@ -4,12 +4,15 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:quark/controllers/book_lookup_controller.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
 import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_annotation.dart';
+import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/book_notebook_actions.dart';
@@ -24,6 +27,7 @@ import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/pdf_page_color_filter.dart';
 import 'package:quark/utils/pdf_reader_utils.dart';
 import 'package:quark/utils/reader_config.dart';
+import 'package:quark/widgets/book_reader/book_lookup_overlay.dart';
 import 'package:quark/widgets/book_reader/book_reader_menu.dart';
 import 'package:quark/widgets/layout/file_viewer_chrome.dart';
 import 'package:quark/widgets/pdf_viewer/pdf_bytes_view.dart';
@@ -126,6 +130,10 @@ class PdfViewerPage extends StatefulWidget {
   /// The reader's state; a test passes one with fake services.
   final PdfReaderController? controller;
 
+  /// The local dictionary lookup controller; a test passes one with fake
+  /// services (#4879).
+  final BookLookupController? lookupController;
+
   /// Opens a web address in a new browser tab; a test passes a fake.
   final void Function(Uri uri) openInBrowser;
 
@@ -148,6 +156,7 @@ class PdfViewerPage extends StatefulWidget {
     this.serial,
     this.onClose,
     this.controller,
+    this.lookupController,
     this.openInBrowser = _launch,
     this.loadTipsSeen,
     this.saveTipsSeen,
@@ -163,6 +172,7 @@ class PdfViewerPage extends StatefulWidget {
   }) : filePath = '',
        serial = null,
        controller = null,
+       lookupController = null,
        openInBrowser = _launch,
        loadTipsSeen = null,
        saveTipsSeen = null,
@@ -181,6 +191,8 @@ class _PdfViewerPageState extends State<PdfViewerPage>
       ? null
       : widget.controller ??
             PdfReaderController(path: widget.filePath, serial: widget.serial);
+  late final BookLookupController _lookupController =
+      widget.lookupController ?? BookLookupController();
 
   late bool _tipsVisible =
       widget.bytes == null && !(widget.loadTipsSeen ?? _defaultLoadTipsSeen)();
@@ -276,6 +288,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     _reader?.detachDocument();
     _document = null;
     if (widget.controller == null) _reader?.dispose();
+    if (widget.lookupController == null) _lookupController.dispose();
     super.dispose();
   }
 
@@ -616,6 +629,7 @@ class _PdfViewerPageState extends State<PdfViewerPage>
         params.dismissContextMenu();
         unawaited(params.textSelectionDelegate.clearTextSelection());
       },
+      onLookUp: (word) => unawaited(_lookupController.openLookup(word)),
       onSearchInBook: reader.searchForSelection,
       onHighlight: (_) =>
           unawaited(_highlightSelection(ranges, text, askNote: false)),
@@ -750,6 +764,10 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     LogicalKeyboardKey key,
     bool isRealKeyPress,
   ) {
+    if (key == LogicalKeyboardKey.escape && _lookupController.isOpen) {
+      _lookupController.close();
+      return true;
+    }
     if (!_paged) return null;
     final arrow =
         key == LogicalKeyboardKey.arrowLeft ||
@@ -848,13 +866,29 @@ class _PdfViewerPageState extends State<PdfViewerPage>
     }
     final reader = _reader!;
     return ListenableBuilder(
-      listenable: reader,
+      listenable: Listenable.merge([reader, _lookupController]),
       builder: (context, _) {
         final view = reader.viewSettings;
+        final pdfPalette = pdfHighlightPalette(
+          QuarkReaderPalettes.of(context),
+          view.pageColor,
+        );
+        final lookupStyle = view.pageColor == PdfPageColor.original
+            ? BookReaderStyle.standard
+            : BookReaderStyle.standard.copyWith(
+                pageColor: pdfPalette.page,
+                textColor: pdfPalette.text,
+                linkColor: pdfPalette.link,
+              );
         return PopScope(
-          canPop: !reader.canGoBack,
+          canPop: !_lookupController.isOpen && !reader.canGoBack,
           onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && reader.canGoBack) unawaited(reader.goBack());
+            if (didPop) return;
+            if (_lookupController.isOpen) {
+              _lookupController.close();
+              return;
+            }
+            if (reader.canGoBack) unawaited(reader.goBack());
           },
           child: FileViewerChrome(
             name: widget.name,
@@ -1017,12 +1051,14 @@ class _PdfViewerPageState extends State<PdfViewerPage>
                                   !reader.settingsOpen &&
                                   !reader.contentsOpen &&
                                   !reader.searchOpen &&
-                                  !reader.notebookOpen,
+                                  !reader.notebookOpen &&
+                                  !_lookupController.isOpen,
                               showBackChip:
                                   !reader.settingsOpen &&
                                   !reader.contentsOpen &&
                                   !reader.searchOpen &&
-                                  !reader.notebookOpen,
+                                  !reader.notebookOpen &&
+                                  !_lookupController.isOpen,
                               onToggleBars: _toggleBars,
                               highlightMenu: switch (_activeHighlight) {
                                 final active? => QuarkBookHighlightMenu(
@@ -1074,6 +1110,19 @@ class _PdfViewerPageState extends State<PdfViewerPage>
                       ),
                     ),
                   ),
+                  if (_lookupController.isOpen)
+                    Positioned.fill(
+                      child: BookLookupOverlay(
+                        controller: _lookupController,
+                        style: lookupStyle,
+                        onSearchInBook: reader.searchForSelection,
+                        onSearchWeb: (word) =>
+                            unawaited(searchBookTextOnWeb(context, word)),
+                        onOpenSettings: () => context.go(
+                          AppRoutes.settingsTab(SettingsTab.maintenance),
+                        ),
+                      ),
+                    ),
                   Positioned.fill(
                     child: QuarkReaderTips(
                       visible: !reader.isLoading && _tipsVisible,

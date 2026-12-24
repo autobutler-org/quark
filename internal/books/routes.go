@@ -47,6 +47,12 @@ type Deps struct {
 	// SearchRateLimiter bounds how often each caller searches inside a
 	// book; NewRouter makes one when it is nil.
 	SearchRateLimiter *ratelimitutil.Limiter
+	// LookupRateLimiter bounds per-account dictionary lookups; NewRouter
+	// makes one when it is nil.
+	LookupRateLimiter *ratelimitutil.Limiter
+	// Dictionaries serves local .qdict word lookups and installed-pack
+	// listings; NewRouter uses the default data-dir source when nil.
+	Dictionaries *BookLookupPackSource
 	// ComicCache holds extracted pages for sequential comic archives
 	// (.cbr, .cb7, .cbt); NewRouter makes a default bounded cache when nil.
 	ComicCache  *ComicCache
@@ -60,6 +66,12 @@ type Deps struct {
 func NewRouter(deps Deps) serverutil.Router {
 	if deps.SearchRateLimiter == nil {
 		deps.SearchRateLimiter = ratelimitutil.NewWithRate(searchRate, searchBurst)
+	}
+	if deps.LookupRateLimiter == nil {
+		deps.LookupRateLimiter = ratelimitutil.NewWithRate(lookupRate, lookupBurst)
+	}
+	if deps.Dictionaries == nil {
+		deps.Dictionaries = NewBookLookupPackSource()
 	}
 	if deps.ComicCache == nil {
 		deps.ComicCache = NewDefaultComicCache()
@@ -249,7 +261,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/books/search", r.searchBook),
 		serverutil.ApiRoute("GET", "/books/comic", r.getComic),
 		serverutil.ApiRoute("GET", "/books/comic/page", r.getComicPage),
-	}, routeOps), r.editRoutes(), r.renameRoutes(), r.collectionRoutes())
+	}, routeOps), r.editRoutes(), r.renameRoutes(), r.collectionRoutes(), r.lookupRoutes())
 }
 
 // BookJSON is one book in GET /books.

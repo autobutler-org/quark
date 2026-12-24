@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/albums"
+	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/trash"
@@ -272,6 +273,10 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 	jobs.Register(jobutil.RegisterParams{
 		Kind:    photos.MapPackKind,
 		Handler: deps.MapPacks.InstallHandler(deps.EventBus),
+	})
+	jobs.Register(jobutil.RegisterParams{
+		Kind:    books.BookLookupPackJobKind,
+		Handler: deps.BookDictionaries.InstallHandler(deps.EventBus),
 	})
 	jobs.Register(jobutil.RegisterParams{
 		Kind: camera.Kind,

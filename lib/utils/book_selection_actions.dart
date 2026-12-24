@@ -2,6 +2,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/utils/book_lookup_normalize.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -75,16 +76,18 @@ Future<void> searchBookTextOnWeb(BuildContext context, String text) async {
 }
 
 /// Builds the [QuarkBookSelectionMenu] action list for [selection] on the
-/// current platform (#4866, #4870, #4876).
+/// current platform (#4866, #4870, #4876, #4879).
 ///
-/// Offers Highlight and Note when handlers are supplied, plus Copy, Search in
-/// book (when [onSearchInBook] is provided), and Search the web everywhere, and
-/// Share on iOS and Android. Each action clears the
-/// active selection via [onAfterAction] before running.
+/// Offers Highlight and Note when handlers are supplied, Look up for 1-to-4-word
+/// selections (<= 60 characters) when [onLookUp] is provided, plus Copy, Search
+/// in book (when [onSearchInBook] is provided), and Search the web everywhere,
+/// and Share on iOS and Android. Each action clears the active selection via
+/// [onAfterAction] before running.
 List<BookSelectionAction> buildBookSelectionActions(
   BuildContext context, {
   required BookSelection selection,
   required VoidCallback onAfterAction,
+  ValueChanged<String>? onLookUp,
   ValueChanged<String>? onSearchInBook,
   ValueChanged<BookSelection>? onHighlight,
   ValueChanged<BookSelection>? onNote,
@@ -107,6 +110,17 @@ List<BookSelectionAction> buildBookSelectionActions(
       onPressed: () {
         onAfterAction();
         onNote(selection);
+      },
+    ),
+  if (onLookUp != null && canLookUpBookSelection(selection.text))
+    BookSelectionAction(
+      id: 'look_up',
+      label: 'Look up',
+      icon: QuarkIcons.menu_book_outlined,
+      onPressed: () {
+        final text = selection.text;
+        onAfterAction();
+        onLookUp(text);
       },
     ),
   BookSelectionAction(

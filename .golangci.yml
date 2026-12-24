@@ -94,6 +94,9 @@ linters:
             - "!**/internal/admin/restart.go"
             # Bounded on-disk LRU page cache for sequential comic archives (#4910).
             - "!**/internal/books/comic_cache.go"
+            # Streaming bounded .qdict dictionary pack builder and data-dir pack storage (#4879).
+            - "!**/internal/books/book_lookup_import.go"
+            - "!**/internal/books/book_lookup_packs.go"
             - "!**/internal/chat/attachments.go"
             - "!**/internal/chat/poll_voters.go"
             - "!**/internal/files/upload.go"

@@ -1402,8 +1402,10 @@ void main() {
           find.byKey(const ValueKey('book_selection_action_note')),
           findsOneWidget,
         );
-        // No placeholder entries for future tickets (#4879, #4876).
-        expect(find.text('Look up'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('book_selection_action_look_up')),
+          findsOneWidget,
+        );
 
         await tester.tap(
           find.byKey(const ValueKey('book_selection_action_copy')),

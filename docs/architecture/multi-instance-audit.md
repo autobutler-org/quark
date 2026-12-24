@@ -180,7 +180,7 @@ on-disk path falls into one of two dispositions:
 | `<data dir>/trash/` (sibling of `<files dir>`) | **Shared mount** | Durable trashed files and `.meta.json` sidecars with 64-bit random names (F5). |
 | `<data dir>/tmp/<instance id>/` (`upload-sessions/`, `transcode-jobs/`) | **Instance-local (or instance-scoped on share)** | Ephemeral per-process scratch (F1, F2). Safe to lose on crash; each instance cleans only its own `<instance id>/`, and stale sibling subtrees (>24 h untouched) are reaped automatically. |
 | `<data dir>/cache/thumbnails/` | **Instance-local** | Derived server-generated thumbnail tiers (F6). Safe to lose and regenerate on demand per instance (can optionally be shared to reduce regeneration). |
-| `<data dir>/map-tiles/`, `<data dir>/lensfun/` | **Instance-local** | Offline map packs and lensfun XML profiles fetched from upstream catalogs; safe to delete and download again. |
+| `<data dir>/map-tiles/`, `<data dir>/lensfun/`, `<data dir>/dictionaries/` | **Instance-local** | Offline map packs, lensfun XML profiles, and `.qdict` book dictionary packs fetched from upstream catalogs; safe to delete and download again. |
 | `<data dir>/certs/`, `<data dir>/mounts/`, `/var/lib/quark/tsnet`, `$TMPDIR` | **Instance-local** | Host-bound TLS certs (terminated at the load balancer in multi-instance mode, F14), local USB mount points (F16), tailnet state (M2), and request-scoped OS temps. |
 
 ### Notes for future object storage

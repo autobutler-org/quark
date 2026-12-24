@@ -2843,6 +2843,59 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkBookLookupSheet',
+    group: 'Books',
+    build: (context, log) => SizedBox(
+      height: 520,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: QuarkBookLookupSheet(
+          query: 'running',
+          word: 'run',
+          matchedFrom: 'running',
+          ipa: '/ɹʌn/',
+          languageName: 'English',
+          activeLanguageCode: 'en',
+          languages: const [
+            BookLookupLanguageOption(code: 'en', label: 'EN'),
+            BookLookupLanguageOption(code: 'es', label: 'ES'),
+          ],
+          entries: const [
+            BookLookupEntryItem(
+              pos: 'verb',
+              senses: [
+                BookLookupSenseItem(
+                  gloss: 'To move swiftly on foot, faster than a walk.',
+                  example: 'He ran across the deck before the squall struck.',
+                  synonyms: ['sprint', 'dash'],
+                ),
+                BookLookupSenseItem(
+                  gloss: 'To operate or function, as a machine or program.',
+                ),
+                BookLookupSenseItem(
+                  gloss: 'To manage or direct an organization or activity.',
+                ),
+                BookLookupSenseItem(
+                  gloss: 'To extend or continue in a given direction.',
+                ),
+              ],
+            ),
+          ],
+          attribution: const BookLookupAttributionItem(
+            source: 'Wiktionary',
+            license: 'CC-BY-SA 4.0',
+          ),
+          onClose: () => log('QuarkBookLookupSheet.onClose'),
+          onToggleExpanded: () => log('QuarkBookLookupSheet.onToggleExpanded'),
+          onSelectLanguage: (code) =>
+              log('QuarkBookLookupSheet.onSelectLanguage($code)'),
+          onSearchInBook: () => log('QuarkBookLookupSheet.onSearchInBook'),
+          onSearchWeb: () => log('QuarkBookLookupSheet.onSearchWeb'),
+        ),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkBookNoteSheet',
     group: 'Books',
     build: (context, log) => SizedBox(

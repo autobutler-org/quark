@@ -4647,6 +4647,172 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/books/dictionaries',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'List installed local dictionary packs',
+    description: 'Lists every .qdict dictionary pack currently installed on the Quark. Reads only the local dictionaries directory and never contacts the network.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_ListBookDictionariesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"packs":{"items":{"additionalProperties":false,"properties":{"bytes":{"format":"int64","type":"integer"},"entries":{"format":"int32","minimum":0,"type":"integer"},"forms":{"format":"int32","minimum":0,"type":"integer"},"id":{"type":"string"},"installedAt":{"format":"date-time","type":"string"},"kind":{"type":"string"},"license":{"type":"string"},"licenseUrl":{"type":"string"},"name":{"type":"string"},"nativeName":{"type":"string"},"source":{"type":"string"},"version":{"type":"string"}},"required":["id","name","kind","version","bytes","entries","forms","source","license","licenseUrl","installedAt"],"type":"object"},"type":["array","null"]}},"required":["packs"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BookLookupService.listInstalled'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/books/dictionaries',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Install a dictionary pack',
+    description: 'Admin only. Queues a background job (kind dictionary-pack-install) that streams one per-language .qdict pack from the catalog into staging, verifies its exact byte size, SHA-256 checksum, format, and open license, and swaps it in atomically. Publishes dictionary_packs_changed when complete. 404 for an unknown pack id, 503 when the catalog cannot be reached.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The catalog pack id to install',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_InstallBookDictionaryRequest.json"],"format":"uri","readOnly":true,"type":"string"},"packId":{"type":"string"}},"required":["packId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_InstallBookDictionaryResponse.json"],"format":"uri","readOnly":true,"type":"string"},"jobId":{"format":"int64","type":"integer"}},"required":["jobId"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/books/dictionaries/catalog',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'List downloadable dictionary packs and installed packs',
+    description: 'Admin only. Fetches the dictionary pack catalog and lists every downloadable per-language .qdict pack alongside the packs currently installed on the Quark. Answers 503 when the catalog cannot be reached.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_ListBookDictionaryCatalogResponse.json"],"format":"uri","readOnly":true,"type":"string"},"installed":{"items":{"additionalProperties":false,"properties":{"bytes":{"format":"int64","type":"integer"},"entries":{"format":"int32","minimum":0,"type":"integer"},"forms":{"format":"int32","minimum":0,"type":"integer"},"id":{"type":"string"},"installedAt":{"format":"date-time","type":"string"},"kind":{"type":"string"},"license":{"type":"string"},"licenseUrl":{"type":"string"},"name":{"type":"string"},"nativeName":{"type":"string"},"source":{"type":"string"},"version":{"type":"string"}},"required":["id","name","kind","version","bytes","entries","forms","source","license","licenseUrl","installedAt"],"type":"object"},"type":["array","null"]},"packs":{"items":{"additionalProperties":false,"properties":{"bytes":{"format":"int64","type":"integer"},"entries":{"format":"int32","minimum":0,"type":"integer"},"forms":{"format":"int32","minimum":0,"type":"integer"},"id":{"type":"string"},"kind":{"type":"string"},"license":{"type":"string"},"licenseUrl":{"type":"string"},"name":{"type":"string"},"nativeName":{"type":"string"},"sha256":{"type":"string"},"source":{"type":"string"},"url":{"type":"string"},"version":{"type":"string"}},"required":["id","name","kind","version","url","bytes","sha256","entries","forms","source","license","licenseUrl"],"type":"object"},"type":["array","null"]}},"required":["packs","installed"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '503',
+        description: 'Service Unavailable',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/books/dictionaries/{lang}',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Remove an installed dictionary pack',
+    description: 'Admin only. Removes the installed .qdict pack for the named language and publishes dictionary_packs_changed. Removing a pack that is not installed succeeds with the remaining installed packs.',
+    parameters: [
+      ApiParameter(
+        name: 'lang',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Language pack code, such as en, es, or fr',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_ListBookDictionariesResponse.json"],"format":"uri","readOnly":true,"type":"string"},"packs":{"items":{"additionalProperties":false,"properties":{"bytes":{"format":"int64","type":"integer"},"entries":{"format":"int32","minimum":0,"type":"integer"},"forms":{"format":"int32","minimum":0,"type":"integer"},"id":{"type":"string"},"installedAt":{"format":"date-time","type":"string"},"kind":{"type":"string"},"license":{"type":"string"},"licenseUrl":{"type":"string"},"name":{"type":"string"},"nativeName":{"type":"string"},"source":{"type":"string"},"version":{"type":"string"}},"required":["id","name","kind","version","bytes","entries","forms","source","license","licenseUrl","installedAt"],"type":"object"},"type":["array","null"]}},"required":["packs"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/books/dictionary/lookup',
+    inSwagger: true,
+    tags: ['books'],
+    summary: 'Look up a word in an installed local dictionary',
+    description: 'Looks up a word or short phrase (1 to 4 words, at most 128 bytes) against the Quark\'s installed local .qdict dictionary pack with zero external network requests. The word is sent in the JSON body rather than a query string so it never appears in access logs, reverse-proxy logs, or server logs, and answers carry Cache-Control: no-store. Resolves exact headwords, inflected forms via form_of/alt_of aliases, English possessives, hyphenated forms, and diacritic-folded matches. When no pack is installed for the requested language, answers 200 with found=false and packMissing=true.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Word and optional language code to look up',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookLookupRequest.json"],"format":"uri","readOnly":true,"type":"string"},"lang":{"type":"string"},"word":{"type":"string"}},"required":["word"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/books_BookLookupResponse.json"],"format":"uri","readOnly":true,"type":"string"},"attribution":{"additionalProperties":false,"properties":{"license":{"type":"string"},"licenseUrl":{"type":"string"},"source":{"type":"string"}},"required":["source","license","licenseUrl"],"type":"object"},"entries":{"items":{"additionalProperties":false,"properties":{"pos":{"type":"string"},"senses":{"items":{"additionalProperties":false,"properties":{"example":{"type":"string"},"gloss":{"type":"string"},"synonyms":{"items":{"type":"string"},"type":["array","null"]}},"required":["gloss"],"type":"object"},"type":["array","null"]}},"required":["pos","senses"],"type":"object"},"type":["array","null"]},"found":{"type":"boolean"},"installedLanguages":{"items":{"type":"string"},"type":["array","null"]},"ipa":{"type":"string"},"lang":{"type":"string"},"matchedFrom":{"type":"string"},"packMissing":{"type":"boolean"},"query":{"type":"string"},"word":{"type":"string"}},"required":["found","packMissing","query","lang","entries","installedLanguages"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['BookLookupService.lookup'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/books/edits',
     inSwagger: true,
     tags: ['books'],
