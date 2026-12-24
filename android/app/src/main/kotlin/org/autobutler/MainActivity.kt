@@ -9,6 +9,7 @@ import android.os.Build
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.autobutler.vault.VaultAutofillSettingsChannel
 import java.util.TimeZone
 
 // AudioServiceActivity shares its Flutter engine with the music player's
@@ -59,6 +60,8 @@ class MainActivity : AudioServiceActivity() {
         GyroscopeChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Biometric-protected vault keystore (#3595).
         VaultKeystoreChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // Android AutofillService status and chooser settings (#3600).
+        VaultAutofillSettingsChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -77,6 +80,7 @@ class MainActivity : AudioServiceActivity() {
             PhoneBackupBackground.detachApp()
             HdrPhotoChannel.detach()
             VaultKeystoreChannel.detach()
+            VaultAutofillSettingsChannel.detach()
         }
     }
 

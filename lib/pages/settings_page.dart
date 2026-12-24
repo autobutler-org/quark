@@ -72,6 +72,7 @@ import 'package:quark/widgets/settings/shared_library_setting.dart';
 import 'package:quark/widgets/settings/totp/totp_disable_dialog.dart';
 import 'package:quark/widgets/settings/totp/totp_password_prompt_dialog.dart';
 import 'package:quark/widgets/settings/totp/totp_section.dart';
+import 'package:quark/widgets/settings/vault_autofill_setting.dart';
 import 'package:quark/widgets/users/user_avatar.dart';
 
 /// The commit a `make serve/...` or `make watch/frontend` run was built from.
@@ -682,6 +683,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       hasLimiter: kIsWeb,
                       onChanged: settings.setMusicEqualizer,
                     )
+                  : null,
+              // Password autofill service chooser on Android (#3600).
+              vaultAutofill: VaultAutofillSetting.isSupportedPlatform
+                  ? const VaultAutofillSetting()
                   : null,
               onImportCloud: hasHost && signedIn
                   ? () => context.push(AppRoutes.cloudImport)

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Plain-language strings for Android password autofill (#3600, #3706). -->
+    <string name="autofill_service_label">Quark</string>
+    <string name="autofill_unlock_title">Unlock Quark</string>
+    <string name="autofill_open_quark_title">Open Quark</string>
+    <string name="autofill_open_quark_subtitle">Unlock your vault in Quark</string>
+    <string name="autofill_no_match_app_subtitle">Open Quark to view your vault</string>
+    <string name="autofill_saved_login_fallback">Saved login</string>
+    <string name="autofill_unlock_dialog_title">Quark Vault</string>
+    <string name="autofill_context_web">Fill your %1$s login into %2$s?</string>
+    <string name="autofill_context_app">Fill a login into %1$s?</string>
+    <string name="autofill_prompt_title">Unlock Quark</string>
+    <string name="autofill_prompt_cancel">Cancel</string>
+    <string name="autofill_open_quark_action">Open Quark</string>
+    <string name="autofill_cancel_action">Cancel</string>
+    <string name="autofill_locked_message">Open Quark and unlock your vault to use autofill.</string>
+    <string name="autofill_biometric_changed_message">Your fingerprints or face changed, so unlock with your password once.</string>
+    <string name="autofill_no_match_message">No saved login for %1$s.</string>
+    <string name="autofill_choose_login_message">Choose a saved login to fill:</string>
+    <string name="autofill_stale_footer">Last updated %1$s. Open Quark to refresh.</string>
+    <string name="autofill_icon_description">Quark</string>
+</resources>

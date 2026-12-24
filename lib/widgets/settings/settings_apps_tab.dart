@@ -31,6 +31,7 @@ class SettingsAppsTab extends StatelessWidget {
     this.photoMap,
     this.musicLeveling,
     this.musicEqualizer,
+    this.vaultAutofill,
     this.onImportCloud,
     this.onOpenStorage,
     this.onOpenGoogleDriveImport,
@@ -90,6 +91,9 @@ class SettingsAppsTab extends StatelessWidget {
 
   /// Music equalizer control (#4766).
   final Widget? musicEqualizer;
+
+  /// Password autofill service control on Android (#3600).
+  final Widget? vaultAutofill;
 
   /// Opens the guided cloud provider import wizard (#904).
   final VoidCallback? onImportCloud;
@@ -170,6 +174,7 @@ class SettingsAppsTab extends StatelessWidget {
       ?photoMap,
       ?musicLeveling,
       ?musicEqualizer,
+      ?vaultAutofill,
       if (importRows.isNotEmpty)
         QuarkSection(
           title: 'Import and storage',
