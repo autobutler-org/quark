@@ -155,4 +155,164 @@ void main() {
       );
     },
   );
+
+  testBothViewports(
+    'queued row with attachment shows badge, Edit, and Cancel as 48dp targets',
+    (tester, size) async {
+      final log = <String>[];
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: ChatOutboxRow(
+            item: const ChatOutboxItem(
+              id: 'att-row',
+              text: 'Vacation photo',
+              state: ChatOutboxItemState.queued,
+              statusLabel: 'Waiting to send',
+              canEdit: true,
+              canCopyToDraft: false,
+              attachments: [
+                ChatOutboxAttachmentBadge(
+                  id: 'file-1',
+                  name: 'sunset.jpg',
+                  sizeLabel: '2.4 MB',
+                ),
+              ],
+            ),
+            onEdit: () => log.add('edit'),
+            onCancel: () => log.add('cancel'),
+          ),
+        ),
+        size: size,
+      );
+
+      expect(
+        find.byKey(const ValueKey('chat_outbox_attachment_file-1')),
+        findsOneWidget,
+      );
+      expect(find.text('sunset.jpg (2.4 MB)'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('chat_outbox_edit_att-row')));
+      await tester.tap(
+        find.byKey(const ValueKey('chat_outbox_cancel_att-row')),
+      );
+      expect(log, ['edit', 'cancel']);
+      expect(tester.takeException(), isNull);
+      await expectTapTargetGuidelines(tester);
+    },
+  );
+
+  testBothViewports(
+    'failed row supports Tap to try again and hides retry when attachment is missing',
+    (tester, size) async {
+      var retried = 0;
+      await pumpAt(
+        tester,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ChatOutboxRow(
+              item: const ChatOutboxItem(
+                id: 'tap-retry',
+                text: 'Retryable send',
+                state: ChatOutboxItemState.failed,
+                error: "Couldn't send. Tap to try again",
+              ),
+              onRetry: () => retried++,
+              onCancel: () {},
+            ),
+            ChatOutboxRow(
+              item: const ChatOutboxItem(
+                id: 'no-retry',
+                text: 'Missing file send',
+                state: ChatOutboxItemState.failed,
+                error: 'The attached file is no longer on this device.',
+                canRetry: false,
+              ),
+              onRetry: () => retried++,
+              onCancel: () {},
+            ),
+          ],
+        ),
+        size: size,
+      );
+
+      expect(find.text("Couldn't send. Tap to try again"), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('chat_outbox_tap_retry_tap-retry')),
+      );
+      expect(retried, 1);
+
+      expect(
+        find.byKey(const ValueKey('chat_outbox_tap_retry_no-retry')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('chat_outbox_retry_no-retry')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+      await expectTapTargetGuidelines(tester);
+    },
+  );
+
+  testBothViewports(
+    'uploading row shows determinate progress bar and Cancel button; sent row shows Sent',
+    (tester, size) async {
+      var canceled = 0;
+      await pumpAt(
+        tester,
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ChatOutboxRow(
+              item: const ChatOutboxItem(
+                id: 'up-1',
+                text: 'Uploading clip',
+                state: ChatOutboxItemState.sending,
+                statusLabel: 'Uploading attachment (50%)…',
+                uploadProgress: 0.5,
+                attachments: [
+                  ChatOutboxAttachmentBadge(
+                    id: 'clip-1',
+                    name: 'clip.mp4',
+                    sizeLabel: '12.0 MB',
+                    progress: 0.5,
+                  ),
+                ],
+              ),
+              onCancel: () => canceled++,
+            ),
+            const ChatOutboxRow(
+              item: ChatOutboxItem(
+                id: 'sent-1',
+                text: 'Delivered message',
+                state: ChatOutboxItemState.sent,
+                statusLabel: 'Sent',
+              ),
+            ),
+          ],
+        ),
+        size: size,
+      );
+
+      expect(
+        find.byKey(const ValueKey('chat_outbox_progress_up-1')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('chat_outbox_cancel_up-1')));
+      expect(canceled, 1);
+
+      expect(
+        find.byKey(const ValueKey('chat_outbox_sent_sent-1')),
+        findsOneWidget,
+      );
+      expect(find.text('Sent'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

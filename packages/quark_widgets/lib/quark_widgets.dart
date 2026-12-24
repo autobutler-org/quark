@@ -117,6 +117,7 @@ export 'src/chat/chat_stickers.dart';
 export 'src/chat/chat_links.dart';
 export 'src/chat/chat_markdown.dart';
 export 'src/chat/chat_mentions.dart';
+export 'src/chat/chat_outbox_delivery_mark.dart';
 export 'src/chat/chat_outbox_offline_banner.dart';
 export 'src/chat/chat_outbox_row.dart';
 export 'src/chat/quark_branch_list.dart';

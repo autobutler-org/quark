@@ -8378,6 +8378,41 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ChatOutboxDeliveryMark',
+    group: 'Chat',
+    build: (context, log) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const ChatOutboxDeliveryMark(
+          id: 'waiting',
+          state: ChatOutboxDeliveryState.waiting,
+        ),
+        const SizedBox(height: 8),
+        const ChatOutboxDeliveryMark(
+          id: 'sending',
+          state: ChatOutboxDeliveryState.sending,
+        ),
+        const SizedBox(height: 8),
+        const ChatOutboxDeliveryMark(
+          id: 'sent',
+          state: ChatOutboxDeliveryState.sent,
+        ),
+        const SizedBox(height: 8),
+        ChatOutboxDeliveryMark(
+          id: 'failed',
+          state: ChatOutboxDeliveryState.failed,
+          onTap: () => log('ChatOutboxDeliveryMark(failed).onTap'),
+        ),
+        const SizedBox(height: 8),
+        const ChatOutboxDeliveryMark(
+          id: 'paused',
+          state: ChatOutboxDeliveryState.paused,
+          label: "Paused until you review Bob's encryption key.",
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'ChatOutboxRow',
     group: 'Chat',
     build: (context, log) => Column(
@@ -8390,9 +8425,17 @@ final List<GalleryEntry> registry = [
             state: ChatOutboxItemState.queued,
             statusLabel: 'Waiting to send',
             writtenLabel: 'Written 2:14 PM',
+            canEdit: true,
+            attachments: [
+              ChatOutboxAttachmentBadge(
+                id: 'att-1',
+                name: 'shopping-list.jpg',
+                sizeLabel: '1.2 MB',
+              ),
+            ],
           ),
-          onCopyToDraft: () => log('ChatOutboxRow(queued).onCopyToDraft'),
-          onDiscard: () => log('ChatOutboxRow(queued).onDiscard'),
+          onEdit: () => log('ChatOutboxRow(queued).onEdit'),
+          onCancel: () => log('ChatOutboxRow(queued).onCancel'),
         ),
         ChatOutboxRow(
           item: const ChatOutboxItem(
@@ -8400,28 +8443,48 @@ final List<GalleryEntry> registry = [
             text: 'Did you get the spare keys?',
             state: ChatOutboxItemState.paused,
             statusLabel: "Paused until you review Bob's encryption key.",
+            canEdit: true,
           ),
-          onCopyToDraft: () => log('ChatOutboxRow(paused).onCopyToDraft'),
-          onDiscard: () => log('ChatOutboxRow(paused).onDiscard'),
+          onEdit: () => log('ChatOutboxRow(paused).onEdit'),
+          onCancel: () => log('ChatOutboxRow(paused).onCancel'),
+        ),
+        ChatOutboxRow(
+          item: const ChatOutboxItem(
+            id: 'sending',
+            text: 'Uploading holiday photos',
+            state: ChatOutboxItemState.sending,
+            statusLabel: 'Uploading attachment (60%)…',
+            uploadProgress: 0.6,
+            attachments: [
+              ChatOutboxAttachmentBadge(
+                id: 'att-2',
+                name: 'beach.jpg',
+                sizeLabel: '3.4 MB',
+                progress: 0.6,
+              ),
+            ],
+          ),
+          onCancel: () => log('ChatOutboxRow(sending).onCancel'),
         ),
         const ChatOutboxRow(
           item: ChatOutboxItem(
-            id: 'sending',
-            text: 'Almost there!',
-            state: ChatOutboxItemState.sending,
-            statusLabel: 'Sending…',
+            id: 'sent',
+            text: 'Arrived safely!',
+            state: ChatOutboxItemState.sent,
+            statusLabel: 'Sent',
           ),
         ),
         ChatOutboxRow(
           item: const ChatOutboxItem(
             id: 'failed',
-            text: 'Message that was too long or refused',
+            text: 'Message that could not be delivered',
             state: ChatOutboxItemState.failed,
-            error: "Couldn't send this message.",
+            error: "Couldn't send. Tap to try again",
+            canEdit: true,
           ),
           onRetry: () => log('ChatOutboxRow(failed).onRetry'),
-          onCopyToDraft: () => log('ChatOutboxRow(failed).onCopyToDraft'),
-          onDiscard: () => log('ChatOutboxRow(failed).onDiscard'),
+          onEdit: () => log('ChatOutboxRow(failed).onEdit'),
+          onCancel: () => log('ChatOutboxRow(failed).onCancel'),
         ),
       ],
     ),
@@ -8435,6 +8498,7 @@ final List<GalleryEntry> registry = [
         ChatOutboxOfflineBanner(
           message:
               "Can't reach your Quark. Messages you send will wait until you reconnect.",
+          pendingLabel: '2 waiting to send',
           onTryAgain: () => log('ChatOutboxOfflineBanner.onTryAgain'),
         ),
         const SizedBox(height: 8),

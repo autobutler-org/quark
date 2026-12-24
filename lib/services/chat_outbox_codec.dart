@@ -18,16 +18,21 @@ class ChatOutboxPreview {
     required this.text,
     this.isSticker = false,
     this.replyTo,
+    this.attachmentNames = const [],
   });
 
-  /// Display text for the outbox row.
+  /// Display text (or caption for an attachment message) for the outbox row.
   final String text;
 
-  /// Whether the entry is a bundled sticker (omitted from Copy to draft).
+  /// Whether the entry is a bundled sticker (omitted from Copy to draft and
+  /// Edit while waiting).
   final bool isSticker;
 
   /// Quoted message id if this entry is a quote-reply, or null.
   final int? replyTo;
+
+  /// Attachment file names decoded from the encrypted payload, in order.
+  final List<String> attachmentNames;
 }
 
 /// Cryptographic envelope and message payload helpers for the durable chat
@@ -42,15 +47,29 @@ class ChatOutboxPreview {
 ///   "outbox\0" || be64(0)` so a file copied across hosts, accounts, or file
 ///   kinds fails authentication and is deleted.
 /// - **Message payload:** matches `ChatMessagesController._plaintext` (plain
-///   UTF-8 text or v1 JSON envelope for quote-replies, previews, and stickers)
-///   sealed under the channel key with `ChatCrypto.messageAad`.
+///   UTF-8 text or v1 JSON envelope for attachments, quote-replies, previews,
+///   and stickers) sealed under the channel key with `ChatCrypto.messageAad`.
 abstract final class ChatOutboxCodec {
   /// Byte length of the random per-device key stored in the platform keystore.
   static const int deviceKeyBytes = 32;
 
+  /// Poly1305 tag length appended to each sealed attachment chunk, matching
+  /// `chat_attachment_message.dart`.
+  static const int _attachmentChunkTagBytes = 16;
+
   static const String _storeKeyDomain = 'quark-chat-store-key-v1';
   static const String _storeAadDomain = 'quark-chat-store-v1';
   static const String _outboxKind = 'outbox';
+
+  /// Sealed ciphertext byte length of an attachment whose plaintext is
+  /// [plaintextBytes] bytes long under `ChatCrypto.sealAttachment`.
+  static int sealedAttachmentLength(int plaintextBytes) {
+    if (plaintextBytes <= 0) return 0;
+    final chunks =
+        (plaintextBytes + ChatCrypto.attachmentChunkBytes - 1) ~/
+        ChatCrypto.attachmentChunkBytes;
+    return plaintextBytes + chunks * _attachmentChunkTagBytes;
+  }
 
   /// Derives the 32-byte XChaCha20-Poly1305 envelope key from both
   /// [identity]'s unlocked seeds and [deviceKey]. The caller disposes the
@@ -135,18 +154,24 @@ abstract final class ChatOutboxCodec {
   }
 
   /// Encodes message plaintext matching `ChatMessagesController._plaintext`
-  /// (plain UTF-8 text when no reply/preview/sticker is set, else v1 JSON).
+  /// (plain UTF-8 text when no attachments/reply/preview/sticker is set, else
+  /// v1 JSON).
   static Uint8List encodeMessagePlaintext(
     String text, {
+    List<AttachmentDescriptor> attachments = const [],
     int? replyTo,
     ChatLinkPreview? preview,
     ChatStickerItem? sticker,
   }) {
-    final encoded = replyTo == null && preview == null && sticker == null
+    final encoded =
+        attachments.isEmpty &&
+            replyTo == null &&
+            preview == null &&
+            sticker == null
         ? Uint8List.fromList(utf8.encode(text))
         : encodeAttachmentMessage(
             text,
-            const [],
+            attachments,
             replyTo: replyTo,
             preview: preview,
             sticker: sticker,
@@ -156,6 +181,79 @@ abstract final class ChatOutboxCodec {
       throw const MessageException(Errors.chatMessageTooLong);
     }
     return encoded;
+  }
+
+  /// Encodes [attachments] and [caption] into v1 attachment JSON, dropping
+  /// thumbnails longest-first if needed to stay within
+  /// [chatAttachmentPlaintextMaxBytes], matching `prepareAttachmentMessage`.
+  static Uint8List encodeAttachmentMessageToFit(
+    String caption,
+    List<AttachmentDescriptor> attachments, {
+    int? replyTo,
+    ChatLinkPreview? preview,
+  }) {
+    final current = List<AttachmentDescriptor>.of(attachments);
+    while (true) {
+      final encoded = encodeAttachmentMessage(
+        caption,
+        current,
+        replyTo: replyTo,
+        preview: preview,
+      );
+      if (encoded.length <= chatAttachmentPlaintextMaxBytes) return encoded;
+      encoded.fillRange(0, encoded.length, 0);
+      var longestIndex = -1;
+      var longestLength = 0;
+      for (var i = 0; i < current.length; i++) {
+        final thumb = current[i].thumbnail;
+        if (thumb != null && thumb.length > longestLength) {
+          longestLength = thumb.length;
+          longestIndex = i;
+        }
+      }
+      if (longestIndex < 0) {
+        throw const MessageException(Errors.chatMessageTooLong);
+      }
+      final dropped = current[longestIndex];
+      current[longestIndex] = AttachmentDescriptor(
+        id: dropped.id,
+        key: dropped.key,
+        nonce: dropped.nonce,
+        name: dropped.name,
+        mime: dropped.mime,
+        size: dropped.size,
+      );
+    }
+  }
+
+  /// Replaces the text (or attachment caption) inside [currentPlaintext] with
+  /// [newText] while preserving all attachment descriptors/keys/nonces,
+  /// quote-replies, and valid link previews (#3702).
+  static Uint8List editMessagePlaintext(
+    Uint8List currentPlaintext,
+    String newText,
+  ) {
+    DecodedAttachmentMessage? decoded;
+    try {
+      decoded = decodeAttachmentMessage(currentPlaintext);
+    } on FormatException {
+      decoded = null;
+    }
+    if (decoded == null) {
+      return encodeMessagePlaintext(newText);
+    }
+    final preview =
+        decoded.preview != null &&
+            ChatLinks.firstIn(newText)?.toString() == decoded.preview!.url
+        ? decoded.preview
+        : null;
+    return encodeMessagePlaintext(
+      newText,
+      attachments: decoded.attachments,
+      replyTo: decoded.replyTo,
+      preview: preview,
+      sticker: decoded.sticker,
+    );
   }
 
   /// Decodes plaintext bytes into a [ChatOutboxPreview] for displaying a
@@ -169,6 +267,7 @@ abstract final class ChatOutboxCodec {
           text: sticker != null ? 'Sticker: ${sticker.name}' : decoded.text,
           isSticker: sticker != null,
           replyTo: decoded.replyTo,
+          attachmentNames: [for (final a in decoded.attachments) a.name],
         );
       }
     } on FormatException {

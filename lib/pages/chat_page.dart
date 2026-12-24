@@ -593,6 +593,13 @@ class _ChatPageState extends State<ChatPage>
     showMessage(context, Errors.message(error, 'edit the message'));
   }
 
+  Future<void> _submitEditWaiting(String text) async {
+    final error = await _controller.submitEditWaiting(text);
+    if (error == null || !mounted) return;
+    setState(() => _composerEpoch++);
+    showMessage(context, Errors.message(error, 'edit the waiting message'));
+  }
+
   Future<void> _react(String id, String emoji) async {
     final error = await _controller.toggleReaction(id, emoji);
     if (error == null || !mounted) return;
@@ -1182,12 +1189,15 @@ class _ChatPageState extends State<ChatPage>
             : null;
         // A reply being edited is in the side conversation's composer.
         final editing = c.isEditingInBranch ? null : c.editingMessageId;
+        final editingWaiting = c.isEditingOutboxInBranch
+            ? null
+            : c.editingOutboxId;
+        final isEditingAny = editing != null || editingWaiting != null;
         final replying = c.replyingTo;
         final branchSuggestion = c.branchSuggestion;
         // ponytail: a reply is text; attaching while replying waits until
         // the attachment format carries the quote too.
-        final canAttach =
-            channel != null && editing == null && replying == null;
+        final canAttach = channel != null && !isEditingAny && replying == null;
         // A picked file waits in the composer for send (#5198). Like attach,
         // it sits out an edit or a reply and comes back after.
         final staged = canAttach ? c.stagedAttachmentItem(channel.id) : null;
@@ -1252,6 +1262,15 @@ class _ChatPageState extends State<ChatPage>
                   children: [
                     if (c.needsRecoveryPhraseWrap)
                       RecoveryPhraseWrapBanner(onAdd: _addRecoveryPhrase),
+                    if (c.offlineBannerMessage case final offlineMessage?)
+                      ChatOutboxOfflineBanner(
+                        message: offlineMessage,
+                        detail: c.offlineBannerDetail,
+                        pendingLabel: c.offlineBannerPendingLabel,
+                        isOffline: c.isOffline,
+                        isBusy: c.isCheckingConnection,
+                        onTryAgain: c.isOffline ? c.tryReconnect : null,
+                      ),
                     Expanded(
                       child: QuarkChatLayout(
                         header: channel == null
@@ -1324,14 +1343,6 @@ class _ChatPageState extends State<ChatPage>
                         messages: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (c.offlineBannerMessage
-                                case final offlineMessage?)
-                              ChatOutboxOfflineBanner(
-                                message: offlineMessage,
-                                detail: c.offlineBannerDetail,
-                                isBusy: c.isCheckingConnection,
-                                onTryAgain: c.isOffline ? c.tryReconnect : null,
-                              ),
                             if (c.isSearching)
                               ChatSearchBar(
                                 matchCount: matches,
@@ -1497,10 +1508,18 @@ class _ChatPageState extends State<ChatPage>
                             for (final item in c.outboundItems)
                               ChatOutboxRow(
                                 item: item,
-                                onRetry: () => unawaited(c.retry(item.id)),
+                                onRetry: item.canRetry
+                                    ? () => unawaited(c.retry(item.id))
+                                    : null,
+                                onEdit: item.canEdit
+                                    ? () => c.startEditWaiting(item.id)
+                                    : null,
                                 onCopyToDraft: item.canCopyToDraft
                                     ? () =>
                                           unawaited(_copyOutboxToDraft(item.id))
+                                    : null,
+                                onCancel: c.canCancelOutbox(item.id)
+                                    ? () => unawaited(c.cancelOutbox(item.id))
                                     : null,
                                 onDiscard: () => c.discard(item.id),
                               ),
@@ -1520,6 +1539,14 @@ class _ChatPageState extends State<ChatPage>
                                 text: c.editingText,
                                 cancelTooltip: 'Stop editing',
                                 onCancel: c.cancelEdit,
+                              ),
+                            if (editingWaiting != null)
+                              QuarkComposerContextBar(
+                                icon: QuarkIcons.edit_outlined,
+                                title: 'Editing waiting message',
+                                text: c.editingOutboxText,
+                                cancelTooltip: 'Stop editing',
+                                onCancel: c.cancelEditWaiting,
                               ),
                             if (replying != null)
                               QuarkComposerContextBar(
@@ -1553,22 +1580,26 @@ class _ChatPageState extends State<ChatPage>
                                       // While editing, the field holds the
                                       // message, not the draft, which waits.
                                       key: ValueKey(
-                                        'chat_composer_${channel?.id}_${editing ?? ''}'
+                                        'chat_composer_${channel?.id}_'
+                                        '${editing ?? editingWaiting ?? ''}'
                                         '_$_composerEpoch',
                                       ),
                                       initialText: editing != null
                                           ? c.editingText
+                                          : editingWaiting != null
+                                          ? c.editingOutboxText
                                           : channel == null
                                           ? ''
                                           : c.draftFor(channel.id),
-                                      onChanged:
-                                          channel == null || editing != null
+                                      onChanged: channel == null || isEditingAny
                                           ? null
                                           : (text) => c.composerChanged(
                                               channel.id,
                                               text,
                                             ),
-                                      hintText: editing != null
+                                      hintText: editingWaiting != null
+                                          ? 'Edit waiting message'
+                                          : editing != null
                                           ? 'Edit message'
                                           : channel == null
                                           ? 'Message'
@@ -1577,7 +1608,7 @@ class _ChatPageState extends State<ChatPage>
                                       // (#2426): a read-only author still edits.
                                       permissions: channel == null
                                           ? null
-                                          : editing != null
+                                          : isEditingAny
                                           ? {
                                               ...c.selectedPermissions,
                                               ChatPermission.sendMessages,
@@ -1589,6 +1620,8 @@ class _ChatPageState extends State<ChatPage>
                                       mentionNames: c.mentionNames,
                                       onSend: editing != null
                                           ? _submitEdit
+                                          : editingWaiting != null
+                                          ? _submitEditWaiting
                                           : staged != null
                                           ? _sendStaged
                                           : _sendMessage,
@@ -1632,10 +1665,10 @@ class _ChatPageState extends State<ChatPage>
                                       // (#4637); an edit keeps or drops the one the
                                       // message has, and makes none.
                                       onLinkChanged:
-                                          channel == null || editing != null
+                                          channel == null || isEditingAny
                                           ? null
                                           : c.composerLinkChanged,
-                                      linkPreview: editing != null
+                                      linkPreview: isEditingAny
                                           ? null
                                           : c.composerLinkPreview,
                                       onRemoveLinkPreview:
@@ -1643,11 +1676,11 @@ class _ChatPageState extends State<ChatPage>
                                       // A sticker is a post of its own (#4410),
                                       // never an edit.
                                       onSendSticker:
-                                          channel == null || editing != null
+                                          channel == null || isEditingAny
                                           ? null
                                           : c.sendSticker,
                                       // An edit is not a post (#4434).
-                                      slowModeUntil: editing != null
+                                      slowModeUntil: isEditingAny
                                           ? null
                                           : c.slowModeUntil,
                                       onAttach: !canAttach
@@ -1709,6 +1742,7 @@ class _ChatPageState extends State<ChatPage>
                                 onDelete: _deleteMessage,
                                 onReact: _react,
                                 onSubmitEdit: _submitEdit,
+                                onSubmitEditWaiting: _submitEditWaiting,
                                 onOpenLink: _openLink,
                                 onCopyCode: _copyCode,
                                 avatarBuilder: _messageAvatar,

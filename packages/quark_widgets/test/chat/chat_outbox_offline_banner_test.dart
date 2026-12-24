@@ -17,6 +17,7 @@ void main() {
         child: ChatOutboxOfflineBanner(
           message:
               "Can't reach your Quark. Messages you send will wait until you reconnect.",
+          pendingLabel: '2 waiting to send',
           detail:
               'Messages you send while offline will send when you reconnect, as long as this tab stays open.',
           onTryAgain: () => retried++,
@@ -29,6 +30,11 @@ void main() {
       find.byKey(const ValueKey('chat_outbox_offline_banner')),
       findsOneWidget,
     );
+    expect(
+      find.byKey(const ValueKey('chat_outbox_offline_pending')),
+      findsOneWidget,
+    );
+    expect(find.text('2 waiting to send'), findsOneWidget);
     expect(
       find.text(
         "Can't reach your Quark. Messages you send will wait until you reconnect.",

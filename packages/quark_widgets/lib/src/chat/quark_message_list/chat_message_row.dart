@@ -11,6 +11,7 @@ import '../../models/quark_menu_entry.dart';
 import '../../theme/quark_tokens.dart';
 import '../chat_attachment_tile.dart';
 import '../chat_mentions.dart';
+import '../chat_outbox_delivery_mark.dart';
 import '../chat_sticker_image.dart';
 import '../quark_link_preview_card.dart';
 import '../quark_poll_card.dart';
@@ -692,6 +693,17 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                                         style: TextStyle(
                                           color: tokens.mutedForeground,
                                           fontSize: 12,
+                                        ),
+                                      ),
+                                    if (reacts && message.deliveryLabel != null)
+                                      Padding(
+                                        padding: EdgeInsets.only(
+                                          top: tokens.spacingXs,
+                                        ),
+                                        child: ChatOutboxDeliveryMark(
+                                          id: 'sent_${message.id}',
+                                          state: ChatOutboxDeliveryState.sent,
+                                          label: message.deliveryLabel,
                                         ),
                                       ),
                                     if (reacts)

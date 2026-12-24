@@ -37,6 +37,7 @@ class ChatBranchPane extends StatelessWidget {
     required this.onDelete,
     required this.onReact,
     required this.onSubmitEdit,
+    this.onSubmitEditWaiting,
     required this.onOpenLink,
     required this.onCopyCode,
     required this.avatarBuilder,
@@ -68,6 +69,9 @@ class ChatBranchPane extends StatelessWidget {
   /// Saves the reply being edited as the text given.
   final ValueChanged<String> onSubmitEdit;
 
+  /// Saves the waiting outbox reply being edited as the text given (#3702).
+  final ValueChanged<String>? onSubmitEditWaiting;
+
   /// Opens a link in a reply.
   final ValueChanged<Uri> onOpenLink;
 
@@ -86,6 +90,8 @@ class ChatBranchPane extends StatelessWidget {
     final rootId = c.branchId;
     final parent = c.branchParent;
     final editing = c.isEditingInBranch ? c.editingMessageId : null;
+    final editingWaiting = c.isEditingOutboxInBranch ? c.editingOutboxId : null;
+    final isEditingAny = editing != null || editingWaiting != null;
     final error = c.branchError;
     final permissions = c.selectedPermissions;
     return QuarkBranchPanel(
@@ -129,9 +135,13 @@ class ChatBranchPane extends StatelessWidget {
           for (final item in c.branchOutboundItems)
             ChatOutboxRow(
               item: item,
-              onRetry: () => unawaited(c.retry(item.id)),
+              onRetry: item.canRetry ? () => unawaited(c.retry(item.id)) : null,
+              onEdit: item.canEdit ? () => c.startEditWaiting(item.id) : null,
               onCopyToDraft: item.canCopyToDraft
                   ? () => unawaited(c.copyOutboxToDraft(item.id))
+                  : null,
+              onCancel: c.canCancelOutbox(item.id)
+                  ? () => unawaited(c.cancelOutbox(item.id))
                   : null,
               onDiscard: () => c.discard(item.id),
             ),
@@ -143,29 +153,50 @@ class ChatBranchPane extends StatelessWidget {
               cancelTooltip: 'Stop editing',
               onCancel: c.cancelEdit,
             ),
+          if (editingWaiting != null)
+            QuarkComposerContextBar(
+              icon: QuarkIcons.edit_outlined,
+              title: 'Editing waiting message',
+              text: c.editingOutboxText,
+              cancelTooltip: 'Stop editing',
+              onCancel: c.cancelEditWaiting,
+            ),
           QuarkEdgeInset(
             child: QuarkMessageComposer(
               key: ValueKey(
-                'chat_branch_composer_${rootId}_${editing ?? ''}_'
+                'chat_branch_composer_${rootId}_'
+                '${editing ?? editingWaiting ?? ''}_'
                 '$composerEpoch',
               ),
-              initialText: editing != null ? c.editingText : c.branchDraft,
-              hintText: editing != null ? 'Edit message' : 'Reply',
+              initialText: editing != null
+                  ? c.editingText
+                  : editingWaiting != null
+                  ? c.editingOutboxText
+                  : c.branchDraft,
+              hintText: editingWaiting != null
+                  ? 'Edit waiting message'
+                  : editing != null
+                  ? 'Edit message'
+                  : 'Reply',
               // Editing is authorship, not send_messages (#2426).
-              permissions: editing != null
+              permissions: isEditingAny
                   ? {...permissions, ChatPermission.sendMessages}
                   : permissions,
               isWaitingForKey: c.isWaitingForKey,
               maxLength: ChatConfig.maxMessageLength,
               mentionNames: c.mentionNames,
-              onSend: editing != null ? onSubmitEdit : c.sendInBranch,
+              onSend: editing != null
+                  ? onSubmitEdit
+                  : editingWaiting != null
+                  ? (onSubmitEditWaiting ??
+                        (text) => unawaited(c.submitEditWaiting(text)))
+                  : c.sendInBranch,
               // An edit is not a post, so slow mode never holds it (#4434).
-              slowModeUntil: editing != null ? null : c.slowModeUntil,
+              slowModeUntil: isEditingAny ? null : c.slowModeUntil,
               // An edit stays where it is (#4350). Slow mode would refuse the
               // channel copy right after the reply (#4434).
               alsoToChannel:
-                  editing != null ||
-                      (c.selectedChannel?.slowModeApplies ?? false)
+                  isEditingAny || (c.selectedChannel?.slowModeApplies ?? false)
                   ? null
                   : c.branchAlsoToChannel,
               onAlsoToChannelChanged: c.setBranchAlsoToChannel,
