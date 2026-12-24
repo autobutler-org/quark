@@ -414,3 +414,140 @@ func TestSubsonicDevicePasswordAuth(t *testing.T) {
 		t.Fatalf("revoked subsonic apiKey err = %v, want ErrDevicePasswordRevoked", err)
 	}
 }
+
+func TestKOReaderDevicePasswordAuth(t *testing.T) {
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+
+	_, err := authutil.Setup(ctx, authutil.SetupParams{
+		Database:   database,
+		Files:      vfstest.NewMemVFS("files"),
+		Username:   "alice",
+		AuthKey:    dbtest.AuthKey("alice-pw"),
+		SaltSecret: dbtest.SaltSecret,
+	})
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	user, err := database.Queries.GetUserByUsername(ctx, "alice")
+	if err != nil {
+		t.Fatalf("GetUserByUsername: %v", err)
+	}
+
+	opdsOnly, err := authutil.CreateDevicePassword(ctx, authutil.CreateDevicePasswordParams{
+		Queries: database.Queries,
+		UserID:  user.ID,
+		Label:   "OPDS Only",
+		Scope:   authutil.ScopeBooksOPDS,
+	})
+	if err != nil {
+		t.Fatalf("create opds-only: %v", err)
+	}
+	koOnly, err := authutil.CreateDevicePassword(ctx, authutil.CreateDevicePasswordParams{
+		Queries: database.Queries,
+		UserID:  user.ID,
+		Label:   "Kobo Clara",
+		Scope:   authutil.ScopeBooksKOReader,
+	})
+	if err != nil {
+		t.Fatalf("create koreader-only: %v", err)
+	}
+	combined, err := authutil.CreateDevicePassword(ctx, authutil.CreateDevicePasswordParams{
+		Queries: database.Queries,
+		UserID:  user.ID,
+		Label:   "Kindle Paperwhite",
+		Scope:   authutil.ScopeBooksOPDSAndKOReader,
+	})
+	if err != nil {
+		t.Fatalf("create combined: %v", err)
+	}
+
+	md5Hex := func(s string) string {
+		sum := md5.Sum([]byte(s))
+		return hex.EncodeToString(sum[:])
+	}
+
+	// All four canonical spellings of koOnly and combined authenticate on kosync.
+	for _, tc := range []struct {
+		pw        authutil.CreatedDevicePassword
+		wantLabel string
+	}{
+		{koOnly, "Kobo Clara"},
+		{combined, "Kindle Paperwhite"},
+	} {
+		ungrouped := strings.ReplaceAll(tc.pw.Password, "-", "")
+		for _, form := range []string{
+			strings.ToLower(ungrouped),
+			tc.pw.Password,
+			ungrouped,
+			strings.ToLower(tc.pw.Password),
+		} {
+			res, err := authutil.AuthenticateKOReaderDevicePassword(ctx, authutil.AuthenticateKOReaderDevicePasswordParams{
+				Queries:  database.Queries,
+				Username: "ALICE",
+				UserKey:  md5Hex(form),
+			})
+			if err != nil {
+				t.Fatalf("AuthenticateKOReaderDevicePassword(%s, %q): %v", tc.wantLabel, form, err)
+			}
+			if res.UserID != user.ID || res.Username != "alice" || res.PasswordID != tc.pw.Info.ID || res.Label != tc.wantLabel {
+				t.Fatalf("unexpected result: %+v", res)
+			}
+		}
+	}
+
+	// Uppercase hex or malformed x-auth-key is rejected.
+	for _, badKey := range []string{
+		strings.ToUpper(md5Hex(koOnly.Password)),
+		"not-an-md5",
+		"",
+		md5Hex("alice-pw"),
+		md5Hex(dbtest.AuthKey("alice-pw")),
+	} {
+		if _, err := authutil.AuthenticateKOReaderDevicePassword(ctx, authutil.AuthenticateKOReaderDevicePasswordParams{
+			Queries:  database.Queries,
+			Username: "alice",
+			UserKey:  badKey,
+		}); !errors.Is(err, authutil.ErrInvalidDevicePassword) {
+			t.Fatalf("bad key %q: err = %v, want ErrInvalidDevicePassword", badKey, err)
+		}
+	}
+
+	// Scope isolation: OPDS-only rejected on kosync; koreader-only rejected on OPDS;
+	// combined works on OPDS too.
+	if _, err := authutil.AuthenticateKOReaderDevicePassword(ctx, authutil.AuthenticateKOReaderDevicePasswordParams{
+		Queries:  database.Queries,
+		Username: "alice",
+		UserKey:  md5Hex(opdsOnly.Password),
+	}); !errors.Is(err, authutil.ErrInvalidDevicePassword) {
+		t.Fatalf("opds-only on kosync err = %v, want ErrInvalidDevicePassword", err)
+	}
+	if _, err := authutil.AuthenticateDevicePassword(ctx, authutil.AuthenticateDevicePasswordParams{
+		Queries:  database.Queries,
+		Username: "alice",
+		Password: koOnly.Password,
+		Scope:    authutil.ScopeBooksOPDS,
+	}); !errors.Is(err, authutil.ErrInvalidDevicePassword) {
+		t.Fatalf("koreader-only on opds err = %v, want ErrInvalidDevicePassword", err)
+	}
+	if res, err := authutil.AuthenticateDevicePassword(ctx, authutil.AuthenticateDevicePasswordParams{
+		Queries:  database.Queries,
+		Username: "alice",
+		Password: combined.Password,
+		Scope:    authutil.ScopeBooksOPDS,
+	}); err != nil || res.PasswordID != combined.Info.ID {
+		t.Fatalf("combined on opds = %+v, %v", res, err)
+	}
+
+	// Revocation reports ErrDevicePasswordRevoked without tripping lockout.
+	if ok, err := authutil.RevokeDevicePassword(ctx, database.Queries, user.ID, koOnly.Info.ID); err != nil || !ok {
+		t.Fatalf("revoke koOnly: %v, %v", ok, err)
+	}
+	if _, err := authutil.AuthenticateKOReaderDevicePassword(ctx, authutil.AuthenticateKOReaderDevicePasswordParams{
+		Queries:  database.Queries,
+		Username: "alice",
+		UserKey:  md5Hex(koOnly.Password),
+	}); !errors.Is(err, authutil.ErrDevicePasswordRevoked) {
+		t.Fatalf("revoked koOnly err = %v, want ErrDevicePasswordRevoked", err)
+	}
+}

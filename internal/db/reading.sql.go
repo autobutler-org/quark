@@ -179,6 +179,59 @@ func (q *Queries) DeleteBookAnnotationsUnder(ctx context.Context, arg DeleteBook
 	return err
 }
 
+const deleteKOReaderSyncState = `-- name: DeleteKOReaderSyncState :exec
+DELETE FROM koreader_sync_state
+WHERE user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+`
+
+type DeleteKOReaderSyncStateParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+func (q *Queries) DeleteKOReaderSyncState(ctx context.Context, arg DeleteKOReaderSyncStateParams) error {
+	_, err := q.db.ExecContext(ctx, deleteKOReaderSyncState, arg.UserID, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
+const deleteKOReaderSyncStateUnder = `-- name: DeleteKOReaderSyncStateUnder :exec
+DELETE FROM koreader_sync_state
+WHERE device_serial = $1
+    AND (
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
+    )
+`
+
+type DeleteKOReaderSyncStateUnderParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+func (q *Queries) DeleteKOReaderSyncStateUnder(ctx context.Context, arg DeleteKOReaderSyncStateUnderParams) error {
+	_, err := q.db.ExecContext(ctx, deleteKOReaderSyncStateUnder, arg.DeviceSerial, arg.RelPath)
+	return err
+}
+
+const deleteKOReaderUnmatchedProgress = `-- name: DeleteKOReaderUnmatchedProgress :exec
+DELETE FROM koreader_unmatched_progress
+WHERE user_id = $1
+    AND document = $2
+`
+
+type DeleteKOReaderUnmatchedProgressParams struct {
+	UserID   int64
+	Document string
+}
+
+func (q *Queries) DeleteKOReaderUnmatchedProgress(ctx context.Context, arg DeleteKOReaderUnmatchedProgressParams) error {
+	_, err := q.db.ExecContext(ctx, deleteKOReaderUnmatchedProgress, arg.UserID, arg.Document)
+	return err
+}
+
 const deleteReadingState = `-- name: DeleteReadingState :exec
 DELETE FROM reading_state
 WHERE
@@ -319,6 +372,70 @@ func (q *Queries) GetBookTitleForReading(ctx context.Context, arg GetBookTitleFo
 	var title string
 	err := row.Scan(&title)
 	return title, err
+}
+
+const getKOReaderSyncState = `-- name: GetKOReaderSyncState :one
+
+SELECT user_id, device_serial, rel_path, xpointer, raw_device, device_id, updated_at
+FROM koreader_sync_state
+WHERE user_id = $1
+    AND device_serial = $2
+    AND rel_path = $3
+`
+
+type GetKOReaderSyncStateParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+}
+
+// KOReader Progress sync companion state (#4922): holds KOReader's raw
+// XPointer, raw device string, and device_id beside reading_state so
+// KOReader-to-KOReader sync stays lossless and close-echo pushes never degrade
+// an exact Quark BookLocator. Cleared whenever Quark writes a new place.
+func (q *Queries) GetKOReaderSyncState(ctx context.Context, arg GetKOReaderSyncStateParams) (KoreaderSyncState, error) {
+	row := q.db.QueryRowContext(ctx, getKOReaderSyncState, arg.UserID, arg.DeviceSerial, arg.RelPath)
+	var i KoreaderSyncState
+	err := row.Scan(
+		&i.UserID,
+		&i.DeviceSerial,
+		&i.RelPath,
+		&i.Xpointer,
+		&i.RawDevice,
+		&i.DeviceID,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getKOReaderUnmatchedProgress = `-- name: GetKOReaderUnmatchedProgress :one
+
+SELECT user_id, document, progress, percentage, device, device_id, updated_at
+FROM koreader_unmatched_progress
+WHERE user_id = $1
+    AND document = $2
+`
+
+type GetKOReaderUnmatchedProgressParams struct {
+	UserID   int64
+	Document string
+}
+
+// Capped per-user fallback store for sideloaded books not indexed in
+// book_library (#4922 Option U1). Strictly scoped by user_id.
+func (q *Queries) GetKOReaderUnmatchedProgress(ctx context.Context, arg GetKOReaderUnmatchedProgressParams) (KoreaderUnmatchedProgress, error) {
+	row := q.db.QueryRowContext(ctx, getKOReaderUnmatchedProgress, arg.UserID, arg.Document)
+	var i KoreaderUnmatchedProgress
+	err := row.Scan(
+		&i.UserID,
+		&i.Document,
+		&i.Progress,
+		&i.Percentage,
+		&i.Device,
+		&i.DeviceID,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const getReadingDayTotal = `-- name: GetReadingDayTotal :one
@@ -842,6 +959,43 @@ func (q *Queries) MoveBookAnnotations(ctx context.Context, arg MoveBookAnnotatio
 	return err
 }
 
+const moveKOReaderSyncState = `-- name: MoveKOReaderSyncState :exec
+UPDATE koreader_sync_state
+SET
+    device_serial = $1,
+    rel_path = $2 || substr(koreader_sync_state.rel_path, length(CAST($3 AS TEXT)) + 1)
+WHERE
+    koreader_sync_state.device_serial = $4
+    AND (
+        koreader_sync_state.rel_path = $3
+        OR substr(koreader_sync_state.rel_path, 1, length($3) + 1) = $3 || '/'
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM koreader_sync_state AS held
+        WHERE held.user_id = koreader_sync_state.user_id
+            AND held.device_serial = $1
+            AND held.rel_path = $2 || substr(koreader_sync_state.rel_path, length(CAST($3 AS TEXT)) + 1)
+    )
+`
+
+type MoveKOReaderSyncStateParams struct {
+	NewDeviceSerial string
+	NewRelPath      string
+	OldRelPath      string
+	OldDeviceSerial string
+}
+
+func (q *Queries) MoveKOReaderSyncState(ctx context.Context, arg MoveKOReaderSyncStateParams) error {
+	_, err := q.db.ExecContext(ctx, moveKOReaderSyncState,
+		arg.NewDeviceSerial,
+		arg.NewRelPath,
+		arg.OldRelPath,
+		arg.OldDeviceSerial,
+	)
+	return err
+}
+
 const moveReadingDays = `-- name: MoveReadingDays :exec
 UPDATE reading_days
 SET
@@ -965,6 +1119,28 @@ func (q *Queries) MoveReadingState(ctx context.Context, arg MoveReadingStatePara
 		arg.OldRelPath,
 		arg.OldDeviceSerial,
 	)
+	return err
+}
+
+const pruneKOReaderUnmatchedProgress = `-- name: PruneKOReaderUnmatchedProgress :exec
+DELETE FROM koreader_unmatched_progress
+WHERE koreader_unmatched_progress.user_id = $1
+    AND koreader_unmatched_progress.document IN (
+        SELECT stale.document
+        FROM koreader_unmatched_progress AS stale
+        WHERE stale.user_id = $1
+        ORDER BY stale.updated_at DESC, stale.document DESC
+        OFFSET CAST($2 AS BIGINT)
+    )
+`
+
+type PruneKOReaderUnmatchedProgressParams struct {
+	UserID    int64
+	KeepLimit int64
+}
+
+func (q *Queries) PruneKOReaderUnmatchedProgress(ctx context.Context, arg PruneKOReaderUnmatchedProgressParams) error {
+	_, err := q.db.ExecContext(ctx, pruneKOReaderUnmatchedProgress, arg.UserID, arg.KeepLimit)
 	return err
 }
 
@@ -1106,6 +1282,113 @@ func (q *Queries) UpsertBookAnnotation(ctx context.Context, arg UpsertBookAnnota
 		&i.Note,
 		&i.Color,
 		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertKOReaderSyncState = `-- name: UpsertKOReaderSyncState :one
+INSERT INTO koreader_sync_state (
+    user_id, device_serial, rel_path, xpointer, raw_device, device_id, updated_at
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7
+)
+ON CONFLICT (user_id, device_serial, rel_path) DO UPDATE SET
+    xpointer = excluded.xpointer,
+    raw_device = excluded.raw_device,
+    device_id = excluded.device_id,
+    updated_at = excluded.updated_at
+RETURNING user_id, device_serial, rel_path, xpointer, raw_device, device_id, updated_at
+`
+
+type UpsertKOReaderSyncStateParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	Xpointer     string
+	RawDevice    string
+	DeviceID     string
+	Now          time.Time
+}
+
+func (q *Queries) UpsertKOReaderSyncState(ctx context.Context, arg UpsertKOReaderSyncStateParams) (KoreaderSyncState, error) {
+	row := q.db.QueryRowContext(ctx, upsertKOReaderSyncState,
+		arg.UserID,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.Xpointer,
+		arg.RawDevice,
+		arg.DeviceID,
+		arg.Now,
+	)
+	var i KoreaderSyncState
+	err := row.Scan(
+		&i.UserID,
+		&i.DeviceSerial,
+		&i.RelPath,
+		&i.Xpointer,
+		&i.RawDevice,
+		&i.DeviceID,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const upsertKOReaderUnmatchedProgress = `-- name: UpsertKOReaderUnmatchedProgress :one
+INSERT INTO koreader_unmatched_progress (
+    user_id, document, progress, percentage, device, device_id, updated_at
+) VALUES (
+    $1,
+    $2,
+    $3,
+    $4,
+    $5,
+    $6,
+    $7
+)
+ON CONFLICT (user_id, document) DO UPDATE SET
+    progress = excluded.progress,
+    percentage = excluded.percentage,
+    device = excluded.device,
+    device_id = excluded.device_id,
+    updated_at = excluded.updated_at
+RETURNING user_id, document, progress, percentage, device, device_id, updated_at
+`
+
+type UpsertKOReaderUnmatchedProgressParams struct {
+	UserID     int64
+	Document   string
+	Progress   string
+	Percentage float64
+	Device     string
+	DeviceID   string
+	Now        time.Time
+}
+
+func (q *Queries) UpsertKOReaderUnmatchedProgress(ctx context.Context, arg UpsertKOReaderUnmatchedProgressParams) (KoreaderUnmatchedProgress, error) {
+	row := q.db.QueryRowContext(ctx, upsertKOReaderUnmatchedProgress,
+		arg.UserID,
+		arg.Document,
+		arg.Progress,
+		arg.Percentage,
+		arg.Device,
+		arg.DeviceID,
+		arg.Now,
+	)
+	var i KoreaderUnmatchedProgress
+	err := row.Scan(
+		&i.UserID,
+		&i.Document,
+		&i.Progress,
+		&i.Percentage,
+		&i.Device,
+		&i.DeviceID,
 		&i.UpdatedAt,
 	)
 	return i, err

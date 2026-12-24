@@ -86,6 +86,7 @@ type Deps struct {
 	Lensfun            *photos.LensfunSource
 	LoginGuard         *ratelimitutil.LoginGuard
 	OpdsLoginGuard     *ratelimitutil.LoginGuard
+	KosyncLoginGuard   *ratelimitutil.LoginGuard
 	SubsonicLoginGuard *ratelimitutil.LoginGuard
 	// MapPacks is where the offline map tile pack is downloaded from and
 	// installed to (#4278).
@@ -137,6 +138,7 @@ func NewDeps() *Deps {
 		AuthRateLimiter:       ratelimitutil.New(),
 		LoginGuard:            ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{}),
 		OpdsLoginGuard:        ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "opds"}),
+		KosyncLoginGuard:      ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "kosync"}),
 		SubsonicLoginGuard:    ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "subsonic"}),
 		AccessCache:           accessutil.NewCache(accessutil.CacheParams{}),
 		ChatRateLimiter:       ratelimitutil.NewWithRate(ChatWriteRate, ChatWriteBurst),
@@ -234,6 +236,10 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	deps.OpdsLoginGuard = ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{
 		Database:     database,
 		KeyNamespace: "opds",
+	})
+	deps.KosyncLoginGuard = ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{
+		Database:     database,
+		KeyNamespace: "kosync",
 	})
 	deps.SubsonicLoginGuard = ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{
 		Database:     database,

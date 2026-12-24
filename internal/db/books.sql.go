@@ -186,7 +186,7 @@ func (q *Queries) DeleteBooksUnder(ctx context.Context, arg DeleteBooksUnderPara
 }
 
 const getBookByID = `-- name: GetBookByID :one
-SELECT id, device_serial, rel_path, format, title, sort_title, authors, author_sort, series, series_index, language, publisher, published, description, identifiers, page_count, cover_kind, cover_path, size, mtime, scanner_version, indexed_at
+SELECT id, device_serial, rel_path, format, title, sort_title, authors, author_sort, series, series_index, language, publisher, published, description, identifiers, page_count, cover_kind, cover_path, size, mtime, scanner_version, indexed_at, koreader_hash, filename_md5
 FROM book_library
 WHERE id = $1
 `
@@ -220,6 +220,8 @@ func (q *Queries) GetBookByID(ctx context.Context, id int64) (BookLibrary, error
 		&i.Mtime,
 		&i.ScannerVersion,
 		&i.IndexedAt,
+		&i.KoreaderHash,
+		&i.FilenameMd5,
 	)
 	return i, err
 }
@@ -440,7 +442,7 @@ func (q *Queries) ListBookAuthors(ctx context.Context, arg ListBookAuthorsParams
 
 const listBookCollectionBooks = `-- name: ListBookCollectionBooks :many
 SELECT
-    book_library.id, book_library.device_serial, book_library.rel_path, book_library.format, book_library.title, book_library.sort_title, book_library.authors, book_library.author_sort, book_library.series, book_library.series_index, book_library.language, book_library.publisher, book_library.published, book_library.description, book_library.identifiers, book_library.page_count, book_library.cover_kind, book_library.cover_path, book_library.size, book_library.mtime, book_library.scanner_version, book_library.indexed_at,
+    book_library.id, book_library.device_serial, book_library.rel_path, book_library.format, book_library.title, book_library.sort_title, book_library.authors, book_library.author_sort, book_library.series, book_library.series_index, book_library.language, book_library.publisher, book_library.published, book_library.description, book_library.identifiers, book_library.page_count, book_library.cover_kind, book_library.cover_path, book_library.size, book_library.mtime, book_library.scanner_version, book_library.indexed_at, book_library.koreader_hash, book_library.filename_md5,
     CAST(CASE
         WHEN book_library.format = 'audiobook' THEN
             CASE
@@ -521,6 +523,8 @@ func (q *Queries) ListBookCollectionBooks(ctx context.Context, arg ListBookColle
 			&i.BookLibrary.Mtime,
 			&i.BookLibrary.ScannerVersion,
 			&i.BookLibrary.IndexedAt,
+			&i.BookLibrary.KoreaderHash,
+			&i.BookLibrary.FilenameMd5,
 			&i.Progress,
 			&i.Finished,
 			&i.LastRead,
@@ -740,10 +744,10 @@ func (q *Queries) ListBookSeries(ctx context.Context, arg ListBookSeriesParams) 
 }
 
 const listBooks = `-- name: ListBooks :many
-SELECT listed.id, listed.device_serial, listed.rel_path, listed.format, listed.title, listed.sort_title, listed.authors, listed.author_sort, listed.series, listed.series_index, listed.language, listed.publisher, listed.published, listed.description, listed.identifiers, listed.page_count, listed.cover_kind, listed.cover_path, listed.size, listed.mtime, listed.scanner_version, listed.indexed_at, listed.progress, listed.finished, listed.last_read, listed.playback_last_read, listed.key_author, listed.key_first, listed.key_second, listed.key_title
+SELECT listed.id, listed.device_serial, listed.rel_path, listed.format, listed.title, listed.sort_title, listed.authors, listed.author_sort, listed.series, listed.series_index, listed.language, listed.publisher, listed.published, listed.description, listed.identifiers, listed.page_count, listed.cover_kind, listed.cover_path, listed.size, listed.mtime, listed.scanner_version, listed.indexed_at, listed.koreader_hash, listed.filename_md5, listed.progress, listed.finished, listed.last_read, listed.playback_last_read, listed.key_author, listed.key_first, listed.key_second, listed.key_title
 FROM (
     SELECT
-        book_library.id, book_library.device_serial, book_library.rel_path, book_library.format, book_library.title, book_library.sort_title, book_library.authors, book_library.author_sort, book_library.series, book_library.series_index, book_library.language, book_library.publisher, book_library.published, book_library.description, book_library.identifiers, book_library.page_count, book_library.cover_kind, book_library.cover_path, book_library.size, book_library.mtime, book_library.scanner_version, book_library.indexed_at,
+        book_library.id, book_library.device_serial, book_library.rel_path, book_library.format, book_library.title, book_library.sort_title, book_library.authors, book_library.author_sort, book_library.series, book_library.series_index, book_library.language, book_library.publisher, book_library.published, book_library.description, book_library.identifiers, book_library.page_count, book_library.cover_kind, book_library.cover_path, book_library.size, book_library.mtime, book_library.scanner_version, book_library.indexed_at, book_library.koreader_hash, book_library.filename_md5,
         CAST(CASE
             WHEN book_library.format = 'audiobook' THEN
                 CASE
@@ -868,6 +872,8 @@ type ListBooksRow struct {
 	Mtime            int64
 	ScannerVersion   int64
 	IndexedAt        time.Time
+	KoreaderHash     string
+	FilenameMd5      string
 	Progress         float64
 	Finished         bool
 	LastRead         sql.NullTime
@@ -945,6 +951,8 @@ func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBoo
 			&i.Mtime,
 			&i.ScannerVersion,
 			&i.IndexedAt,
+			&i.KoreaderHash,
+			&i.FilenameMd5,
 			&i.Progress,
 			&i.Finished,
 			&i.LastRead,
@@ -953,6 +961,139 @@ func (q *Queries) ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBoo
 			&i.KeyFirst,
 			&i.KeySecond,
 			&i.KeyTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBooksByFilenameMD5 = `-- name: ListBooksByFilenameMD5 :many
+SELECT id, device_serial, rel_path, format, title, sort_title, authors, author_sort, series, series_index, language, publisher, published, description, identifiers, page_count, cover_kind, cover_path, size, mtime, scanner_version, indexed_at, koreader_hash, filename_md5
+FROM book_library
+WHERE filename_md5 = CAST($1 AS TEXT)
+    AND filename_md5 <> ''
+    AND format <> 'audiobook'
+    AND device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST($2 AS TEXT) AS JSONB)))
+ORDER BY id ASC
+`
+
+type ListBooksByFilenameMD5Params struct {
+	FilenameMd5 string
+	Serials     string
+}
+
+// ListBooksByFilenameMD5 returns non-audiobook indexed books on mounted
+// drives whose basename MD5 matches filename_md5, ordered by stable id
+// (#4922). Callers enforce accessutil.Access and refuse ambiguous matches.
+func (q *Queries) ListBooksByFilenameMD5(ctx context.Context, arg ListBooksByFilenameMD5Params) ([]BookLibrary, error) {
+	rows, err := q.db.QueryContext(ctx, listBooksByFilenameMD5, arg.FilenameMd5, arg.Serials)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BookLibrary
+	for rows.Next() {
+		var i BookLibrary
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.Format,
+			&i.Title,
+			&i.SortTitle,
+			&i.Authors,
+			&i.AuthorSort,
+			&i.Series,
+			&i.SeriesIndex,
+			&i.Language,
+			&i.Publisher,
+			&i.Published,
+			&i.Description,
+			&i.Identifiers,
+			&i.PageCount,
+			&i.CoverKind,
+			&i.CoverPath,
+			&i.Size,
+			&i.Mtime,
+			&i.ScannerVersion,
+			&i.IndexedAt,
+			&i.KoreaderHash,
+			&i.FilenameMd5,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBooksByKOReaderHash = `-- name: ListBooksByKOReaderHash :many
+SELECT id, device_serial, rel_path, format, title, sort_title, authors, author_sort, series, series_index, language, publisher, published, description, identifiers, page_count, cover_kind, cover_path, size, mtime, scanner_version, indexed_at, koreader_hash, filename_md5
+FROM book_library
+WHERE koreader_hash = CAST($1 AS TEXT)
+    AND koreader_hash <> ''
+    AND format <> 'audiobook'
+    AND device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST($2 AS TEXT) AS JSONB)))
+ORDER BY id ASC
+`
+
+type ListBooksByKOReaderHashParams struct {
+	KoreaderHash string
+	Serials      string
+}
+
+// ListBooksByKOReaderHash returns non-audiobook indexed books on mounted
+// drives whose partial-MD5 hash matches koreader_hash, ordered by stable id
+// for deterministic duplicate resolution (#4922). Callers enforce
+// accessutil.Access on each row.
+func (q *Queries) ListBooksByKOReaderHash(ctx context.Context, arg ListBooksByKOReaderHashParams) ([]BookLibrary, error) {
+	rows, err := q.db.QueryContext(ctx, listBooksByKOReaderHash, arg.KoreaderHash, arg.Serials)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BookLibrary
+	for rows.Next() {
+		var i BookLibrary
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.Format,
+			&i.Title,
+			&i.SortTitle,
+			&i.Authors,
+			&i.AuthorSort,
+			&i.Series,
+			&i.SeriesIndex,
+			&i.Language,
+			&i.Publisher,
+			&i.Published,
+			&i.Description,
+			&i.Identifiers,
+			&i.PageCount,
+			&i.CoverKind,
+			&i.CoverPath,
+			&i.Size,
+			&i.Mtime,
+			&i.ScannerVersion,
+			&i.IndexedAt,
+			&i.KoreaderHash,
+			&i.FilenameMd5,
 		); err != nil {
 			return nil, err
 		}
@@ -1068,6 +1209,10 @@ const moveBooks = `-- name: MoveBooks :execrows
 UPDATE book_library
 SET
     rel_path = CAST($1 AS TEXT) || substr(book_library.rel_path, length(CAST($2 AS TEXT)) + 1),
+    filename_md5 = CASE
+        WHEN book_library.format = 'audiobook' THEN ''
+        ELSE md5(regexp_replace(CAST($1 AS TEXT) || substr(book_library.rel_path, length(CAST($2 AS TEXT)) + 1), '^.*/', ''))
+    END,
     cover_path = CASE
         WHEN book_library.cover_kind IN ('sidecar', 'audio')
             AND (
@@ -1183,14 +1328,15 @@ const upsertBook = `-- name: UpsertBook :exec
 INSERT INTO book_library (
     device_serial, rel_path, format, title, sort_title, authors, author_sort,
     series, series_index, language, publisher, published, description,
-    identifiers, page_count, cover_kind, cover_path, size, mtime,
-    scanner_version, indexed_at
+    identifiers, page_count, cover_kind, cover_path, koreader_hash, filename_md5,
+    size, mtime, scanner_version, indexed_at
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7, $8,
     $9, $10, $11, $12,
     $13, $14, $15, $16,
-    $17, $18, $19, $20,
+    $17, $18, $19,
+    $20, $21, $22,
     CURRENT_TIMESTAMP
 )
 ON CONFLICT (device_serial, rel_path) DO UPDATE SET
@@ -1209,6 +1355,8 @@ ON CONFLICT (device_serial, rel_path) DO UPDATE SET
     page_count      = excluded.page_count,
     cover_kind      = excluded.cover_kind,
     cover_path      = excluded.cover_path,
+    koreader_hash   = excluded.koreader_hash,
+    filename_md5    = excluded.filename_md5,
     size            = excluded.size,
     mtime           = excluded.mtime,
     scanner_version = excluded.scanner_version,
@@ -1233,6 +1381,8 @@ type UpsertBookParams struct {
 	PageCount      int64
 	CoverKind      string
 	CoverPath      string
+	KoreaderHash   string
+	FilenameMd5    string
 	Size           int64
 	Mtime          int64
 	ScannerVersion int64
@@ -1265,6 +1415,8 @@ func (q *Queries) UpsertBook(ctx context.Context, arg UpsertBookParams) error {
 		arg.PageCount,
 		arg.CoverKind,
 		arg.CoverPath,
+		arg.KoreaderHash,
+		arg.FilenameMd5,
 		arg.Size,
 		arg.Mtime,
 		arg.ScannerVersion,

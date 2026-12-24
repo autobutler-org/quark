@@ -27,7 +27,7 @@ func (q *Queries) CountActiveDevicePasswords(ctx context.Context, userID int64) 
 
 const createDevicePassword = `-- name: CreateDevicePassword :one
 
-INSERT INTO device_passwords (user_id, label, scope, prefix, salt, secret_hash, sealed_secret)
+INSERT INTO device_passwords (user_id, label, scope, prefix, salt, secret_hash, sealed_secret, koreader_verifiers)
 VALUES (
     $1,
     $2,
@@ -35,19 +35,21 @@ VALUES (
     $4,
     $5,
     $6,
-    $7
+    $7,
+    $8
 )
 RETURNING id, user_id, label, scope, prefix, created_at, last_used_at
 `
 
 type CreateDevicePasswordParams struct {
-	UserID       int64
-	Label        string
-	Scope        string
-	Prefix       string
-	Salt         []byte
-	SecretHash   []byte
-	SealedSecret []byte
+	UserID            int64
+	Label             string
+	Scope             string
+	Prefix            string
+	Salt              []byte
+	SecretHash        []byte
+	SealedSecret      []byte
+	KoreaderVerifiers []byte
 }
 
 type CreateDevicePasswordRow struct {
@@ -71,6 +73,7 @@ func (q *Queries) CreateDevicePassword(ctx context.Context, arg CreateDevicePass
 		arg.Salt,
 		arg.SecretHash,
 		arg.SealedSecret,
+		arg.KoreaderVerifiers,
 	)
 	var i CreateDevicePasswordRow
 	err := row.Scan(
@@ -90,7 +93,10 @@ SELECT id, user_id, label, scope, prefix, created_at, last_used_at
 FROM device_passwords
 WHERE user_id = $1
     AND revoked_at IS NULL
-    AND (CAST($2 AS TEXT) = '' OR scope = CAST($2 AS TEXT))
+    AND (
+        CAST($2 AS TEXT) = ''
+        OR position(',' || CAST($2 AS TEXT) || ',' in ',' || scope || ',') > 0
+    )
 ORDER BY created_at DESC, id DESC
 `
 
@@ -217,17 +223,19 @@ const listDevicePasswordsForAuth = `-- name: ListDevicePasswordsForAuth :many
 SELECT
     device_passwords.id,
     device_passwords.user_id,
+    device_passwords.label,
     users.username,
     users.status,
     device_passwords.salt,
     device_passwords.secret_hash,
     device_passwords.sealed_secret,
+    device_passwords.koreader_verifiers,
     device_passwords.last_used_at,
     device_passwords.revoked_at
 FROM device_passwords
 JOIN users ON users.id = device_passwords.user_id
 WHERE LOWER(users.username) = LOWER(CAST($1 AS TEXT))
-    AND device_passwords.scope = CAST($2 AS TEXT)
+    AND position(',' || CAST($2 AS TEXT) || ',' in ',' || device_passwords.scope || ',') > 0
     AND (
         device_passwords.revoked_at IS NULL
         OR device_passwords.revoked_at >= $3
@@ -242,15 +250,17 @@ type ListDevicePasswordsForAuthParams struct {
 }
 
 type ListDevicePasswordsForAuthRow struct {
-	ID           int64
-	UserID       int64
-	Username     string
-	Status       string
-	Salt         []byte
-	SecretHash   []byte
-	SealedSecret []byte
-	LastUsedAt   sql.NullTime
-	RevokedAt    sql.NullTime
+	ID                int64
+	UserID            int64
+	Label             string
+	Username          string
+	Status            string
+	Salt              []byte
+	SecretHash        []byte
+	SealedSecret      []byte
+	KoreaderVerifiers []byte
+	LastUsedAt        sql.NullTime
+	RevokedAt         sql.NullTime
 }
 
 // ListDevicePasswordsForAuth returns active rows and recently-revoked rows
@@ -269,11 +279,13 @@ func (q *Queries) ListDevicePasswordsForAuth(ctx context.Context, arg ListDevice
 		if err := rows.Scan(
 			&i.ID,
 			&i.UserID,
+			&i.Label,
 			&i.Username,
 			&i.Status,
 			&i.Salt,
 			&i.SecretHash,
 			&i.SealedSecret,
+			&i.KoreaderVerifiers,
 			&i.LastUsedAt,
 			&i.RevokedAt,
 		); err != nil {
@@ -328,7 +340,10 @@ UPDATE device_passwords
 SET revoked_at = $1
 WHERE user_id = $2
     AND revoked_at IS NULL
-    AND (CAST($3 AS TEXT) = '' OR scope = CAST($3 AS TEXT))
+    AND (
+        CAST($3 AS TEXT) = ''
+        OR position(',' || CAST($3 AS TEXT) || ',' in ',' || scope || ',') > 0
+    )
 `
 
 type RevokeUserDevicePasswordsParams struct {

@@ -18,6 +18,7 @@ import (
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/favorites"
 	"github.com/autobutler-org/quark/internal/feeds"
+	"github.com/autobutler-org/quark/internal/kosync"
 	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/internal/notifications"
 	"github.com/autobutler-org/quark/internal/opds"
@@ -455,6 +456,17 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	// device-password middleware (#4921).
 	opds.Register(engine, opdsDeps)
 
+	kosyncDeps := kosync.Deps{
+		Database:    deps.Database,
+		LoginGuard:  deps.KosyncLoginGuard,
+		Storage:     deps.StorageService,
+		VFSRegistry: deps.VFSRegistry,
+		RemoteURL:   remoteURL,
+	}
+	// KOReader Progress sync (kosync) is served outside /api/v0 at /kosync/*
+	// behind its own x-auth-user / x-auth-key device-password middleware (#4922).
+	kosync.Register(engine, kosyncDeps)
+
 	mountAppRouters(
 		[]string{authutil.AppBooks},
 		books.NewRouter(books.Deps{
@@ -467,6 +479,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			VFSRegistry: deps.VFSRegistry,
 		}),
 		opds.NewRouter(opdsDeps),
+		kosync.NewRouter(kosyncDeps),
 		reading.NewRouter(reading.Deps{
 			Database:    deps.Database,
 			Storage:     deps.StorageService,

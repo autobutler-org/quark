@@ -2,7 +2,7 @@
 -- (books:opds, and later WebDAV and OpenSubsonic).
 
 -- name: CreateDevicePassword :one
-INSERT INTO device_passwords (user_id, label, scope, prefix, salt, secret_hash, sealed_secret)
+INSERT INTO device_passwords (user_id, label, scope, prefix, salt, secret_hash, sealed_secret, koreader_verifiers)
 VALUES (
     sqlc.arg(user_id),
     sqlc.arg(label),
@@ -10,7 +10,8 @@ VALUES (
     sqlc.arg(prefix),
     sqlc.arg(salt),
     sqlc.arg(secret_hash),
-    sqlc.arg(sealed_secret)
+    sqlc.arg(sealed_secret),
+    sqlc.arg(koreader_verifiers)
 )
 RETURNING id, user_id, label, scope, prefix, created_at, last_used_at;
 
@@ -25,7 +26,10 @@ SELECT id, user_id, label, scope, prefix, created_at, last_used_at
 FROM device_passwords
 WHERE user_id = sqlc.arg(user_id)
     AND revoked_at IS NULL
-    AND (CAST(sqlc.arg(scope) AS TEXT) = '' OR scope = CAST(sqlc.arg(scope) AS TEXT))
+    AND (
+        CAST(sqlc.arg(scope) AS TEXT) = ''
+        OR position(',' || CAST(sqlc.arg(scope) AS TEXT) || ',' in ',' || scope || ',') > 0
+    )
 ORDER BY created_at DESC, id DESC;
 
 -- ListDevicePasswordsForAuth returns active rows and recently-revoked rows
@@ -36,17 +40,19 @@ ORDER BY created_at DESC, id DESC;
 SELECT
     device_passwords.id,
     device_passwords.user_id,
+    device_passwords.label,
     users.username,
     users.status,
     device_passwords.salt,
     device_passwords.secret_hash,
     device_passwords.sealed_secret,
+    device_passwords.koreader_verifiers,
     device_passwords.last_used_at,
     device_passwords.revoked_at
 FROM device_passwords
 JOIN users ON users.id = device_passwords.user_id
 WHERE LOWER(users.username) = LOWER(CAST(sqlc.arg(username) AS TEXT))
-    AND device_passwords.scope = CAST(sqlc.arg(scope) AS TEXT)
+    AND position(',' || CAST(sqlc.arg(scope) AS TEXT) || ',' in ',' || device_passwords.scope || ',') > 0
     AND (
         device_passwords.revoked_at IS NULL
         OR device_passwords.revoked_at >= sqlc.arg(revoked_since)
@@ -94,7 +100,10 @@ UPDATE device_passwords
 SET revoked_at = sqlc.arg(revoked_at)
 WHERE user_id = sqlc.arg(user_id)
     AND revoked_at IS NULL
-    AND (CAST(sqlc.arg(scope) AS TEXT) = '' OR scope = CAST(sqlc.arg(scope) AS TEXT));
+    AND (
+        CAST(sqlc.arg(scope) AS TEXT) = ''
+        OR position(',' || CAST(sqlc.arg(scope) AS TEXT) || ',' in ',' || scope || ',') > 0
+    );
 
 -- name: PurgeRevokedDevicePasswords :exec
 DELETE FROM device_passwords

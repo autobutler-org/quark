@@ -473,3 +473,112 @@ WHERE
         reading_days.rel_path = CAST(sqlc.arg(old_rel_path) AS TEXT)
         OR substr(reading_days.rel_path, 1, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1) = CAST(sqlc.arg(old_rel_path) AS TEXT) || '/'
     );
+
+-- KOReader Progress sync companion state (#4922): holds KOReader's raw
+-- XPointer, raw device string, and device_id beside reading_state so
+-- KOReader-to-KOReader sync stays lossless and close-echo pushes never degrade
+-- an exact Quark BookLocator. Cleared whenever Quark writes a new place.
+
+-- name: GetKOReaderSyncState :one
+SELECT *
+FROM koreader_sync_state
+WHERE user_id = sqlc.arg(user_id)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path);
+
+-- name: UpsertKOReaderSyncState :one
+INSERT INTO koreader_sync_state (
+    user_id, device_serial, rel_path, xpointer, raw_device, device_id, updated_at
+) VALUES (
+    sqlc.arg(user_id),
+    sqlc.arg(device_serial),
+    sqlc.arg(rel_path),
+    sqlc.arg(xpointer),
+    sqlc.arg(raw_device),
+    sqlc.arg(device_id),
+    sqlc.arg(now)
+)
+ON CONFLICT (user_id, device_serial, rel_path) DO UPDATE SET
+    xpointer = excluded.xpointer,
+    raw_device = excluded.raw_device,
+    device_id = excluded.device_id,
+    updated_at = excluded.updated_at
+RETURNING *;
+
+-- name: DeleteKOReaderSyncState :exec
+DELETE FROM koreader_sync_state
+WHERE user_id = sqlc.arg(user_id)
+    AND device_serial = sqlc.arg(device_serial)
+    AND rel_path = sqlc.arg(rel_path);
+
+-- name: DeleteKOReaderSyncStateUnder :exec
+DELETE FROM koreader_sync_state
+WHERE device_serial = sqlc.arg(device_serial)
+    AND (
+        rel_path = sqlc.arg(rel_path)
+        OR substr(rel_path, 1, length(sqlc.arg(rel_path)) + 1) = sqlc.arg(rel_path) || '/'
+    );
+
+-- name: MoveKOReaderSyncState :exec
+UPDATE koreader_sync_state
+SET
+    device_serial = sqlc.arg(new_device_serial),
+    rel_path = sqlc.arg(new_rel_path) || substr(koreader_sync_state.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
+WHERE
+    koreader_sync_state.device_serial = sqlc.arg(old_device_serial)
+    AND (
+        koreader_sync_state.rel_path = sqlc.arg(old_rel_path)
+        OR substr(koreader_sync_state.rel_path, 1, length(sqlc.arg(old_rel_path)) + 1) = sqlc.arg(old_rel_path) || '/'
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM koreader_sync_state AS held
+        WHERE held.user_id = koreader_sync_state.user_id
+            AND held.device_serial = sqlc.arg(new_device_serial)
+            AND held.rel_path = sqlc.arg(new_rel_path) || substr(koreader_sync_state.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
+    );
+
+-- Capped per-user fallback store for sideloaded books not indexed in
+-- book_library (#4922 Option U1). Strictly scoped by user_id.
+
+-- name: GetKOReaderUnmatchedProgress :one
+SELECT *
+FROM koreader_unmatched_progress
+WHERE user_id = sqlc.arg(user_id)
+    AND document = sqlc.arg(document);
+
+-- name: UpsertKOReaderUnmatchedProgress :one
+INSERT INTO koreader_unmatched_progress (
+    user_id, document, progress, percentage, device, device_id, updated_at
+) VALUES (
+    sqlc.arg(user_id),
+    sqlc.arg(document),
+    sqlc.arg(progress),
+    sqlc.arg(percentage),
+    sqlc.arg(device),
+    sqlc.arg(device_id),
+    sqlc.arg(now)
+)
+ON CONFLICT (user_id, document) DO UPDATE SET
+    progress = excluded.progress,
+    percentage = excluded.percentage,
+    device = excluded.device,
+    device_id = excluded.device_id,
+    updated_at = excluded.updated_at
+RETURNING *;
+
+-- name: DeleteKOReaderUnmatchedProgress :exec
+DELETE FROM koreader_unmatched_progress
+WHERE user_id = sqlc.arg(user_id)
+    AND document = sqlc.arg(document);
+
+-- name: PruneKOReaderUnmatchedProgress :exec
+DELETE FROM koreader_unmatched_progress
+WHERE koreader_unmatched_progress.user_id = sqlc.arg(user_id)
+    AND koreader_unmatched_progress.document IN (
+        SELECT stale.document
+        FROM koreader_unmatched_progress AS stale
+        WHERE stale.user_id = sqlc.arg(user_id)
+        ORDER BY stale.updated_at DESC, stale.document DESC
+        OFFSET CAST(sqlc.arg(keep_limit) AS BIGINT)
+    );

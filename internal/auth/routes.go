@@ -113,14 +113,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Description: "Lists the caller's active scoped per-device passwords (id, label, scope, 4-character prefix, createdAt, lastUsedAt). Never returns secrets or hashes. Requires an interactive signed-in session; HTTP Basic and display sessions are refused with 403 (#4921).",
 		Tags:        []string{"auth"},
 		Params: []serverutil.ParamSpec{
-			{Name: "scope", In: "query", Description: "Optional scope filter (e.g. books:opds or music:subsonic)"},
+			{Name: "scope", In: "query", Description: "Optional scope filter (e.g. books:opds, books:koreader, books:opds,books:koreader, or music:subsonic)"},
 		},
 		Response: listDevicePasswordsResponse{},
 		Errors:   []int{400, 401, 403, 500},
 	},
 	"POST /auth/device-passwords": {
 		Summary:         "Create a scoped per-device password",
-		Description:     "Re-confirms the caller with password (carrying the account's auth key; raw passwords are refused with 426), verifies the required app grant for scope (books for books:opds), and creates a server-generated 100-bit Crockford Base32 per-device password stored as a salted SHA-256 hash, plus an AES-256-GCM sealed copy for music:subsonic token+salt verification (#4921, #3003). The formatted password is returned once. Requires an interactive signed-in session; at most 20 active passwords per account.",
+		Description:     "Re-confirms the caller with password (carrying the account's auth key; raw passwords are refused with 426), verifies the required app grant for scope (books for books:opds, books:koreader, or books:opds,books:koreader), and creates a server-generated 100-bit Crockford Base32 per-device password stored as a salted SHA-256 hash, salted SHA-256 verifiers over MD5 spellings for books:koreader, or an AES-256-GCM sealed copy for music:subsonic (#4921, #4922, #3003). The formatted password is returned once. Requires an interactive signed-in session; at most 20 active passwords per account.",
 		Tags:            []string{"auth"},
 		Request:         createDevicePasswordBody{},
 		RequestRequired: true,
@@ -144,7 +144,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Description: "Immediately revokes every active device password owned by the caller, optionally filtered by scope (#4921). Requires an interactive signed-in session.",
 		Tags:        []string{"auth"},
 		Params: []serverutil.ParamSpec{
-			{Name: "scope", In: "query", Description: "Optional scope filter (e.g. books:opds or music:subsonic)"},
+			{Name: "scope", In: "query", Description: "Optional scope filter (e.g. books:opds, books:koreader, books:opds,books:koreader, or music:subsonic)"},
 		},
 		ResponseStatus: 204,
 		Errors:         []int{400, 401, 403, 500},
