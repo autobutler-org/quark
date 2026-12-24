@@ -1097,6 +1097,23 @@ abstract final class Errors {
     _ => message(error, 'export the playlist'),
   };
 
+  /// Smart playlist rules that the Quark refused as invalid (400, #3001).
+  static const String smartPlaylistInvalidRules =
+      'Check the playlist name and rules, then try again.';
+
+  /// A smart playlist file larger than Quark's 64 KB rule cap (413, #3001).
+  static const String smartPlaylistTooLarge =
+      'That smart playlist has too many rules to save.';
+
+  /// Creating, updating, renaming, snapshotting, or deleting a smart playlist
+  /// failed (#3001).
+  static String smartPlaylist(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 409) => playlistNameTaken,
+    ApiException(statusCode: 400) => smartPlaylistInvalidRules,
+    ApiException(statusCode: 413) => smartPlaylistTooLarge,
+    _ => message(error, action),
+  };
+
   /// A classical work was not found or is no longer readable (#2995).
   static const String classicalWorkNotFound =
       'That work is no longer in your music library.';

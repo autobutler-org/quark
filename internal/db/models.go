@@ -606,6 +606,7 @@ type MusicTrack struct {
 	Conductor      string
 	Ensemble       string
 	Soloist        string
+	AddedAt        time.Time
 }
 
 type MusicTrackCredit struct {

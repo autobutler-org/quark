@@ -12,12 +12,14 @@ Future<String?> showPlaylistIoExportDialog(
   BuildContext context, {
   required String playlistName,
   required Future<Uint8List> Function(PlaylistExportFormat format) onFetchBytes,
+  List<PlaylistIoExportFormatOption> options = defaultPlaylistExportOptions,
   Future<String?> Function(Uint8List bytes, String fileName) onSaveBytes =
       FilesService.saveBytesToFile,
 }) => showDialog<String>(
   context: context,
   builder: (dialogContext) => PlaylistIoExportDialogHost(
     playlistName: playlistName,
+    options: options,
     onFetchBytes: onFetchBytes,
     onSaveBytes: onSaveBytes,
   ),
@@ -31,12 +33,16 @@ class PlaylistIoExportDialogHost extends StatefulWidget {
   const PlaylistIoExportDialogHost({
     required this.playlistName,
     required this.onFetchBytes,
+    this.options = defaultPlaylistExportOptions,
     this.onSaveBytes = FilesService.saveBytesToFile,
     super.key,
   });
 
   /// Display name of the playlist being exported.
   final String playlistName;
+
+  /// Available export format choices shown in the dialog.
+  final List<PlaylistIoExportFormatOption> options;
 
   /// Fetches the serialized playlist bytes for the chosen format.
   final Future<Uint8List> Function(PlaylistExportFormat format) onFetchBytes;
@@ -80,6 +86,7 @@ class _PlaylistIoExportDialogHostState
     return PlaylistIoExportDialog(
       playlistName: widget.playlistName,
       selectedFormat: _format.id,
+      options: widget.options,
       isExporting: _exporting,
       error: _error,
       onFormatChanged: (id) => setState(() {

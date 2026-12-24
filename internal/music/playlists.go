@@ -23,9 +23,15 @@ import (
 
 // PlaylistSummary is one entry in a caller's playlist listing.
 type PlaylistSummary struct {
-	// Name is the playlist's display name (the .m3u8 file stem).
+	// Name is the playlist's display name (the .m3u8 or .nsp file stem).
 	Name string `json:"name"`
-	// TrackCount is the total number of entries in the playlist, including missing tracks.
+	// Kind is "static" for .m3u8 playlists or "smart" for .nsp rule playlists.
+	Kind string `json:"kind"`
+	// RuleSummary is a plain-English description of a smart playlist's rules,
+	// empty for static playlists.
+	RuleSummary string `json:"ruleSummary,omitempty"`
+	// TrackCount is the total number of entries in a static playlist, including
+	// missing tracks (0 for smart playlists, which are evaluated lazily on open).
 	TrackCount int `json:"trackCount"`
 	// MissingCount is how many entries no longer resolve to a readable audio file.
 	MissingCount int `json:"missingCount"`
@@ -34,7 +40,7 @@ type PlaylistSummary struct {
 	// CoverSerial and CoverPath name a readable track to ask the thumbnail endpoint for.
 	CoverSerial string `json:"coverSerial"`
 	CoverPath   string `json:"coverPath"`
-	// UpdatedAt is the .m3u8 file's last modification time.
+	// UpdatedAt is the playlist file's last modification time.
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
@@ -112,6 +118,22 @@ func ListPlaylists(params ListPlaylistsParams) ([]PlaylistSummary, error) {
 		if info.IsDir || strings.HasPrefix(info.Name, ".") {
 			continue
 		}
+		if smartName, ok := smartPlaylistNameFromFilename(info.Name); ok {
+			spec, err := readSmartPlaylistFile(params.Ctx, files, path.Join(dir, info.Name))
+			if err != nil {
+				if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, ErrSmartPlaylistTooLarge) || errors.Is(err, ErrInvalidSmartPlaylist) {
+					continue
+				}
+				return nil, err
+			}
+			summaries = append(summaries, PlaylistSummary{
+				Name:        smartName,
+				Kind:        PlaylistKindSmart,
+				RuleSummary: FormatSmartPlaylistSummary(spec),
+				UpdatedAt:   info.ModTime.UTC(),
+			})
+			continue
+		}
 		name, ok := playlistNameFromFilename(info.Name)
 		if !ok {
 			continue
@@ -129,6 +151,7 @@ func ListPlaylists(params ListPlaylistsParams) ([]PlaylistSummary, error) {
 		)
 		summaries = append(summaries, PlaylistSummary{
 			Name:         name,
+			Kind:         PlaylistKindStatic,
 			TrackCount:   len(resolved),
 			MissingCount: missingCount,
 			DurationMs:   durationMs,
@@ -572,6 +595,9 @@ func hasPlaylistConflict(ctx context.Context, files vfs.VFS, dir, targetName, ex
 			continue
 		}
 		existing, ok := playlistNameFromFilename(info.Name)
+		if !ok {
+			existing, ok = smartPlaylistNameFromFilename(info.Name)
+		}
 		if !ok {
 			continue
 		}

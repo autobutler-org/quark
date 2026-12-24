@@ -578,3 +578,30 @@ func TestRootLeadsToADeepShare(t *testing.T) {
 		t.Error("someone with no grants should not see the root")
 	}
 }
+
+func TestReadableRoots(t *testing.T) {
+	f := newFixture(t)
+	// Admin gets unrestricted access.
+	roots, unrestricted := f.load(t, accessutil.System).ReadableRoots()
+	if !unrestricted || len(roots) != 0 {
+		t.Fatalf("admin ReadableRoots = (%v, %v), want (nil, true)", roots, unrestricted)
+	}
+
+	// Non-admin with overlapping grants collapses descendants into their minimal ancestors.
+	f.grant(t, f.userID, "", "users/bob", accessutil.Owner)
+	f.grant(t, f.userID, "", "users/bob/Music", accessutil.Read)
+	f.grant(t, f.userID, "", "shared/Jazz", accessutil.Read)
+	f.grant(t, f.userID, "DETACHED-USB", "Music", accessutil.Read)
+
+	roots, unrestricted = f.load(t, accessutil.Principal{UserID: f.userID}).ReadableRoots()
+	if unrestricted {
+		t.Fatal("non-admin should not be unrestricted")
+	}
+	want := []accessutil.PathRoot{
+		{Serial: "", Prefix: "shared/Jazz"},
+		{Serial: "", Prefix: "users/bob"},
+	}
+	if len(roots) != len(want) || roots[0] != want[0] || roots[1] != want[1] {
+		t.Errorf("ReadableRoots = %+v, want %+v", roots, want)
+	}
+}

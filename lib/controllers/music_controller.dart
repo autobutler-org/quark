@@ -10,6 +10,7 @@ import 'package:quark/models/music_playlist.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playlist_io.dart';
+import 'package:quark/models/smart_playlist.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/music_service.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
@@ -64,6 +65,31 @@ typedef ImportMusicPlaylistFn =
 /// Lists grouped classical works, optionally filtered to one [composer].
 typedef ListMusicWorksFn = Future<List<MusicWork>> Function({String? composer});
 
+/// Creates a `.nsp` smart playlist with [name] and [spec].
+typedef CreateSmartPlaylistFn =
+    Future<SmartPlaylistDetail> Function(String name, SmartPlaylistSpec spec);
+
+/// Fetches one evaluated page of a smart playlist.
+typedef GetMusicSmartPlaylistFn =
+    Future<SmartPlaylistDetail> Function(
+      String name, {
+      int offset,
+      int limit,
+      int? seed,
+    });
+
+/// Updates a smart playlist's name and/or rules.
+typedef UpdateMusicSmartPlaylistFn =
+    Future<SmartPlaylistDetail> Function(
+      String name, {
+      String? newName,
+      SmartPlaylistSpec? spec,
+    });
+
+/// Previews unsaved smart playlist rules.
+typedef PreviewMusicSmartPlaylistFn =
+    Future<SmartPlaylistPreview> Function(SmartPlaylistSpec spec, {int limit});
+
 /// State behind the Music pages (#3283): the library's songs, albums,
 /// artists and genres, its scan status, a genre filter on the songs, and
 /// search.
@@ -103,6 +129,15 @@ class MusicController extends ChangeNotifier with SafeNotifier {
         MusicService.deletePlaylist,
     ExportMusicPlaylistFn exportPlaylist = MusicService.exportPlaylist,
     ImportMusicPlaylistFn importPlaylist = MusicService.importPlaylist,
+    CreateSmartPlaylistFn createSmartPlaylist =
+        MusicService.createSmartPlaylist,
+    GetMusicSmartPlaylistFn getSmartPlaylist = MusicService.getSmartPlaylist,
+    UpdateMusicSmartPlaylistFn updateSmartPlaylist =
+        MusicService.updateSmartPlaylist,
+    Future<void> Function(String name) deleteSmartPlaylist =
+        MusicService.deleteSmartPlaylist,
+    PreviewMusicSmartPlaylistFn previewSmartPlaylist =
+        MusicService.previewSmartPlaylist,
     Stream<FileEvent>? events,
     this.searchDelay = const Duration(milliseconds: 300),
   }) : _listTracks = listTracks,
@@ -120,7 +155,12 @@ class MusicController extends ChangeNotifier with SafeNotifier {
        _updatePlaylist = updatePlaylist,
        _deletePlaylist = deletePlaylist,
        _exportPlaylist = exportPlaylist,
-       _importPlaylist = importPlaylist {
+       _importPlaylist = importPlaylist,
+       _createSmartPlaylist = createSmartPlaylist,
+       _getSmartPlaylist = getSmartPlaylist,
+       _updateSmartPlaylist = updateSmartPlaylist,
+       _deleteSmartPlaylist = deleteSmartPlaylist,
+       _previewSmartPlaylist = previewSmartPlaylist {
     _events = (events ?? EventsService.instance.events).listen((event) {
       if (event.kind == 'music_library_changed' || event.kind == 'resync') {
         refresh();
@@ -156,6 +196,11 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   final Future<void> Function(String name) _deletePlaylist;
   final ExportMusicPlaylistFn _exportPlaylist;
   final ImportMusicPlaylistFn _importPlaylist;
+  final CreateSmartPlaylistFn _createSmartPlaylist;
+  final GetMusicSmartPlaylistFn _getSmartPlaylist;
+  final UpdateMusicSmartPlaylistFn _updateSmartPlaylist;
+  final Future<void> Function(String name) _deleteSmartPlaylist;
+  final PreviewMusicSmartPlaylistFn _previewSmartPlaylist;
   late final StreamSubscription<FileEvent> _events;
   Timer? _searchTimer;
 
@@ -368,6 +413,55 @@ class MusicController extends ChangeNotifier with SafeNotifier {
     await _refreshPlaylists();
     return null;
   }
+
+  /// Creates a new smart playlist and refreshes the playlists list.
+  /// Returns the thrown error on failure, or null.
+  Future<Object?> createSmartPlaylist(
+    String name,
+    SmartPlaylistSpec spec,
+  ) async {
+    try {
+      await _createSmartPlaylist(name, spec);
+    } catch (e) {
+      return e;
+    }
+    await _refreshPlaylists();
+    return null;
+  }
+
+  /// Loads a smart playlist's rules and first page for editing from the list.
+  Future<SmartPlaylistDetail> getSmartPlaylist(String name) =>
+      _getSmartPlaylist(name, offset: 0, limit: 1);
+
+  /// Updates a smart playlist's name and/or rules and refreshes the list.
+  Future<Object?> updateSmartPlaylist(
+    String name, {
+    String? newName,
+    SmartPlaylistSpec? spec,
+  }) async {
+    try {
+      await _updateSmartPlaylist(name, newName: newName, spec: spec);
+    } catch (e) {
+      return e;
+    }
+    await _refreshPlaylists();
+    return null;
+  }
+
+  /// Deletes a smart playlist and refreshes the list.
+  Future<Object?> deleteSmartPlaylist(String name) async {
+    try {
+      await _deleteSmartPlaylist(name);
+    } catch (e) {
+      return e;
+    }
+    await _refreshPlaylists();
+    return null;
+  }
+
+  /// Previews unsaved smart playlist rules for the editor dialog.
+  Future<SmartPlaylistPreview> previewSmartPlaylist(SmartPlaylistSpec spec) =>
+      _previewSmartPlaylist(spec, limit: 10);
 
   /// Downloads playlist [name] serialized in [format].
   Future<Uint8List> exportPlaylist(

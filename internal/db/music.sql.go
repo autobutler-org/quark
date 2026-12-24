@@ -119,7 +119,7 @@ func (q *Queries) DeleteMusicTracksUnder(ctx context.Context, arg DeleteMusicTra
 }
 
 const getMusicTrack = `-- name: GetMusicTrack :one
-SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist
+SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist, added_at
 FROM music_tracks
 WHERE serial = $1 AND rel_path = $2
 `
@@ -170,12 +170,13 @@ func (q *Queries) GetMusicTrack(ctx context.Context, arg GetMusicTrackParams) (M
 		&i.Conductor,
 		&i.Ensemble,
 		&i.Soloist,
+		&i.AddedAt,
 	)
 	return i, err
 }
 
 const getMusicTrackByID = `-- name: GetMusicTrackByID :one
-SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist
+SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist, added_at
 FROM music_tracks
 WHERE id = $1
 `
@@ -220,6 +221,7 @@ func (q *Queries) GetMusicTrackByID(ctx context.Context, id int64) (MusicTrack, 
 		&i.Conductor,
 		&i.Ensemble,
 		&i.Soloist,
+		&i.AddedAt,
 	)
 	return i, err
 }
@@ -484,7 +486,7 @@ func (q *Queries) ListMusicGenres(ctx context.Context) ([]ListMusicGenresRow, er
 }
 
 const listMusicPlayHistoryMost = `-- name: ListMusicPlayHistoryMost :many
-SELECT music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, music_tracks.composer, music_tracks.composer_sort, music_tracks.work_title, music_tracks.work_key, music_tracks.work_source, music_tracks.grouping, music_tracks.mb_work_id, music_tracks.catalog_no, music_tracks.movement_name, music_tracks.movement_no, music_tracks.movement_total, music_tracks.recording_key, music_tracks.conductor, music_tracks.ensemble, music_tracks.soloist, h.play_count, h.last_played_at
+SELECT music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, music_tracks.composer, music_tracks.composer_sort, music_tracks.work_title, music_tracks.work_key, music_tracks.work_source, music_tracks.grouping, music_tracks.mb_work_id, music_tracks.catalog_no, music_tracks.movement_name, music_tracks.movement_no, music_tracks.movement_total, music_tracks.recording_key, music_tracks.conductor, music_tracks.ensemble, music_tracks.soloist, music_tracks.added_at, h.play_count, h.last_played_at
 FROM music_play_history AS h
 JOIN music_tracks ON music_tracks.serial = h.serial AND music_tracks.rel_path = h.rel_path
 WHERE h.user_id = $1
@@ -541,6 +543,7 @@ func (q *Queries) ListMusicPlayHistoryMost(ctx context.Context, userID int64) ([
 			&i.MusicTrack.Conductor,
 			&i.MusicTrack.Ensemble,
 			&i.MusicTrack.Soloist,
+			&i.MusicTrack.AddedAt,
 			&i.PlayCount,
 			&i.LastPlayedAt,
 		); err != nil {
@@ -558,7 +561,7 @@ func (q *Queries) ListMusicPlayHistoryMost(ctx context.Context, userID int64) ([
 }
 
 const listMusicPlayHistoryRecent = `-- name: ListMusicPlayHistoryRecent :many
-SELECT music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, music_tracks.composer, music_tracks.composer_sort, music_tracks.work_title, music_tracks.work_key, music_tracks.work_source, music_tracks.grouping, music_tracks.mb_work_id, music_tracks.catalog_no, music_tracks.movement_name, music_tracks.movement_no, music_tracks.movement_total, music_tracks.recording_key, music_tracks.conductor, music_tracks.ensemble, music_tracks.soloist, h.play_count, h.last_played_at
+SELECT music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, music_tracks.composer, music_tracks.composer_sort, music_tracks.work_title, music_tracks.work_key, music_tracks.work_source, music_tracks.grouping, music_tracks.mb_work_id, music_tracks.catalog_no, music_tracks.movement_name, music_tracks.movement_no, music_tracks.movement_total, music_tracks.recording_key, music_tracks.conductor, music_tracks.ensemble, music_tracks.soloist, music_tracks.added_at, h.play_count, h.last_played_at
 FROM music_play_history AS h
 JOIN music_tracks ON music_tracks.serial = h.serial AND music_tracks.rel_path = h.rel_path
 WHERE h.user_id = $1
@@ -615,6 +618,7 @@ func (q *Queries) ListMusicPlayHistoryRecent(ctx context.Context, userID int64) 
 			&i.MusicTrack.Conductor,
 			&i.MusicTrack.Ensemble,
 			&i.MusicTrack.Soloist,
+			&i.MusicTrack.AddedAt,
 			&i.PlayCount,
 			&i.LastPlayedAt,
 		); err != nil {
@@ -675,7 +679,7 @@ func (q *Queries) ListMusicTrackScanStates(ctx context.Context, serial string) (
 
 const listMusicTracks = `-- name: ListMusicTracks :many
 SELECT
-    music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, music_tracks.composer, music_tracks.composer_sort, music_tracks.work_title, music_tracks.work_key, music_tracks.work_source, music_tracks.grouping, music_tracks.mb_work_id, music_tracks.catalog_no, music_tracks.movement_name, music_tracks.movement_no, music_tracks.movement_total, music_tracks.recording_key, music_tracks.conductor, music_tracks.ensemble, music_tracks.soloist,
+    music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, music_tracks.composer, music_tracks.composer_sort, music_tracks.work_title, music_tracks.work_key, music_tracks.work_source, music_tracks.grouping, music_tracks.mb_work_id, music_tracks.catalog_no, music_tracks.movement_name, music_tracks.movement_no, music_tracks.movement_total, music_tracks.recording_key, music_tracks.conductor, music_tracks.ensemble, music_tracks.soloist, music_tracks.added_at,
     CAST(
         COALESCE(CASE WHEN CAST($1 AS BIGINT) = 0 THEN
             CASE CAST($2 AS TEXT)
@@ -827,6 +831,7 @@ func (q *Queries) ListMusicTracks(ctx context.Context, arg ListMusicTracksParams
 			&i.MusicTrack.Conductor,
 			&i.MusicTrack.Ensemble,
 			&i.MusicTrack.Soloist,
+			&i.MusicTrack.AddedAt,
 			&i.SortTextAsc,
 			&i.SortTextDesc,
 			&i.SortNum,
@@ -845,7 +850,7 @@ func (q *Queries) ListMusicTracks(ctx context.Context, arg ListMusicTracksParams
 }
 
 const listMusicTracksAfter = `-- name: ListMusicTracksAfter :many
-SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist
+SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist, added_at
 FROM music_tracks
 WHERE id > CAST($1 AS BIGINT)
 ORDER BY id
@@ -903,6 +908,7 @@ func (q *Queries) ListMusicTracksAfter(ctx context.Context, arg ListMusicTracksA
 			&i.Conductor,
 			&i.Ensemble,
 			&i.Soloist,
+			&i.AddedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -918,7 +924,7 @@ func (q *Queries) ListMusicTracksAfter(ctx context.Context, arg ListMusicTracksA
 }
 
 const listMusicTracksByAlbumKey = `-- name: ListMusicTracksByAlbumKey :many
-SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist
+SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist, added_at
 FROM music_tracks
 WHERE album_key = $1
 ORDER BY
@@ -974,6 +980,7 @@ func (q *Queries) ListMusicTracksByAlbumKey(ctx context.Context, albumKey string
 			&i.Conductor,
 			&i.Ensemble,
 			&i.Soloist,
+			&i.AddedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1172,7 +1179,7 @@ ON CONFLICT (serial, rel_path) DO UPDATE SET
     conductor       = excluded.conductor,
     ensemble        = excluded.ensemble,
     soloist         = excluded.soloist
-RETURNING id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist
+RETURNING id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist, added_at
 `
 
 type UpsertMusicTrackParams struct {
@@ -1290,6 +1297,7 @@ func (q *Queries) UpsertMusicTrack(ctx context.Context, arg UpsertMusicTrackPara
 		&i.Conductor,
 		&i.Ensemble,
 		&i.Soloist,
+		&i.AddedAt,
 	)
 	return i, err
 }

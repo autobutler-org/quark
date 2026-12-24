@@ -429,6 +429,14 @@ type Querier interface {
 	DeleteKOReaderUnmatchedProgress(ctx context.Context, arg DeleteKOReaderUnmatchedProgressParams) error
 	// DeleteLoginGuardRecord clears a pair's failure record after a good sign-in.
 	DeleteLoginGuardRecord(ctx context.Context, keyHash string) error
+	// Smart playlist supporting queries (#3001): move-path propagation for
+	// per-user listening state (play history, ratings, favorites) so renaming a
+	// track or album folder preserves play counts, last played dates, ratings, and
+	// favorites, plus single-track user state lookup for PUT /music/tracks/rating.
+	//
+	// Dynamic smart playlist rule evaluation lives in internal/db/smart_playlist.go
+	// (the documented dynamic-query exception alongside internal/db/music_search.go).
+	DeleteMusicPlayHistoryUnder(ctx context.Context, arg DeleteMusicPlayHistoryUnderParams) error
 	DeleteMusicRating(ctx context.Context, arg DeleteMusicRatingParams) error
 	// DeleteMusicTrack drops the one row for a file, nothing under it: a
 	// backfill's unseen rows.
@@ -438,6 +446,8 @@ type Querier interface {
 	// stream readable tracks in Go and batch-load credits via
 	// ListMusicTrackCreditsByTrackIDs so private folders never leak counts or names.
 	DeleteMusicTrackCredits(ctx context.Context, trackID int64) error
+	DeleteMusicTrackFavoritesUnder(ctx context.Context, arg DeleteMusicTrackFavoritesUnderParams) error
+	DeleteMusicTrackRatingsUnder(ctx context.Context, arg DeleteMusicTrackRatingsUnderParams) error
 	// DeleteMusicTracksBySerial drops a device's tracks when the drive goes away.
 	// serial '' is the internal drive.
 	DeleteMusicTracksBySerial(ctx context.Context, serial string) error
@@ -752,6 +762,7 @@ type Querier interface {
 	// scanner_version still match, and deletes rows the walk did not see. Get is
 	// one path; List is every path on a device, which is one read for a pass.
 	GetMusicTrackScanState(ctx context.Context, arg GetMusicTrackScanStateParams) (GetMusicTrackScanStateRow, error)
+	GetMusicTrackUserState(ctx context.Context, arg GetMusicTrackUserStateParams) (GetMusicTrackUserStateRow, error)
 	// GetOldestActiveAdmin is the longest-standing active admin other than one
 	// account: the heir of an account that deletes itself (#1909).
 	GetOldestActiveAdmin(ctx context.Context, id int64) (User, error)
@@ -1548,6 +1559,9 @@ type Querier interface {
 	// path to sit under new_path instead. LENGTH and SUBSTR count characters.
 	MoveIndexedDescendants(ctx context.Context, arg MoveIndexedDescendantsParams) (int64, error)
 	MoveKOReaderSyncState(ctx context.Context, arg MoveKOReaderSyncStateParams) error
+	MoveMusicPlayHistory(ctx context.Context, arg MoveMusicPlayHistoryParams) error
+	MoveMusicTrackFavorites(ctx context.Context, arg MoveMusicTrackFavoritesParams) error
+	MoveMusicTrackRatings(ctx context.Context, arg MoveMusicTrackRatingsParams) error
 	// MoveMusicTracks rewrites rel_path for old_rel_path and everything under it.
 	// album_key embeds the folder and is not recomputed here: the hash is built
 	// in Go, and a move does not re-read the file. The library service updates

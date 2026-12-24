@@ -7165,15 +7165,98 @@ final List<GalleryEntry> registry = [
   GalleryEntry(
     name: 'PlaylistListTile',
     group: 'Music',
-    build: (context, log) => PlaylistListTile(
-      name: 'Road Trip',
-      trackCount: 12,
-      missingCount: 1,
-      duration: const Duration(minutes: 42, seconds: 15),
-      onTap: (name) => log('PlaylistListTile.onTap($name)'),
-      onExport: (name) => log('PlaylistListTile.onExport($name)'),
-      onRename: (name) => log('PlaylistListTile.onRename($name)'),
-      onDelete: (name) => log('PlaylistListTile.onDelete($name)'),
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PlaylistListTile(
+          name: 'Road Trip',
+          trackCount: 12,
+          missingCount: 1,
+          duration: const Duration(minutes: 42, seconds: 15),
+          onTap: (name) => log('PlaylistListTile.onTap($name)'),
+          onExport: (name) => log('PlaylistListTile.onExport($name)'),
+          onRename: (name) => log('PlaylistListTile.onRename($name)'),
+          onDelete: (name) => log('PlaylistListTile.onDelete($name)'),
+        ),
+        PlaylistListTile(
+          name: 'Played in the last month',
+          trackCount: 0,
+          isSmart: true,
+          ruleSummary: 'Played in the last 30 days',
+          onTap: (name) => log('PlaylistListTile.onTap($name)'),
+          onEditRules: (name) => log('PlaylistListTile.onEditRules($name)'),
+          onExport: (name) => log('PlaylistListTile.onExport($name)'),
+          onRename: (name) => log('PlaylistListTile.onRename($name)'),
+          onDelete: (name) => log('PlaylistListTile.onDelete($name)'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'SmartPlaylistRuleRow',
+    group: 'Music',
+    build: (context, log) {
+      var rule = const SmartPlaylistRuleDraft(
+        field: SmartPlaylistField.lastPlayed,
+        op: SmartPlaylistOperator.inLastDays,
+        value: '30',
+      );
+      return StatefulBuilder(
+        builder: (ctx, setState) => SmartPlaylistRuleRow(
+          index: 0,
+          rule: rule,
+          onChanged: (next) {
+            log('SmartPlaylistRuleRow.onChanged(${next.plainClause})');
+            setState(() => rule = next);
+          },
+          onRemove: () => log('SmartPlaylistRuleRow.onRemove()'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
+    name: 'SmartPlaylistEditor',
+    group: 'Music',
+    build: (context, log) => FilledButton(
+      onPressed: () {
+        var draft = defaultSmartPlaylistPresets.first.draft;
+        showDialog<void>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+            builder: (ctx, setState) => SmartPlaylistEditor(
+              draft: draft,
+              previewCount: 42,
+              onDraftChanged: (next) {
+                log('SmartPlaylistEditor.onDraftChanged(${next.plainSummary})');
+                setState(() => draft = next);
+              },
+              onSave: () {
+                log('SmartPlaylistEditor.onSave(${draft.name})');
+                Navigator.of(ctx).pop();
+              },
+              onCancel: () {
+                log('SmartPlaylistEditor.onCancel()');
+                Navigator.of(ctx).pop();
+              },
+            ),
+          ),
+        );
+      },
+      child: const Text('Open smart playlist editor'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'SmartPlaylistHeader',
+    group: 'Music',
+    build: (context, log) => SmartPlaylistHeader(
+      ruleSummary: 'Matches all rules: Genre is Jazz · Rated 4+ stars',
+      totalCount: 28,
+      onPlay: () => log('SmartPlaylistHeader.onPlay()'),
+      onEditRules: () => log('SmartPlaylistHeader.onEditRules()'),
+      onSaveSnapshot: () => log('SmartPlaylistHeader.onSaveSnapshot()'),
+      onExport: () => log('SmartPlaylistHeader.onExport()'),
+      onRename: () => log('SmartPlaylistHeader.onRename()'),
+      onDelete: () => log('SmartPlaylistHeader.onDelete()'),
     ),
   ),
   GalleryEntry(

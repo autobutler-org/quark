@@ -43,6 +43,7 @@ import 'package:quark/pages/music_album_page.dart';
 import 'package:quark/pages/music_artist_page.dart';
 import 'package:quark/pages/music_page.dart';
 import 'package:quark/pages/music_playlist_page.dart';
+import 'package:quark/pages/smart_playlist_page.dart';
 import 'package:quark/pages/pair_quark_page.dart';
 import 'package:quark/pages/phone_backup_page.dart';
 import 'package:quark/pages/phone_backup_pending_page.dart';
@@ -215,6 +216,12 @@ class AppRoutes {
   /// musicPlaylist('Road Trip') → '/music/playlists/Road%20Trip'.
   static String musicPlaylist(String name) =>
       '$music/playlists/${Uri.encodeComponent(name)}';
+
+  /// One user-owned smart playlist's detail page (#3001), e.g.
+  /// musicSmartPlaylist('Played in the last month') →
+  /// '/music/smart-playlists/Played%20in%20the%20last%20month'.
+  static String musicSmartPlaylist(String name) =>
+      '$music/smart-playlists/${Uri.encodeComponent(name)}';
 
   /// One classical composer's page (#2995), e.g.
   /// musicComposer('Ludwig van Beethoven') →
@@ -1229,6 +1236,11 @@ final router = GoRouter(
       path: '${AppRoutes.music}/playlists/:name',
       builder: (context, state) =>
           MusicPlaylistPage(name: state.pathParameters['name']!),
+    ),
+    GoRoute(
+      path: '${AppRoutes.music}/smart-playlists/:name',
+      builder: (context, state) =>
+          SmartPlaylistPage(name: state.pathParameters['name']!),
     ),
     GoRoute(
       path: '${AppRoutes.music}/composers/:name',

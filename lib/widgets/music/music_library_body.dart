@@ -49,6 +49,8 @@ class MusicLibraryBody extends StatelessWidget {
     required this.onClearGenre,
     this.onPlaylistTap,
     this.onCreatePlaylist,
+    this.onCreateSmartPlaylist,
+    this.onEditSmartPlaylist,
     this.onImportPlaylist,
     this.onExportPlaylist,
     this.onRenamePlaylist,
@@ -110,6 +112,12 @@ class MusicLibraryBody extends StatelessWidget {
 
   /// Called when the user taps "New playlist" on the Playlists tab.
   final VoidCallback? onCreatePlaylist;
+
+  /// Called when the user taps "New smart playlist" on the Playlists tab.
+  final VoidCallback? onCreateSmartPlaylist;
+
+  /// Called with a smart playlist's name to edit its rules.
+  final ValueChanged<String>? onEditSmartPlaylist;
 
   /// Called when the user taps "Import" on the Playlists tab.
   final VoidCallback? onImportPlaylist;
@@ -270,6 +278,8 @@ class MusicLibraryBody extends StatelessWidget {
                                 playlists: c.playlists,
                                 onTap: (name) => onPlaylistTap?.call(name),
                                 onCreate: () => onCreatePlaylist?.call(),
+                                onCreateSmartPlaylist: onCreateSmartPlaylist,
+                                onEditSmartPlaylist: onEditSmartPlaylist,
                                 onImport: onImportPlaylist,
                                 onExport: onExportPlaylist,
                                 onRename: (name) =>

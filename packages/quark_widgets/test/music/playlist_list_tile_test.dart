@@ -90,4 +90,46 @@ void main() {
     expect(find.text('1 track'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports('renders smart playlist summary and edit rules action', (
+    tester,
+    size,
+  ) async {
+    final edited = <String>[];
+
+    await pumpAt(
+      tester,
+      PlaylistListTile(
+        name: 'Played in the last month',
+        trackCount: 0,
+        isSmart: true,
+        ruleSummary: 'Played in the last 30 days',
+        onTap: (_) {},
+        onEditRules: edited.add,
+        onExport: (_) {},
+        onRename: (_) {},
+        onDelete: (_) {},
+      ),
+      size: size,
+    );
+
+    expect(
+      find.text('Auto-updated · Played in the last 30 days'),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(
+        const ValueKey('music_playlist_menu_Played in the last month'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(
+        const ValueKey('music_playlist_edit_rules_Played in the last month'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(edited, ['Played in the last month']);
+    expect(tester.takeException(), isNull);
+  });
 }

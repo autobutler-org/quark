@@ -4,21 +4,25 @@ import 'package:quark/widgets/music/music_cover.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Scrolling list of the signed-in user's `.m3u8` playlists on `/music/playlists`,
-/// with "New playlist" and "Import" actions at the top (#4371, #3001).
+/// Scrolling list of the signed-in user's `.m3u8` and smart `.nsp` playlists on
+/// `/music/playlists`, with "New playlist", "New smart playlist", and "Import"
+/// actions at the top (#4371, #3001).
 ///
 /// Key prefixes: `music_new_playlist` on the create button,
+/// `music_new_smart_playlist` on the smart playlist button,
 /// `music_import_playlist` on the import button, and
 /// `music_playlist_<name>` on each row from [PlaylistListTile].
 class MusicPlaylistList extends StatelessWidget {
-  /// Lists [playlists] in order with create, import, export, open, rename,
-  /// and delete callbacks.
+  /// Lists [playlists] in order with create, smart-playlist, import, export,
+  /// open, rename, and delete callbacks.
   const MusicPlaylistList({
     required this.playlists,
     required this.onTap,
     required this.onCreate,
     required this.onRename,
     required this.onDelete,
+    this.onCreateSmartPlaylist,
+    this.onEditSmartPlaylist,
     this.onImport,
     this.onExport,
     super.key,
@@ -32,6 +36,12 @@ class MusicPlaylistList extends StatelessWidget {
 
   /// Called when the user taps "New playlist".
   final VoidCallback onCreate;
+
+  /// Called when the user taps "New smart playlist". Null hides the button.
+  final VoidCallback? onCreateSmartPlaylist;
+
+  /// Called with a smart playlist's name to edit its rules.
+  final ValueChanged<String>? onEditSmartPlaylist;
 
   /// Called when the user taps "Import". Null hides the button.
   final VoidCallback? onImport;
@@ -78,6 +88,14 @@ class MusicPlaylistList extends StatelessWidget {
                   tooltip: 'Import a playlist file',
                   onPressed: onImport,
                 ),
+              if (onCreateSmartPlaylist != null)
+                QuarkBarChip(
+                  key: const ValueKey('music_new_smart_playlist'),
+                  icon: QuarkIcons.tune,
+                  label: 'New smart playlist',
+                  tooltip: 'Create a smart playlist that updates itself',
+                  onPressed: onCreateSmartPlaylist,
+                ),
               QuarkBarChip(
                 key: const ValueKey('music_new_playlist'),
                 icon: QuarkIcons.add,
@@ -113,7 +131,8 @@ class MusicPlaylistList extends StatelessWidget {
                 ),
                 SizedBox(height: tokens.spacingXs),
                 Text(
-                  'Create a playlist to gather songs from your library.',
+                  'Create a playlist, set up a smart playlist that updates '
+                  'itself, or import one from another app.',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: tokens.mutedForeground),
                 ),
@@ -134,15 +153,18 @@ class MusicPlaylistList extends StatelessWidget {
         final playlist = playlists[i - 1];
         return PlaylistListTile(
           name: playlist.name,
+          isSmart: playlist.isSmart,
+          ruleSummary: playlist.ruleSummary,
           trackCount: playlist.trackCount,
           missingCount: playlist.missingCount,
           duration: playlist.durationMs > 0
               ? Duration(milliseconds: playlist.durationMs)
               : null,
-          coverBuilder: playlist.coverPath.isNotEmpty
+          coverBuilder: !playlist.isSmart && playlist.coverPath.isNotEmpty
               ? MusicCover.builder(playlist.coverPath, playlist.coverSerial)
               : null,
           onTap: onTap,
+          onEditRules: playlist.isSmart ? onEditSmartPlaylist : null,
           onExport: onExport,
           onRename: onRename,
           onDelete: onDelete,

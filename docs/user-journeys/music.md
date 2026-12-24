@@ -679,3 +679,26 @@ follows in a separate frontend ticket.
 - Step 6 groups movements under a work header with **Play work** and a link to the work comparison page, while untagged tracks render normally.
 
 **Notes:** #2995. All classical metadata is derived strictly from embedded file tags (ID3v2, Vorbis/FLAC/Ogg/Opus, MP4/M4A, WAV `id3 `, and WMA) into `music_tracks` and `music_track_credits` (`ScannerVersion = 3`), with per-user read isolation on `GET /api/v0/music/composers`, `GET /api/v0/music/works`, `GET /api/v0/music/works/{workKey}`, and `GET /api/v0/music/people/{name}`, plus full-text search filters (`composer:`, `work:`, `conductor:`, `ensemble:`, `soloist:`, `catalog:`). Keys: `classical_composer_<name>`, `classical_work_<workKey>`, `classical_breadcrumb`, `classical_breadcrumb_<index>`, `classical_recording_<recordingKey>`, `classical_recording_play_<recordingKey>`, `classical_recording_expand_<recordingKey>`, `classical_movement_<path>`, `classical_work_header_<workKey>`, and `classical_work_header_play_<workKey>`.
+
+---
+
+### JN-MU-026: Create and listen to a smart playlist
+
+**Preconditions:** JN-MU-022 passes. The user has played, rated, or favorited several readable songs across different genres and years.
+
+**Steps:**
+
+1. Open `/music/playlists` and tap **New smart playlist**.
+2. Pick the **Played in the last month** quick starter (or combine rules such as **Genre is Jazz**, **Year is between 1958 and 1975**, **Rating is at least 4 stars**, and **Last played not in the last 30 days** with **all** or **any** matching, a sort order, and a song limit), check the live match count, and tap **Save**.
+3. On `/music/smart-playlists/<name>`, review the plain-English rule summary and tap **Play** (or **Load more** on a large smart playlist).
+4. Tap **Edit rules** to refine the criteria, tap **Save as playlist** to freeze the current songs into a regular `.m3u8` playlist, or tap **Export** and pick **Smart playlist rules (.nsp)** or a track-list format.
+5. Sign in as another account and open `/music/playlists` or visit `/music/smart-playlists/<name>` directly.
+
+**Expected result:**
+
+- Step 2 writes a portable `.nsp` JSON rule file (up to 64 KiB, compatible with Quark v1 and Navidrome `.nsp` rules) inside `users/<username>/Playlists/`, enforces case-insensitive uniqueness across both `.m3u8` and `.nsp` names (409 on conflict), and opens `/music/smart-playlists/<name>`.
+- Step 3 evaluates the rules on the server using indexed PostgreSQL queries scoped strictly to the signed-in account's readable tracks and per-user listening state (play history, `music_ratings`, and `music_favorites`), paginating lazily from the server rather than fetching every track up front.
+- Step 4 updates the `.nsp` file, creates a frozen static `.m3u8` snapshot, or streams the requested export format cleanly.
+- Step 5 shows none of the first account's smart playlists and returns 404 on direct URL access.
+
+**Notes:** #3001. Smart playlist endpoints live at `POST /api/v0/music/smart-playlists`, `POST /api/v0/music/smart-playlists/preview`, `GET/PUT/DELETE /api/v0/music/smart-playlists/{name}`, and `POST /api/v0/music/smart-playlists/{name}/snapshot`, with per-account track ratings and favorites via `PUT /api/v0/music/tracks/rating` (sharing `music_ratings` and `music_favorites` with OpenSubsonic, #3003) and export support on `GET /api/v0/music/playlists/{name}/export?format=m3u8|m3u|pls|xspf|nsp`. Keys: `music_new_smart_playlist`, `smart_playlist_editor`, `smart_playlist_name_input`, `smart_playlist_preset_<id>`, `smart_playlist_match_mode`, `smart_playlist_rule_<index>`, `smart_playlist_add_rule`, `smart_playlist_plain_summary`, `smart_playlist_preview_count`, `smart_playlist_save`, `smart_playlist_header`, `smart_playlist_play`, `smart_playlist_edit`, `smart_playlist_snapshot`, `smart_playlist_export`, `smart_playlist_rename`, `smart_playlist_delete`, and `smart_playlist_load_more`.

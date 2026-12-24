@@ -14,7 +14,10 @@ enum PlaylistExportFormat {
   pls('pls', '.pls'),
 
   /// XML Shareable Playlist Format (`.xspf`).
-  xspf('xspf', '.xspf');
+  xspf('xspf', '.xspf'),
+
+  /// Portable smart playlist rule document (`.nsp`).
+  nsp('nsp', '.nsp');
 
   const PlaylistExportFormat(this.id, this.extension);
 

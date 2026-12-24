@@ -12737,12 +12737,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['music'],
     summary: 'List the caller\'s music playlists',
-    description: 'Returns every .m3u8 playlist stored in the caller\'s own Playlists folder (users/<username>/Playlists), sorted by name. Another account\'s playlists are never listed.',
+    description: 'Returns every static .m3u8 and smart .nsp playlist stored in the caller\'s own Playlists folder (users/<username>/Playlists), sorted by name. Smart playlists include their plain-English ruleSummary without evaluating SQL on list load. Another account\'s playlists are never listed.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_PlaylistsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"playlists":{"items":{"additionalProperties":false,"properties":{"coverPath":{"type":"string"},"coverSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"missingCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","trackCount","missingCount","durationMs","coverSerial","coverPath","updatedAt"],"type":"object"},"type":["array","null"]}},"required":["playlists"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_PlaylistsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"playlists":{"items":{"additionalProperties":false,"properties":{"coverPath":{"type":"string"},"coverSerial":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"kind":{"type":"string"},"missingCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"ruleSummary":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","kind","trackCount","missingCount","durationMs","coverSerial","coverPath","updatedAt"],"type":"object"},"type":["array","null"]}},"required":["playlists"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -13050,20 +13050,20 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['music'],
     summary: 'Export a music playlist',
-    description: 'Streams one of the caller\'s playlists as M3U8, M3U, PLS, or XSPF with POSIX relative paths for internal-drive tracks. Missing entries keep their preserved path and title. Another account\'s playlists are never reachable.',
+    description: 'Streams one of the caller\'s static or smart playlists as M3U8, M3U, PLS, or XSPF with POSIX relative paths for internal-drive tracks, or as portable .nsp rules for a smart playlist. Missing entries keep their preserved path and title. Another account\'s playlists are never reachable.',
     parameters: [
       ApiParameter(
         name: 'name',
         location: ApiParameterLocation.path,
         required: true,
         type: 'string',
-        description: 'Playlist name without the .m3u8 extension',
+        description: 'Playlist name without the .m3u8 or .nsp extension',
       ),
       ApiParameter(
         name: 'format',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Output format; m3u8 when absent',
+        description: 'Output format; m3u8 when absent (nsp valid for smart playlists)',
       ),
     ],
     responses: [
@@ -13269,6 +13269,336 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['MusicService.search'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/music/smart-playlists',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Create a smart playlist',
+    description: 'Writes a portable .nsp JSON rule file into the caller\'s own Playlists folder (users/<username>/Playlists), validates every rule against the strict field/operator allowlist, rejects case-insensitive duplicate names across .m3u8 and .nsp playlists with 409, and returns the evaluated first page of readable matching tracks.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Smart playlist name and rule specification',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_CreateSmartPlaylistRequest.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"},"spec":{"additionalProperties":false,"properties":{"limit":{"additionalProperties":false,"properties":{"minutes":{"format":"int64","type":"integer"},"tracks":{"format":"int64","type":"integer"}},"type":"object"},"match":{"type":"string"},"rules":{"items":{"additionalProperties":false,"properties":{"field":{"type":"string"},"match":{"type":"string"},"op":{"type":"string"},"rules":{"items":{"\$ref":"#/components/schemas/db_SmartPlaylistNode"},"type":["array","null"]},"value":{}},"type":"object"},"type":["array","null"]},"sort":{"additionalProperties":false,"properties":{"field":{"type":"string"},"order":{"type":"string"}},"type":"object"},"version":{"format":"int64","type":"integer"}},"required":["version","match","rules"],"type":"object"}},"required":["name","spec"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SmartPlaylistDetail.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"limit":{"format":"int64","type":"integer"},"name":{"type":"string"},"offset":{"format":"int64","type":"integer"},"ruleSummary":{"type":"string"},"seed":{"format":"int64","type":"integer"},"spec":{"additionalProperties":false,"properties":{"limit":{"additionalProperties":false,"properties":{"minutes":{"format":"int64","type":"integer"},"tracks":{"format":"int64","type":"integer"}},"type":"object"},"match":{"type":"string"},"rules":{"items":{"additionalProperties":false,"properties":{"field":{"type":"string"},"match":{"type":"string"},"op":{"type":"string"},"rules":{"items":{"\$ref":"#/components/schemas/db_SmartPlaylistNode"},"type":["array","null"]},"value":{}},"type":"object"},"type":["array","null"]},"sort":{"additionalProperties":false,"properties":{"field":{"type":"string"},"order":{"type":"string"}},"type":"object"},"version":{"format":"int64","type":"integer"}},"required":["version","match","rules"],"type":"object"},"total":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"addedAt":{"format":"date-time","type":"string"},"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"conductor":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"lastPlayedAt":{"format":"date-time","type":"string"},"loved":{"type":"boolean"},"movementName":{"type":"string"},"movementNo":{"format":"int64","type":"integer"},"movementTotal":{"format":"int64","type":"integer"},"playCount":{"format":"int64","type":"integer"},"rating":{"format":"int64","type":"integer"},"recordingKey":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"soloist":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["playCount","rating","loved","addedAt","serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","updatedAt","spec","ruleSummary","total","offset","limit","seed","durationMs","tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.createSmartPlaylist'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/music/smart-playlists/preview',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Preview unsaved smart playlist rules',
+    description: 'Evaluates an unsaved smart playlist rule specification against the caller\'s readable library and listening state, returning the bounded match count, plain-English rule summary, and a small sample of matching tracks.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Draft smart playlist rules and optional sample limit (default 10, max 50)',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_PreviewSmartPlaylistRequest.json"],"format":"uri","readOnly":true,"type":"string"},"limit":{"format":"int64","type":"integer"},"spec":{"additionalProperties":false,"properties":{"limit":{"additionalProperties":false,"properties":{"minutes":{"format":"int64","type":"integer"},"tracks":{"format":"int64","type":"integer"}},"type":"object"},"match":{"type":"string"},"rules":{"items":{"additionalProperties":false,"properties":{"field":{"type":"string"},"match":{"type":"string"},"op":{"type":"string"},"rules":{"items":{"\$ref":"#/components/schemas/db_SmartPlaylistNode"},"type":["array","null"]},"value":{}},"type":"object"},"type":["array","null"]},"sort":{"additionalProperties":false,"properties":{"field":{"type":"string"},"order":{"type":"string"}},"type":"object"},"version":{"format":"int64","type":"integer"}},"required":["version","match","rules"],"type":"object"}},"required":["spec"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SmartPlaylistPreviewResult.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"ruleSummary":{"type":"string"},"total":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"addedAt":{"format":"date-time","type":"string"},"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"conductor":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"lastPlayedAt":{"format":"date-time","type":"string"},"loved":{"type":"boolean"},"movementName":{"type":"string"},"movementNo":{"format":"int64","type":"integer"},"movementTotal":{"format":"int64","type":"integer"},"playCount":{"format":"int64","type":"integer"},"rating":{"format":"int64","type":"integer"},"recordingKey":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"soloist":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["playCount","rating","loved","addedAt","serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["total","ruleSummary","durationMs","tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.previewSmartPlaylist'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/music/smart-playlists/{name}',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Evaluate one of the caller\'s smart playlists',
+    description: 'Loads the named .nsp smart playlist from the caller\'s own Playlists folder and evaluates a paginated slice of readable matching tracks on the server. Another account\'s smart playlists are never reachable.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Smart playlist name without the .nsp extension',
+      ),
+      ApiParameter(
+        name: 'offset',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Matching tracks to skip',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Page size: 100 when absent, at most 200',
+      ),
+      ApiParameter(
+        name: 'seed',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Deterministic random sort seed returned by the first page',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SmartPlaylistDetail.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"limit":{"format":"int64","type":"integer"},"name":{"type":"string"},"offset":{"format":"int64","type":"integer"},"ruleSummary":{"type":"string"},"seed":{"format":"int64","type":"integer"},"spec":{"additionalProperties":false,"properties":{"limit":{"additionalProperties":false,"properties":{"minutes":{"format":"int64","type":"integer"},"tracks":{"format":"int64","type":"integer"}},"type":"object"},"match":{"type":"string"},"rules":{"items":{"additionalProperties":false,"properties":{"field":{"type":"string"},"match":{"type":"string"},"op":{"type":"string"},"rules":{"items":{"\$ref":"#/components/schemas/db_SmartPlaylistNode"},"type":["array","null"]},"value":{}},"type":"object"},"type":["array","null"]},"sort":{"additionalProperties":false,"properties":{"field":{"type":"string"},"order":{"type":"string"}},"type":"object"},"version":{"format":"int64","type":"integer"}},"required":["version","match","rules"],"type":"object"},"total":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"addedAt":{"format":"date-time","type":"string"},"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"conductor":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"lastPlayedAt":{"format":"date-time","type":"string"},"loved":{"type":"boolean"},"movementName":{"type":"string"},"movementNo":{"format":"int64","type":"integer"},"movementTotal":{"format":"int64","type":"integer"},"playCount":{"format":"int64","type":"integer"},"rating":{"format":"int64","type":"integer"},"recordingKey":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"soloist":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["playCount","rating","loved","addedAt","serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","updatedAt","spec","ruleSummary","total","offset","limit","seed","durationMs","tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.getSmartPlaylist'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/music/smart-playlists/{name}',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Rename or update a smart playlist',
+    description: 'Renames one of the caller\'s .nsp smart playlists when newName is provided and/or replaces its rule specification when spec is provided.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Current smart playlist name without the .nsp extension',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Optional newName and/or updated rule specification',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_UpdateSmartPlaylistRequest.json"],"format":"uri","readOnly":true,"type":"string"},"newName":{"type":"string"},"spec":{"additionalProperties":false,"properties":{"limit":{"additionalProperties":false,"properties":{"minutes":{"format":"int64","type":"integer"},"tracks":{"format":"int64","type":"integer"}},"type":"object"},"match":{"type":"string"},"rules":{"items":{"additionalProperties":false,"properties":{"field":{"type":"string"},"match":{"type":"string"},"op":{"type":"string"},"rules":{"items":{"\$ref":"#/components/schemas/db_SmartPlaylistNode"},"type":["array","null"]},"value":{}},"type":"object"},"type":["array","null"]},"sort":{"additionalProperties":false,"properties":{"field":{"type":"string"},"order":{"type":"string"}},"type":"object"},"version":{"format":"int64","type":"integer"}},"required":["version","match","rules"],"type":"object"}},"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SmartPlaylistDetail.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"limit":{"format":"int64","type":"integer"},"name":{"type":"string"},"offset":{"format":"int64","type":"integer"},"ruleSummary":{"type":"string"},"seed":{"format":"int64","type":"integer"},"spec":{"additionalProperties":false,"properties":{"limit":{"additionalProperties":false,"properties":{"minutes":{"format":"int64","type":"integer"},"tracks":{"format":"int64","type":"integer"}},"type":"object"},"match":{"type":"string"},"rules":{"items":{"additionalProperties":false,"properties":{"field":{"type":"string"},"match":{"type":"string"},"op":{"type":"string"},"rules":{"items":{"\$ref":"#/components/schemas/db_SmartPlaylistNode"},"type":["array","null"]},"value":{}},"type":"object"},"type":["array","null"]},"sort":{"additionalProperties":false,"properties":{"field":{"type":"string"},"order":{"type":"string"}},"type":"object"},"version":{"format":"int64","type":"integer"}},"required":["version","match","rules"],"type":"object"},"total":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"addedAt":{"format":"date-time","type":"string"},"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"catalogNo":{"type":"string"},"composer":{"type":"string"},"conductor":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"ensemble":{"type":"string"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"lastPlayedAt":{"format":"date-time","type":"string"},"loved":{"type":"boolean"},"movementName":{"type":"string"},"movementNo":{"format":"int64","type":"integer"},"movementTotal":{"format":"int64","type":"integer"},"playCount":{"format":"int64","type":"integer"},"rating":{"format":"int64","type":"integer"},"recordingKey":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"soloist":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"workKey":{"type":"string"},"workTitle":{"type":"string"},"year":{"format":"int64","type":"integer"}},"required":["playCount","rating","loved","addedAt","serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","updatedAt","spec","ruleSummary","total","offset","limit","seed","durationMs","tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.updateSmartPlaylist'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/music/smart-playlists/{name}',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Delete a smart playlist',
+    description: 'Deletes the named .nsp smart playlist file from the caller\'s own Playlists folder without deleting any audio files.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Smart playlist name without the .nsp extension',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.deleteSmartPlaylist'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/music/smart-playlists/{name}/snapshot',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Save a smart playlist\'s current tracks as a static playlist',
+    description: 'Evaluates the caller\'s smart playlist up to its configured limit and materializes the current matching tracks into a new static .m3u8 playlist.',
+    parameters: [
+      ApiParameter(
+        name: 'name',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Smart playlist name without the .nsp extension',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Target name for the new static .m3u8 playlist',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SnapshotSmartPlaylistRequest.json"],"format":"uri","readOnly":true,"type":"string"},"seed":{"format":"int64","type":"integer"},"targetName":{"type":"string"}},"required":["targetName"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_Playlist.json"],"format":"uri","readOnly":true,"type":"string"},"durationMs":{"format":"int64","type":"integer"},"missingCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"trackCount":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"missing":{"type":"boolean"},"rawPath":{"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"}},"required":["serial","relPath","rawPath","missing","title","artist","albumArtist","album","albumKey","genre","durationMs","hasCover"],"type":"object"},"type":["array","null"]},"updatedAt":{"format":"date-time","type":"string"}},"required":["name","trackCount","missingCount","durationMs","updatedAt","tracks"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.snapshotSmartPlaylist'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -13480,6 +13810,52 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['MusicService.listTracks'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/music/tracks/rating',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Set or clear a track\'s rating and favorite flag',
+    description: 'Updates the caller\'s per-account 1-5 star rating (0 clears) and/or favorite flag on one readable audio track, backed by the same per-account tables as OpenSubsonic.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Track location plus optional rating (0..5) and loved boolean',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SetTrackRatingRequest.json"],"format":"uri","readOnly":true,"type":"string"},"loved":{"type":"boolean"},"rating":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_TrackRatingResult.json"],"format":"uri","readOnly":true,"type":"string"},"loved":{"type":"boolean"},"rating":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath","rating","loved"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.setTrackRating'],
   ),
   ApiEndpoint(
     method: 'GET',
