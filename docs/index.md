@@ -25,6 +25,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Correcting a book's details](./design/book-corrections.md) — fixing a title, author, series or cover without changing the file
 - [How Quark renders a book](./design/book-reader.md) — rendering engine, locator, block model, pagination, and follow-up hardening
 - [Looking up a word in a book](./design/book-lookup.md) — proposed: offline Quark dictionary packs, privacy boundary, opt-in Wikipedia and translation, and lookup UI
+- [Reader brightness and warmth](./design/reader-brightness.md) — proposed: in-reader warmth filter, screen brightness on iOS and Android, dark/sepia interaction, and Aa panel placement
 - [Reading a book aloud](./design/read-aloud.md) — proposed: on-device voices, word and sentence highlighting, controls, background playback, and offline behavior
 - [Offline books](./design/offline-books.md) — proposed: keeping books on this device, offline reading, and syncing progress and notes back
 - [Public holidays on the calendar](./design/calendar-holidays.md) — proposed: offline holiday data, country/region and observance choices, read-only layer, and follow-up tickets
