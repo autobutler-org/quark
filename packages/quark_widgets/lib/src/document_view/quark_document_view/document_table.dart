@@ -101,7 +101,7 @@ class DocumentTableView extends StatelessWidget {
                       colSpan: placed.cell.colSpan,
                       child: DocumentTableCellView(
                         cell: placed.cell,
-                        text: text,
+                        text: text.withoutHyphenator(),
                         imageBuilder: imageBuilder,
                       ),
                     ),

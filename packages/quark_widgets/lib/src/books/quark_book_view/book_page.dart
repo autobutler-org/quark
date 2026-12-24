@@ -22,6 +22,8 @@ class BookPageSlice {
     this.startOffset = 0,
     this.endOffset,
     this.runs,
+    this.hyphenBreakOffsets,
+    this.trailingHyphen = false,
     this.maxHeight,
   });
 
@@ -40,6 +42,14 @@ class BookPageSlice {
 
   /// The sliced runs for a split text block, or null to draw [block] whole.
   final List<QuarkDocumentRun>? runs;
+
+  /// Pre-computed canonical UTF-16 hyphenation break offsets relative to
+  /// [startOffset] for a split text block, or null for an unsplit block.
+  final List<int>? hyphenBreakOffsets;
+
+  /// Whether this slice ends mid-word at a soft hyphen and should draw a
+  /// non-selectable trailing `-` (#4858).
+  final bool trailingHyphen;
 
   /// The maximum height allotted to this slice on the page, used to scale
   /// images to fit and bound unusually tall tables.
@@ -179,6 +189,7 @@ class BookPageLayoutKey {
     required this.paragraphSpacing,
     required this.paragraphIndent,
     required this.textAlign,
+    this.hyphenationKey,
     required this.letterSpacing,
     required this.wordSpacing,
     required this.contentWidth,
@@ -246,6 +257,9 @@ class BookPageLayoutKey {
   /// The default paragraph alignment.
   final BookTextAlign textAlign;
 
+  /// Active hyphenation language id, or null when automatic hyphenation is off.
+  final String? hyphenationKey;
+
   /// Extra letter spacing.
   final double letterSpacing;
 
@@ -274,6 +288,7 @@ class BookPageLayoutKey {
       other.paragraphSpacing == paragraphSpacing &&
       other.paragraphIndent == paragraphIndent &&
       other.textAlign == textAlign &&
+      other.hyphenationKey == hyphenationKey &&
       other.letterSpacing == letterSpacing &&
       other.wordSpacing == wordSpacing &&
       other.contentWidth == contentWidth &&
@@ -299,6 +314,7 @@ class BookPageLayoutKey {
     paragraphSpacing,
     paragraphIndent,
     textAlign,
+    hyphenationKey,
     letterSpacing,
     wordSpacing,
     contentWidth,

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'book_hyphenation.dart';
+
 /// How a book's body text is aligned when the book leaves it to the reader.
 enum BookTextAlign {
   /// Ragged right edge, even word spacing.
@@ -41,6 +43,7 @@ class BookReaderStyle {
     this.paragraphSpacing = 14,
     this.paragraphIndent = 0,
     this.textAlign = BookTextAlign.left,
+    this.hyphenator,
     this.letterSpacing = 0,
     this.wordSpacing = 0,
     this.textColor,
@@ -79,6 +82,10 @@ class BookReaderStyle {
   /// The alignment of paragraphs the book does not align itself.
   final BookTextAlign textAlign;
 
+  /// Optional layout-time hyphenator applied to justified body prose (#4858).
+  /// Null leaves automatic hyphenation off.
+  final BookHyphenator? hyphenator;
+
   /// Extra space between letters.
   final double letterSpacing;
 
@@ -105,6 +112,7 @@ class BookReaderStyle {
     double? paragraphSpacing,
     double? paragraphIndent,
     BookTextAlign? textAlign,
+    ValueGetter<BookHyphenator?>? hyphenator,
     double? letterSpacing,
     double? wordSpacing,
     Color? textColor,
@@ -119,6 +127,7 @@ class BookReaderStyle {
     paragraphSpacing: paragraphSpacing ?? this.paragraphSpacing,
     paragraphIndent: paragraphIndent ?? this.paragraphIndent,
     textAlign: textAlign ?? this.textAlign,
+    hyphenator: hyphenator == null ? this.hyphenator : hyphenator(),
     letterSpacing: letterSpacing ?? this.letterSpacing,
     wordSpacing: wordSpacing ?? this.wordSpacing,
     textColor: textColor ?? this.textColor,
@@ -136,6 +145,7 @@ class BookReaderStyle {
     paragraphSpacing: paragraphSpacing,
     paragraphIndent: paragraphIndent,
     textAlign: textAlign,
+    hyphenator: hyphenator,
     letterSpacing: letterSpacing,
     wordSpacing: wordSpacing,
   );
@@ -151,6 +161,7 @@ class BookReaderStyle {
       other.paragraphSpacing == paragraphSpacing &&
       other.paragraphIndent == paragraphIndent &&
       other.textAlign == textAlign &&
+      other.hyphenator == hyphenator &&
       other.letterSpacing == letterSpacing &&
       other.wordSpacing == wordSpacing &&
       other.textColor == textColor &&
@@ -167,6 +178,7 @@ class BookReaderStyle {
     paragraphSpacing,
     paragraphIndent,
     textAlign,
+    hyphenator,
     letterSpacing,
     wordSpacing,
     textColor,

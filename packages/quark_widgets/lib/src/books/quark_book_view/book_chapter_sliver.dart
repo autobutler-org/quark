@@ -130,6 +130,16 @@ class BookChapterSliver extends StatelessWidget {
             blockIndex: n,
             runs: runs,
             hasFirstLineIndent: hasIndent,
+            hyphenator: text.hyphenator,
+            textAlign: switch (block) {
+              QuarkDocumentParagraph(:final alignment) ||
+              QuarkDocumentHeading(:final alignment) ||
+              QuarkDocumentListItem(
+                :final alignment,
+              ) => text.alignFor(alignment),
+              _ => TextAlign.start,
+            },
+            isHeading: block is QuarkDocumentHeading,
             child: blockChild,
           );
         }

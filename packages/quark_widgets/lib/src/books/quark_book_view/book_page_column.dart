@@ -155,6 +155,8 @@ class BookPageColumn extends StatelessWidget {
           runs: slice.runs!,
           text: text,
           textAlign: text.alignFor(block.alignment),
+          hyphenBreakOffsets: slice.hyphenBreakOffsets,
+          trailingHyphen: slice.trailingHyphen,
           firstLineIndent:
               slice.isContinuation ||
                   block.alignment == QuarkDocumentAlignment.center ||
@@ -167,7 +169,13 @@ class BookPageColumn extends StatelessWidget {
       child = _wrapQuote(
         block.quote,
         slice.isContinuation
-            ? _buildContinuationListItem(context, block, slice.runs!)
+            ? _buildContinuationListItem(
+                context,
+                block,
+                slice.runs!,
+                hyphenBreakOffsets: slice.hyphenBreakOffsets,
+                trailingHyphen: slice.trailingHyphen,
+              )
             : DocumentListItem(
                 item: QuarkDocumentListItem(
                   ordered: block.ordered,
@@ -181,6 +189,8 @@ class BookPageColumn extends StatelessWidget {
                   characters: block.characters,
                 ),
                 text: text,
+                hyphenBreakOffsets: slice.hyphenBreakOffsets,
+                trailingHyphen: slice.trailingHyphen,
               ),
       );
     } else if (block is QuarkDocumentImage) {
@@ -240,6 +250,15 @@ class BookPageColumn extends StatelessWidget {
         startOffset: slice.startOffset,
         runs: runs,
         hasFirstLineIndent: hasIndent,
+        hyphenator: text.hyphenator,
+        textAlign: switch (block) {
+          QuarkDocumentParagraph(:final alignment) ||
+          QuarkDocumentHeading(:final alignment) ||
+          QuarkDocumentListItem(:final alignment) => text.alignFor(alignment),
+          _ => TextAlign.start,
+        },
+        isHeading: block is QuarkDocumentHeading,
+        hyphenBreakOffsets: slice.hyphenBreakOffsets,
         register: registerSelection,
         child: child,
       );
@@ -264,8 +283,10 @@ class BookPageColumn extends StatelessWidget {
   Widget _buildContinuationListItem(
     BuildContext context,
     QuarkDocumentListItem item,
-    List<QuarkDocumentRun> runs,
-  ) {
+    List<QuarkDocumentRun> runs, {
+    List<int>? hyphenBreakOffsets,
+    bool trailingHyphen = false,
+  }) {
     final tokens = QuarkTokens.of(context);
     return Padding(
       padding: EdgeInsets.only(left: tokens.spacingLg * item.level.clamp(0, 8)),
@@ -291,6 +312,8 @@ class BookPageColumn extends StatelessWidget {
               runs: runs,
               text: text,
               textAlign: text.alignFor(item.alignment),
+              hyphenBreakOffsets: hyphenBreakOffsets,
+              trailingHyphen: trailingHyphen,
             ),
           ),
         ],

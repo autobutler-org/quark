@@ -73,6 +73,7 @@ void main() async {
 
   packages.addAll(_webFonts());
   packages.addAll(_stickerPacks());
+  packages.addAll(_hyphenationPatterns());
   packages.addAll(_lensfunDatabase());
   packages.sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
 
@@ -160,6 +161,52 @@ List<Map<String, dynamic>> _stickerPacks() {
       'url':
           'https://github.com/autobutler-org/quark/tree/main/'
           'packages/quark_widgets/assets/stickers/$dir',
+    });
+  }
+  return entries;
+}
+
+/// Audited permissive `hyph-utf8` hyphenation pattern files bundled in
+/// `packages/quark_hyphenation/assets/patterns/` (#4858). Every `.pat.txt`
+/// file must be listed here with its verified upstream license so none ships
+/// unaudited.
+const _hyphenationPatternLicenses = <String, String>{
+  'da': 'MIT',
+  'de-1996': 'MIT',
+  'en-gb': 'MIT',
+  'en-us': 'All-Permissive',
+  'es': 'MIT',
+  'fi': 'Permissive',
+  'fr': 'MIT',
+  'it': 'MIT',
+  'nb': 'All-Permissive',
+  'nl': 'MIT',
+  'pl': 'MIT',
+  'pt': 'BSD-3-Clause',
+  'uk': 'MIT',
+};
+
+List<Map<String, dynamic>> _hyphenationPatterns() {
+  final dir = Directory('packages/quark_hyphenation/assets/patterns');
+  if (!dir.existsSync()) return const [];
+  final entries = <Map<String, dynamic>>[];
+  for (final file in dir.listSync().whereType<File>()) {
+    final name = file.uri.pathSegments.last;
+    if (!name.endsWith('.pat.txt')) continue;
+    final tag = name.substring(0, name.length - '.pat.txt'.length);
+    final license = _hyphenationPatternLicenses[tag];
+    if (license == null) {
+      stderr.writeln(
+        'packages/quark_hyphenation/assets/patterns/$name has no license in '
+        '_hyphenationPatternLicenses (scripts/generate_flutter_sbom.dart).',
+      );
+      exit(1);
+    }
+    entries.add({
+      'name': 'hyph-utf8 $tag hyphenation patterns ($license)',
+      'version': 'hyph-utf8',
+      'source': 'bundled',
+      'url': 'https://github.com/hyphenation/tex-hyphen',
     });
   }
   return entries;

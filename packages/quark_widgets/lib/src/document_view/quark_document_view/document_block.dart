@@ -59,6 +59,7 @@ class DocumentBlockView extends StatelessWidget {
             text: text,
             style: text.headings[block.level - 1],
             textAlign: text.alignFor(block.alignment),
+            isHeading: true,
           ),
         ),
       ),

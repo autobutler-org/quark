@@ -66,7 +66,9 @@ String extractBookSelectionText(
           ? range.end.offset.clamp(0, text.length)
           : text.length;
       if (to <= from) continue;
-      segments.add(text.substring(from, to));
+      // Strip any publisher-authored soft hyphens (U+00AD) so copied passages
+      // paste cleanly into notes and messages (#4858).
+      segments.add(text.substring(from, to).replaceAll('\u00AD', ''));
     }
   }
   return segments.join('\n\n');
@@ -80,7 +82,7 @@ bool _isWordChar(String text, int index) {
 bool _isInternalJoiner(String text, int index) {
   if (index <= 0 || index >= text.length - 1) return false;
   final ch = text[index];
-  return (ch == "'" || ch == '\u2019' || ch == '-') &&
+  return (ch == "'" || ch == '\u2019' || ch == '-' || ch == '\u00AD') &&
       _isWordChar(text, index - 1) &&
       _isWordChar(text, index + 1);
 }

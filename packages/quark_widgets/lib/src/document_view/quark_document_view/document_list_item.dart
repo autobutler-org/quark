@@ -8,13 +8,27 @@ import 'document_text_style.dart';
 /// One indented ordered or unordered document list item.
 class DocumentListItem extends StatelessWidget {
   /// Creates a list item.
-  const DocumentListItem({required this.item, required this.text, super.key});
+  const DocumentListItem({
+    required this.item,
+    required this.text,
+    this.hyphenBreakOffsets,
+    this.trailingHyphen = false,
+    super.key,
+  });
 
   /// The item to render.
   final QuarkDocumentListItem item;
 
   /// The view's text style and link handling.
   final DocumentTextStyle text;
+
+  /// Pre-computed canonical UTF-16 break offsets for [item]'s runs, or null to
+  /// compute from [DocumentTextStyle.hyphenator].
+  final List<int>? hyphenBreakOffsets;
+
+  /// Whether to append a visual trailing `-` when a paginated slice ends
+  /// mid-word at a soft hyphen.
+  final bool trailingHyphen;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +50,8 @@ class DocumentListItem extends StatelessWidget {
             runs: item.runs,
             text: text,
             textAlign: text.alignFor(item.alignment),
+            hyphenBreakOffsets: hyphenBreakOffsets,
+            trailingHyphen: trailingHyphen,
           ),
         ),
       ],

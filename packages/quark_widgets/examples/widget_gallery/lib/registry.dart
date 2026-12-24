@@ -3155,6 +3155,16 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkReaderHyphenationControl',
+    group: 'Books',
+    build: (context, log) => QuarkReaderHyphenationControl(
+      enabled: true,
+      textAlign: BookTextAlign.justify,
+      onChanged: (value) =>
+          log('QuarkReaderHyphenationControl.onChanged $value'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkReaderLayoutSection',
     group: 'Books',
     build: (context, log) => QuarkReaderLayoutSection(
@@ -3169,9 +3179,12 @@ final List<GalleryEntry> registry = [
       paragraphStyle: BookParagraphStyle.gap,
       onParagraphStyleChanged: (style) =>
           log('QuarkReaderLayoutSection.onParagraphStyleChanged ${style.name}'),
-      textAlign: BookTextAlign.left,
+      textAlign: BookTextAlign.justify,
       onTextAlignChanged: (align) =>
           log('QuarkReaderLayoutSection.onTextAlignChanged ${align.name}'),
+      hyphenate: true,
+      onHyphenateChanged: (value) =>
+          log('QuarkReaderLayoutSection.onHyphenateChanged $value'),
       letterSpacings: const [0, 0.5, 1.2, 2.4],
       letterSpacingStep: 1,
       onLetterSpacingChanged: (step) =>

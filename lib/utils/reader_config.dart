@@ -118,9 +118,14 @@ abstract final class ReaderConfig {
   /// First-line indent in ems when [BookParagraphStyle.indent] is chosen.
   static const double paragraphFirstLineIndent = 1.5;
 
-  /// The text alignment a book opens at: left stays default until hyphenation
-  /// exists (#4858).
+  /// The text alignment a book opens at: left stays default for accessibility
+  /// and dyslexia comfort; choosing Justified enables automatic hyphenation
+  /// (#4858).
   static const BookTextAlign defaultTextAlign = BookTextAlign.left;
+
+  /// Whether long words hyphenate at the end of a line when justified text is
+  /// chosen (#4858). On by default so Justified immediately lays out cleanly.
+  static const bool defaultHyphenate = true;
 
   /// Extra letter-spacing steps in logical pixels, for dyslexia and low-vision
   /// comfort (#4856).

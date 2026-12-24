@@ -57,6 +57,7 @@ DocumentTextStyle bookDocumentTextStyle({
       BookTextAlign.left => TextAlign.left,
       BookTextAlign.justify => TextAlign.justify,
     },
+    hyphenator: style.hyphenator,
     firstLineIndent: firstLineIndent ?? style.paragraphIndent * style.fontSize,
     linkKeyPrefix: linkKeyPrefix,
     onRunTap: onRunTap,

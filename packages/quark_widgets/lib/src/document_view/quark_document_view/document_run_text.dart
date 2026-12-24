@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../books/quark_book_view/book_hyphenation_runs.dart';
 import '../../theme/quark_tokens.dart';
 import '../quark_document.dart';
 import 'document_link.dart';
@@ -19,6 +20,9 @@ class DocumentRunText extends StatelessWidget {
     this.style,
     this.textAlign = TextAlign.start,
     this.firstLineIndent = 0,
+    this.isHeading = false,
+    this.hyphenBreakOffsets,
+    this.trailingHyphen = false,
     super.key,
   });
 
@@ -38,11 +42,36 @@ class DocumentRunText extends StatelessWidget {
   /// size, which scales it with the text.
   final double firstLineIndent;
 
+  /// Whether these runs belong to a heading (never auto-hyphenated).
+  final bool isHeading;
+
+  /// Pre-computed canonical UTF-16 break offsets for [runs] (supplied by
+  /// `BookChapterPaginator` on split page slices so layout matches exact block
+  /// breaks without recomputing). Null computes breaks from
+  /// [DocumentTextStyle.hyphenator] when [textAlign] is justified.
+  final List<int>? hyphenBreakOffsets;
+
+  /// Whether to append a visual trailing `-` after the final run when a
+  /// paginated slice ends mid-word at a soft hyphen (#4858).
+  final bool trailingHyphen;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final base = style ?? text.body;
     final onRunTap = text.onRunTap;
+    final breaks =
+        hyphenBreakOffsets ??
+        bookHyphenateBlockBreakOffsets(
+          runs: runs,
+          hyphenator: text.hyphenator,
+          textAlign: textAlign,
+          isHeading: isHeading,
+        );
+    final displayRuns = bookApplyHyphenBreaks(runs, breaks);
+    final trailingStyle = trailingHyphen && runs.isNotEmpty
+        ? _style(runs.last, base, tokens)
+        : base;
     return Text.rich(
       TextSpan(
         style: base,
@@ -51,32 +80,41 @@ class DocumentRunText extends StatelessWidget {
             WidgetSpan(
               child: ExcludeSemantics(child: SizedBox(width: firstLineIndent)),
             ),
-          for (final run in runs)
-            if (run.isLink)
+          for (final item in displayRuns)
+            if (item.run.isLink)
               WidgetSpan(
-                alignment: run.noteRef
+                alignment: item.run.noteRef
                     ? PlaceholderAlignment.top
                     : PlaceholderAlignment.baseline,
                 baseline: TextBaseline.alphabetic,
                 child: DocumentLink(
-                  key: ValueKey('${text.linkKeyPrefix}${run.linkIndex}'),
-                  href: run.link ?? '',
-                  semanticLabel: _linkLabel(run),
-                  semanticHint: _linkHint(run),
-                  linkUrl: _linkUrl(run),
-                  onTap: onRunTap == null ? null : (_) => onRunTap(run),
+                  key: ValueKey('${text.linkKeyPrefix}${item.run.linkIndex}'),
+                  href: item.run.link ?? '',
+                  semanticLabel: _linkLabel(item.run),
+                  semanticHint: _linkHint(item.run),
+                  linkUrl: _linkUrl(item.run),
+                  onTap: onRunTap == null ? null : (_) => onRunTap(item.run),
                   child: Text.rich(
                     TextSpan(
-                      children: _spans(run, _linkStyle(run, base, tokens)),
+                      children: _spans(
+                        item.run,
+                        item.displayText,
+                        _linkStyle(item.run, base, tokens),
+                      ),
                     ),
-                    style: _linkStyle(run, base, tokens),
+                    style: _linkStyle(item.run, base, tokens),
                     // The span already scales its child by the text size.
                     textScaler: TextScaler.noScaling,
                   ),
                 ),
               )
             else
-              ..._spans(run, _style(run, base, tokens)),
+              ..._spans(
+                item.run,
+                item.displayText,
+                _style(item.run, base, tokens),
+              ),
+          if (trailingHyphen) TextSpan(text: '-', style: trailingStyle),
         ],
       ),
       textAlign: textAlign,
@@ -110,8 +148,12 @@ class DocumentRunText extends StatelessWidget {
 
   /// The run's text as spans; small capitals split into full-size capitals
   /// and smaller capitals for lower-case letters.
-  List<InlineSpan> _spans(QuarkDocumentRun run, TextStyle style) {
-    if (!run.smallCaps) return [TextSpan(text: run.text, style: style)];
+  List<InlineSpan> _spans(
+    QuarkDocumentRun run,
+    String displayText,
+    TextStyle style,
+  ) {
+    if (!run.smallCaps) return [TextSpan(text: displayText, style: style)];
     final small = style.copyWith(
       fontSize: (style.fontSize ?? 14) * 0.8,
       letterSpacing: (style.letterSpacing ?? 0) + 0.5,
@@ -130,7 +172,11 @@ class DocumentRunText extends StatelessWidget {
       buffer.clear();
     }
 
-    for (final char in run.text.characters) {
+    for (final char in displayText.characters) {
+      if (char == bookHyphenationSoftHyphen) {
+        buffer.write(char);
+        continue;
+      }
       final isLower = char != char.toUpperCase();
       if (isLower != lower) {
         flush();

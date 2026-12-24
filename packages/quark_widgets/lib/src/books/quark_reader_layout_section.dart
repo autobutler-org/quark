@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
+import '../models/book_hyphenation.dart';
 import '../models/book_reader_style.dart';
 import '../theme/quark_tokens.dart';
+import 'book_hyphenation_control.dart';
 import 'quark_reader_layout_section/reader_layout_choice_group.dart';
 import 'quark_reader_layout_section/reader_layout_labeled_icon.dart';
 import 'quark_reader_layout_section/reader_layout_sample_glyph.dart';
@@ -17,8 +19,8 @@ import 'quark_reader_layout_section/reader_layout_sample_glyph.dart';
 ///
 /// Key prefixes: `reader_line_spacing_<n>`, `reader_margin_<n>`,
 /// `reader_paragraph_gap`, `reader_paragraph_indent`, `reader_align_left`,
-/// `reader_align_justify`, `reader_letter_spacing_<n>`, and
-/// `reader_word_spacing_<n>`.
+/// `reader_align_justify`, `reader_hyphenate_switch`,
+/// `reader_letter_spacing_<n>`, and `reader_word_spacing_<n>`.
 ///
 /// ```dart
 /// QuarkReaderLayoutSection(
@@ -53,6 +55,9 @@ class QuarkReaderLayoutSection extends StatelessWidget {
     required this.onParagraphStyleChanged,
     required this.textAlign,
     required this.onTextAlignChanged,
+    this.hyphenate = true,
+    this.onHyphenateChanged,
+    this.hyphenationAvailability = BookHyphenationAvailability.available,
     required this.letterSpacings,
     required this.letterSpacingStep,
     required this.onLetterSpacingChanged,
@@ -111,6 +116,16 @@ class QuarkReaderLayoutSection extends StatelessWidget {
 
   /// Called with the text alignment tapped.
   final ValueChanged<BookTextAlign> onTextAlignChanged;
+
+  /// Whether automatic hyphenation is enabled when [textAlign] is justified.
+  final bool hyphenate;
+
+  /// Called when the reader toggles the "Hyphenate words" switch; null hides
+  /// the switch.
+  final ValueChanged<bool>? onHyphenateChanged;
+
+  /// Whether automatic hyphenation can run for the current book and platform.
+  final BookHyphenationAvailability hyphenationAvailability;
 
   /// The letter-spacing values in logical pixels, drawn directly as samples.
   final List<double> letterSpacings;
@@ -231,6 +246,13 @@ class QuarkReaderLayoutSection extends StatelessWidget {
             ),
           ],
         ),
+        if (onHyphenateChanged case final onHyphenate?)
+          QuarkReaderHyphenationControl(
+            enabled: hyphenate,
+            textAlign: textAlign,
+            availability: hyphenationAvailability,
+            onChanged: onHyphenate,
+          ),
         ReaderLayoutChoiceGroup(
           label: 'Letter spacing',
           choices: [

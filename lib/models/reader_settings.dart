@@ -50,6 +50,7 @@ class ReaderSettings {
     this.sideMargin = ReaderConfig.defaultSideMargin,
     this.paragraphStyle = ReaderConfig.defaultParagraphStyle,
     this.textAlign = ReaderConfig.defaultTextAlign,
+    this.hyphenate = ReaderConfig.defaultHyphenate,
     this.letterSpacing = ReaderConfig.defaultLetterSpacing,
     this.wordSpacing = ReaderConfig.defaultWordSpacing,
     this.highlightColor = BookHighlightColor.yellow,
@@ -155,6 +156,7 @@ class ReaderSettings {
         BookTextAlign.values,
         ReaderConfig.defaultTextAlign,
       ),
+      hyphenate: flag('hyphenate', ReaderConfig.defaultHyphenate),
       letterSpacing: _snap(
         json['letterSpacing'],
         ReaderConfig.letterSpacings,
@@ -297,6 +299,10 @@ class ReaderSettings {
   /// The alignment of paragraphs the book does not align itself.
   final BookTextAlign textAlign;
 
+  /// Whether long words split with a hyphen at the end of a line when
+  /// [textAlign] is [BookTextAlign.justify] (#4858).
+  final bool hyphenate;
+
   /// Extra space between letters in logical pixels.
   final double letterSpacing;
 
@@ -421,6 +427,7 @@ class ReaderSettings {
     'sideMargin': sideMargin,
     'paragraphStyle': paragraphStyle.name,
     'textAlign': textAlign.name,
+    'hyphenate': hyphenate,
     'letterSpacing': letterSpacing,
     'wordSpacing': wordSpacing,
     'highlightColor': highlightColor.name,
@@ -458,6 +465,7 @@ class ReaderSettings {
     double? sideMargin,
     BookParagraphStyle? paragraphStyle,
     BookTextAlign? textAlign,
+    bool? hyphenate,
     double? letterSpacing,
     double? wordSpacing,
     BookHighlightColor? highlightColor,
@@ -487,6 +495,7 @@ class ReaderSettings {
     sideMargin: sideMargin ?? this.sideMargin,
     paragraphStyle: paragraphStyle ?? this.paragraphStyle,
     textAlign: textAlign ?? this.textAlign,
+    hyphenate: hyphenate ?? this.hyphenate,
     letterSpacing: letterSpacing ?? this.letterSpacing,
     wordSpacing: wordSpacing ?? this.wordSpacing,
     highlightColor: highlightColor ?? this.highlightColor,
@@ -520,6 +529,7 @@ class ReaderSettings {
       other.sideMargin == sideMargin &&
       other.paragraphStyle == paragraphStyle &&
       other.textAlign == textAlign &&
+      other.hyphenate == hyphenate &&
       other.letterSpacing == letterSpacing &&
       other.wordSpacing == wordSpacing &&
       other.highlightColor == highlightColor &&
@@ -551,6 +561,7 @@ class ReaderSettings {
     sideMargin,
     paragraphStyle,
     textAlign,
+    hyphenate,
     letterSpacing,
     wordSpacing,
     highlightColor,
@@ -578,7 +589,10 @@ class ReaderSettings {
 
 /// The page style `QuarkBookView` draws with for [settings]. Its colors come
 /// from the theme, which the reader page builds from the palette.
-BookReaderStyle bookReaderStyleFor(ReaderSettings settings) => BookReaderStyle(
+BookReaderStyle bookReaderStyleFor(
+  ReaderSettings settings, {
+  BookHyphenator? hyphenator,
+}) => BookReaderStyle(
   fontFamily: settings.font.fontFamily,
   fontSize: settings.textSize,
   fontWeight: settings.weight,
@@ -591,6 +605,9 @@ BookReaderStyle bookReaderStyleFor(ReaderSettings settings) => BookReaderStyle(
       ? ReaderConfig.paragraphFirstLineIndent
       : 0,
   textAlign: settings.textAlign,
+  hyphenator: settings.textAlign == BookTextAlign.justify && settings.hyphenate
+      ? hyphenator
+      : null,
   letterSpacing: settings.letterSpacing,
   wordSpacing: settings.wordSpacing,
 );

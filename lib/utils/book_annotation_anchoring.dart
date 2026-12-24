@@ -220,7 +220,7 @@ bool _excerptMatches(String candidate, String excerpt) {
 final RegExp _whitespaceRun = RegExp(r'\s+');
 
 String _normalizeWhitespace(String text) =>
-    text.trim().replaceAll(_whitespaceRun, ' ');
+    text.replaceAll('\u00AD', '').trim().replaceAll(_whitespaceRun, ' ');
 
 /// Flattens [blocks] into a single string with `'\n\n'` between non-empty
 /// blocks and finds the match for [excerpt] closest to
@@ -309,6 +309,7 @@ BookLocatorRange? _searchChapterNear(
   var inSpace = true;
   for (var i = 0; i < haystack.length; i++) {
     final ch = haystack[i];
+    if (ch == '\u00AD') continue;
     if (_whitespaceRun.hasMatch(ch)) {
       if (!inSpace) {
         normBuf.write(' ');
