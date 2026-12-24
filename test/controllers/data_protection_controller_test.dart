@@ -230,8 +230,6 @@ void main() {
     expect(backup.newestCopy, DateTime.utc(2026, 11, 2, 15, 4, 5));
     expect(backup.lastCheck?.checkedAt, DateTime.utc(2026, 11, 3, 3));
     expect(backup.lastCheck?.passed, isTrue);
-    expect(status.copies, 1);
-    expect(status.lastCheckedAt, DateTime.utc(2026, 11, 3, 3));
     expect(status.backupDrive('usb-3')!.newestCopy, isNull);
     expect(status.backupDrive('usb-3')!.lastCheck, isNull);
     expect(status.backupDrive('nope'), isNull);

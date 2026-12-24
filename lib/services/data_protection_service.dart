@@ -172,8 +172,6 @@ class DataProtectionStatus {
     required this.level,
     required this.sentence,
     required this.action,
-    this.copies = 0,
-    this.lastCheckedAt,
     this.dataDrives = const [],
     this.backupDrives = const [],
   });
@@ -190,8 +188,6 @@ class DataProtectionStatus {
       level: _level(level),
       sentence: sentence,
       action: _action(nextStep),
-      copies: (json['copies'] as num?)?.toInt() ?? 0,
-      lastCheckedAt: _time(json['lastCheckedAt']),
       dataDrives: [
         for (final item in _maps(json['dataDrives']))
           DataProtectionDataDrive(
@@ -239,13 +235,6 @@ class DataProtectionStatus {
 
   /// The one recommended action.
   final DataProtectionAction action;
-
-  /// How many copies of the weakest data drive count.
-  final int copies;
-
-  /// When the backup drives holding those copies were all last checked and
-  /// passed. Null when there are none, or one was never checked.
-  final DateTime? lastCheckedAt;
 
   /// Every connected drive that is not a backup drive, built-in storage
   /// first.

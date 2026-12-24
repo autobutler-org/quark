@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
-import 'package:quark/controllers/data_protection_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/users_service.dart';
@@ -28,18 +27,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// looking after the Quark follow under "Manage" (#2046). Trash has no row:
 /// Files and Photos lead to it, and `/trash` still opens it (#4153).
 ///
-/// Admin-only pages are offered to admins only, following
-/// [AppSettings.isAdmin]. App rows follow [AppSettings.apps]. Both decide what
-/// the drawer shows and nothing more: the router checks with the Quark before
-/// opening an admin-only page and redirects disallowed app routes, and the Quark
+/// App rows follow [AppSettings.apps], which decides what the drawer shows and
+/// nothing more: the router redirects disallowed app routes, and the Quark
 /// refuses unauthorized requests either way.
-///
-/// Under the header, every account reads one line about its backups (#4447):
-/// "Two copies. Last checked Tuesday." or "Only on this Quark.", from the
-/// Quark's protection status, loaded as the drawer opens and again when a
-/// backup finishes or is checked. An admin taps it through to Storage; for
-/// anyone else it is text. Until the status loads, or if it cannot, there is
-/// no line.
 ///
 /// The header names the active Quark (#2033) and, with more than one saved,
 /// switches between them (#2230). Switching goes through login: the router's
@@ -50,7 +40,6 @@ class AppDrawer extends StatefulWidget {
   const AppDrawer({
     required this.activeSection,
     this.unread,
-    this.protection,
     this.savePinnedApps,
     super.key,
   });
@@ -60,10 +49,6 @@ class AppDrawer extends StatefulWidget {
 
   /// The unread counts to show instead of the app's; tests pass one.
   final ChatUnreadController? unread;
-
-  /// The protection status to show instead of a fresh one; tests pass one.
-  /// The drawer disposes only one it made.
-  final DataProtectionController? protection;
 
   /// Saves updated pinned app ids instead of [UsersService.setMyPinnedApps];
   /// tests pass one.
@@ -249,22 +234,12 @@ class _AppDrawerState extends State<AppDrawer> {
   late final ChatUnreadController _unread =
       widget.unread ?? ChatUnreadController.instance;
 
-  late final DataProtectionController _protection =
-      widget.protection ?? DataProtectionController();
-
   @override
   void initState() {
     super.initState();
     if (AppSettings.instance.hasApp(AppId.chat)) {
       unawaited(_unread.refresh());
     }
-    unawaited(_protection.load());
-  }
-
-  @override
-  void dispose() {
-    if (widget.protection == null) _protection.dispose();
-    super.dispose();
   }
 
   Future<void> _togglePin(QuarkDrawerSection section, bool pin) async {
@@ -310,17 +285,14 @@ class _AppDrawerState extends State<AppDrawer> {
 
     return ListenableBuilder(
       listenable: Listenable.merge([
-        settings.isAdmin,
         settings.apps,
         settings.landingApp,
         settings.pinnedApps,
         settings.drawerMoreAppsExpanded,
         settings.activeHostNotifier,
         _unread,
-        _protection,
       ]),
       builder: (context, _) {
-        final admin = settings.isAdmin.value;
         final grantedApps = settings.effectiveApps;
         final landingApp = settings.landingApp.value;
         final split = AppDrawer.splitApps(
@@ -350,8 +322,6 @@ class _AppDrawerState extends State<AppDrawer> {
                     pinnedSections.contains(section)))
               section,
         };
-        final status = _protection.status;
-        final level = _protection.level;
         return QuarkDrawer(
           activeSection: activeSection,
           hosts: [
@@ -371,18 +341,6 @@ class _AppDrawerState extends State<AppDrawer> {
           pinnableApps: pinnableSections,
           onPinChanged: _togglePin,
           hasUnreadChat: _unread.hasUnread,
-          status: status == null || level == null
-              ? null
-              : DataProtectionSummaryLine(
-                  level: level,
-                  copies: status.copies,
-                  lastCheckedAt: status.lastCheckedAt,
-                  onTap: admin
-                      ? () => context.go(
-                          AppRoutes.settingsTab(SettingsTab.storage),
-                        )
-                      : null,
-                ),
           manage: [QuarkDrawerSection.settings],
           onSelect: (section) => section == activeSection
               ? Navigator.of(context).pop()

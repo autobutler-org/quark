@@ -555,9 +555,8 @@ The response lists `dataDrives`, each with its level and its copies newest first
 counts, why not), and `backupDrives`, each with its state, the data drives it `holds`, its `newestCopy`, and its
 `lastCheck` (`checkedAt`, `passed`), null when it was never checked. `copies` is how many copies of the weakest data
 drive count, and `lastCheckedAt` the oldest last check of the drives holding them, null when there are none or one
-was never checked. Every signed-in account may read the status: the app's drawer turns `copies` and
-`lastCheckedAt` into one line, "Two copies. Last checked Tuesday." or "Only on this Quark." A
-backup drive's state is the first of these that applies:
+was never checked. Every signed-in account may read the status. A backup drive's state is the first of
+these that applies:
 
 | State       | When                                                                                          |
 | ----------- | --------------------------------------------------------------------------------------------- |

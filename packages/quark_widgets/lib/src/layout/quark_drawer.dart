@@ -94,10 +94,6 @@ enum QuarkDrawerSection {
 /// active one checked (#2230). On a phone it is that name alone; a wider
 /// screen adds the wordmark above it and the address below (#4153).
 ///
-/// [status] sits right under the header, before any heading: the app puts
-/// the one line every account can read about its backups there (#4447).
-/// Null leaves it out.
-///
 /// With [hasUnreadChat], the Chat row ends its label in a small dot that a
 /// screen reader reads as "Unread messages". While Chat is hidden under a
 /// closed "More apps" row, that row carries the dot instead. Whether anything
@@ -153,7 +149,6 @@ class QuarkDrawer extends StatelessWidget {
     this.onPinChanged,
     this.onSelect,
     this.hasUnreadChat = false,
-    this.status,
     super.key,
   });
 
@@ -217,10 +212,6 @@ class QuarkDrawer extends StatelessWidget {
   /// dot on the Chat row, or on a closed "More apps" row hiding it; without
   /// a Chat row it draws nothing.
   final bool hasUnreadChat;
-
-  /// A line under the header, such as a `DataProtectionSummaryLine`. Null
-  /// leaves it out.
-  final Widget? status;
 
   @override
   Widget build(BuildContext context) {
@@ -289,7 +280,6 @@ class QuarkDrawer extends StatelessWidget {
                 activeHostIndex: activeHostIndex,
                 onSelectHost: onSelectHost,
               ),
-              ?status,
               if (apps.isNotEmpty || moreApps.isNotEmpty)
                 const QuarkDrawerGroupLabel(
                   key: ValueKey('drawer_group_apps'),

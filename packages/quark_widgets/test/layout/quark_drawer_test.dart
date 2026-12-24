@@ -125,30 +125,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('puts the status line under the header, before Apps', (
-    tester,
-    size,
-  ) async {
-    await pumpAt(
-      tester,
-      QuarkDrawer(
-        activeSection: QuarkDrawerSection.files,
-        apps: const [QuarkDrawerSection.files],
-        status: DataProtectionSummaryLine(
-          key: const ValueKey('status'),
-          level: DataProtectionLevel.basic,
-          copies: 1,
-          now: DateTime(2026, 12, 10),
-        ),
-      ),
-      size: size,
-    );
-
-    expect(childKeys(tester), ['status', 'drawer_group_apps', 'drawer_files']);
-    expect(find.text('One copy. Not checked yet.'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
   testBothViewports('keeps the order it is handed', (tester, size) async {
     await pumpAt(
       tester,
