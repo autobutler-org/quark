@@ -234,7 +234,7 @@ class QuarkAppBar extends StatelessWidget implements PreferredSizeWidget {
           // AppBar leaves its title's height open; the bar's row is the bar.
           title: Container(
             height: kToolbarHeight,
-            padding: EdgeInsetsDirectional.only(start: tokens.spacingSm),
+            padding: EdgeInsets.symmetric(horizontal: tokens.spacingSm),
             child: CustomMultiChildLayout(
               delegate: QuarkAppBarLayout(
                 brandMaxWidth: slotWidth,
