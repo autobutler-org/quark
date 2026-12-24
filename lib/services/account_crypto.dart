@@ -195,10 +195,48 @@ class AccountCrypto {
     }
   }
 
+  /// Length in bytes of a vault key's keyed BLAKE2b fingerprint (#3595, #3706).
+  static const int vaultKeyFingerprintBytes = 16;
+
+  static final Uint8List _vaultFingerprintMessage = Uint8List.fromList(
+    utf8.encode('quark-vault-key-fingerprint-v1'),
+  );
+
   /// A new random per-account vault key (#3457): the XChaCha20-Poly1305 key
   /// every vault item is encrypted under. It is made on the client and the
   /// Quark only ever holds it wrapped. The caller disposes it.
   SecureKey generateVaultKey() => _aead.keygen();
+
+  /// Copies raw 32-byte [bytes] into a libsodium [SecureKey] and zeroes
+  /// [bytes] before returning, even on failure (#3595).
+  SecureKey importVaultKey(Uint8List bytes) {
+    try {
+      if (bytes.length != _aead.keyBytes) {
+        throw ArgumentError.value(
+          bytes.length,
+          'bytes.length',
+          'vault key must be ${_aead.keyBytes} bytes',
+        );
+      }
+      return sodium.secureCopy(bytes);
+    } finally {
+      bytes.fillRange(0, bytes.length, 0);
+    }
+  }
+
+  /// Keyed BLAKE2b-128 fingerprint of [vaultKey], matching the native autofill
+  /// design (#3706) so a cached key can be checked for staleness without
+  /// revealing the key itself:
+  ///
+  /// ```text
+  /// fp = genericHash(outLen = 16, message = utf8("quark-vault-key-fingerprint-v1"), key = vaultKey)
+  /// ```
+  Uint8List vaultKeyFingerprint(SecureKey vaultKey) =>
+      sodium.crypto.genericHash(
+        message: _vaultFingerprintMessage,
+        key: vaultKey,
+        outLen: vaultKeyFingerprintBytes,
+      );
 
   /// Wraps [vaultKey] under [wrapKey], an [AuthKeys.vaultWrapKey] derived
   /// from the password or the recovery phrase, the same format as a chat

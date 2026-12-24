@@ -28,6 +28,9 @@
     <!-- Voice memos (#4930): Files' Record action records from the
          microphone and saves the memo on the user's Quark. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Biometric vault unlock (#3595): guards the cached vault key with
+         BiometricPrompt and Android Keystore. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <application
         android:label="Quark"
         android:name="${applicationName}"

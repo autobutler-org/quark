@@ -24,6 +24,8 @@ class VaultBarBottom extends StatelessWidget implements PreferredSizeWidget {
     required this.onNewFolder,
     required this.onImport,
     required this.onExport,
+    this.biometricEnabled,
+    this.onToggleBiometric,
     super.key,
   });
 
@@ -38,6 +40,12 @@ class VaultBarBottom extends StatelessWidget implements PreferredSizeWidget {
 
   /// Called with the export format chosen.
   final ValueChanged<VaultExportFormat> onExport;
+
+  /// Whether biometric unlock is currently turned on for this device.
+  final bool? biometricEnabled;
+
+  /// Toggles biometric unlock for this device. Null hides the control.
+  final VoidCallback? onToggleBiometric;
 
   @override
   Size get preferredSize => const Size.fromHeight(QuarkAppBarBottom.height);
@@ -78,6 +86,18 @@ class VaultBarBottom extends StatelessWidget implements PreferredSizeWidget {
           onPressed: onImport,
         ),
         VaultExportMenu(onExport: onExport),
+        if (onToggleBiometric case final onToggle?)
+          QuarkBarChip(
+            key: const ValueKey('vault_biometric_toggle'),
+            icon: QuarkIcons.fingerprint,
+            label: (biometricEnabled ?? false)
+                ? 'Biometric unlock on'
+                : 'Biometric unlock',
+            tooltip: (biometricEnabled ?? false)
+                ? 'Turn off face or fingerprint unlock'
+                : 'Turn on face or fingerprint unlock',
+            onPressed: onToggle,
+          ),
       ],
       menuLabel: 'Manage',
       menuChildren: [
@@ -121,6 +141,19 @@ class VaultBarBottom extends StatelessWidget implements PreferredSizeWidget {
           ],
           child: const Text('Export'),
         ),
+        if (onToggleBiometric case final onToggle?)
+          MenuItemButton(
+            key: const ValueKey('vault_biometric_toggle'),
+            onPressed: onToggle,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.fingerprint),
+              label: Text(
+                (biometricEnabled ?? false)
+                    ? 'Turn off face or fingerprint unlock'
+                    : 'Turn on face or fingerprint unlock',
+              ),
+            ),
+          ),
       ],
     );
   }

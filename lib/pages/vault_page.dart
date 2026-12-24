@@ -65,9 +65,52 @@ class _VaultPageState extends State<VaultPage>
   late final VaultController _vault =
       widget.controller ?? VaultController.instance;
   bool _importing = false;
+  bool _preferPassword = false;
 
   @override
   Future<void> refresh() => _vault.load();
+
+  void _lockVault() {
+    setState(() => _preferPassword = false);
+    _vault.lock();
+  }
+
+  Future<void> _unlockWithBiometrics() async {
+    final unlocked = await _vault.unlockWithBiometrics();
+    if (unlocked && mounted && _preferPassword) {
+      setState(() => _preferPassword = false);
+    }
+  }
+
+  Future<void> _enableBiometricUnlock() async {
+    final enabled = await _vault.enableBiometricUnlock();
+    if (!mounted) return;
+    if (enabled) {
+      showMessage(
+        context,
+        'Face or fingerprint unlock turned on for this device.',
+      );
+    } else if (_vault.biometricNotice case final notice?) {
+      showMessage(
+        context,
+        Errors.message(notice, 'turn on face or fingerprint unlock'),
+      );
+    }
+  }
+
+  Future<void> _toggleBiometricUnlock() async {
+    if (_vault.biometricEnabled) {
+      await _vault.disableBiometricUnlock();
+      if (mounted) {
+        showMessage(
+          context,
+          'Face or fingerprint unlock turned off on this device.',
+        );
+      }
+    } else {
+      await _enableBiometricUnlock();
+    }
+  }
 
   void _openEntry([int? id, bool edit = false]) {
     _vault.touch();
@@ -256,7 +299,21 @@ class _VaultPageState extends State<VaultPage>
         final unlocked = status == VaultStatus.unlocked;
         final restored = _vault.opensWithBackupPassword;
         final formError = _vault.formError;
+        final biometricNotice = _vault.biometricNotice;
         final error = _vault.error;
+        final showBiometricPrompt =
+            _vault.canUnlockWithBiometrics && !_preferPassword;
+        if (showBiometricPrompt && _vault.shouldAutoPromptBiometric) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted &&
+                _vault.shouldAutoPromptBiometric &&
+                !_preferPassword) {
+              _unlockWithBiometrics();
+            }
+          });
+        }
+        final showBiometricSetting =
+            _vault.biometricAvailable || _vault.biometricEnabled;
         // A phone's bar holds two actions, so the create actions move to a
         // + button and Export to More (#4234).
         final phone = QuarkAppBar.isCompact(context);
@@ -275,10 +332,17 @@ class _VaultPageState extends State<VaultPage>
                   key: const ValueKey('vault_lock'),
                   icon: QuarkIcons.lock_open,
                   tooltip: 'Lock vault',
-                  onPressed: _vault.lock,
+                  onPressed: _lockVault,
                 ),
               if (unlocked && phone)
-                VaultExportMenu(onExport: _export, asMore: true),
+                VaultExportMenu(
+                  onExport: _export,
+                  asMore: true,
+                  biometricEnabled: _vault.biometricEnabled,
+                  onToggleBiometric: showBiometricSetting
+                      ? _toggleBiometricUnlock
+                      : null,
+                ),
             ],
             bottom: unlocked && !phone
                 ? VaultBarBottom(
@@ -286,6 +350,10 @@ class _VaultPageState extends State<VaultPage>
                     onNewFolder: _newFolder,
                     onImport: _importing ? null : _import,
                     onExport: _export,
+                    biometricEnabled: _vault.biometricEnabled,
+                    onToggleBiometric: showBiometricSetting
+                        ? _toggleBiometricUnlock
+                        : null,
                   )
                 : null,
           ),
@@ -316,6 +384,12 @@ class _VaultPageState extends State<VaultPage>
               ),
             VaultStatus.unlocked when _vault.needsRecoveryPhraseWrap =>
               RecoveryPhraseWrapBanner(onAdd: _addRecoveryPhrase),
+            VaultStatus.unlocked when _vault.shouldOfferBiometricUnlock =>
+              VaultBiometricOfferBanner(
+                isBusy: _vault.isBiometricBusy,
+                onEnable: _enableBiometricUnlock,
+                onDismiss: _vault.dismissBiometricOffer,
+              ),
             _ => null,
           },
           body: switch (status) {
@@ -351,6 +425,14 @@ class _VaultPageState extends State<VaultPage>
               onSubmit: (password, phrase, [_ = '']) =>
                   _vault.setUp(password, phrase: phrase),
             ),
+            VaultStatus.locked when showBiometricPrompt => VaultBiometricPrompt(
+              isBusy: _vault.isBusy,
+              error: biometricNotice == null
+                  ? null
+                  : Errors.message(biometricNotice, 'unlock your vault'),
+              onUnlock: _unlockWithBiometrics,
+              onUsePassword: () => setState(() => _preferPassword = true),
+            ),
             VaultStatus.locked => VaultPasswordForm(
               key: const ValueKey('vault_unlock'),
               title: 'Your vault is locked',
@@ -374,8 +456,10 @@ class _VaultPageState extends State<VaultPage>
                   : Errors.message(formError, 'unlock your vault'),
               secondaryLabel: 'Start over',
               onSecondary: _startOver,
-              onSubmit: (password, _, [login = '']) =>
-                  _vault.unlock(password, loginPassword: login),
+              onSubmit: (password, _, [login = '']) {
+                _preferPassword = false;
+                _vault.unlock(password, loginPassword: login);
+              },
             ),
             // A phone's bar has no refresh slot, so the list pulls to
             // refresh (#4150).

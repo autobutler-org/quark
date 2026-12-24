@@ -57,6 +57,8 @@ class MainActivity : AudioServiceActivity() {
         // Gyroscope stream for moving the phone to look around in panoramas and
         // 360 photos (#4506).
         GyroscopeChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // Biometric-protected vault keystore (#3595).
+        VaultKeystoreChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -74,6 +76,7 @@ class MainActivity : AudioServiceActivity() {
         override fun onEngineWillDestroy() {
             PhoneBackupBackground.detachApp()
             HdrPhotoChannel.detach()
+            VaultKeystoreChannel.detach()
         }
     }
 

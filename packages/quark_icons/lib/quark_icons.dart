@@ -764,6 +764,9 @@ class QuarkIcons {
   static const IconData cloud_sync_outlined = Icons.cloud_sync_outlined;
 
   // ── Security & accounts ──────────────────────────────────────────────────────────
+  /// Biometric unlock (face or fingerprint).
+  static const IconData fingerprint = Icons.fingerprint;
+
   /// A key. Outlined.
   static const IconData key = Icons.key_outlined;
   static const IconData key_off_outlined = Icons.key_off_outlined;

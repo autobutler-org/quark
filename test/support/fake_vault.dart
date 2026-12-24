@@ -8,6 +8,7 @@ import 'package:quark/models/vault_item.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// Argon2id's floor, so a vault test spends its time on logic.
@@ -182,6 +183,9 @@ class FakeVault {
     Duration autoLockAfter = const Duration(minutes: 15),
     KdfParams kdfParams = cheapKdf,
     Future<Uint8List> Function()? authSalt,
+    VaultBiometricKeystore? biometricKeystore,
+    String? Function()? accountKey,
+    bool Function()? isSignedIn,
   }) => VaultController(
     loadCrypto: () async => crypto,
     fetchKey: fetchKey,
@@ -193,6 +197,9 @@ class FakeVault {
     updateItem: updateItem,
     deleteItem: deleteItem,
     authSalt: authSalt ?? () async => fakeVaultSalt,
+    biometricKeystore: biometricKeystore,
+    accountKey: accountKey,
+    isSignedIn: isSignedIn,
     events: events,
     session: session,
     kdfParams: kdfParams,

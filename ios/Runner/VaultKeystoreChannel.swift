@@ -1,0 +1,389 @@
+// cspell:ignore biometry
+import CryptoKit
+import Flutter
+import Foundation
+import LocalAuthentication
+import Security
+
+/// Caches each signed-in account's unwrapped 32-byte vault key in the iOS
+/// Keychain behind `.biometryCurrentSet` (#3595), on the
+/// `org.autobutler/vault_keystore` channel.
+///
+/// Each item uses `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` so it
+/// never syncs via iCloud Keychain, is excluded from backups, and is removed
+/// if the device passcode is disabled. `.biometryCurrentSet` invalidates the
+/// item when a Face ID or Touch ID enrollment is added or removed, and
+/// excludes device passcode fallback. Because Keychain items outlive app
+/// deletion, the first launch after a fresh install clears any items left in
+/// this service.
+///
+/// The vault key is never logged.
+enum VaultKeystoreChannel {
+  private static let channelName = "org.autobutler/vault_keystore"
+  private static let serviceName = "org.autobutler.quark.vault"
+  private static let installMarkerKey = "org.autobutler.quark.vault_keystore.installed_v1"
+  private static let domainStatePrefix = "org.autobutler.quark.vault_keystore.domain_state."
+  private static let expectedKeyBytes = 32
+  private static let expectedFingerprintBytes = 16
+  private static let queue = DispatchQueue(
+    label: "org.autobutler.quark.vault_keystore", qos: .userInitiated)
+
+  /// Registers the method channel handler on [messenger] and clears any
+  /// Keychain items left behind from a previous install.
+  static func attach(messenger: FlutterBinaryMessenger) {
+    clearOnFreshInstall()
+    FlutterMethodChannel(
+      name: channelName,
+      binaryMessenger: messenger
+    ).setMethodCallHandler { call, result in
+      let args = call.arguments as? [String: Any] ?? [:]
+      switch call.method {
+      case "isAvailable":
+        result(isBiometryAvailable())
+      case "hasKey":
+        guard let accountKey = validAccountKey(args["accountKey"]) else {
+          result(false)
+          return
+        }
+        queue.async {
+          let exists = hasItem(accountKey: accountKey)
+          DispatchQueue.main.async { result(exists) }
+        }
+      case "readFingerprint":
+        guard let accountKey = validAccountKey(args["accountKey"]) else {
+          result(nil)
+          return
+        }
+        queue.async {
+          let fp = readStoredFingerprint(accountKey: accountKey)
+          DispatchQueue.main.async {
+            result(fp.map { FlutterStandardTypedData(bytes: $0) })
+          }
+        }
+      case "storeKey":
+        guard let accountKey = validAccountKey(args["accountKey"]),
+          let keyTyped = args["key"] as? FlutterStandardTypedData,
+          let fpTyped = args["fingerprint"] as? FlutterStandardTypedData,
+          keyTyped.data.count == expectedKeyBytes,
+          fpTyped.data.count == expectedFingerprintBytes
+        else {
+          result(FlutterError(code: "failed", message: "invalid arguments", details: nil))
+          return
+        }
+        queue.async {
+          let error = storeItem(
+            accountKey: accountKey,
+            keyData: keyTyped.data,
+            fingerprintData: fpTyped.data)
+          DispatchQueue.main.async {
+            if let error = error {
+              result(error)
+            } else {
+              result(nil)
+            }
+          }
+        }
+      case "loadKey":
+        guard let accountKey = validAccountKey(args["accountKey"]) else {
+          result(FlutterError(code: "unavailable", message: "missing account key", details: nil))
+          return
+        }
+        let reason: String
+        if let subtitle = args["promptSubtitle"] as? String, !subtitle.isEmpty {
+          reason = subtitle
+        } else {
+          reason = "Unlock your Quark vault"
+        }
+        let cancelLabel = args["cancelLabel"] as? String
+        loadItem(
+          accountKey: accountKey,
+          reason: reason,
+          cancelLabel: cancelLabel,
+          result: result)
+      case "deleteKey":
+        guard let accountKey = validAccountKey(args["accountKey"]) else {
+          result(nil)
+          return
+        }
+        queue.async {
+          deleteItem(accountKey: accountKey)
+          DispatchQueue.main.async { result(nil) }
+        }
+      case "deleteAllKeys":
+        queue.async {
+          deleteAllItems()
+          DispatchQueue.main.async { result(nil) }
+        }
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// Keychain items survive app uninstall; `UserDefaults` does not. Wipe any
+  /// leftover vault keys on the first launch of a new install.
+  private static func clearOnFreshInstall() {
+    let defaults = UserDefaults.standard
+    if !defaults.bool(forKey: installMarkerKey) {
+      deleteAllItems()
+      defaults.set(true, forKey: installMarkerKey)
+    }
+  }
+
+  private static func validAccountKey(_ raw: Any?) -> String? {
+    guard let key = raw as? String, key.hasPrefix("acct_"), key.count == 69 else {
+      return nil
+    }
+    let hex = key.dropFirst(5)
+    guard hex.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }) else {
+      return nil
+    }
+    return key
+  }
+
+  private static func isBiometryAvailable() -> Bool {
+    let context = LAContext()
+    var error: NSError?
+    return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+  }
+
+  private static func noPromptContext() -> LAContext {
+    let context = LAContext()
+    context.interactionNotAllowed = true
+    return context
+  }
+
+  private static func hasItem(accountKey: String) -> Bool {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: serviceName,
+      kSecAttrAccount as String: accountKey,
+      kSecReturnAttributes as String: true,
+      kSecReturnData as String: false,
+      kSecUseAuthenticationContext as String: noPromptContext(),
+    ]
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    return status == errSecSuccess || status == errSecInteractionNotAllowed
+  }
+
+  private static func readStoredFingerprint(accountKey: String) -> Data? {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: serviceName,
+      kSecAttrAccount as String: accountKey,
+      kSecReturnAttributes as String: true,
+      kSecReturnData as String: false,
+      kSecUseAuthenticationContext as String: noPromptContext(),
+    ]
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    guard status == errSecSuccess,
+      let attrs = item as? [String: Any],
+      let fp = attrs[kSecAttrGeneric as String] as? Data,
+      fp.count == expectedFingerprintBytes
+    else {
+      return nil
+    }
+    return fp
+  }
+
+  private static func storeItem(
+    accountKey: String,
+    keyData: Data,
+    fingerprintData: Data
+  ) -> FlutterError? {
+    let context = LAContext()
+    var laError: NSError?
+    guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &laError)
+    else {
+      return FlutterError(code: "unavailable", message: "biometrics unavailable", details: nil)
+    }
+
+    var cfError: Unmanaged<CFError>?
+    guard
+      let accessControl = SecAccessControlCreateWithFlags(
+        kCFAllocatorDefault,
+        kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+        .biometryCurrentSet,
+        &cfError
+      )
+    else {
+      return FlutterError(code: "failed", message: "access control creation failed", details: nil)
+    }
+
+    deleteItem(accountKey: accountKey)
+
+    let addQuery: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: serviceName,
+      kSecAttrAccount as String: accountKey,
+      kSecAttrGeneric as String: fingerprintData,
+      kSecValueData as String: keyData,
+      kSecAttrAccessControl as String: accessControl,
+    ]
+    let status = SecItemAdd(addQuery as CFDictionary, nil)
+    guard status == errSecSuccess else {
+      return FlutterError(
+        code: "failed", message: "keychain store status \(status)", details: nil)
+    }
+
+    if let domainState = context.evaluatedPolicyDomainState {
+      UserDefaults.standard.set(
+        sha256Hex(domainState), forKey: domainStatePrefix + accountKey)
+    }
+    return nil
+  }
+
+  private static func loadItem(
+    accountKey: String,
+    reason: String,
+    cancelLabel: String?,
+    result: @escaping FlutterResult
+  ) {
+    queue.async {
+      guard hasItem(accountKey: accountKey) else {
+        DispatchQueue.main.async {
+          result(FlutterError(code: "unavailable", message: "no cached key", details: nil))
+        }
+        return
+      }
+
+      let context = LAContext()
+      // Exclude device passcode fallback: user uses the cancel button to return
+      // to Quark's password prompt.
+      context.localizedFallbackTitle = ""
+      if let cancelLabel = cancelLabel, !cancelLabel.isEmpty {
+        context.localizedCancelTitle = cancelLabel
+      }
+
+      var laError: NSError?
+      guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &laError)
+      else {
+        let code = (laError as? LAError)?.code
+        if code == .biometryNotEnrolled || code == .passcodeNotSet {
+          deleteItem(accountKey: accountKey)
+          DispatchQueue.main.async {
+            result(FlutterError(code: "invalidated", message: "biometrics changed", details: nil))
+          }
+        } else if code == .biometryLockout {
+          DispatchQueue.main.async {
+            result(FlutterError(code: "failed", message: "biometry lockout", details: nil))
+          }
+        } else {
+          DispatchQueue.main.async {
+            result(
+              FlutterError(code: "unavailable", message: "biometrics unavailable", details: nil))
+          }
+        }
+        return
+      }
+
+      let defaultsKey = domainStatePrefix + accountKey
+      if let savedHash = UserDefaults.standard.string(forKey: defaultsKey),
+        let currentState = context.evaluatedPolicyDomainState,
+        sha256Hex(currentState) != savedHash
+      {
+        deleteItem(accountKey: accountKey)
+        DispatchQueue.main.async {
+          result(FlutterError(code: "invalidated", message: "biometrics changed", details: nil))
+        }
+        return
+      }
+
+      context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) {
+        success, evalError in
+        if !success {
+          let code = (evalError as? LAError)?.code
+          switch code {
+          case .userCancel, .appCancel, .systemCancel:
+            DispatchQueue.main.async {
+              result(FlutterError(code: "canceled", message: "canceled", details: nil))
+            }
+          case .biometryNotEnrolled, .passcodeNotSet:
+            queue.async {
+              deleteItem(accountKey: accountKey)
+              DispatchQueue.main.async {
+                result(
+                  FlutterError(code: "invalidated", message: "biometrics changed", details: nil))
+              }
+            }
+          default:
+            DispatchQueue.main.async {
+              result(FlutterError(code: "failed", message: "authentication failed", details: nil))
+            }
+          }
+          return
+        }
+
+        queue.async {
+          let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: serviceName,
+            kSecAttrAccount as String: accountKey,
+            kSecReturnData as String: true,
+            kSecReturnAttributes as String: true,
+            kSecUseAuthenticationContext as String: context,
+          ]
+          var item: CFTypeRef?
+          let status = SecItemCopyMatching(query as CFDictionary, &item)
+          if status == errSecSuccess,
+            let attrs = item as? [String: Any],
+            let keyData = attrs[kSecValueData as String] as? Data,
+            let fpData = attrs[kSecAttrGeneric as String] as? Data,
+            keyData.count == expectedKeyBytes,
+            fpData.count == expectedFingerprintBytes
+          {
+            let payload: [String: Any] = [
+              "key": FlutterStandardTypedData(bytes: keyData),
+              "fingerprint": FlutterStandardTypedData(bytes: fpData),
+            ]
+            DispatchQueue.main.async { result(payload) }
+          } else if status == errSecItemNotFound || status == errSecAuthFailed
+            || status == errSecDecode
+          {
+            // Authentication just succeeded, so an unreadable item means its
+            // `.biometryCurrentSet` ACL was invalidated by an enrollment change.
+            deleteItem(accountKey: accountKey)
+            DispatchQueue.main.async {
+              result(
+                FlutterError(code: "invalidated", message: "biometrics changed", details: nil))
+            }
+          } else {
+            DispatchQueue.main.async {
+              result(
+                FlutterError(
+                  code: "failed", message: "keychain read status \(status)", details: nil))
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private static func deleteItem(accountKey: String) {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: serviceName,
+      kSecAttrAccount as String: accountKey,
+    ]
+    SecItemDelete(query as CFDictionary)
+    UserDefaults.standard.removeObject(forKey: domainStatePrefix + accountKey)
+  }
+
+  private static func deleteAllItems() {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: serviceName,
+    ]
+    SecItemDelete(query as CFDictionary)
+    let defaults = UserDefaults.standard
+    for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(domainStatePrefix) {
+      defaults.removeObject(forKey: key)
+    }
+  }
+
+  private static func sha256Hex(_ data: Data) -> String {
+    SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  }
+}
