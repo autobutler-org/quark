@@ -420,6 +420,7 @@ type Querier interface {
 	DeleteKOReaderUnmatchedProgress(ctx context.Context, arg DeleteKOReaderUnmatchedProgressParams) error
 	// DeleteLoginGuardRecord clears a pair's failure record after a good sign-in.
 	DeleteLoginGuardRecord(ctx context.Context, keyHash string) error
+	DeleteMusicRating(ctx context.Context, arg DeleteMusicRatingParams) error
 	// DeleteMusicTrack drops the one row for a file, nothing under it: a
 	// backfill's unseen rows.
 	DeleteMusicTrack(ctx context.Context, arg DeleteMusicTrackParams) error
@@ -1226,10 +1227,12 @@ type Querier interface {
 	ListMusicAlbums(ctx context.Context, arg ListMusicAlbumsParams) ([]ListMusicAlbumsRow, error)
 	ListMusicArtists(ctx context.Context) ([]ListMusicArtistsRow, error)
 	ListMusicComposers(ctx context.Context) ([]ListMusicComposersRow, error)
+	ListMusicFavoritesByUser(ctx context.Context, userID int64) ([]ListMusicFavoritesByUserRow, error)
 	ListMusicGenres(ctx context.Context) ([]ListMusicGenresRow, error)
 	ListMusicPersonTrackCredits(ctx context.Context, name string) ([]ListMusicPersonTrackCreditsRow, error)
 	ListMusicPlayHistoryMost(ctx context.Context, userID int64) ([]ListMusicPlayHistoryMostRow, error)
 	ListMusicPlayHistoryRecent(ctx context.Context, userID int64) ([]ListMusicPlayHistoryRecentRow, error)
+	ListMusicRatingsByUser(ctx context.Context, userID int64) ([]ListMusicRatingsByUserRow, error)
 	ListMusicTrackCreditsByTrackIDs(ctx context.Context, trackIds string) ([]MusicTrackCredit, error)
 	ListMusicTrackScanStates(ctx context.Context, serial string) ([]ListMusicTrackScanStatesRow, error)
 	// Track listing. filter_* are 0 or 1; with 0 the matching value is ignored.
@@ -1861,6 +1864,9 @@ type Querier interface {
 	// Marks a household calendar event deleted so it can be undone or restored for
 	// 30 days (#4828).
 	SoftDeleteCalendarEvent(ctx context.Context, arg SoftDeleteCalendarEventParams) (int64, error)
+	// Per-account music favorites (stars) and 1-5 ratings backing OpenSubsonic
+	// star, unstar, getStarred2, setRating, and getAlbumList2 starred/highest (#3003).
+	StarMusicItem(ctx context.Context, arg StarMusicItemParams) error
 	// SumIndexedFolder totals the folder at path. entries counts its own row
 	// with what is under it, so zero means the index holds no such folder.
 	SumIndexedFolder(ctx context.Context, arg SumIndexedFolderParams) (SumIndexedFolderRow, error)
@@ -1888,6 +1894,7 @@ type Querier interface {
 	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
 	UnpublishFolder(ctx context.Context, arg UnpublishFolderParams) error
 	UnsaveChatMessage(ctx context.Context, arg UnsaveChatMessageParams) (int64, error)
+	UnstarMusicItem(ctx context.Context, arg UnstarMusicItemParams) error
 	UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEventParams) (CalendarEvent, error)
 	// A second import of an event writes the file's copy over what the file
 	// carries, and names the event by its id (#4878). The reminder and color are
@@ -1970,6 +1977,7 @@ type Querier interface {
 	UpsertLoginGuardKnown(ctx context.Context, arg UpsertLoginGuardKnownParams) error
 	// UpsertLoginGuardRecord stores an updated failure count and lockout deadline.
 	UpsertLoginGuardRecord(ctx context.Context, arg UpsertLoginGuardRecordParams) error
+	UpsertMusicRating(ctx context.Context, arg UpsertMusicRatingParams) error
 	// Music library cache (#2982). pkg/util/musicutil is the caller. Search picks
 	// its tsquery function at run time, so it is raw SQL (internal/db/music_search.go).
 	//

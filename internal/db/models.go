@@ -538,12 +538,29 @@ type MaintenanceRun struct {
 	StartedAt time.Time
 }
 
+type MusicFavorite struct {
+	UserID    int64
+	ItemKind  string
+	Serial    string
+	ItemKey   string
+	StarredAt time.Time
+}
+
 type MusicPlayHistory struct {
 	UserID       int64
 	Serial       string
 	RelPath      string
 	PlayCount    int64
 	LastPlayedAt time.Time
+}
+
+type MusicRating struct {
+	UserID    int64
+	ItemKind  string
+	Serial    string
+	ItemKey   string
+	Rating    int64
+	UpdatedAt time.Time
 }
 
 type MusicTrack struct {

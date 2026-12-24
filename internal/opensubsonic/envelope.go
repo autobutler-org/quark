@@ -70,6 +70,7 @@ type response struct {
 	SearchResult3 *searchResult3 `xml:"searchResult3,omitempty" json:"searchResult3,omitempty"`
 	Playlists     *playlistsBody `xml:"playlists,omitempty" json:"playlists,omitempty"`
 	Playlist      *playlistBody  `xml:"playlist,omitempty" json:"playlist,omitempty"`
+	Starred2      *starred2Body  `xml:"starred2,omitempty" json:"starred2,omitempty"`
 }
 
 type subsonicError struct {
@@ -148,6 +149,8 @@ type artistID3 struct {
 	Name       string     `xml:"name,attr" json:"name"`
 	CoverArt   string     `xml:"coverArt,attr,omitempty" json:"coverArt,omitempty"`
 	AlbumCount int        `xml:"albumCount,attr" json:"albumCount"`
+	Starred    string     `xml:"starred,attr,omitempty" json:"starred,omitempty"`
+	UserRating int        `xml:"userRating,attr,omitempty" json:"userRating,omitempty"`
 	Album      []albumID3 `xml:"album,omitempty" json:"album,omitempty"`
 }
 
@@ -156,17 +159,19 @@ type albumList2 struct {
 }
 
 type albumID3 struct {
-	ID        string  `xml:"id,attr" json:"id"`
-	Name      string  `xml:"name,attr" json:"name"`
-	Artist    string  `xml:"artist,attr,omitempty" json:"artist,omitempty"`
-	ArtistID  string  `xml:"artistId,attr,omitempty" json:"artistId,omitempty"`
-	CoverArt  string  `xml:"coverArt,attr,omitempty" json:"coverArt,omitempty"`
-	SongCount int     `xml:"songCount,attr" json:"songCount"`
-	Duration  int64   `xml:"duration,attr" json:"duration"`
-	Created   string  `xml:"created,attr,omitempty" json:"created,omitempty"`
-	Year      int     `xml:"year,attr,omitempty" json:"year,omitempty"`
-	Genre     string  `xml:"genre,attr,omitempty" json:"genre,omitempty"`
-	Song      []child `xml:"song,omitempty" json:"song,omitempty"`
+	ID         string  `xml:"id,attr" json:"id"`
+	Name       string  `xml:"name,attr" json:"name"`
+	Artist     string  `xml:"artist,attr,omitempty" json:"artist,omitempty"`
+	ArtistID   string  `xml:"artistId,attr,omitempty" json:"artistId,omitempty"`
+	CoverArt   string  `xml:"coverArt,attr,omitempty" json:"coverArt,omitempty"`
+	SongCount  int     `xml:"songCount,attr" json:"songCount"`
+	Duration   int64   `xml:"duration,attr" json:"duration"`
+	Created    string  `xml:"created,attr,omitempty" json:"created,omitempty"`
+	Year       int     `xml:"year,attr,omitempty" json:"year,omitempty"`
+	Genre      string  `xml:"genre,attr,omitempty" json:"genre,omitempty"`
+	Starred    string  `xml:"starred,attr,omitempty" json:"starred,omitempty"`
+	UserRating int     `xml:"userRating,attr,omitempty" json:"userRating,omitempty"`
+	Song       []child `xml:"song,omitempty" json:"song,omitempty"`
 }
 
 type child struct {
@@ -194,6 +199,14 @@ type child struct {
 	MediaType   string `xml:"mediaType,attr,omitempty" json:"mediaType,omitempty"`
 	PlayCount   int64  `xml:"playCount,attr,omitempty" json:"playCount,omitempty"`
 	Played      string `xml:"played,attr,omitempty" json:"played,omitempty"`
+	Starred     string `xml:"starred,attr,omitempty" json:"starred,omitempty"`
+	UserRating  int    `xml:"userRating,attr,omitempty" json:"userRating,omitempty"`
+}
+
+type starred2Body struct {
+	Artist []artistID3 `xml:"artist,omitempty" json:"artist,omitempty"`
+	Album  []albumID3  `xml:"album,omitempty" json:"album,omitempty"`
+	Song   []child     `xml:"song,omitempty" json:"song,omitempty"`
 }
 
 type searchResult3 struct {

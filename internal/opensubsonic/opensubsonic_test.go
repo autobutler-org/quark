@@ -29,6 +29,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -105,6 +106,7 @@ type subsonicFixture struct {
 	store         testkit.Storage
 	settings      *settingsutil.Store
 	nowPlaying    *music.NowPlayingStore
+	eventBus      *eventbus.Bus
 	loginGuard    *ratelimitutil.LoginGuard
 	subsonicGuard *ratelimitutil.LoginGuard
 
@@ -124,7 +126,8 @@ type subsonicFixture struct {
 	sharedAlbumKey string
 	sharedBytes    []byte
 
-	bobTrackID int64
+	bobTrackID  int64
+	bobAlbumKey string
 }
 
 func newSubsonicFixture(t *testing.T) *subsonicFixture {
@@ -134,6 +137,7 @@ func newSubsonicFixture(t *testing.T) *subsonicFixture {
 	store := testkit.NewSystemStorage(t)
 	settingsStore := settingsutil.NewStore(database.Queries)
 	nowPlaying := music.NewNowPlayingStore()
+	eventBus := eventbus.New()
 
 	// Admin completes setup; Alice and Bob are two separate household members.
 	testkit.CreateAdmin(t, database, "owner", "owner-pw", nil)
@@ -253,6 +257,7 @@ func newSubsonicFixture(t *testing.T) *subsonicFixture {
 
 	osDeps := opensubsonic.Deps{
 		Database:      database,
+		EventBus:      eventBus,
 		LoginGuard:    subsonicGuard,
 		NowPlaying:    nowPlaying,
 		Settings:      settingsStore,
@@ -274,6 +279,7 @@ func newSubsonicFixture(t *testing.T) *subsonicFixture {
 	})
 	musicRouter := music.NewRouter(music.Deps{
 		Database:    database,
+		EventBus:    eventBus,
 		NowPlaying:  nowPlaying,
 		Storage:     store.Service,
 		VFSRegistry: store.Registry,
@@ -311,6 +317,7 @@ func newSubsonicFixture(t *testing.T) *subsonicFixture {
 		store:          store,
 		settings:       settingsStore,
 		nowPlaying:     nowPlaying,
+		eventBus:       eventBus,
 		loginGuard:     loginGuard,
 		subsonicGuard:  subsonicGuard,
 		alice:          alice,
@@ -327,6 +334,7 @@ func newSubsonicFixture(t *testing.T) *subsonicFixture {
 		sharedAlbumKey: sharedRow1.AlbumKey,
 		sharedBytes:    sharedBytes,
 		bobTrackID:     bobRow.ID,
+		bobAlbumKey:    bobRow.AlbumKey,
 	}
 }
 
