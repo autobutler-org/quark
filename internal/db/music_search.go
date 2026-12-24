@@ -50,6 +50,7 @@ func SearchMusicTracks(ctx context.Context, sqlDB *sql.DB, params SearchMusicPar
 			&t.Composer, &t.ComposerSort, &t.WorkTitle, &t.WorkKey, &t.WorkSource,
 			&t.Grouping, &t.MbWorkID, &t.CatalogNo, &t.MovementName, &t.MovementNo,
 			&t.MovementTotal, &t.RecordingKey, &t.Conductor, &t.Ensemble, &t.Soloist,
+			&t.AddedAt,
 			&snippet,
 		); err != nil {
 			return nil, fmt.Errorf("scan music search result: %w", err)
@@ -176,6 +177,7 @@ func buildPostgresMusicQuery(raw string, limit, offset int) (string, []any, bool
 	    t.composer, t.composer_sort, t.work_title, t.work_key, t.work_source,
 	    t.grouping, t.mb_work_id, t.catalog_no, t.movement_name, t.movement_no,
 	    t.movement_total, t.recording_key, t.conductor, t.ensemble, t.soloist,
+	    t.added_at,
 	    ts_headline('music_search'::regconfig,
 	        concat_ws(' · ',
 	            NULLIF(t.title, ''),

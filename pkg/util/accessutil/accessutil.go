@@ -212,6 +212,63 @@ func (a Access) Principal() Principal {
 	return a.principal
 }
 
+// PathRoot identifies one readable device/path prefix granted to a principal.
+// An empty Prefix means the entire device Serial is readable.
+type PathRoot struct {
+	Serial string
+	Prefix string
+}
+
+// ReadableRoots returns the minimal set of attached (Serial, Prefix) roots the
+// principal holds at least Read access on, for SQL prefix pushdown (#3001).
+// For an admin it returns (nil, true) meaning unrestricted access across all
+// devices. Callers still check [Access.Check] on returned rows so symlink
+// confinement remains authoritative.
+func (a Access) ReadableRoots() (roots []PathRoot, unrestricted bool) {
+	if a.principal.IsAdmin {
+		return nil, true
+	}
+	serials := make([]string, 0, len(a.levels))
+	for serial := range a.levels {
+		if _, attached := a.filesDirs[serial]; !attached {
+			continue
+		}
+		serials = append(serials, serial)
+	}
+	slices.Sort(serials)
+	for _, serial := range serials {
+		granted := a.levels[serial]
+		if granted[""] >= Read {
+			roots = append(roots, PathRoot{Serial: serial, Prefix: ""})
+			continue
+		}
+		paths := make([]string, 0, len(granted))
+		for p, lvl := range granted {
+			if lvl >= Read {
+				paths = append(paths, Canonical(p))
+			}
+		}
+		slices.Sort(paths)
+		kept := paths[:0]
+		for _, p := range paths {
+			covered := false
+			for _, ancestor := range kept {
+				if p == ancestor || (ancestor != "" && strings.HasPrefix(p, ancestor+"/")) {
+					covered = true
+					break
+				}
+			}
+			if !covered {
+				kept = append(kept, p)
+			}
+		}
+		for _, p := range kept {
+			roots = append(roots, PathRoot{Serial: serial, Prefix: p})
+		}
+	}
+	return roots, false
+}
+
 // Level is the highest level granted on the path or any ancestor, read from
 // the rows alone. It does not resolve symlinks or check that the device is
 // attached; [Access.Check] does.

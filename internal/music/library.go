@@ -1094,6 +1094,32 @@ func movePath(params MovePathParams) (MovePathResult, error) {
 		}); err != nil {
 			return err
 		}
+		// Keep per-user listening history, ratings, and favorites attached to
+		// tracks across file/folder moves (#3001).
+		if err := q.DeleteMusicPlayHistoryUnder(params.Ctx, db.DeleteMusicPlayHistoryUnderParams{Serial: params.Serial, RelPath: newPath}); err != nil {
+			return err
+		}
+		if err := q.MoveMusicPlayHistory(params.Ctx, db.MoveMusicPlayHistoryParams{
+			Serial: params.Serial, OldRelPath: oldPath, NewRelPath: newPath,
+		}); err != nil {
+			return err
+		}
+		if err := q.DeleteMusicTrackRatingsUnder(params.Ctx, db.DeleteMusicTrackRatingsUnderParams{Serial: params.Serial, RelPath: newPath}); err != nil {
+			return err
+		}
+		if err := q.MoveMusicTrackRatings(params.Ctx, db.MoveMusicTrackRatingsParams{
+			Serial: params.Serial, OldRelPath: oldPath, NewRelPath: newPath,
+		}); err != nil {
+			return err
+		}
+		if err := q.DeleteMusicTrackFavoritesUnder(params.Ctx, db.DeleteMusicTrackFavoritesUnderParams{Serial: params.Serial, RelPath: newPath}); err != nil {
+			return err
+		}
+		if err := q.MoveMusicTrackFavorites(params.Ctx, db.MoveMusicTrackFavoritesParams{
+			Serial: params.Serial, OldRelPath: oldPath, NewRelPath: newPath,
+		}); err != nil {
+			return err
+		}
 		moved, err := q.ListMusicTracksUnder(params.Ctx, db.ListMusicTracksUnderParams{Serial: params.Serial, RelPath: newPath})
 		if err != nil {
 			return err

@@ -255,7 +255,7 @@ func (q *Queries) ListMusicComposers(ctx context.Context) ([]ListMusicComposersR
 
 const listMusicPersonTrackCredits = `-- name: ListMusicPersonTrackCredits :many
 SELECT
-    music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, music_tracks.composer, music_tracks.composer_sort, music_tracks.work_title, music_tracks.work_key, music_tracks.work_source, music_tracks.grouping, music_tracks.mb_work_id, music_tracks.catalog_no, music_tracks.movement_name, music_tracks.movement_no, music_tracks.movement_total, music_tracks.recording_key, music_tracks.conductor, music_tracks.ensemble, music_tracks.soloist,
+    music_tracks.id, music_tracks.serial, music_tracks.rel_path, music_tracks.size, music_tracks.mtime, music_tracks.scanner_version, music_tracks.title, music_tracks.artist, music_tracks.album_artist, music_tracks.album, music_tracks.album_key, music_tracks.genre, music_tracks.track_no, music_tracks.disc_no, music_tracks.year, music_tracks.duration_ms, music_tracks.duration_exact, music_tracks.cover_source, music_tracks.cover_key, music_tracks.composer, music_tracks.composer_sort, music_tracks.work_title, music_tracks.work_key, music_tracks.work_source, music_tracks.grouping, music_tracks.mb_work_id, music_tracks.catalog_no, music_tracks.movement_name, music_tracks.movement_no, music_tracks.movement_total, music_tracks.recording_key, music_tracks.conductor, music_tracks.ensemble, music_tracks.soloist, music_tracks.added_at,
     c.role,
     c.name AS credit_name,
     c.instrument
@@ -316,6 +316,7 @@ func (q *Queries) ListMusicPersonTrackCredits(ctx context.Context, name string) 
 			&i.MusicTrack.Conductor,
 			&i.MusicTrack.Ensemble,
 			&i.MusicTrack.Soloist,
+			&i.MusicTrack.AddedAt,
 			&i.Role,
 			&i.CreditName,
 			&i.Instrument,
@@ -374,7 +375,7 @@ func (q *Queries) ListMusicTrackCreditsByTrackIDs(ctx context.Context, trackIds 
 }
 
 const listMusicTracksByWorkKey = `-- name: ListMusicTracksByWorkKey :many
-SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist
+SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key, composer, composer_sort, work_title, work_key, work_source, grouping, mb_work_id, catalog_no, movement_name, movement_no, movement_total, recording_key, conductor, ensemble, soloist, added_at
 FROM music_tracks
 WHERE work_key = $1
 ORDER BY
@@ -430,6 +431,7 @@ func (q *Queries) ListMusicTracksByWorkKey(ctx context.Context, workKey string) 
 			&i.Conductor,
 			&i.Ensemble,
 			&i.Soloist,
+			&i.AddedAt,
 		); err != nil {
 			return nil, err
 		}

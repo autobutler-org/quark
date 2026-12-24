@@ -366,7 +366,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /music/playlists": {
 		Summary:     "List the caller's music playlists",
-		Description: "Returns every .m3u8 playlist stored in the caller's own Playlists folder (users/<username>/Playlists), sorted by name. Another account's playlists are never listed.",
+		Description: "Returns every static .m3u8 and smart .nsp playlist stored in the caller's own Playlists folder (users/<username>/Playlists), sorted by name. Smart playlists include their plain-English ruleSummary without evaluating SQL on list load. Another account's playlists are never listed.",
 		Tags:        []string{"music"},
 		Response:    PlaylistsResponse{},
 		Errors:      []int{401, 500},
@@ -430,11 +430,11 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /music/playlists/{name}/export": {
 		Summary:     "Export a music playlist",
-		Description: "Streams one of the caller's playlists as M3U8, M3U, PLS, or XSPF with POSIX relative paths for internal-drive tracks. Missing entries keep their preserved path and title. Another account's playlists are never reachable.",
+		Description: "Streams one of the caller's static or smart playlists as M3U8, M3U, PLS, or XSPF with POSIX relative paths for internal-drive tracks, or as portable .nsp rules for a smart playlist. Missing entries keep their preserved path and title. Another account's playlists are never reachable.",
 		Tags:        []string{"music"},
 		Params: []serverutil.ParamSpec{
-			{Name: "name", In: "path", Required: true, Description: "Playlist name without the .m3u8 extension"},
-			{Name: "format", In: "query", Description: "Output format; m3u8 when absent", Enum: []string{"m3u8", "m3u", "pls", "xspf"}},
+			{Name: "name", In: "path", Required: true, Description: "Playlist name without the .m3u8 or .nsp extension"},
+			{Name: "format", In: "query", Description: "Output format; m3u8 when absent (nsp valid for smart playlists)", Enum: []string{"m3u8", "m3u", "pls", "xspf", "nsp"}},
 		},
 		ResponseType: "application/vnd.apple.mpegurl; charset=utf-8",
 		Errors:       []int{400, 401, 404, 413, 500},
@@ -464,15 +464,19 @@ type router struct {
 }
 
 func (r *router) Routes() []*serverutil.Route {
-	ops := make(map[string]serverutil.OperationSpec, len(routeOps)+len(classicalRouteOps))
+	ops := make(map[string]serverutil.OperationSpec, len(routeOps)+len(classicalRouteOps)+len(smartPlaylistRouteOps))
 	for k, v := range routeOps {
 		ops[k] = v
 	}
 	for k, v := range classicalRouteOps {
 		ops[k] = v
 	}
+	for k, v := range smartPlaylistRouteOps {
+		ops[k] = v
+	}
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/music/tracks", r.listTracks),
+		serverutil.ApiRoute("PUT", "/music/tracks/rating", r.setTrackRating),
 		serverutil.ApiRoute("GET", "/music/albums", r.listAlbums),
 		serverutil.ApiRoute("GET", "/music/artists", r.listArtists),
 		serverutil.ApiRoute("GET", "/music/genres", r.listGenres),
@@ -501,6 +505,12 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/music/playlists/:name", r.updatePlaylist),
 		serverutil.ApiRoute("DELETE", "/music/playlists/:name", r.deletePlaylist),
 		serverutil.ApiRoute("POST", "/music/playlists/:name/tracks", r.addPlaylistTracks),
+		serverutil.ApiRoute("POST", "/music/smart-playlists", r.createSmartPlaylist),
+		serverutil.ApiRoute("POST", "/music/smart-playlists/preview", r.previewSmartPlaylist),
+		serverutil.ApiRoute("GET", "/music/smart-playlists/:name", r.getSmartPlaylist),
+		serverutil.ApiRoute("PUT", "/music/smart-playlists/:name", r.updateSmartPlaylist),
+		serverutil.ApiRoute("DELETE", "/music/smart-playlists/:name", r.deleteSmartPlaylist),
+		serverutil.ApiRoute("POST", "/music/smart-playlists/:name/snapshot", r.snapshotSmartPlaylist),
 	}, ops)
 }
 
@@ -1075,14 +1085,19 @@ func playlistError(err error) *serverutil.Response {
 		errors.Is(err, ErrTooManyPlaylistEntries),
 		errors.Is(err, ErrUnsupportedPlaylistFormat),
 		errors.Is(err, ErrMalformedPlaylist),
-		errors.Is(err, ErrEmptyPlaylistImport):
+		errors.Is(err, ErrEmptyPlaylistImport),
+		errors.Is(err, ErrInvalidSmartPlaylist),
+		errors.Is(err, ErrInvalidItemKey),
+		errors.Is(err, ErrInvalidRating):
 		return serverutil.BadRequest(err)
 	case errors.Is(err, ErrPlaylistNotFound),
+		errors.Is(err, ErrSmartPlaylistNotFound),
 		errors.Is(err, errTrackNotFound):
 		return serverutil.NotFound(err)
 	case errors.Is(err, ErrPlaylistExists):
 		return serverutil.Conflict(err)
-	case errors.Is(err, ErrPlaylistTooLarge):
+	case errors.Is(err, ErrPlaylistTooLarge),
+		errors.Is(err, ErrSmartPlaylistTooLarge):
 		return serverutil.ErrorResponse(serverutil.NewHttpError(http.StatusRequestEntityTooLarge, err.Error()))
 	default:
 		return serverutil.InternalServerError(err)

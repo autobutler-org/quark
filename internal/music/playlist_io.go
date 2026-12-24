@@ -40,6 +40,8 @@ const (
 	PlaylistFormatPLS PlaylistExportFormat = "pls"
 	// PlaylistFormatXSPF is the XML Shareable Playlist Format (v1).
 	PlaylistFormatXSPF PlaylistExportFormat = "xspf"
+	// PlaylistFormatNSP exports a smart playlist's portable JSON rules (.nsp).
+	PlaylistFormatNSP PlaylistExportFormat = "nsp"
 )
 
 // Playlist import/export error sentinels.
@@ -120,6 +122,8 @@ func ParseExportFormat(raw string) (PlaylistExportFormat, error) {
 		return PlaylistFormatPLS, nil
 	case "xspf":
 		return PlaylistFormatXSPF, nil
+	case "nsp":
+		return PlaylistFormatNSP, nil
 	default:
 		return "", ErrUnsupportedPlaylistFormat
 	}
@@ -135,6 +139,8 @@ func PlaylistFormatMeta(format PlaylistExportFormat) (contentType, ext string) {
 		return "audio/x-scpls; charset=utf-8", ".pls"
 	case PlaylistFormatXSPF:
 		return "application/xspf+xml; charset=utf-8", ".xspf"
+	case PlaylistFormatNSP:
+		return SmartPlaylistContentType, SmartPlaylistExtension
 	default:
 		return M3U8ContentType, PlaylistExtension
 	}
@@ -160,14 +166,18 @@ type PreparedPlaylistExport struct {
 	Extension   string
 	PlaylistDir string
 	Playlist    Playlist
+	RawNSP      []byte
 }
 
-// PreparePlaylistExport loads and validates username's playlist for export
-// before any response bytes are written.
+// PreparePlaylistExport loads and validates username's playlist (static .m3u8
+// or smart .nsp) for export before any response bytes are written.
 func PreparePlaylistExport(params ExportPlaylistParams) (PreparedPlaylistExport, error) {
 	format, err := ParseExportFormat(string(params.Format))
 	if err != nil {
 		return PreparedPlaylistExport{}, err
+	}
+	if format == PlaylistFormatNSP {
+		return prepareSmartPlaylistExport(params, format)
 	}
 	playlist, err := GetPlaylist(GetPlaylistParams{
 		Ctx:      params.Ctx,
@@ -177,6 +187,9 @@ func PreparePlaylistExport(params ExportPlaylistParams) (PreparedPlaylistExport,
 		Username: params.Username,
 		Name:     params.Name,
 	})
+	if errors.Is(err, ErrPlaylistNotFound) {
+		return prepareSmartPlaylistExport(params, format)
+	}
 	if err != nil {
 		return PreparedPlaylistExport{}, err
 	}
@@ -202,6 +215,9 @@ func (p PreparedPlaylistExport) StreamTo(w io.Writer) error {
 		return FormatPlaylistPLS(w, p.PlaylistDir, p.Playlist.Tracks)
 	case PlaylistFormatXSPF:
 		return FormatPlaylistXSPF(w, p.PlaylistDir, p.Name, p.Playlist.Tracks)
+	case PlaylistFormatNSP:
+		_, err := w.Write(p.RawNSP)
+		return err
 	default:
 		return ErrUnsupportedPlaylistFormat
 	}
