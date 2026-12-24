@@ -53,6 +53,9 @@ class ChatBranchChip extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     final label = labelFor(branch, DateTime.now());
     return Semantics(
+      // Its own node: merged into the message's, a click anywhere on the
+      // message would be a click on this in a browser.
+      container: true,
       button: onOpen != null,
       label: branch.hasUnread ? 'Side conversation, new replies' : null,
       child: InkWell(

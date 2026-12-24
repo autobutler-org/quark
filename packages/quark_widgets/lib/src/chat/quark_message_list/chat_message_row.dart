@@ -744,6 +744,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                                         messageId: message.id,
                                         reactions: message.reactions,
                                         onToggle: onReact,
+                                        touchTargets: touchMenu,
                                       ),
                                     if (branch != null && onOpenBranch != null)
                                       ChatBranchChip(

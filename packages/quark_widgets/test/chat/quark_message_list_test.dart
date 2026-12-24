@@ -1002,6 +1002,132 @@ void main() {
         semantics.dispose();
       }, variant: desktop);
 
+      // In a browser a click goes to the tap action of the node it lands on. A
+      // part whose node merges into the message's gives it to the whole row.
+      ChatMessageItem withPart({
+        List<ChatReactionItem> reactions = const [],
+        List<ChatAttachmentItem> attachments = const [],
+        ChatQuoteItem? quote,
+        ChatLinkPreviewItem? linkPreview,
+        ChatBranchItem? branch,
+      }) => ChatMessageItem(
+        id: 'p1',
+        authorId: 'ada',
+        authorName: 'Ada',
+        sentAt: day1,
+        body: 'plain words',
+        reactions: reactions,
+        attachments: attachments,
+        quote: quote,
+        linkPreview: linkPreview,
+        branch: branch,
+      );
+      for (final (part, item) in [
+        (
+          'reaction',
+          withPart(
+            reactions: const [
+              ChatReactionItem(emoji: '👍', count: 1, reactedByMe: false),
+            ],
+          ),
+        ),
+        (
+          'quote',
+          withPart(
+            quote: const ChatQuoteItem(
+              messageId: 'm1',
+              authorName: 'Bob',
+              text: 'quoted',
+            ),
+          ),
+        ),
+        (
+          'link preview',
+          withPart(
+            linkPreview: ChatLinkPreviewItem(
+              url: Uri.parse('https://a.com/x'),
+              title: 'A page',
+            ),
+          ),
+        ),
+        (
+          'file',
+          withPart(
+            attachments: const [
+              ChatAttachmentItem(
+                id: 'a1',
+                name: 'notes.pdf',
+                mime: 'application/pdf',
+                size: 10,
+                kind: ChatAttachmentKind.file,
+              ),
+            ],
+          ),
+        ),
+        (
+          'side conversation',
+          withPart(branch: ChatBranchItem(replyCount: 1, lastReplyAt: day1)),
+        ),
+      ]) {
+        testWidgets('a $part does not make its whole message clickable', (
+          tester,
+        ) async {
+          final semantics = tester.ensureSemantics();
+          await pumpAt(
+            tester,
+            QuarkMessageList(
+              messages: [item],
+              permissions: ChatPermissionPreset.moderator.permissions,
+              currentUserId: 'ada',
+              onReact: (_, _) {},
+              onOpenLink: (_) {},
+              onOpenAttachment: (_, _) {},
+              onOpenBranch: (_) {},
+            ),
+          );
+
+          SemanticsNode? node = tester.getSemantics(find.text('plain words'));
+          while (node != null) {
+            expect(
+              node.getSemanticsData().hasAction(SemanticsAction.tap),
+              isFalse,
+              reason: '${node.getSemanticsData()}',
+            );
+            node = node.parent;
+          }
+          semantics.dispose();
+        }, variant: desktop);
+      }
+
+      testWidgets('only the reaction itself answers a click', (tester) async {
+        final reacted = <String>[];
+        await pumpAt(
+          tester,
+          QuarkMessageList(
+            messages: [
+              withPart(
+                reactions: const [
+                  ChatReactionItem(emoji: '👍', count: 1, reactedByMe: false),
+                ],
+              ),
+            ],
+            onReact: (_, emoji) => reacted.add(emoji),
+          ),
+        );
+        final chip = tester.getRect(
+          find.byKey(const ValueKey('message_reaction_p1_👍')),
+        );
+
+        await tester.tapAt(chip.topCenter - const Offset(0, 4));
+        await tester.tapAt(chip.bottomCenter + const Offset(0, 4));
+        await tester.pump();
+        expect(reacted, isEmpty);
+
+        await tester.tapAt(chip.center);
+        await tester.pump();
+        expect(reacted, ['👍']);
+      }, variant: desktop);
+
       testWidgets('a link still opens inside the selection area', (
         tester,
       ) async {
