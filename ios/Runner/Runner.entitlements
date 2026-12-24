@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.org.autobutler.quark</string>
+	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<!-- Keep Runner's own group first so existing flutter_secure_storage
+		     items (session tokens and chat identity seeds) stay private to
+		     Runner and unreachable by the AutoFill extension (#3633). -->
+		<string>$(AppIdentifierPrefix)org.autobutler.quark</string>
+		<string>$(AppIdentifierPrefix)org.autobutler.quark.shared</string>
+	</array>
+</dict>
+</plist>
