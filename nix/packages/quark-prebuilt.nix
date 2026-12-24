@@ -31,6 +31,15 @@ stdenvNoCC.mkDerivation {
     runHook postInstall
   '';
 
+  doInstallCheck = stdenvNoCC.buildPlatform.canExecute stdenvNoCC.hostPlatform;
+  installCheckPhase = ''
+    runHook preInstallCheck
+    test "$("$out/bin/quark" version)" = "$version"
+    # The web app is embedded: this tag is in its index.html (#5315).
+    grep -aqF 'src="flutter_bootstrap.js"' "$out/bin/quark"
+    runHook postInstallCheck
+  '';
+
   meta = {
     description = "Self-hosted personal cloud server (prebuilt release binary)";
     homepage = "https://github.com/autobutler-org/quark";

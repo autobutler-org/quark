@@ -108,6 +108,15 @@ let
     "${board}: ${builtins.unsafeDiscardStringContext boardCfg.system.build.sdImage.drvPath}"
   ) boards;
 
+  releaseQuark =
+    board:
+    (import ../release-board.nix {
+      flake = self;
+      inherit board;
+      version = "9.9.9";
+      hash = nixpkgs.lib.fakeHash;
+    }).config.systemd.services.quark.serviceConfig.ExecStart;
+
   n2Cfg = self.nixosConfigurations.odroidn2.config;
 in
 assert cfg.networking.hostName == "";
@@ -154,6 +163,10 @@ assert
 assert nixpkgs.lib.hasInfix "libheif" cfg.systemd.services.quark.environment.LD_LIBRARY_PATH;
 assert cfg.systemd.services.quark.serviceConfig.AmbientCapabilities == [ "CAP_NET_BIND_SERVICE" ];
 assert cfg.systemd.services.quark.serviceConfig.User == "quark";
+# What the SD images and OTA updates ship is the release binary (#5315).
+assert builtins.all (
+  board: nixpkgs.lib.hasInfix "-quark-9.9.9/bin/quark" (releaseQuark board)
+) boards;
 assert n2Cfg.hardware.deviceTree.name == "amlogic/meson-g12b-odroid-n2-plus.dtb";
 assert builtins.elem "simpledrm" n2Cfg.boot.blacklistedKernelModules;
 # The screen console comes last so it is /dev/console (#5214).
