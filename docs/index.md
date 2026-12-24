@@ -23,6 +23,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Admin access to other accounts](./design/admin-access-to-accounts.md) — proposed: privacy by default for family accounts, consent-based help, audited break-glass, and keeping `#1912`
 - [Household handover](./design/household-handover.md) — proposed: how a family gets in when the admin cannot
 - [Off-site backup](./design/offsite-backup.md) — proposed: encrypted off-site copies (rotated away USB drive, bring-your-own S3/Backblaze B2, or a friend's Quark), portable recovery key, restore steps, cost, and alerts
+- [Opening a backup drive on a replacement Quark](./design/backup-drive-restore.md) — proposed: how a replacement Quark recognizes and restores a backup drive when the old Quark is gone
 - [Two-way calendar phone sync](./design/calendar-phone-sync.md) — proposed: syncing Quark's calendar with the phone's own calendar app
 - [Correcting a book's details](./design/book-corrections.md) — fixing a title, author, series or cover without changing the file
 - [How Quark renders a book](./design/book-reader.md) — rendering engine, locator, block model, pagination, and follow-up hardening
