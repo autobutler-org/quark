@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/book_offline_record.dart';
 import 'package:quark/models/chat_outbox_entry.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/server_identity.dart';
@@ -12,6 +13,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/photo_index_service.dart';
+import 'package:quark/services/storage_service.dart' show StorageDevice;
 import 'package:quark/utils/books_config.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -72,6 +74,15 @@ abstract final class Errors {
     if (error is DriveNotConnected) return driveNotConnected;
     if (error is FollowCalendarRefused) return followRefused(error.reason);
     if (error is BookRefusal) return bookRefusal(error.code);
+    if (error is BookOfflineLowDiskException) {
+      return bookOfflineLowDisk(error.bookTitle);
+    }
+    if (error is BookOfflineLimitExceededException) {
+      return bookOfflineLimitExceeded(error.limitBytes);
+    }
+    if (error is BookOfflineUnsupportedException) {
+      return bookOfflineUnsupported;
+    }
     if (error is ChatOutboxFullException) return chatOutboxFull;
     if (error is ChatPostException) {
       final server = error.serverMessage;
@@ -509,6 +520,29 @@ abstract final class Errors {
     return message(error, 'look up that word');
   }
 
+  /// Why a book could not be saved offline because the device is out of space
+  /// or below the free-space headroom (#4920).
+  static String bookOfflineLowDisk([
+    String bookTitle = '',
+    TargetPlatform? platform,
+  ]) {
+    final noun = isPhonePlatform(platform) ? 'this phone' : 'this device';
+    final clean = bookTitle.trim();
+    return clean.isEmpty
+        ? 'Not enough space on $noun. Free up some space and try again.'
+        : 'Not enough space on $noun to save $clean. Free up some space and '
+              'try again.';
+  }
+
+  /// Why a book could not be saved offline because it would exceed the
+  /// configured storage cap (#4920).
+  static String bookOfflineLimitExceeded(int limitBytes) =>
+      'Saved books are at your ${StorageDevice.formatBytes(limitBytes)} limit. '
+      'Remove a book to make room.';
+
+  /// Why an audiobook or folder book cannot be saved offline in v1 (#4920).
+  static const String bookOfflineUnsupported =
+      "This kind of book can't be saved offline yet.";
   static String unsupportedVideoFormat(String extension) =>
       "This video format ($extension) isn't supported for in-browser "
       'playback. Download the file to watch it locally.';

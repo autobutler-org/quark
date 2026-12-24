@@ -105,6 +105,11 @@ type SaveParams struct {
 	Locator      string
 	Progress     float64
 	DeviceName   string
+	// ClientUpdatedAt is the optional timestamp when the client recorded the
+	// place (for offline sync). It is clamped to <= server now so a fast clock
+	// cannot override later reads; an older timestamp leaves a newer stored
+	// state untouched and returns the winning state.
+	ClientUpdatedAt *time.Time
 }
 
 // SaveResult is the state as stored.
@@ -158,7 +163,10 @@ func Get(ctx context.Context, params GetParams) (GetResult, error) {
 
 // Save stores an account's place in a book. Progress 1 marks the book
 // finished; an earlier place keeps a finished book finished. Progress outside
-// 0..1, or a locator or device name over its limit, is ErrInvalid.
+// 0..1, or a locator or device name over its limit, is ErrInvalid. When
+// ClientUpdatedAt is set, it is clamped to <= server now and applied with
+// last-write-wins semantics: if a newer state is already stored, the stored
+// state is returned unchanged.
 func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 	if math.IsNaN(params.Progress) || params.Progress < 0 || params.Progress > 1 {
 		return SaveResult{}, fmt.Errorf("%w: progress must be between 0 and 1", ErrInvalid)
@@ -169,6 +177,14 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 	if err := checkDeviceName(params.DeviceName); err != nil {
 		return SaveResult{}, err
 	}
+	serverNow := now()
+	effectiveNow := serverNow
+	if params.ClientUpdatedAt != nil && !params.ClientUpdatedAt.IsZero() {
+		clientTime := params.ClientUpdatedAt.UTC().Truncate(time.Second)
+		if clientTime.Before(serverNow) {
+			effectiveNow = clientTime
+		}
+	}
 	relPath := accessutil.Canonical(params.RelPath)
 	row, err := params.Queries.SaveReadingPlace(ctx, db.SaveReadingPlaceParams{
 		UserID:       params.UserID,
@@ -178,8 +194,19 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 		Progress:     params.Progress,
 		Finished:     params.Progress == 1,
 		DeviceName:   params.DeviceName,
-		Now:          now(),
+		Now:          effectiveNow,
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		existing, getErr := params.Queries.GetReadingState(ctx, db.GetReadingStateParams{
+			UserID:       params.UserID,
+			DeviceSerial: params.DeviceSerial,
+			RelPath:      relPath,
+		})
+		if getErr != nil {
+			return SaveResult{}, getErr
+		}
+		return SaveResult{State: fromRow(existing)}, nil
+	}
 	if err != nil {
 		return SaveResult{}, err
 	}

@@ -7,7 +7,9 @@ import '../core/format_bytes.dart';
 import '../core/quark_detail_row.dart';
 import '../core/quark_loader.dart';
 import '../models/book_details_item.dart';
+import '../models/book_offline_state.dart';
 import '../theme/quark_tokens.dart';
+import 'book_offline_badge.dart';
 import 'quark_book_details/book_details_actions.dart';
 import 'quark_book_details/book_details_description.dart';
 import 'quark_book_details/book_details_header.dart';
@@ -66,6 +68,12 @@ class QuarkBookDetails extends StatelessWidget {
     this.onMarkUnread,
     this.onAddToCollection,
     this.onDownload,
+    this.onSaveOffline,
+    this.onCancelOffline,
+    this.onRemoveOffline,
+    this.saveOfflineLabel = 'Save on this phone',
+    this.removeOfflineLabel = 'Remove from this phone',
+    this.savedOfflineLabel = 'Saved on this phone',
     this.onEdit,
     this.onShowInFiles,
     this.onAuthor,
@@ -112,6 +120,24 @@ class QuarkBookDetails extends StatelessWidget {
 
   /// Called by **Download**.
   final VoidCallback? onDownload;
+
+  /// Called by **Save on this phone** when the book is not yet saved locally.
+  final VoidCallback? onSaveOffline;
+
+  /// Called by **Cancel download** while saving locally.
+  final VoidCallback? onCancelOffline;
+
+  /// Called by **Remove from this phone** when saved locally.
+  final VoidCallback? onRemoveOffline;
+
+  /// Button label for [onSaveOffline].
+  final String saveOfflineLabel;
+
+  /// Button label for [onRemoveOffline].
+  final String removeOfflineLabel;
+
+  /// Badge label shown when saved locally.
+  final String savedOfflineLabel;
 
   /// Called by **Edit details**, offered to someone who can change the
   /// book.
@@ -178,6 +204,19 @@ class QuarkBookDetails extends StatelessWidget {
           onAuthor: onAuthor,
           onSeries: onSeries,
         ),
+        if (b.offlineState != null &&
+            b.offlineState!.status != BookOfflineStatus.notSaved) ...[
+          SizedBox(height: tokens.spacingSm),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: BookOfflineBadge(
+              state: b.offlineState!,
+              savedLabel: savedOfflineLabel,
+              showSize: true,
+              keyPrefix: 'book_details_offline',
+            ),
+          ),
+        ],
         SizedBox(height: tokens.spacingMd),
         BookDetailsActions(
           book: b,
@@ -186,6 +225,11 @@ class QuarkBookDetails extends StatelessWidget {
           onMarkUnread: onMarkUnread,
           onAddToCollection: onAddToCollection,
           onDownload: onDownload,
+          onSaveOffline: onSaveOffline,
+          onCancelOffline: onCancelOffline,
+          onRemoveOffline: onRemoveOffline,
+          saveOfflineLabel: saveOfflineLabel,
+          removeOfflineLabel: removeOfflineLabel,
           onEdit: onEdit,
         ),
         if (loading)

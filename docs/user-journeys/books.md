@@ -2416,3 +2416,47 @@ Streaming bounded import (`BuildBookLookupPackFromKaikki`), pure normalization f
 pack API routes, `QuarkBookLookupSheet`, `BookLookupController`, and EPUB + PDF reader integration ship in this first
 slice; the Settings > Maintenance UI card and optional on-device offline mirroring follow in separate tickets
 ([design](../design/book-lookup.md), #4879).
+
+---
+
+### JN-BK-082: Save a book on this phone, read offline, and sync reading position
+
+**Preconditions:** JN-BK-043 passes on a native platform (iOS, Android, Linux, macOS, or Windows), signed in with at
+least one EPUB, PDF, or comic book in `/books`.
+
+**Steps:**
+
+1. Open `/books`, open a book's menu (or **About this book**, or the reader's **More** menu), and choose **Save on
+   this phone** (or **Save on this device** on desktop).
+2. Watch the download progress indicator until the book finishes saving, then note the **Saved on this phone** badge
+   and the plain-words storage usage bar above the library.
+3. Tap the **Saved** filter chip to list only saved books.
+4. Turn off network connectivity (airplane mode) and reopen `/books`, then open the saved book and read forward
+   several pages.
+5. Reconnect to the Quark and open `/books` (or another device signed into the same account).
+6. Open the saved book's menu and choose **Remove from this phone** (or tap **Remove all** in the storage bar).
+
+**Expected result:**
+
+- While downloading, the book shows determinate progress; if the connection drops partway through, retrying resumes
+  from the last completed chapter, page, or byte offset without re-downloading finished parts.
+- Low disk space (below 200 MiB headroom or OS disk full) or exceeding the 2 GiB soft storage cap cancels the new
+  download with a plain-language message and never evicts previously saved books.
+- Once saved, the book wears a plain **Saved on this phone** badge, and the storage bar shows count and space used in
+  plain words (for example, `1 book · 4.2 MB of 2 GB used on this phone`).
+- While offline, `/books` shows a quiet **Offline — showing books saved on this phone** banner with pending reading
+  position count and **Retry**; saved EPUBs, PDFs, and comics open locally from private app storage with no network.
+- When connectivity returns, reading positions sync back to `PUT /api/v0/reading` with `clientUpdatedAt` using
+  Last-Write-Wins: a newer offline read updates the Quark, while a newer read made on another device wins and is
+  adopted locally without overwriting the newer place. If a book was deleted on the Quark while offline, its stale
+  pending position is cleared cleanly.
+- Removing the saved book frees local storage immediately while leaving the book on the Quark untouched (and keeping
+  any unsynced reading position queued if removed while offline). Signing out removes that account's saved books from
+  the device.
+- On web (`kIsWeb`), **Save on this phone**, the **Saved** filter, and the storage bar stay hidden (online-only in v1).
+
+**Notes:** Storage lives privately under `<appSupport>/offline_books/<scopeHash>/` (excluded from iOS iCloud via
+`excludeFromBackup` and Android Auto Backup via `book_offline_backup_rules.xml` /
+`book_offline_data_extraction_rules.xml`). Core download and merge logic are `BookOfflineDownloadManager` and
+`BookOfflineSyncManager`; UI widgets are `BookOfflineBadge`, `BookOfflineBanner`, and `BookOfflineStorageBar`
+([design](../design/offline-books.md), #4920).

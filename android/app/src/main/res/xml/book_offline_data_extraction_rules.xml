@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep saved offline books out of Android 12+ cloud backups and transfers (#4920). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="offline_books" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="offline_books" />
+    </device-transfer>
+</data-extraction-rules>

@@ -4,15 +4,18 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/book_collections_controller.dart';
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/file_browser_events_controller.dart';
 import 'package:quark/controllers/reading_insights_controller.dart';
 import 'package:quark/models/book_group.dart';
+import 'package:quark/models/book_offline_record.dart';
 import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
+import 'package:quark/utils/book_offline_text.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
@@ -95,6 +98,7 @@ class BooksPage extends StatefulWidget {
     this.controller,
     this.collections,
     this.insights,
+    this.offlineBooks,
     this.events,
     super.key,
   });
@@ -115,6 +119,9 @@ class BooksPage extends StatefulWidget {
   /// The reading insights state; the real service when null.
   final ReadingInsightsController? insights;
 
+  /// Offline books coordinator; [BookOfflineController.instance] when null.
+  final BookOfflineController? offlineBooks;
+
   /// File-tree events that refresh the list. Null follows [EventsService].
   final Stream<FileEvent>? events;
 
@@ -124,8 +131,12 @@ class BooksPage extends StatefulWidget {
 
 class _BooksPageState extends State<BooksPage>
     with WidgetsBindingObserver, AutoRefreshMixin {
+  late final BookOfflineController _offline =
+      widget.offlineBooks ??
+      widget.controller?.offlineBooks ??
+      BookOfflineController.instance;
   late final BooksController _controller =
-      widget.controller ?? BooksController();
+      widget.controller ?? BooksController(offlineBooks: _offline);
   late final BookCollectionsController _collections =
       widget.collections ?? BookCollectionsController();
   late final ReadingInsightsController _insights =
@@ -306,6 +317,12 @@ class _BooksPageState extends State<BooksPage>
         onMarkFinished: _markFinished,
         onMarkUnread: _markUnread,
         onDownload: _download,
+        onSaveOffline: _offline.isSupported ? _saveOffline : null,
+        onCancelOffline: _offline.isSupported ? _cancelOffline : null,
+        onRemoveOffline: _offline.isSupported ? _removeOffline : null,
+        saveOfflineLabel: BookOfflineText.saveAction(),
+        removeOfflineLabel: BookOfflineText.removeAction(),
+        savedOfflineLabel: BookOfflineText.savedBadge(),
         onShowInFiles: (book) {
           Navigator.of(sheetContext).pop();
           _showInFiles(book);
@@ -326,6 +343,72 @@ class _BooksPageState extends State<BooksPage>
       serial: book.deviceSerial,
       name: book.fileName,
     );
+  }
+
+  Future<void> _saveOffline(BookItem item) async {
+    final book = _controller.bookFor(item);
+    if (book == null) return;
+    try {
+      await _offline.saveBook(book);
+      if (mounted) {
+        showMessage(context, BookOfflineText.savedNotice(book.displayTitle));
+      }
+    } on BookOfflineCanceledException {
+      return;
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'save the book'));
+      }
+    }
+  }
+
+  void _cancelOffline(BookItem item) => _offline.cancelDownload(item.id);
+
+  Future<void> _removeOffline(BookItem item) async {
+    if (_controller.isOffline && _offline.pendingSyncCount > 0) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => ConfirmDeleteDialog(
+          title: '${BookOfflineText.removeAction()}?',
+          body: BookOfflineText.removeWhileOfflineNote(),
+          keyPrefix: 'book_offline_remove',
+          confirmLabel: BookOfflineText.removeAction(),
+          onConfirm: () => Navigator.of(ctx).pop(true),
+          onCancel: () => Navigator.of(ctx).pop(false),
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    await _offline.removeBook(item.id);
+    if (mounted) {
+      showMessage(context, BookOfflineText.removedNotice(item.title));
+    }
+  }
+
+  Future<void> _confirmRemoveAllOffline() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => ConfirmDeleteDialog(
+        title: 'Remove all saved books?',
+        body: _controller.isOffline && _offline.pendingSyncCount > 0
+            ? BookOfflineText.removeWhileOfflineNote()
+            : 'This removes every book saved on '
+                  '${BookOfflineText.deviceNoun()}. Books on your Quark stay '
+                  'untouched.',
+        keyPrefix: 'book_offline_remove_all',
+        confirmLabel: 'Remove all',
+        onConfirm: () => Navigator.of(ctx).pop(true),
+        onCancel: () => Navigator.of(ctx).pop(false),
+      ),
+    );
+    if (confirmed != true) return;
+    await _offline.removeAll();
+    if (mounted) {
+      showMessage(
+        context,
+        'Removed all books from ${BookOfflineText.deviceNoun()}.',
+      );
+    }
   }
 
   void _showInFiles(BookItem item) {
@@ -513,7 +596,12 @@ class _BooksPageState extends State<BooksPage>
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([_controller, _collections, _insights]),
+      listenable: Listenable.merge([
+        _controller,
+        _collections,
+        _insights,
+        _offline,
+      ]),
       builder: (context, _) {
         final selectedIds = _controller.selectedIds;
         final phone = QuarkAppBar.isCompact(context);
@@ -626,6 +714,31 @@ class _BooksPageState extends State<BooksPage>
                   onDrop: _dropBooks,
                   child: Column(
                     children: [
+                      if (_controller.isOffline)
+                        BookOfflineBanner(
+                          headline: BookOfflineText.offlineBannerHeadline(),
+                          detail: BookOfflineText.offlineBannerDetail(
+                            _offline.pendingSyncCount,
+                          ),
+                          onRetry: manualRefresh,
+                        ),
+                      if (_offline.isSupported &&
+                          (_offline.savedCount > 0 ||
+                              _controller.filters.savedOnly ||
+                              _controller.isOffline))
+                        BookOfflineStorageBar(
+                          bookCount: _offline.savedCount,
+                          usedBytes: _offline.totalBytes,
+                          limitBytes: _offline.storageLimitBytes,
+                          summary: BookOfflineText.storageSummary(
+                            bookCount: _offline.savedCount,
+                            usedBytes: _offline.totalBytes,
+                            limitBytes: _offline.storageLimitBytes,
+                          ),
+                          onRemoveAll: _offline.savedCount > 0
+                              ? _confirmRemoveAllOffline
+                              : null,
+                        ),
                       FileTypeSearchBar(
                         controller: _search,
                         hintText: 'Search by title, author or series',
@@ -636,6 +749,20 @@ class _BooksPageState extends State<BooksPage>
                         kind: _controller.filters.kind,
                         drives: _controller.drives,
                         drive: _controller.filters.drive,
+                        savedOnly:
+                            _offline.isSupported &&
+                                (_offline.savedCount > 0 ||
+                                    _controller.filters.savedOnly ||
+                                    _controller.isOffline)
+                            ? _controller.filters.savedOnly
+                            : null,
+                        onSavedOnly:
+                            _offline.isSupported &&
+                                (_offline.savedCount > 0 ||
+                                    _controller.filters.savedOnly ||
+                                    _controller.isOffline)
+                            ? _controller.setSavedOnly
+                            : null,
                         onStatus: _controller.setStatus,
                         onKind: _controller.setKind,
                         onDrive: _controller.setDrive,
@@ -649,7 +776,8 @@ class _BooksPageState extends State<BooksPage>
                             loading:
                                 isInitialLoad &&
                                 _controller.books.isEmpty &&
-                                _controller.shelf.isEmpty,
+                                _controller.shelf.isEmpty &&
+                                !_controller.isOffline,
                             error: _controller.error,
                             books: _controller.items,
                             shelf: _controller.shelf,
@@ -659,6 +787,18 @@ class _BooksPageState extends State<BooksPage>
                             onAbout: _about,
                             onAddToCollection: _addToCollection,
                             onSelect: _controller.startSelecting,
+                            onSaveOffline: _offline.isSupported
+                                ? _saveOffline
+                                : null,
+                            onCancelOffline: _offline.isSupported
+                                ? _cancelOffline
+                                : null,
+                            onRemoveOffline: _offline.isSupported
+                                ? _removeOffline
+                                : null,
+                            saveOfflineLabel: BookOfflineText.saveAction(),
+                            removeOfflineLabel: BookOfflineText.removeAction(),
+                            savedOfflineLabel: BookOfflineText.savedBadge(),
                             selectedIds: selectedIds,
                             view: _controller.view,
                             onRetry: manualRefresh,
@@ -666,7 +806,17 @@ class _BooksPageState extends State<BooksPage>
                             coverBuilder: _cover,
                             filtered: _controller.filters.isActive,
                             onClearFilters: _clearFilters,
-                            onAddBooks: _pickBooks,
+                            emptyHeadline: _controller.isOffline
+                                ? BookOfflineText.offlineEmptyHeadline
+                                : 'No books yet',
+                            emptySubtext: _controller.isOffline
+                                ? BookOfflineText.offlineEmptySubtext()
+                                : 'Add PDF, EPUB and M4B books from this '
+                                      'device. Books you put in Files show up '
+                                      'here too.',
+                            onAddBooks: _controller.isOffline
+                                ? null
+                                : _pickBooks,
                           ),
                         ),
                       ),

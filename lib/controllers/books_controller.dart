@@ -4,6 +4,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_details.dart';
 import 'package:quark/models/book_edit.dart';
@@ -21,6 +22,7 @@ import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
 import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/books_config.dart';
+import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/folder_picker.dart';
@@ -204,6 +206,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     Stream<UploadBatchResult>? uploadResults,
     bool Function()? isAdmin,
     String? Function()? currentUsername,
+    BookOfflineController? offlineBooks,
   }) : listBooks = listBooks ?? BooksService.list,
        listRecent =
            listRecent ??
@@ -212,7 +215,9 @@ class BooksController extends ChangeNotifier with SafeNotifier {
        _uploadResults = uploadResults ?? UploadManager.instance.results,
        _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
        _currentUsername =
-           currentUsername ?? (() => AppSettings.instance.username) {
+           currentUsername ?? (() => AppSettings.instance.username),
+       _offlineBooks = offlineBooks ?? BookOfflineController.instance {
+    _offlineBooks.addListener(_onOfflineBooksChanged);
     _loaded = _load();
   }
 
@@ -248,9 +253,29 @@ class BooksController extends ChangeNotifier with SafeNotifier {
   final Stream<UploadBatchResult> _uploadResults;
   final bool Function() _isAdmin;
   final String? Function() _currentUsername;
+  final BookOfflineController _offlineBooks;
   StreamSubscription<UploadBatchResult>? _resultsSub;
   final _addReports = StreamController<String>.broadcast();
   bool _adding = false;
+  bool _offlineMode = false;
+
+  /// Whether Books is currently showing locally saved books because the Quark
+  /// could not be reached (#4920).
+  bool get isOffline => _offlineMode;
+
+  /// The offline book coordinator backing badges, storage use, and offline
+  /// browsing.
+  BookOfflineController get offlineBooks => _offlineBooks;
+
+  void _onOfflineBooksChanged() {
+    if (isDisposed) return;
+    if (_offlineMode) {
+      unawaited(_refreshOffline());
+      return;
+    }
+    _apply();
+    notifyListeners();
+  }
 
   /// How long typing waits before [setQuery] asks the Quark.
   final Duration searchDebounce;
@@ -504,11 +529,14 @@ class BooksController extends ChangeNotifier with SafeNotifier {
       finished: b.finished,
       startedAt: d?.startedAt,
       finishedAt: d?.finishedAt,
+      offlineState: _offlineBooks.isSupported && !b.isAudiobook
+          ? _offlineBooks.stateFor(b.key)
+          : null,
     );
   }
 
   /// [about] as the grid and the menu know it, for marking it from the sheet.
-  BookItem? get aboutBook => _about == null ? null : itemFor(_about!);
+  BookItem? get aboutBook => _about == null ? null : _itemFor(_about!);
 
   /// Whether the signed-in reader can correct [about]'s details.
   bool get canEditAbout => _aboutDetails?.canEdit ?? false;
@@ -592,15 +620,111 @@ class BooksController extends ChangeNotifier with SafeNotifier {
       }
       _apply();
       _error = null;
+      _offlineMode = false;
     } catch (e) {
       if (generation != _generation) return;
+      if (_offlineBooks.isSupported && isQuarkUnreachableError(e)) {
+        await _refreshOffline(generation: generation);
+        return;
+      }
       _error = e;
     }
     notifyListeners();
   }
 
-  /// [_listing] narrowed to [filters]' drive, and the shelf when nothing
-  /// narrows it. [about] takes the listing's newer copy of its book.
+  Future<void> _refreshOffline({int? generation}) async {
+    final saved = await _offlineBooks.offlineLibraryBooks();
+    if ((generation != null && generation != _generation) || isDisposed) return;
+    _offlineMode = true;
+    _error = null;
+    _listing = _filterAndSortOffline(saved, _filters, _sort);
+    _recentBooks = const [];
+    _noAuthor = [
+      for (final b in saved)
+        if (b.authors.isEmpty) b,
+    ];
+    final names = {for (final b in saved) b.driveId: b.deviceName};
+    _drives = names.length < 2
+        ? const []
+        : [
+            for (final e in names.entries)
+              BookDrive(
+                id: e.key,
+                name: e.value.isNotEmpty
+                    ? e.value
+                    : (e.key == 'internal' ? builtInName : unnamedDriveName),
+              ),
+          ];
+    _apply();
+    notifyListeners();
+  }
+
+  static List<Book> _filterAndSortOffline(
+    List<Book> saved,
+    BookFilters filters,
+    BookSort sort,
+  ) {
+    final q = filters.query.trim().toLowerCase();
+    final filtered = [
+      for (final b in saved)
+        if (_matchesOfflineFilters(b, q, filters)) b,
+    ];
+    filtered.sort(
+      (a, b) => switch (sort) {
+        BookSort.recent =>
+          (b.lastRead ?? DateTime.fromMillisecondsSinceEpoch(0)).compareTo(
+            a.lastRead ?? DateTime.fromMillisecondsSinceEpoch(0),
+          ),
+        BookSort.title => a.displayTitle.toLowerCase().compareTo(
+          b.displayTitle.toLowerCase(),
+        ),
+        BookSort.author =>
+          (a.authors.isEmpty ? '' : a.authors.first).toLowerCase().compareTo(
+            (b.authors.isEmpty ? '' : b.authors.first).toLowerCase(),
+          ),
+        BookSort.added => a.displayTitle.toLowerCase().compareTo(
+          b.displayTitle.toLowerCase(),
+        ),
+      },
+    );
+    return filtered;
+  }
+
+  static bool _matchesOfflineFilters(Book b, String q, BookFilters filters) {
+    if (q.isNotEmpty) {
+      final matchesTitle = b.displayTitle.toLowerCase().contains(q);
+      final matchesAuthor = b.authors.any((a) => a.toLowerCase().contains(q));
+      final matchesSeries = b.series.toLowerCase().contains(q);
+      if (!matchesTitle && !matchesAuthor && !matchesSeries) return false;
+    }
+    switch (filters.status) {
+      case BookStatusFilter.all:
+        break;
+      case BookStatusFilter.unread:
+        if (b.finished || b.progress > 0 || b.lastRead != null) return false;
+      case BookStatusFilter.reading:
+        if (b.finished || (b.progress <= 0 && b.lastRead == null)) return false;
+      case BookStatusFilter.finished:
+        if (!b.finished) return false;
+    }
+    switch (filters.kind) {
+      case BookKindFilter.all:
+        break;
+      case BookKindFilter.epub:
+        if (b.isPdf || b.isComic || b.isAudiobook) return false;
+      case BookKindFilter.pdf:
+        if (!b.isPdf) return false;
+      case BookKindFilter.cbz:
+        if (!b.isComic) return false;
+      case BookKindFilter.audiobook:
+        if (!b.isAudiobook) return false;
+    }
+    return true;
+  }
+
+  /// [_listing] narrowed to [filters]' drive and [filters.savedOnly], and the
+  /// shelf when nothing narrows it. [about] takes the listing's newer copy of
+  /// its book.
   void _apply() {
     final about = _about;
     if (about != null) {
@@ -609,11 +733,15 @@ class BooksController extends ChangeNotifier with SafeNotifier {
       }
     }
     final drive = _filters.drive;
+    final savedOnly = _filters.savedOnly && _offlineBooks.isSupported;
     _books = [
       for (final b in _listing)
-        if (drive == null || b.driveId == drive) b,
+        if ((drive == null || b.driveId == drive) &&
+            (!savedOnly ||
+                _offlineBooks.isSaved(b.path, serial: b.deviceSerial)))
+          b,
     ];
-    _items = [for (final b in _books) itemFor(b)];
+    _items = [for (final b in _books) _itemFor(b)];
     if (_filters.isActive) {
       _shelf = const [];
       _listeningShelf = const [];
@@ -627,7 +755,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
         for (final b in source)
           if (b.inProgress && test(b)) b,
       ]..sort((a, b) => b.lastRead!.compareTo(a.lastRead!));
-      return [for (final b in matches.take(maxShelf)) itemFor(b)];
+      return [for (final b in matches.take(maxShelf)) _itemFor(b)];
     }
 
     _shelf = recentShelf([..._books, ..._recentBooks], (b) => !b.isAudiobook);
@@ -688,6 +816,14 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
+  /// Toggles showing only books saved on this device (#4920).
+  void setSavedOnly(bool savedOnly) {
+    if (savedOnly == _filters.savedOnly) return;
+    _filters = _filters.copyWith(savedOnly: savedOnly);
+    _apply();
+    notifyListeners();
+  }
+
   /// Clears the search and every filter, and fetches the whole library.
   Future<void> clearFilters() {
     _pendingQuery = null;
@@ -707,6 +843,7 @@ class BooksController extends ChangeNotifier with SafeNotifier {
 
   @override
   void dispose() {
+    _offlineBooks.removeListener(_onOfflineBooksChanged);
     _debounce?.cancel();
     _resultsSub?.cancel();
     _addReports.close();
@@ -931,6 +1068,21 @@ class BooksController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
     await _prefs?.setString(viewPrefKey, view.id);
   }
+
+  BookItem _itemFor(Book b) => BookItem(
+    id: b.key,
+    title: b.displayTitle,
+    author: b.authors.join(', '),
+    isPdf: b.isPdf,
+    isAudiobook: b.isAudiobook,
+    hasCover: b.hasCover,
+    progress: b.progress,
+    finished: b.finished,
+    drive: b.deviceName,
+    offlineState: _offlineBooks.isSupported && !b.isAudiobook
+        ? _offlineBooks.stateFor(b.key)
+        : null,
+  );
 
   /// [b] as the package's grid and list draw it.
   static BookItem itemFor(Book b) => BookItem(

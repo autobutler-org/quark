@@ -1284,8 +1284,11 @@
     "zstd",
     "zsync",
     "Zuiko",
+    "EDQUOT",
+    "ENOSPC",
     "guillemets",
     "Kaikki",
+    "OPFS",
     "reflowable",
     "Wiktextract",
     "zzznomatch"

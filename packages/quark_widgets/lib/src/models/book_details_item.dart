@@ -2,6 +2,8 @@
 
 import 'package:flutter/foundation.dart';
 
+import 'book_offline_state.dart';
+
 /// Everything `QuarkBookDetails` shows about one book: what the book says
 /// about itself, the file it is, and the reader's own history with it.
 ///
@@ -31,6 +33,7 @@ class BookDetailsItem {
     this.finished = false,
     this.startedAt,
     this.finishedAt,
+    this.offlineState,
   });
 
   /// The caller's stable identity for the book, used in keys.
@@ -92,6 +95,9 @@ class BookDetailsItem {
   /// When the reader finished it.
   final DateTime? finishedAt;
 
+  /// On-device offline status for this book; null hides offline indicators.
+  final BookOfflineItemState? offlineState;
+
   /// Whether the reader has started the book and not finished it.
   bool get started => !finished && (progress > 0 || startedAt != null);
 
@@ -125,7 +131,8 @@ class BookDetailsItem {
       other.progress == progress &&
       other.finished == finished &&
       other.startedAt == startedAt &&
-      other.finishedAt == finishedAt;
+      other.finishedAt == finishedAt &&
+      other.offlineState == offlineState;
 
   @override
   int get hashCode => Object.hash(
@@ -148,5 +155,6 @@ class BookDetailsItem {
     finished,
     startedAt,
     finishedAt,
+    offlineState,
   );
 }

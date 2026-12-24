@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/chat_keys_controller.dart';
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
@@ -1702,6 +1703,7 @@ class AuthService {
     final signedIn = AppSettings.instance.sessionToken != null;
     final authorization = _authorization;
     await _forgetPhotos();
+    await _forgetOfflineBooks();
     await _forgetVaultBiometricKey();
     await _forgetVaultAutofillCache();
     await _forgetVaultAutofillQuickType();
@@ -1829,6 +1831,7 @@ class AuthService {
     }
     await _forgetPhotos();
     await _forgetVaultIntegrityPin();
+    await _forgetOfflineBooks();
     await _forgetLocalSession();
     await _forgetDevice();
     return DeleteAccountResult(
@@ -1901,6 +1904,18 @@ class AuthService {
     final account = AppSettings.instance.username;
     if (host == null || account == null) return;
     await PhotoDiskCache.forget(host: host, account: account);
+  }
+
+  /// Deletes the books kept offline on this device for the account signed in
+  /// on the current Quark (#4920), along with its cached reading places.
+  static Future<void> _forgetOfflineBooks() async {
+    final host = AppSettings.instance.activeHost;
+    final account = AppSettings.instance.username;
+    if (host == null || account == null) return;
+    await BookOfflineController.instance.forgetAccount(
+      host: host,
+      account: account,
+    );
   }
 
   /// Forgets this phone's remote-access node and its pairing with the

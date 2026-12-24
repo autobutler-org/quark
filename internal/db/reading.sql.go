@@ -1161,6 +1161,8 @@ ON CONFLICT (user_id, device_serial, rel_path) DO UPDATE SET
     device_name = excluded.device_name,
     finished_at = COALESCE(reading_state.finished_at, excluded.finished_at),
     updated_at = excluded.updated_at
+WHERE
+    reading_state.updated_at <= excluded.updated_at
 RETURNING
     user_id, device_serial, rel_path, locator, progress, finished, device_name, started_at, finished_at, updated_at
 `
@@ -1178,7 +1180,10 @@ type SaveReadingPlaceParams struct {
 
 // SaveReadingPlace stores where an account is in a book. finished is sticky:
 // a save with it false keeps a finished book finished, and finished_at keeps
-// the first time it was finished. started_at is the first save's.
+// the first time it was finished. started_at is the first save's. An update
+// whose timestamp is strictly older than the stored updated_at is ignored
+// (last-write-wins) and returns no row so the caller can return the winning
+// state.
 func (q *Queries) SaveReadingPlace(ctx context.Context, arg SaveReadingPlaceParams) (ReadingState, error) {
 	row := q.db.QueryRowContext(ctx, saveReadingPlace,
 		arg.UserID,

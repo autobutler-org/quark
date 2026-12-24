@@ -19,8 +19,10 @@ import 'package:quark/models/photo_download_format.dart';
 import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/server_identity.dart';
+import 'package:quark/services/book_offline_store.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
+import 'package:quark/services/reading_place_store.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_autofill_quicktype.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
@@ -2161,8 +2163,11 @@ class AppSettings {
 
   Future<void> removeHost(int idx) async {
     if (idx >= 0 && idx < _hosts.length) {
-      // Its photos go with it, whoever was signed in (#4221).
+      // Its photos and saved offline books go with it, whoever was signed in
+      // (#4221, #4920).
       await PhotoDiskCache.forget(host: _hosts[idx].hostAddress);
+      await bookOfflineStorage.forget(host: _hosts[idx].hostAddress);
+      await ReadingPlaceStore.clearScope(host: _hosts[idx].hostAddress);
       // Its cached biometric vault key and autofill ciphertext cache go too
       // (#3595, #3596).
       final hostUsername = _usernames[_hostKey(_hosts[idx].hostAddress)];

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'book_offline_state.dart';
+
 /// One book in a library: what `QuarkBookCover`, `QuarkBookGrid` and
 /// `QuarkBookListRow` show for it.
 ///
@@ -18,6 +20,7 @@ class BookItem {
     this.progress = 0,
     this.finished = false,
     this.drive = '',
+    this.offlineState,
   });
 
   /// The caller's stable identity for the book, used in keys.
@@ -50,6 +53,10 @@ class BookItem {
   /// than one; empty to leave it out.
   final String drive;
 
+  /// On-device offline status for this book; null hides offline indicators
+  /// (for example on web or for audiobooks).
+  final BookOfflineItemState? offlineState;
+
   /// Whether the reader has started the book and not finished it.
   bool get started => !finished && progress > 0;
 
@@ -74,7 +81,8 @@ class BookItem {
       other.hasCover == hasCover &&
       other.progress == progress &&
       other.finished == finished &&
-      other.drive == drive;
+      other.drive == drive &&
+      other.offlineState == offlineState;
 
   @override
   int get hashCode => Object.hash(
@@ -87,5 +95,6 @@ class BookItem {
     progress,
     finished,
     drive,
+    offlineState,
   );
 }

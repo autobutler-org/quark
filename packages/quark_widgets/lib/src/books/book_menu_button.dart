@@ -3,6 +3,7 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../core/quark_menu_label.dart';
 import '../models/book_item.dart';
+import '../models/book_offline_state.dart';
 
 /// A book's three-dot button: opens the menu [showBookMenu] builds under the
 /// button: **About this book**, **Mark as finished**, **Mark as unread**, **Add to collection…**,
@@ -13,7 +14,8 @@ import '../models/book_item.dart';
 ///
 /// Key prefix: `<keyPrefix>_menu_<id>` on the button, `book_menu_<id>` by
 /// default; the menu's entries are `book_about_<id>`,
-/// `book_mark_finished_<id>`,
+/// `book_save_offline_<id>`, `book_cancel_offline_<id>`,
+/// `book_remove_offline_<id>`, `book_mark_finished_<id>`,
 /// `book_mark_unread_<id>`, `book_add_to_collection_<id>`,
 /// `book_remove_from_collection_<id>` and `book_select_<id>`.
 class BookMenuButton extends StatelessWidget {
@@ -26,6 +28,11 @@ class BookMenuButton extends StatelessWidget {
     this.onAddToCollection,
     this.onRemoveFromCollection,
     this.onSelect,
+    this.onSaveOffline,
+    this.onCancelOffline,
+    this.onRemoveOffline,
+    this.saveOfflineLabel = 'Save on this phone',
+    this.removeOfflineLabel = 'Remove from this phone',
     this.keyPrefix = 'book',
     super.key,
   });
@@ -51,6 +58,22 @@ class BookMenuButton extends StatelessWidget {
   /// Called with [book] when **Select** is chosen.
   final ValueChanged<BookItem>? onSelect;
 
+  /// Called with [book] when **Save on this phone** is chosen.
+  final ValueChanged<BookItem>? onSaveOffline;
+
+  /// Called with [book] when **Cancel download** is chosen while downloading.
+  final ValueChanged<BookItem>? onCancelOffline;
+
+  /// Called with [book] when **Remove from this phone** is chosen for a saved
+  /// book.
+  final ValueChanged<BookItem>? onRemoveOffline;
+
+  /// Menu label for [onSaveOffline]; defaults to `'Save on this phone'`.
+  final String saveOfflineLabel;
+
+  /// Menu label for [onRemoveOffline]; defaults to `'Remove from this phone'`.
+  final String removeOfflineLabel;
+
   /// Starts the button's key, so two lists showing one book key it apart.
   final String keyPrefix;
 
@@ -68,13 +91,18 @@ class BookMenuButton extends StatelessWidget {
       onAddToCollection: onAddToCollection,
       onRemoveFromCollection: onRemoveFromCollection,
       onSelect: onSelect,
+      onSaveOffline: onSaveOffline,
+      onCancelOffline: onCancelOffline,
+      onRemoveOffline: onRemoveOffline,
+      saveOfflineLabel: saveOfflineLabel,
+      removeOfflineLabel: removeOfflineLabel,
     ),
   );
 }
 
 /// Whether [showBookMenu] has anything to offer for [book]: About this book
-/// for any book; a finished book
-/// can be marked unread, a started one either way, and an unread one
+/// for any book; offline save/cancel/remove actions when eligible; a finished
+/// book can be marked unread, a started one either way, and an unread one
 /// finished; and any book can be added to or removed from a collection, or
 /// selected, when those callbacks are set.
 bool bookMenuHasEntries(
@@ -85,8 +113,17 @@ bool bookMenuHasEntries(
   ValueChanged<BookItem>? onAddToCollection,
   ValueChanged<BookItem>? onRemoveFromCollection,
   ValueChanged<BookItem>? onSelect,
+  ValueChanged<BookItem>? onSaveOffline,
+  ValueChanged<BookItem>? onCancelOffline,
+  ValueChanged<BookItem>? onRemoveOffline,
 }) =>
     onAbout != null ||
+    _canOfferOffline(
+      book,
+      onSaveOffline: onSaveOffline,
+      onCancelOffline: onCancelOffline,
+      onRemoveOffline: onRemoveOffline,
+    ) ||
     (!book.finished && onMarkFinished != null) ||
     (_canMarkUnread(book) && onMarkUnread != null) ||
     onAddToCollection != null ||
@@ -95,9 +132,26 @@ bool bookMenuHasEntries(
 
 bool _canMarkUnread(BookItem book) => book.finished || book.progress > 0;
 
+bool _canOfferOffline(
+  BookItem book, {
+  ValueChanged<BookItem>? onSaveOffline,
+  ValueChanged<BookItem>? onCancelOffline,
+  ValueChanged<BookItem>? onRemoveOffline,
+}) {
+  if (book.isAudiobook) return false;
+  final status = book.offlineState?.status ?? BookOfflineStatus.notSaved;
+  return switch (status) {
+    BookOfflineStatus.downloading => onCancelOffline != null,
+    BookOfflineStatus.saved => onRemoveOffline != null,
+    BookOfflineStatus.notSaved ||
+    BookOfflineStatus.failed => onSaveOffline != null,
+  };
+}
+
 /// Opens [book]'s menu over [anchor], the widget whose context is given:
-/// **About this book**, **Mark as finished** unless the book is finished, **Mark as unread** when
-/// it is finished or started, then **Add to collection…**, **Remove from
+/// **About this book**, offline save/cancel/remove when set, **Mark as
+/// finished** unless the book is finished, **Mark as unread** when it is
+/// finished or started, then **Add to collection…**, **Remove from
 /// collection** and **Select**. Each entry shows only when its callback is
 /// set, and the chosen one is called with [book].
 Future<void> showBookMenu(
@@ -109,6 +163,11 @@ Future<void> showBookMenu(
   ValueChanged<BookItem>? onAddToCollection,
   ValueChanged<BookItem>? onRemoveFromCollection,
   ValueChanged<BookItem>? onSelect,
+  ValueChanged<BookItem>? onSaveOffline,
+  ValueChanged<BookItem>? onCancelOffline,
+  ValueChanged<BookItem>? onRemoveOffline,
+  String saveOfflineLabel = 'Save on this phone',
+  String removeOfflineLabel = 'Remove from this phone',
 }) async {
   PopupMenuItem<ValueChanged<BookItem>> entry(
     String key,
@@ -124,9 +183,38 @@ Future<void> showBookMenu(
       label: Flexible(child: Text(label)),
     ),
   );
+  final offlineStatus = book.offlineState?.status ?? BookOfflineStatus.notSaved;
   final items = <PopupMenuEntry<ValueChanged<BookItem>>>[
     if (onAbout != null)
       entry('book_about', onAbout, QuarkIcons.info_outline, 'About this book'),
+    if (!book.isAudiobook &&
+        (offlineStatus == BookOfflineStatus.notSaved ||
+            offlineStatus == BookOfflineStatus.failed) &&
+        onSaveOffline != null)
+      entry(
+        'book_save_offline',
+        onSaveOffline,
+        QuarkIcons.download_outlined,
+        saveOfflineLabel,
+      ),
+    if (!book.isAudiobook &&
+        offlineStatus == BookOfflineStatus.downloading &&
+        onCancelOffline != null)
+      entry(
+        'book_cancel_offline',
+        onCancelOffline,
+        QuarkIcons.close,
+        'Cancel download',
+      ),
+    if (!book.isAudiobook &&
+        offlineStatus == BookOfflineStatus.saved &&
+        onRemoveOffline != null)
+      entry(
+        'book_remove_offline',
+        onRemoveOffline,
+        QuarkIcons.delete_outline,
+        removeOfflineLabel,
+      ),
     if (!book.finished && onMarkFinished != null)
       entry(
         'book_mark_finished',

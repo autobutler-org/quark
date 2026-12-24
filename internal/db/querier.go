@@ -1723,7 +1723,10 @@ type Querier interface {
 	SaveChatMessage(ctx context.Context, arg SaveChatMessageParams) (int64, error)
 	// SaveReadingPlace stores where an account is in a book. finished is sticky:
 	// a save with it false keeps a finished book finished, and finished_at keeps
-	// the first time it was finished. started_at is the first save's.
+	// the first time it was finished. started_at is the first save's. An update
+	// whose timestamp is strictly older than the stored updated_at is ignored
+	// (last-write-wins) and returns no row so the caller can return the winning
+	// state.
 	SaveReadingPlace(ctx context.Context, arg SaveReadingPlaceParams) (ReadingState, error)
 	// Finds events across the household calendar and every followed calendar whose
 	// title, location or notes contain pattern, ignoring case (#4825). pattern is

@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
+import 'package:quark/utils/book_offline_media.dart';
 
-/// A book's cover image from the Quark's thumbnail route, which answers a
-/// book's path with its cover (#4888), through the thumbnail cache. A
-/// collection's card shows the cover of one of its books the same way
-/// (#4895).
+/// A book's cover image: reads the pinned local cover when the book is saved
+/// on this device (#4920), otherwise falls back to the Quark's thumbnail route
+/// (#4888) through the thumbnail cache. A collection's card shows the cover of
+/// one of its books the same way (#4895).
 ///
 /// Fills the `QuarkBookCover` it is built into. While it loads, and when the
 /// Quark has no cover to give, it draws nothing, so the cover's drawn
@@ -32,15 +34,29 @@ class BookCoverImage extends StatelessWidget {
   final String version;
 
   @override
-  Widget build(BuildContext context) => Image(
-    image: ThumbnailCacheManager.image(
-      FilesService.constructThumbnailUrl(
-        path,
-        serial: serial,
-        version: version.isEmpty ? null : version,
+  Widget build(BuildContext context) {
+    final localPath = BookOfflineController.instance.coverPathFor(
+      path,
+      serial: serial.isEmpty ? null : serial,
+    );
+    final localProvider = bookOfflineFileImage(localPath);
+    if (localProvider != null) {
+      return Image(
+        image: localProvider,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      );
+    }
+    return Image(
+      image: ThumbnailCacheManager.image(
+        FilesService.constructThumbnailUrl(
+          path,
+          serial: serial,
+          version: version.isEmpty ? null : version,
+        ),
       ),
-    ),
-    fit: BoxFit.cover,
-    errorBuilder: (_, _, _) => const SizedBox.shrink(),
-  );
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+  }
 }

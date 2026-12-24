@@ -4064,7 +4064,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['BookReaderService.chapter'],
+    callers: ['BookOfflineFetcher.chapterBytes', 'BookReaderService.chapter'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -4405,7 +4405,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['ComicReaderService.manifest'],
+    callers: ['BookOfflineFetcher.comicManifestBytes', 'ComicReaderService.manifest'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -4468,7 +4468,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['ComicReaderService.pageBytes'],
+    callers: ['BookOfflineFetcher.comicPageBytes', 'ComicReaderService.pageBytes'],
   ),
   ApiEndpoint(
     method: 'PUT',
@@ -5028,7 +5028,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['BookReaderService.manifest'],
+    callers: ['BookOfflineFetcher.manifestBytes', 'BookReaderService.manifest'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -5091,7 +5091,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['BookReaderService.partUrl'],
+    callers: ['BookOfflineFetcher.partBytes', 'BookReaderService.partUrl'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -9987,7 +9987,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['AudioPeaksService.measure', 'CodeViewerService.readRange', 'FilesService._downloadBytes', 'FilesService.constructMediaUrl', 'FilesService.downloadFileBytes', 'FilesService.downloadForSending', 'FilesService.downloadOriginalBytes', 'FilesService.downloadToTemporaryFile', 'FilesService.fetchPhotoBytes', 'FilesService.saveFile', 'SlidesService.readImageSize', 'downloadPhotoAsJpeg'],
+    callers: ['AudioPeaksService.measure', 'BookOfflineFetcher.pdfStream', 'CodeViewerService.readRange', 'FilesService._downloadBytes', 'FilesService.constructMediaUrl', 'FilesService.downloadFileBytes', 'FilesService.downloadForSending', 'FilesService.downloadOriginalBytes', 'FilesService.downloadToTemporaryFile', 'FilesService.fetchPhotoBytes', 'FilesService.saveFile', 'SlidesService.readImageSize', 'downloadPhotoAsJpeg'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -17776,17 +17776,17 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['reading'],
     summary: 'Save the caller\'s place in a book',
-    description: 'Stores where the caller has got to. The locator is the reader\'s own spelling of the place, up to 512 bytes, and is not read by the server. Progress 1 marks the book finished; an earlier place keeps a finished book finished. Needs read access on the book.',
+    description: 'Stores where the caller has got to. The locator is the reader\'s own spelling of the place, up to 512 bytes, and is not read by the server. Progress 1 marks the book finished; an earlier place keeps a finished book finished. Optional clientUpdatedAt (RFC 3339, clamped to <= server time) enables conflict-safe offline sync: if a newer place is already stored, the newer winning state is returned unchanged. Needs read access on the book.',
     parameters: [
       ApiParameter(
         name: 'body',
         location: ApiParameterLocation.body,
         required: true,
         type: 'object',
-        description: 'Book reference, locator, progress from 0 to 1 and the saving device\'s name',
+        description: 'Book reference, locator, progress from 0 to 1, saving device name, and optional clientUpdatedAt',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_SaveRequest.json"],"format":"uri","readOnly":true,"type":"string"},"deviceName":{"type":"string"},"deviceSerial":{"type":"string"},"locator":{"type":"string"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial","locator","progress","deviceName"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/reading_SaveRequest.json"],"format":"uri","readOnly":true,"type":"string"},"clientUpdatedAt":{"type":"string"},"deviceName":{"type":"string"},"deviceSerial":{"type":"string"},"locator":{"type":"string"},"progress":{"format":"double","type":"number"},"relPath":{"type":"string"}},"required":["relPath","deviceSerial","locator","progress","deviceName"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
@@ -20477,7 +20477,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
-    callers: ['AudioPeaksService.fetch', 'FilesService._storedPreviewBytes', 'FilesService.constructThumbnailUrl', 'FilesService.fetchPhotoBytes', 'FilesService.probeThumbnail', 'PhotoPreviewService.downloadPreviewBytes', 'PhotoPreviewService.fetchPreviewBytes'],
+    callers: ['AudioPeaksService.fetch', 'BookOfflineFetcher.coverBytes', 'FilesService._storedPreviewBytes', 'FilesService.constructThumbnailUrl', 'FilesService.fetchPhotoBytes', 'FilesService.probeThumbnail', 'PhotoPreviewService.downloadPreviewBytes', 'PhotoPreviewService.fetchPreviewBytes'],
   ),
   ApiEndpoint(
     method: 'PUT',

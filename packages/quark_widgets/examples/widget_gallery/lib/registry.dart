@@ -7667,6 +7667,58 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'BookOfflineBadge',
+    group: 'Books',
+    build: (context, log) => Wrap(
+      spacing: 12,
+      runSpacing: 12,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        BookOfflineBadge(
+          state: const BookOfflineItemState(
+            status: BookOfflineStatus.saved,
+            bytes: 14800000,
+          ),
+          showSize: true,
+          onTap: () => log('BookOfflineBadge.onTap(saved)'),
+        ),
+        const BookOfflineBadge(
+          state: BookOfflineItemState(
+            status: BookOfflineStatus.downloading,
+            progress: 0.45,
+          ),
+        ),
+        const BookOfflineBadge(
+          state: BookOfflineItemState(status: BookOfflineStatus.failed),
+        ),
+        const BookOfflineBadge(
+          state: BookOfflineItemState(status: BookOfflineStatus.saved),
+          compact: true,
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'BookOfflineBanner',
+    group: 'Books',
+    build: (context, log) => BookOfflineBanner(
+      headline: 'Offline — showing books saved on this phone',
+      detail: '2 reading positions will sync when you reconnect.',
+      onRetry: () => log('BookOfflineBanner.onRetry()'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'BookOfflineStorageBar',
+    group: 'Books',
+    build: (context, log) => BookOfflineStorageBar(
+      bookCount: 3,
+      usedBytes: 44564480,
+      limitBytes: 2 * 1024 * 1024 * 1024,
+      summary: '3 books · 42.5 MB of 2 GB used on this phone',
+      onRemoveAll: () => log('BookOfflineStorageBar.onRemoveAll()'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkReadingGoalRing',
     group: 'Books',
     build: (context, log) => Wrap(

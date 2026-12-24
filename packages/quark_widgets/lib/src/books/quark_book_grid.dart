@@ -54,6 +54,12 @@ class QuarkBookGrid extends StatelessWidget {
     this.onAddToCollection,
     this.onRemoveFromCollection,
     this.onSelect,
+    this.onSaveOffline,
+    this.onCancelOffline,
+    this.onRemoveOffline,
+    this.saveOfflineLabel = 'Save on this phone',
+    this.removeOfflineLabel = 'Remove from this phone',
+    this.savedOfflineLabel = 'Saved on this phone',
     this.selectedIds,
     this.header,
     super.key,
@@ -92,6 +98,24 @@ class QuarkBookGrid extends StatelessWidget {
 
   /// Called with the book whose menu's **Select** was chosen.
   final ValueChanged<BookItem>? onSelect;
+
+  /// Called with the book whose menu's **Save on this phone** was chosen.
+  final ValueChanged<BookItem>? onSaveOffline;
+
+  /// Called with the book whose menu's **Cancel download** was chosen.
+  final ValueChanged<BookItem>? onCancelOffline;
+
+  /// Called with the book whose menu's **Remove from this phone** was chosen.
+  final ValueChanged<BookItem>? onRemoveOffline;
+
+  /// Menu label for [onSaveOffline].
+  final String saveOfflineLabel;
+
+  /// Menu label for [onRemoveOffline].
+  final String removeOfflineLabel;
+
+  /// Plain badge label shown on saved books.
+  final String savedOfflineLabel;
 
   /// The ids of the books selected, while books are being selected; null
   /// when they are not.
@@ -143,6 +167,12 @@ class QuarkBookGrid extends StatelessWidget {
                               onAddToCollection: onAddToCollection,
                               onRemoveFromCollection: onRemoveFromCollection,
                               onSelect: onSelect,
+                              onSaveOffline: onSaveOffline,
+                              onCancelOffline: onCancelOffline,
+                              onRemoveOffline: onRemoveOffline,
+                              saveOfflineLabel: saveOfflineLabel,
+                              removeOfflineLabel: removeOfflineLabel,
+                              savedOfflineLabel: savedOfflineLabel,
                               selected: selectedIds?.contains(
                                 books[row * columns + c].id,
                               ),
