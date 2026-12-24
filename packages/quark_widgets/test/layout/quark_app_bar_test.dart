@@ -80,6 +80,32 @@ void main() {
     );
   });
 
+  testBothViewports('keeps a badge on the last control off the screen edge', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      page(
+        actions: [
+          QuarkBarIconButton(
+            icon: QuarkIcons.notifications_outlined,
+            tooltip: 'Notifications',
+            onPressed: () {},
+            badge: const Badge(label: Text('1')),
+          ),
+        ],
+      ),
+      size: size,
+      scaffold: false,
+    );
+
+    expect(
+      size.width - tester.getRect(find.byType(Badge)).right,
+      QuarkTokens.dark.spacingSm,
+    );
+  });
+
   testWidgets('gives the brand button its whole label when there is room', (
     tester,
   ) async {
