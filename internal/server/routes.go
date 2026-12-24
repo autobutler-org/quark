@@ -260,6 +260,13 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
 		}),
+		music.NewLyricsLookupRouter(music.LyricsLookupDeps{
+			Database:    deps.Database,
+			EventBus:    deps.EventBus,
+			Settings:    deps.Settings,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
+		}),
 		opensubsonic.NewRouter(opensubsonicDeps),
 		notifications.NewRouter(notifications.Deps{
 			Database:    deps.Database,
@@ -554,6 +561,9 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 		music.NewAdminRouter(music.AdminDeps{
 			JobQueue: deps.JobQueue,
+		}),
+		music.NewLyricsLookupAdminRouter(music.LyricsLookupAdminDeps{
+			Settings: deps.Settings,
 		}),
 		photos.NewAdminRouter(photos.AdminDeps{
 			EventBus:   deps.EventBus,

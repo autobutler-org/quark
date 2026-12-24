@@ -113,6 +113,9 @@ type Settings struct {
 	// NetworkDriveEnabled is whether the WebDAV /dav/ endpoint is turned on
 	// (#3700). Off by default until an admin enables it.
 	NetworkDriveEnabled bool `json:"networkDriveEnabled,omitempty"`
+	// LyricsLookup is what an admin chose for looking up lyrics online. Nil
+	// means off: nothing is sent until an admin turns it on.
+	LyricsLookup *LyricsLookup `json:"music.lyricsLookup,omitempty"`
 }
 
 // DefaultAutoUpdateQuietHour is the default local hour (3:00 AM) when

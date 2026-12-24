@@ -12562,6 +12562,196 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['MusicService.lyrics'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/music/lyrics/lookup',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Look one song\'s lyrics up online',
+    description: 'Asks LRCLIB (lrclib.net) for the lyrics of one song, when the household has turned the lookup on (403 when it is off, and nothing is sent). The Quark sends one HTTPS GET carrying only the title, artist, album and length in the body, with a User-Agent naming the Quark software and its release: no file name or path, no account, no device id and no cookie. title and artist are required; album is left out when empty and durationSeconds when it is not between 1 and 3600. The request has a 5-second timeout and its answer is refused above 256 KiB. status is found (lines holds the lyrics, synced when each line carries its time), not_found, or instrumental. The answer is remembered for the track in the Quark\'s data directory, so asking again with the same details sends nothing; not_found is remembered for a week. Nothing is written to the person\'s files: POST /music/lyrics/lookup/save does that. Each account may send a few lookups in a row and then one every ten seconds; past that, or when the service asks the Quark to slow down, the answer is 429 with Retry-After. 504 when the service does not answer in time, 502 when its answer cannot be used. Needs read access on the file.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The track and the song details to send',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsLookupRequest.json"],"format":"uri","readOnly":true,"type":"string"},"album":{"type":"string"},"artist":{"type":"string"},"durationSeconds":{"format":"double","type":"number"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"}},"required":["serial","relPath","title","artist","album","durationSeconds"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsLookupResult.json"],"format":"uri","readOnly":true,"type":"string"},"lines":{"items":{"additionalProperties":false,"properties":{"text":{"type":"string"},"timeMs":{"format":"int64","type":"integer"}},"required":["timeMs","text"],"type":"object"},"type":["array","null"]},"status":{"enum":["found","not_found","instrumental"],"type":"string"},"synced":{"type":"boolean"}},"required":["status","synced","lines"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '502',
+        description: 'Bad Gateway',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '504',
+        description: 'Gateway Timeout',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/music/lyrics/lookup/save',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Save looked-up lyrics beside a track',
+    description: 'Writes the lyrics POST /music/lyrics/lookup found for a track to a .lrc file beside it with the same name, and answers with them as GET /music/lyrics now would. Sends nothing online. 404 when no found lookup is remembered for the track, 409 when a .lrc file is already there, 403 when the household has the lookup off or the caller may not write beside the track. Publishes an upload event for the new file.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The track whose looked-up lyrics to save',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsLookupSaveRequest.json"],"format":"uri","readOnly":true,"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["serial","relPath"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"canEmbed":{"type":"boolean"},"editable":{"type":"boolean"},"lyrics":{"additionalProperties":false,"properties":{"lines":{"items":{"additionalProperties":false,"properties":{"text":{"type":"string"},"timeMs":{"format":"int64","type":"integer"}},"required":["timeMs","text"],"type":"object"},"type":["array","null"]},"source":{"enum":["lrc","embedded","txt"],"type":"string"},"synced":{"type":"boolean"}},"required":["source","synced","lines"],"type":"object"}},"required":["lyrics","editable","canEmbed"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/music/lyrics/lookup/settings',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Get the online lyrics lookup switch',
+    description: 'Returns whether the household allows looking lyrics up online, and the name and host of the one service a lookup asks. Off until an admin turns it on. Open to any signed-in account, so the app knows whether to offer the lookup.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsLookupSettingsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"},"host":{"type":"string"},"service":{"type":"string"}},"required":["enabled","service","host"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/music/lyrics/lookup/settings',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Turn the online lyrics lookup on or off',
+    description: 'Saves the household\'s choice about looking lyrics up online. Turning it on sends nothing by itself: a lookup only runs when a person asks for one song. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Whether a person may look lyrics up online',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsLookupSettingsRequest.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"}},"required":["enabled"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsLookupSettingsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":"boolean"},"host":{"type":"string"},"service":{"type":"string"}},"required":["enabled","service","host"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/music/now-playing',
     inSwagger: true,

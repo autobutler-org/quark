@@ -99,6 +99,8 @@ linters:
             - "!**/internal/books/book_lookup_packs.go"
             - "!**/internal/chat/attachments.go"
             - "!**/internal/chat/poll_voters.go"
+            # Bounded data-dir cache of online lyrics lookup answers, never the user's files.
+            - "!**/internal/music/lyrics_lookup_cache.go"
             - "!**/internal/files/upload.go"
             # Google Drive OAuth refresh tokens stored under <DataDir>/gdrive-tokens outside FilesDir and backups (#3985).
             - "!**/internal/gdrive/tokens.go"
