@@ -21,6 +21,7 @@ import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
 import 'package:quark/widgets/music/playlist_io_actions.dart';
 import 'package:quark/widgets/music/playlist_io_export_dialog_host.dart';
 import 'package:quark/widgets/music/playlist_name_dialog.dart';
+import 'package:quark/widgets/music/smart_playlist_editor_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -222,10 +223,61 @@ class _MusicPageState extends State<MusicPage>
     );
   }
 
+  bool _isSmartPlaylist(String name) =>
+      _controller.playlists.any((p) => p.name == name && p.isSmart);
+
+  void _openPlaylist(String name) {
+    if (_isSmartPlaylist(name)) {
+      context.go(AppRoutes.musicSmartPlaylist(name));
+      return;
+    }
+    context.go(AppRoutes.musicPlaylist(name));
+  }
+
+  Future<void> _createSmartPlaylist() async {
+    final createdName = await showSmartPlaylistEditorDialog(
+      context,
+      onPreview: _controller.previewSmartPlaylist,
+      onSave: _controller.createSmartPlaylist,
+    );
+    if (createdName != null && mounted) {
+      context.go(AppRoutes.musicSmartPlaylist(createdName));
+    }
+  }
+
+  Future<void> _editSmartPlaylist(String name) async {
+    try {
+      final detail = await _controller.getSmartPlaylist(name);
+      if (!mounted) return;
+      await showSmartPlaylistEditorDialog(
+        context,
+        initialDraft: detail.spec.toDraft(name: detail.name),
+        isEditing: true,
+        onPreview: _controller.previewSmartPlaylist,
+        onSave: (nextName, spec) => _controller.updateSmartPlaylist(
+          name,
+          newName: nextName != name ? nextName : null,
+          spec: spec,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(Errors.smartPlaylist(e, 'load the smart playlist')),
+        ),
+      );
+    }
+  }
+
   Future<void> _exportPlaylist(String name) async {
+    final isSmart = _isSmartPlaylist(name);
     final savedFile = await showPlaylistIoExportDialog(
       context,
       playlistName: name,
+      options: isSmart
+          ? smartPlaylistExportOptions
+          : defaultPlaylistExportOptions,
       onFetchBytes: (format) =>
           _controller.exportPlaylist(name, format: format),
       onSaveBytes: widget.onSaveBytesToFile ?? FilesService.saveBytesToFile,
@@ -237,25 +289,35 @@ class _MusicPageState extends State<MusicPage>
   }
 
   Future<void> _renamePlaylist(String name) async {
+    final isSmart = _isSmartPlaylist(name);
     final nextName = await showPlaylistNameDialog(
       context,
-      title: 'Rename playlist',
+      title: isSmart ? 'Rename smart playlist' : 'Rename playlist',
       submitLabel: 'Rename',
       initialName: name,
     );
     if (nextName == null || !mounted) return;
-    final error = await _controller.renamePlaylist(name, nextName);
+    final error = isSmart
+        ? await _controller.updateSmartPlaylist(name, newName: nextName)
+        : await _controller.renamePlaylist(name, nextName);
     if (error == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(Errors.playlist(error, 'rename the playlist'))),
+      SnackBar(
+        content: Text(
+          isSmart
+              ? Errors.smartPlaylist(error, 'rename the smart playlist')
+              : Errors.playlist(error, 'rename the playlist'),
+        ),
+      ),
     );
   }
 
   Future<void> _deletePlaylist(String name) async {
+    final isSmart = _isSmartPlaylist(name);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Delete playlist?'),
+        title: Text(isSmart ? 'Delete smart playlist?' : 'Delete playlist?'),
         content: Text('Delete "$name"? Your audio files will not be deleted.'),
         actions: [
           TextButton(
@@ -271,10 +333,18 @@ class _MusicPageState extends State<MusicPage>
       ),
     );
     if (confirmed != true || !mounted) return;
-    final error = await _controller.deletePlaylist(name);
+    final error = isSmart
+        ? await _controller.deleteSmartPlaylist(name)
+        : await _controller.deletePlaylist(name);
     if (error == null || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(Errors.playlist(error, 'delete the playlist'))),
+      SnackBar(
+        content: Text(
+          isSmart
+              ? Errors.smartPlaylist(error, 'delete the smart playlist')
+              : Errors.playlist(error, 'delete the playlist'),
+        ),
+      ),
     );
   }
 
@@ -330,8 +400,10 @@ class _MusicPageState extends State<MusicPage>
             onArtistTap: (name) => context.go(AppRoutes.musicArtist(name)),
             onGenreTap: _filterGenre,
             onClearGenre: () => _controller.filterGenre(null),
-            onPlaylistTap: (name) => context.go(AppRoutes.musicPlaylist(name)),
+            onPlaylistTap: _openPlaylist,
             onCreatePlaylist: _createPlaylist,
+            onCreateSmartPlaylist: _createSmartPlaylist,
+            onEditSmartPlaylist: _editSmartPlaylist,
             onImportPlaylist: _importPlaylist,
             onExportPlaylist: _exportPlaylist,
             onRenamePlaylist: _renamePlaylist,

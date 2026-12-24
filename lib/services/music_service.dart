@@ -13,6 +13,7 @@ import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/music_track_tags.dart';
 import 'package:quark/models/playlist_io.dart';
+import 'package:quark/models/smart_playlist.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -519,6 +520,165 @@ class MusicService with AuthenticatedService {
   static Uri _playlistUri(String name) => apiBaseUri.replace(
     pathSegments: ['api', 'v0', 'music', 'playlists', name],
   );
+
+  static Uri _smartPlaylistUri(String name) => apiBaseUri.replace(
+    pathSegments: ['api', 'v0', 'music', 'smart-playlists', name],
+  );
+
+  /// Creates a new `.nsp` smart playlist owned by the signed-in user and
+  /// returns its evaluated first page (#3001).
+  ///
+  /// api: POST /api/v0/music/smart-playlists
+  static Future<SmartPlaylistDetail> createSmartPlaylist(
+    String name,
+    SmartPlaylistSpec spec,
+  ) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(path: '/api/v0/music/smart-playlists'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'name': name, 'spec': spec.toJson()}),
+    );
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'create smart playlist');
+    }
+    return SmartPlaylistDetail.fromJson(_decodeMap(response.body));
+  }
+
+  /// Evaluates one paginated slice of a smart playlist on the server (#3001).
+  ///
+  /// api: GET /api/v0/music/smart-playlists/{name}
+  static Future<SmartPlaylistDetail> getSmartPlaylist(
+    String name, {
+    int offset = 0,
+    int limit = 100,
+    int? seed,
+  }) async {
+    final response = await instance.authenticatedGet(
+      _smartPlaylistUri(name).replace(
+        queryParameters: {
+          'offset': '$offset',
+          'limit': '$limit',
+          if (seed != null && seed != 0) 'seed': '$seed',
+        },
+      ),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load smart playlist');
+    }
+    return SmartPlaylistDetail.fromJson(_decodeMap(response.body));
+  }
+
+  /// Renames and/or updates the rules of a smart playlist (#3001).
+  ///
+  /// api: PUT /api/v0/music/smart-playlists/{name}
+  static Future<SmartPlaylistDetail> updateSmartPlaylist(
+    String name, {
+    String? newName,
+    SmartPlaylistSpec? spec,
+  }) async {
+    final response = await instance.authenticatedPut(
+      _smartPlaylistUri(name),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'newName': ?newName,
+        if (spec != null) 'spec': spec.toJson(),
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'update smart playlist');
+    }
+    return SmartPlaylistDetail.fromJson(_decodeMap(response.body));
+  }
+
+  /// Deletes one of the signed-in user's `.nsp` smart playlists without
+  /// touching any audio files (#3001).
+  ///
+  /// api: DELETE /api/v0/music/smart-playlists/{name}
+  static Future<void> deleteSmartPlaylist(String name) async {
+    final response = await instance.authenticatedDelete(
+      _smartPlaylistUri(name),
+    );
+    if (response.statusCode != 204 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'delete smart playlist');
+    }
+  }
+
+  /// Previews unsaved smart playlist rules and returns the bounded match count
+  /// plus sample tracks (#3001).
+  ///
+  /// api: POST /api/v0/music/smart-playlists/preview
+  static Future<SmartPlaylistPreview> previewSmartPlaylist(
+    SmartPlaylistSpec spec, {
+    int limit = 10,
+  }) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(path: '/api/v0/music/smart-playlists/preview'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'spec': spec.toJson(), 'limit': limit}),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'preview smart playlist');
+    }
+    return SmartPlaylistPreview.fromJson(_decodeMap(response.body));
+  }
+
+  /// Materializes the current matches of smart playlist [name] into a static
+  /// `.m3u8` playlist named [targetName] (#3001).
+  ///
+  /// api: POST /api/v0/music/smart-playlists/{name}/snapshot
+  static Future<MusicPlaylist> snapshotSmartPlaylist(
+    String name, {
+    required String targetName,
+    int? seed,
+  }) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.replace(
+        pathSegments: [
+          'api',
+          'v0',
+          'music',
+          'smart-playlists',
+          name,
+          'snapshot',
+        ],
+      ),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'targetName': targetName,
+        if (seed != null && seed != 0) 'seed': seed,
+      }),
+    );
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'save playlist snapshot');
+    }
+    return MusicPlaylist.fromJson(_decodeMap(response.body));
+  }
+
+  /// Sets or clears the signed-in user's 1..5 star rating and/or favorite flag
+  /// on one readable track (#3001).
+  ///
+  /// api: PUT /api/v0/music/tracks/rating
+  static Future<TrackRatingState> setTrackRating({
+    required String relPath,
+    String serial = '',
+    int? rating,
+    bool? loved,
+  }) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.replace(path: '/api/v0/music/tracks/rating'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'serial': serial,
+        'relPath': relPath,
+        'rating': ?rating,
+        'loved': ?loved,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'update track rating');
+    }
+    return TrackRatingState.fromJson(_decodeMap(response.body));
+  }
 
   static Map<String, dynamic> _decodeMap(String body) {
     final decoded = jsonDecode(body);

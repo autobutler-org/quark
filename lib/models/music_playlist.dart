@@ -9,6 +9,8 @@ typedef MusicPlaylistTrackRef = ({String serial, String relPath});
 class MusicPlaylistSummary {
   const MusicPlaylistSummary({
     required this.name,
+    this.kind = 'static',
+    this.ruleSummary = '',
     this.trackCount = 0,
     this.missingCount = 0,
     this.durationMs = 0,
@@ -21,6 +23,8 @@ class MusicPlaylistSummary {
   factory MusicPlaylistSummary.fromJson(Map<String, dynamic> json) =>
       MusicPlaylistSummary(
         name: json['name']?.toString() ?? '',
+        kind: json['kind']?.toString() ?? 'static',
+        ruleSummary: json['ruleSummary']?.toString() ?? '',
         trackCount: (json['trackCount'] as num?)?.toInt() ?? 0,
         missingCount: (json['missingCount'] as num?)?.toInt() ?? 0,
         durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
@@ -29,8 +33,17 @@ class MusicPlaylistSummary {
         updatedAt: DateTime.tryParse(json['updatedAt']?.toString() ?? ''),
       );
 
-  /// The playlist's display name (file stem without `.m3u8`).
+  /// The playlist's display name (file stem without `.m3u8` or `.nsp`).
   final String name;
+
+  /// `'static'` for `.m3u8` playlists or `'smart'` for `.nsp` rule playlists.
+  final String kind;
+
+  /// True when this summary represents a rule-backed smart playlist.
+  bool get isSmart => kind == 'smart';
+
+  /// Plain-English summary of a smart playlist's rules, empty for static lists.
+  final String ruleSummary;
 
   /// Total entries in the playlist, including missing tracks.
   final int trackCount;
