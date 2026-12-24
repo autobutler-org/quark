@@ -21,6 +21,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 
 - [Accounts and sharing](./guides/accounts-and-sharing.md) — members vs admins, homes and groups, sharing, sessions, account requests
 - [Household handover](./design/household-handover.md) — proposed: how a family gets in when the admin cannot
+- [Two-way calendar phone sync](./design/calendar-phone-sync.md) — proposed: syncing Quark's calendar with the phone's own calendar app
 - [Correcting a book's details](./design/book-corrections.md) — fixing a title, author, series or cover without changing the file
 - [How Quark renders a book](./design/book-reader.md) — rendering engine, locator, block model, pagination, and follow-up hardening
 - [Reading a book aloud](./design/read-aloud.md) — proposed: on-device voices, word and sentence highlighting, controls, background playback, and offline behavior
