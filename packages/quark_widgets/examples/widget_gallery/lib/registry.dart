@@ -10479,6 +10479,67 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'RemoteAccessMeasurePanel',
+    group: 'Settings',
+    build: (context, log) => Column(
+      spacing: 24,
+      children: [
+        RemoteAccessMeasurePanel(
+          networks: _measureNetworks,
+          selectedNetworkId: 'mobile_data',
+          onNetworkSelected: (id) =>
+              log('RemoteAccessMeasurePanel.onNetworkSelected($id)'),
+          readings: const [
+            RemoteAccessMeasureReading(
+              id: 'home_wifi',
+              network: 'Home Wi-Fi',
+              headline: 'On your home network',
+              measured: '2026-12-24 09:41',
+              details: [
+                'Answers quickly (4 ms).',
+                'About 310 Mbps. Fast: good for everything, video included.',
+              ],
+              tone: RemoteAccessDiagnosticTone.good,
+            ),
+            RemoteAccessMeasureReading(
+              id: 'mobile_data',
+              network: 'Mobile data',
+              headline: 'Through a helper server',
+              measured: '2026-12-24 12:05',
+              details: [
+                'Answers a little slowly (96 ms).',
+                'About 6 Mbps. Fine for photos and music.',
+                "This device couldn't reach your Quark directly on this "
+                    'network, so everything takes a detour.',
+              ],
+              tone: RemoteAccessDiagnosticTone.warning,
+            ),
+          ],
+          onMeasure: () => log('RemoteAccessMeasurePanel.onMeasure'),
+          onCopyReport: () => log('RemoteAccessMeasurePanel.onCopyReport'),
+        ),
+        RemoteAccessMeasurePanel(
+          networks: _measureNetworks,
+          selectedNetworkId: 'home_wifi',
+          onNetworkSelected: (_) {},
+          readings: const [],
+          isMeasuring: true,
+          progress: 'Timing a download…',
+          onMeasure: () {},
+          onCopyReport: () {},
+        ),
+        RemoteAccessMeasurePanel(
+          networks: _measureNetworks,
+          selectedNetworkId: 'other_wifi',
+          onNetworkSelected: (_) {},
+          readings: const [],
+          error: "Couldn't check the connection. Try again in a moment.",
+          onMeasure: () {},
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkCustomDomainCard',
     group: 'Settings',
     build: (context, log) => Column(
@@ -14402,4 +14463,11 @@ const _galleryNotebookEntries = [
     color: BookHighlightColor.blue,
     unanchoredLabel: 'not found in this edition',
   ),
+];
+
+const _measureNetworks = [
+  RemoteAccessMeasureNetwork(id: 'home_wifi', label: 'Home Wi-Fi'),
+  RemoteAccessMeasureNetwork(id: 'other_wifi', label: 'Other Wi-Fi'),
+  RemoteAccessMeasureNetwork(id: 'mobile_data', label: 'Mobile data'),
+  RemoteAccessMeasureNetwork(id: 'hotspot', label: 'Phone hotspot'),
 ];

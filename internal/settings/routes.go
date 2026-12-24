@@ -200,6 +200,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: RemoteAccessDiagnostics{},
 		Errors:   []int{401, 403},
 	},
+	"GET /settings/remote-access/measure": {
+		Summary:      "Download a payload to time the connection",
+		Description:  "Streams bytes random bytes (10485760 when left out, at most 33554432) for the app to time, so it can tell a person how fast its connection to the Quark is on the network it is on (#4469). The payload is random so nothing on the way can compress it, is never cached, and holds nothing of the user's. Any signed-in account may call it. 400 when bytes is not a whole number from 1 to 33554432.",
+		Tags:         []string{"settings"},
+		ResponseType: "application/octet-stream",
+		Params: []serverutil.ParamSpec{
+			{Name: "bytes", In: "query", Type: "integer", Description: "How many bytes to send"},
+		},
+		Errors: []int{400, 401},
+	},
 	"GET /settings/remote-access/paths": {
 		Summary:     "Get remote access paths",
 		Description: "Admin-only debugging aid (#3883): for each device on remote access, whether its traffic to the Quark goes direct or through a relay, the relay region, the last handshake and byte counts, plus the Quark's network check (UDP, NAT mapping behavior, router port mapping, preferred relay and its latency). The check is the last one the Quark ran unless refresh is true, which runs a new one and waits up to 10 seconds for it. Refused with 409 in multi-instance mode. Holds no keys, names or addresses.",
@@ -319,6 +329,7 @@ func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/settings/remote-access", r.getRemoteAccess),
 		serverutil.ApiRoute("POST", "/settings/remote-access/devices", r.pairDevice),
+		serverutil.ApiRoute("GET", "/settings/remote-access/measure", r.getRemoteAccessMeasure),
 		serverutil.ApiRoute("GET", "/settings/features", r.listFeatures),
 		serverutil.ApiRoute("GET", "/settings/public", r.getPublicSettings, serverutil.WithAuthExempt()),
 		serverutil.ApiRoute("GET", "/settings/me", r.getMySettings),

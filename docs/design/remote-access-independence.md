@@ -567,6 +567,10 @@ Follow the [measurement plan for `#4469`](#measurement-plan-for-4469) and `docs/
 Coffee shop Wi-Fi, LTE/5G (ideally with home UPnP on and off), and Phone tethering. Post the redacted table and the
 `#4274` Outcome A/B verdict in `#4469`.
 
+The run no longer needs a debug build: **Settings › General › This device › Connection speed** records the path, the
+round trips and a timed 10 MiB download per network and copies them as a redacted report (`JN-ST-053`,
+`docs/remote-access-path.md`). The person still has to stand on each network.
+
 #### 2. Resolve `#4274`: embedded DERP + STUN on UDP `3478` vs. dropping the dead rule (existing `#4274`)
 **Difficulty: hard (infrastructure security, bandwidth cost, and reliability judgment in `iac`).** Size: **S**.
 In `autobutler-org/iac` (`modules/headscale/templates/setup-headscale.bash.tftpl`, `modules/headscale/network.tf`),

@@ -1274,3 +1274,42 @@ in [nixos-ota.md](../architecture/nixos-ota.md).
 - Each account sees the share links it created; an admin sees all share links on the Quark with who created each one.
 - Extending or removing a link updates the list immediately and syncs to any other open session via `share_links_changed`.
 - Removing a link stops it from working at once.
+
+---
+
+### JN-ST-053: Check how fast this device reaches the Quark
+
+**Preconditions:** Logged in (JN-AUTH-002), on Settings › General (`/settings/general`), with a Quark saved. Works at
+home and away, on every platform; a member can run it.
+
+**Steps:**
+
+1. Under **This device**, open **Connection speed**.
+2. Pick the network the device is on right now: **Home Wi-Fi**, **Other Wi-Fi**, **Mobile data** or **Phone hotspot**.
+3. Tap **Check this connection** and wait up to half a minute.
+4. Move to another network, pick it, and check again.
+5. Tap **Copy results**.
+
+**Expected result:**
+
+- Before the first check the section says a check takes up to half a minute and uses about 10 MB of data. Until the
+  person picks, the choice is **Home Wi-Fi** on the home network and **Other Wi-Fi** away from it.
+- While it runs, the button reads **Checking…**, the choices are locked, and one line says what it is doing: seeing how
+  quickly the Quark answers, finding the route, timing a download.
+- The result is in plain words, under the network's name and the time: how the device reached the Quark (**On your home
+  network**, **Straight to your Quark**, **Through a helper server**, or **Through remote access** where the device
+  cannot tell), how quickly the Quark answers with the milliseconds, and the speed in Mbps with what it is good for
+  (photos, music, video). A connection through a helper server, a slow answer or a slow speed shows a warning mark, and
+  the helper-server case says the device couldn't reach the Quark directly on this network and that this is normal on
+  some mobile and public networks.
+- Each network keeps its last result, on this device and per Quark, so the four can be compared side by side and are
+  still there after a restart. Checking a network again replaces its result.
+- **Copy results** copies a report for support with one line per network: the path before and after the download
+  (`relay (nyc) -> direct (internet)`), the round-trip times, the download size, time and speed, and the device's
+  network check. An admin's report also carries the Quark's network check. It holds no keys, names or addresses.
+- A check that fails says it couldn't check the connection, and keeps the earlier results.
+
+**Notes:** The download is `GET /api/v0/settings/remote-access/measure`, random bytes the app counts and throws away,
+stopped after 20 seconds on a slow connection. The route and the round trips inside remote access come from the device's
+own node, so a browser and the macOS and Windows apps report the speed and the answer time only. This is the in-app form
+of the measurement in [remote-access-path.md](../remote-access-path.md) (#4469).

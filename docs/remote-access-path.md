@@ -65,6 +65,19 @@ summary: path relay (nyc); tunnel ping 3/3 min 41.2 avg 44.0 ms via relay (nyc);
 `nat` and `relay latency` are the phone's own network check. Release builds log none of this and never
 ping. The pings count as traffic, so a debug build's path does not go idle while the app is open.
 
+## In the app (#4469)
+
+A release build can take most of the measurements below without a debugger. **Settings › General › This device ›
+Connection speed** asks which network the device is on (home Wi-Fi, other Wi-Fi, mobile data, phone hotspot), then
+records the route (home network, direct, or relayed, read before and after the download so an upgrade from relay to
+direct shows), the tunnel and TCP round trips, and a timed 10 MiB download from
+`GET /api/v0/settings/remote-access/measure`. It keeps the last result per network and shows each in plain words.
+**Copy results** gives one line per network in the terms of the table below, with the phone's network check and, for an
+admin, the Quark's. Run it once on each network and paste the copied results into #4469.
+
+It does not time the thumbnail grid, and it reads the path right after the download, not two minutes later. Check
+again after two minutes for that column, and take the grid time by hand.
+
 ## How to measure
 
 For each network in the matrix:

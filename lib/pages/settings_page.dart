@@ -68,6 +68,7 @@ import 'package:quark/widgets/settings/settings_appearance_tab.dart';
 import 'package:quark/widgets/settings/settings_apps_tab.dart';
 import 'package:quark/widgets/settings/settings_device_tab.dart';
 import 'package:quark/widgets/photo_locations/photo_map_settings.dart';
+import 'package:quark/widgets/settings/remote_access_measure_card.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
 import 'package:quark/widgets/settings/this_phone_diagnostics_card.dart';
 import 'package:quark/widgets/settings/settings_profile_card.dart';
@@ -593,6 +594,17 @@ class _SettingsPageState extends State<SettingsPage> {
                             sha: gitSha,
                           ),
                         ),
+                        // How this device reaches the Quark on the network
+                        // it is on, and how fast (#4469). It times requests
+                        // to the Quark, so it needs a session.
+                        if (signedIn)
+                          RemoteAccessMeasureCard(
+                            appVersion: buildVersionLabel(
+                              version: appBuildName,
+                              buildNumber: appBuildNumber,
+                              sha: gitSha,
+                            ),
+                          ),
                       ],
                     )
                   : null,
