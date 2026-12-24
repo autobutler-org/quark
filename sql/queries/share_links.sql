@@ -35,6 +35,7 @@ RETURNING
 SELECT
     id,
     token,
+    kind,
     device_serial,
     rel_path,
     created_by,
@@ -52,6 +53,7 @@ WHERE
 SELECT
     sl.id,
     sl.token,
+    sl.kind,
     sl.device_serial,
     sl.rel_path,
     sl.created_by,
@@ -84,7 +86,8 @@ FROM
     share_links sl
     JOIN users u ON u.id = sl.created_by
 WHERE
-    sl.device_serial = sqlc.arg(device_serial)
+    sl.kind = 'download'
+    AND sl.device_serial = sqlc.arg(device_serial)
     AND sl.rel_path = sqlc.arg(rel_path)
 ORDER BY
     sl.created_at DESC,
@@ -107,7 +110,8 @@ FROM
     share_links sl
     JOIN users u ON u.id = sl.created_by
 WHERE
-    sl.created_by = sqlc.arg(created_by)
+    sl.kind = 'download'
+    AND sl.created_by = sqlc.arg(created_by)
 ORDER BY
     sl.created_at DESC,
     sl.id DESC;
@@ -128,6 +132,8 @@ SELECT
 FROM
     share_links sl
     JOIN users u ON u.id = sl.created_by
+WHERE
+    sl.kind = 'download'
 ORDER BY
     sl.created_at DESC,
     sl.id DESC;

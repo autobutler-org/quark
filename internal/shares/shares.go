@@ -25,6 +25,12 @@ const (
 	// PublicPrefix is the unauthenticated URL prefix serving share links.
 	PublicPrefix = "/s/"
 
+	// LinkKindDownload marks a read-only file/folder share link served at /s/<token>.
+	LinkKindDownload = "download"
+
+	// LinkKindGuestUpload marks a write-only album upload link served at /u/<token>.
+	LinkKindGuestUpload = "guest_upload"
+
 	// DefaultExpirySeconds is 7 days — the safe default when no expiry is specified.
 	DefaultExpirySeconds int64 = 7 * 24 * 60 * 60
 
@@ -94,7 +100,7 @@ func Create(ctx context.Context, deps Deps, params CreateParams) (ShareLink, err
 	if storageutil.IsTrashPath(rel) {
 		return ShareLink{}, errInTrash
 	}
-	if isBroadRoot(params.DeviceSerial, rel) {
+	if IsBroadRoot(params.DeviceSerial, rel) {
 		return ShareLink{}, errTooBroad
 	}
 
@@ -108,7 +114,7 @@ func Create(ctx context.Context, deps Deps, params CreateParams) (ShareLink, err
 	}
 
 	now := deps.now()
-	expiresAt, err := resolveExpiry(now, params.ExpiresInSeconds, true)
+	expiresAt, err := ResolveExpiry(now, params.ExpiresInSeconds, true)
 	if err != nil {
 		return ShareLink{}, err
 	}
@@ -118,7 +124,7 @@ func Create(ctx context.Context, deps Deps, params CreateParams) (ShareLink, err
 		return ShareLink{}, err
 	}
 
-	token, err := generateToken()
+	token, err := GenerateToken()
 	if err != nil {
 		return ShareLink{}, fmt.Errorf("generate share token: %w", err)
 	}
@@ -140,7 +146,7 @@ func Create(ctx context.Context, deps Deps, params CreateParams) (ShareLink, err
 		return ShareLink{}, err
 	}
 
-	publishChanged(deps.EventBus, eventbus.ShareLinksChanged{
+	PublishChanged(deps.EventBus, eventbus.ShareLinksChanged{
 		LinkID:       row.ID,
 		DeviceSerial: row.DeviceSerial,
 		RelPath:      row.RelPath,
@@ -214,7 +220,7 @@ func UpdateExpiry(ctx context.Context, deps Deps, access accessutil.Access, id i
 		return ShareLink{}, errInvalidID
 	}
 	existing, err := deps.Database.Queries.GetShareLinkByID(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && existing.Kind != LinkKindDownload) {
 		return ShareLink{}, errNotFound
 	}
 	if err != nil {
@@ -225,7 +231,7 @@ func UpdateExpiry(ctx context.Context, deps Deps, access accessutil.Access, id i
 	}
 
 	now := deps.now()
-	expiresAt, err := resolveExpiry(now, expiresInSeconds, false)
+	expiresAt, err := ResolveExpiry(now, expiresInSeconds, false)
 	if err != nil {
 		return ShareLink{}, err
 	}
@@ -241,7 +247,7 @@ func UpdateExpiry(ctx context.Context, deps Deps, access accessutil.Access, id i
 		return ShareLink{}, err
 	}
 
-	publishChanged(deps.EventBus, eventbus.ShareLinksChanged{
+	PublishChanged(deps.EventBus, eventbus.ShareLinksChanged{
 		LinkID:       updated.ID,
 		DeviceSerial: updated.DeviceSerial,
 		RelPath:      updated.RelPath,
@@ -259,7 +265,7 @@ func Revoke(ctx context.Context, deps Deps, access accessutil.Access, id int64) 
 		return errInvalidID
 	}
 	existing, err := deps.Database.Queries.GetShareLinkByID(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && existing.Kind != LinkKindDownload) {
 		return errNotFound
 	}
 	if err != nil {
@@ -277,7 +283,7 @@ func Revoke(ctx context.Context, deps Deps, access accessutil.Access, id int64) 
 		return errNotFound
 	}
 
-	publishChanged(deps.EventBus, eventbus.ShareLinksChanged{
+	PublishChanged(deps.EventBus, eventbus.ShareLinksChanged{
 		LinkID:       existing.ID,
 		DeviceSerial: existing.DeviceSerial,
 		RelPath:      existing.RelPath,
@@ -331,7 +337,7 @@ func PurgeExpired(ctx context.Context, params PurgeExpiredParams) (PurgeExpiredR
 				continue
 			}
 			notified[row.CreatedBy] = true
-			publishChanged(params.EventBus, eventbus.ShareLinksChanged{
+			PublishChanged(params.EventBus, eventbus.ShareLinksChanged{
 				UserID: row.CreatedBy,
 			})
 		}
@@ -339,7 +345,10 @@ func PurgeExpired(ctx context.Context, params PurgeExpiredParams) (PurgeExpiredR
 	return PurgeExpiredResult{Purged: len(removed)}, nil
 }
 
-func isBroadRoot(serial, rel string) bool {
+// IsBroadRoot reports whether serial/rel points at a whole device, a home root,
+// a group root, or the top-level users/groups folders that must never be
+// exposed through a public link.
+func IsBroadRoot(serial, rel string) bool {
 	return rel == "" || accessutil.IsHomeRoot(serial, rel) || accessutil.IsGroupRoot(serial, rel) ||
 		(serial == "" && (rel == authutil.UsersDirName || rel == authutil.GroupsDirName))
 }
@@ -352,7 +361,10 @@ func canManageLink(access accessutil.Access, createdBy int64, serial, relPath st
 	return access.Check(serial, relPath, accessutil.Owner).Allowed
 }
 
-func resolveExpiry(now time.Time, seconds *int64, allowDefault bool) (sql.NullTime, error) {
+// ResolveExpiry computes a link's expiration timestamp from now and an optional
+// duration in seconds. When allowDefault is true and seconds is nil, it uses
+// DefaultExpirySeconds (7 days). Zero clears the expiry (never expires).
+func ResolveExpiry(now time.Time, seconds *int64, allowDefault bool) (sql.NullTime, error) {
 	var secs int64
 	if seconds == nil {
 		if !allowDefault {
@@ -388,7 +400,9 @@ func hashPassword(password string) (string, error) {
 	return string(hash), nil
 }
 
-func generateToken() (string, error) {
+// GenerateToken produces a 256-bit cryptographically random URL-safe token for
+// public share and guest upload links.
+func GenerateToken() (string, error) {
 	buf := make([]byte, tokenRandomBytes)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
@@ -418,7 +432,9 @@ func statIsDir(ctx context.Context, registry vfs.Registry, serial, rel string) b
 	return info.IsDir
 }
 
-func publishChanged(bus *eventbus.Bus, data eventbus.ShareLinksChanged) {
+// PublishChanged notifies connected sessions that a share or guest upload link
+// changed.
+func PublishChanged(bus *eventbus.Bus, data eventbus.ShareLinksChanged) {
 	if bus == nil {
 		return
 	}
@@ -429,7 +445,8 @@ func publishChanged(bus *eventbus.Bus, data eventbus.ShareLinksChanged) {
 	})
 }
 
-func isExpiredAt(now time.Time, expiresAt sql.NullTime) bool {
+// IsExpiredAt reports whether a nullable expiry deadline has passed at now.
+func IsExpiredAt(now time.Time, expiresAt sql.NullTime) bool {
 	return expiresAt.Valid && !now.Before(expiresAt.Time)
 }
 
@@ -464,7 +481,7 @@ func fromJoinedRow(
 		IsDir:             isDir,
 		HasPassword:       passwordHash != "",
 		ExpiresAt:         expPtr,
-		Expired:           isExpiredAt(now, expiresAt),
+		Expired:           IsExpiredAt(now, expiresAt),
 		CreatedAt:         createdAt.UTC(),
 		LastAccessedAt:    lastPtr,
 		AccessCount:       accessCount,

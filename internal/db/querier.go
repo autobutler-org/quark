@@ -26,6 +26,9 @@ type Querier interface {
 	// AddGroupMember puts an account in a group. Adding a member again changes
 	// nothing and reports no rows.
 	AddGroupMember(ctx context.Context, arg AddGroupMemberParams) (int64, error)
+	// AddGuestPhotoToAlbum adds a guest-uploaded photo to an album and marks it
+	// with guest attribution ("Added by a guest" + optional guest display name).
+	AddGuestPhotoToAlbum(ctx context.Context, arg AddGuestPhotoToAlbumParams) (PhotoAlbumItem, error)
 	AddPhotoBackupUpload(ctx context.Context, arg AddPhotoBackupUploadParams) (int64, error)
 	// AddPhotoImport records that a photo reached an account's library by an
 	// automatic import (#978). A photo already recorded keeps its first arrival,
@@ -277,6 +280,8 @@ type Querier interface {
 	CreateFeedScheduled(ctx context.Context, arg CreateFeedScheduledParams) (Feed, error)
 	CreateFollowedCalendar(ctx context.Context, arg CreateFollowedCalendarParams) (Calendar, error)
 	CreateGroup(ctx context.Context, name string) (Group, error)
+	// Guest upload links for photo albums (#4183), backed by share_links (#1338).
+	CreateGuestUploadLink(ctx context.Context, arg CreateGuestUploadLinkParams) (CreateGuestUploadLinkRow, error)
 	CreateJob(ctx context.Context, arg CreateJobParams) (Job, error)
 	// CreatePendingUser records an account request from the sign-in page (#1908).
 	// It cannot sign in until an admin approves it.
@@ -288,7 +293,7 @@ type Querier interface {
 	CreatePlaybackBookmark(ctx context.Context, arg CreatePlaybackBookmarkParams) (PlaybackBookmark, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
 	// Expiring public share links served at /s/<token> (#1338).
-	CreateShareLink(ctx context.Context, arg CreateShareLinkParams) (ShareLink, error)
+	CreateShareLink(ctx context.Context, arg CreateShareLinkParams) (CreateShareLinkRow, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	// CreateUserInvitation records a new pending invitation.
 	CreateUserInvitation(ctx context.Context, arg CreateUserInvitationParams) (CreateUserInvitationRow, error)
@@ -712,6 +717,11 @@ type Querier interface {
 	GetFeedEntryState(ctx context.Context, arg GetFeedEntryStateParams) (GetFeedEntryStateRow, error)
 	GetFollowedCalendar(ctx context.Context, id int64) (GetFollowedCalendarRow, error)
 	GetGroup(ctx context.Context, id int64) (Group, error)
+	GetGuestUploadLinkByID(ctx context.Context, arg GetGuestUploadLinkByIDParams) (GetGuestUploadLinkByIDRow, error)
+	// GetGuestUploadLinkByToken loads one write-only album upload link together
+	// with the album's display name and owner status. Download share links are
+	// excluded by kind so a read-only token can never accept uploads.
+	GetGuestUploadLinkByToken(ctx context.Context, token string) (GetGuestUploadLinkByTokenRow, error)
 	GetInstallID(ctx context.Context) (string, error)
 	GetJob(ctx context.Context, id int64) (Job, error)
 	// KOReader Progress sync companion state (#4922): holds KOReader's raw
@@ -786,7 +796,7 @@ type Querier interface {
 	GetSession(ctx context.Context, token string) (GetSessionRow, error)
 	GetSetting(ctx context.Context, key string) (string, error)
 	GetShareLinkByID(ctx context.Context, id int64) (GetShareLinkByIDRow, error)
-	GetShareLinkByToken(ctx context.Context, token string) (ShareLink, error)
+	GetShareLinkByToken(ctx context.Context, token string) (GetShareLinkByTokenRow, error)
 	// GetUploadGroupReservation returns an active group reservation if present.
 	GetUploadGroupReservation(ctx context.Context, arg GetUploadGroupReservationParams) (UploadGroupReservation, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
@@ -1185,6 +1195,10 @@ type Querier interface {
 	// grants (#2016). Like ListAccountsMissingHome it keys on the row rather than
 	// the directory, and it spells the path the way grouputil does.
 	ListGroupsMissingFolder(ctx context.Context) ([]ListGroupsMissingFolderRow, error)
+	// ListGuestUploadContributionsByAlbum lists contributor summaries for every
+	// guest upload link on one album so the owner sees who added how many photos.
+	ListGuestUploadContributionsByAlbum(ctx context.Context, albumID int64) ([]GuestUploadContribution, error)
+	ListGuestUploadLinksByAlbum(ctx context.Context, albumID int64) ([]ListGuestUploadLinksByAlbumRow, error)
 	// External UIDs held by private events not visible to viewer_id, so an
 	// iCalendar import by another account avoids colliding with
 	// idx_calendar_events_external_uid without reading those events (#4840).
@@ -1651,6 +1665,9 @@ type Querier interface {
 	RecordFeedSyncSuccess(ctx context.Context, arg RecordFeedSyncSuccessParams) (Feed, error)
 	RecordFollowedCalendarFailure(ctx context.Context, arg RecordFollowedCalendarFailureParams) error
 	RecordFollowedCalendarSuccess(ctx context.Context, arg RecordFollowedCalendarSuccessParams) error
+	// RecordGuestUploadContribution tracks how many photos and bytes each guest
+	// display name (or empty string for an unnamed guest) contributed via a link.
+	RecordGuestUploadContribution(ctx context.Context, arg RecordGuestUploadContributionParams) error
 	// Play history (#3284): per-user counts and timestamps of played tracks.
 	RecordMusicPlay(ctx context.Context, arg RecordMusicPlayParams) error
 	RecordShareLinkAccess(ctx context.Context, id int64) error
@@ -1687,6 +1704,11 @@ type Querier interface {
 	// Every other running job whose owner stopped beating goes back in the queue
 	// for any instance to run.
 	RequeueStaleJobs(ctx context.Context, leaseSeconds int64) ([]Job, error)
+	// ReserveGuestUploadQuota atomically increments a guest upload link's upload
+	// counters only when the link is still active, unrevoked, and within its
+	// per-link photo count and total byte caps. Returns zero rows when refused so
+	// concurrent uploads cannot race past either limit.
+	ReserveGuestUploadQuota(ctx context.Context, arg ReserveGuestUploadQuotaParams) (int64, error)
 	// The accounts a calendar event may name (#4833), found by username. A
 	// pending account is not one yet.
 	ResolveCalendarPeople(ctx context.Context, usernames string) ([]ResolveCalendarPeopleRow, error)
@@ -1923,7 +1945,7 @@ type Querier interface {
 	// run that is no longer its own.
 	UpdateJobProgress(ctx context.Context, arg UpdateJobProgressParams) (int64, error)
 	UpdateMusicTrackWorkGrouping(ctx context.Context, arg UpdateMusicTrackWorkGroupingParams) error
-	UpdateShareLinkExpiry(ctx context.Context, arg UpdateShareLinkExpiryParams) (ShareLink, error)
+	UpdateShareLinkExpiry(ctx context.Context, arg UpdateShareLinkExpiryParams) (UpdateShareLinkExpiryRow, error)
 	// UpdateUploadSessionOffset advances a session's committed byte offset after
 	// appending a chunk.
 	UpdateUploadSessionOffset(ctx context.Context, arg UpdateUploadSessionOffsetParams) error

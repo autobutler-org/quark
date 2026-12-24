@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/albums"
 	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/cast"
 	"github.com/autobutler-org/quark/internal/chat"
@@ -66,18 +67,19 @@ type Deps struct {
 	// Certificate returns the certificate the server serves, set by
 	// StartServer; nil for plain HTTP. A connect code carries its fingerprint
 	// (#2345).
-	Certificate     func(*tls.ClientHelloInfo) (*tls.Certificate, error)
-	ChatRateLimiter *ratelimitutil.Limiter
-	ChatPresence    *chat.PresenceTracker
-	Database        *db.DatabaseSqlc
-	Doctor          *doctorutil.Cache
-	DownloadTokens  *downloadutil.TokenStore
-	EventBus        *eventbus.Bus
-	FeedSync        *feeds.SyncEngine
-	FileIndex       *indexutil.FileIndex
-	FileVersions    *versions.Store
-	GDrive          *gdrive.Service
-	HostnameSystem  system.HostnameSystem
+	Certificate            func(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	ChatRateLimiter        *ratelimitutil.Limiter
+	ChatPresence           *chat.PresenceTracker
+	Database               *db.DatabaseSqlc
+	Doctor                 *doctorutil.Cache
+	DownloadTokens         *downloadutil.TokenStore
+	EventBus               *eventbus.Bus
+	FeedSync               *feeds.SyncEngine
+	FileIndex              *indexutil.FileIndex
+	FileVersions           *versions.Store
+	GDrive                 *gdrive.Service
+	GuestUploadRateLimiter *ratelimitutil.Limiter
+	HostnameSystem         system.HostnameSystem
 	// Identity is the Quark's server identity key (#3217), nil when it could
 	// not be loaded; the identity routes then answer 503.
 	Identity    *identityutil.Identity
@@ -128,33 +130,34 @@ type Deps struct {
 // system handles initialized and ready to use without a database or disk.
 func NewDeps() *Deps {
 	d := &Deps{
-		Cast:                  cast.NewManager(),
-		UploadSessions:        files.NewSessionStore(files.NewSessionStoreParams{}),
-		DownloadTokens:        downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{}),
-		PhotoUnlocks:          visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{}),
-		ZipSlots:              downloadutil.NewZipSlots(downloadutil.ZipSlotsParams{}),
-		FileVersions:          versions.NewStore(versions.NewStoreParams{}),
-		GDrive:                gdrive.NewService(gdrive.Config{}),
-		PhotoEdits:            photos.NewEditStore(),
-		PhotoPresets:          photos.NewPresetStore(),
-		VideoEdits:            videos.NewEditStore(),
-		WebDAVLocks:           webdav.NewLockManager(),
-		AuthRateLimiter:       ratelimitutil.New(),
-		LoginGuard:            ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{}),
-		OpdsLoginGuard:        ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "opds"}),
-		KosyncLoginGuard:      ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "kosync"}),
-		SubsonicLoginGuard:    ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "subsonic"}),
-		AccessCache:           accessutil.NewCache(accessutil.CacheParams{}),
-		ChatRateLimiter:       ratelimitutil.NewWithRate(ChatWriteRate, ChatWriteBurst),
-		PairDeviceRateLimiter: ratelimitutil.NewWithRate(settings.PairDeviceRate, settings.PairDeviceBurst),
-		SSHSystem:             system.DefaultSSHSystem(),
-		HostnameSystem:        system.DefaultHostnameSystem(),
-		OTASystem:             system.DefaultOTASystem(),
-		PhotoIndex:            photos.NewIndexControl(),
-		Lensfun:               photos.NewLensfunSource(""),
-		MapPacks:              photos.NewMapPackSource(),
-		BookDictionaries:      books.NewBookLookupPackSource(),
-		Remote:                settings.NewManager(nil),
+		Cast:                   cast.NewManager(),
+		UploadSessions:         files.NewSessionStore(files.NewSessionStoreParams{}),
+		DownloadTokens:         downloadutil.NewTokenStore(downloadutil.NewTokenStoreParams{}),
+		PhotoUnlocks:           visibilityutil.NewUnlockStore(visibilityutil.NewUnlockStoreParams{}),
+		ZipSlots:               downloadutil.NewZipSlots(downloadutil.ZipSlotsParams{}),
+		FileVersions:           versions.NewStore(versions.NewStoreParams{}),
+		GDrive:                 gdrive.NewService(gdrive.Config{}),
+		PhotoEdits:             photos.NewEditStore(),
+		PhotoPresets:           photos.NewPresetStore(),
+		VideoEdits:             videos.NewEditStore(),
+		WebDAVLocks:            webdav.NewLockManager(),
+		AuthRateLimiter:        ratelimitutil.New(),
+		LoginGuard:             ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{}),
+		OpdsLoginGuard:         ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "opds"}),
+		KosyncLoginGuard:       ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "kosync"}),
+		SubsonicLoginGuard:     ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "subsonic"}),
+		AccessCache:            accessutil.NewCache(accessutil.CacheParams{}),
+		ChatRateLimiter:        ratelimitutil.NewWithRate(ChatWriteRate, ChatWriteBurst),
+		GuestUploadRateLimiter: ratelimitutil.NewWithRate(albums.GuestUploadRate, albums.GuestUploadBurst),
+		PairDeviceRateLimiter:  ratelimitutil.NewWithRate(settings.PairDeviceRate, settings.PairDeviceBurst),
+		SSHSystem:              system.DefaultSSHSystem(),
+		HostnameSystem:         system.DefaultHostnameSystem(),
+		OTASystem:              system.DefaultOTASystem(),
+		PhotoIndex:             photos.NewIndexControl(),
+		Lensfun:                photos.NewLensfunSource(""),
+		MapPacks:               photos.NewMapPackSource(),
+		BookDictionaries:       books.NewBookLookupPackSource(),
+		Remote:                 settings.NewManager(nil),
 	}
 	d.Doctor = doctorutil.NewCache(doctorutil.NewCacheParams{
 		RunParams: func() doctorutil.RunParams {
