@@ -166,7 +166,7 @@ class RawDevelopService with AuthenticatedService {
       body: jsonEncode({
         'relPath': relPath,
         'serial': serial?.trim() ?? '',
-        if (destDir != null) 'destDir': destDir,
+        'destDir': ?destDir,
         'recipe': recipe.toJson(),
       }),
     );
