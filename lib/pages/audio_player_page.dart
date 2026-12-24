@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/audio_bookmarks_controller.dart';
 import 'package:quark/controllers/audio_edit_controller.dart';
 import 'package:quark/controllers/audio_waveform_controller.dart';
 import 'package:quark/controllers/lyrics_controller.dart';
+import 'package:quark/controllers/lyrics_lookup_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/models/audiobook_manifest.dart';
@@ -95,6 +98,11 @@ class AudioPlayerPage extends StatefulWidget {
   final AudioBookmarksController Function(String relPath, String? serial)?
   bookmarksFor;
 
+  /// Looks the playing track's lyrics up online when the household allows
+  /// it and the person asks; one talking to the Quark when null. A test
+  /// passes its own.
+  final LyricsLookupController? lookup;
+
   /// Renames and trims the file playing; one talking to the Quark when
   /// null. A test passes its own.
   final AudioEditController? edit;
@@ -116,6 +124,7 @@ class AudioPlayerPage extends StatefulWidget {
     this.player,
     this.onTrackChanged,
     this.fetchLyrics,
+    this.lookup,
     this.loadChapters,
     this.bookmarksFor,
     this.edit,
@@ -133,6 +142,8 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   late final LyricsController _lyrics = LyricsController(
     fetch: widget.fetchLyrics,
   );
+  late final LyricsLookupController _lookup =
+      widget.lookup ?? LyricsLookupController(onSaved: _lyrics.reload);
   late final AudioEditController _edit = widget.edit ?? AudioEditController();
   late final AudioWaveformController _waveform =
       widget.waveform ?? AudioWaveformController();
@@ -192,7 +203,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
       _shown = track;
       _moved = true;
       widget.onTrackChanged?.call(track);
-      if (_showLyrics) _lyrics.load(track);
+      if (_showLyrics) _loadLyrics(track);
       if (widget.audiobook == null) _loadChapters(track);
       _loadWaveform(track);
     }
@@ -313,7 +324,15 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
   void _toggleLyrics() {
     setState(() => _showLyrics = !_showLyrics);
     final track = _player.track;
-    if (_showLyrics && track != null) _lyrics.load(track);
+    if (_showLyrics && track != null) _loadLyrics(track);
+  }
+
+  /// Loads [track]'s lyrics from the Quark's files and readies the online
+  /// lookup for it. Neither sends anything outside the Quark.
+  void _loadLyrics(MusicTrack track) {
+    _lyrics.load(track);
+    _lookup.show(track);
+    unawaited(_lookup.loadSettings());
   }
 
   void _showQueue() => showQuarkSheet<void>(
@@ -334,6 +353,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     _waveform.removeListener(_onPlayerChanged);
     if (widget.waveform == null) _waveform.dispose();
     _lyrics.dispose();
+    if (widget.lookup == null) _lookup.dispose();
     _chapters?.dispose();
     _bookmarks?.dispose();
     if (_viewOpen) {
@@ -567,7 +587,11 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
               ),
           ],
         ),
-        lyrics: AudioLyricsPanel(lyrics: _lyrics, player: player),
+        lyrics: AudioLyricsPanel(
+          lyrics: _lyrics,
+          lookup: _lookup,
+          player: player,
+        ),
         compactControls: AudioCompactControls(
           player: player,
           onTogglePlay: _player.togglePlay,

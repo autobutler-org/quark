@@ -13,7 +13,8 @@ typedef LyricsFetcher =
 /// The audio player's lyrics (#4767): what [load] last asked for, mapped into
 /// the lines `MusicLyricsView` shows, along with whether the caller can edit
 /// or embed lyrics for the track. They come from the Quark's own files;
-/// nothing is looked up online.
+/// loading them looks nothing up online (`LyricsLookupController` is the
+/// search a person asks for).
 ///
 /// A load overtaken by a later one, as when the queue moves on while the
 /// lyrics are still coming, is dropped, so the lines are always the current
@@ -105,6 +106,15 @@ class LyricsController extends ChangeNotifier {
         MusicLyricLine(time: line.time, text: line.text),
     ];
     notifyListeners();
+  }
+
+  /// Fetches the current track's lyrics again, as after lyrics were saved
+  /// for it.
+  Future<void> reload() async {
+    final track = _track;
+    if (track == null) return;
+    _track = null;
+    await load(track);
   }
 
   @override

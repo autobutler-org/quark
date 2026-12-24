@@ -165,7 +165,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                       ),
                       SizedBox(height: tokens.spacingXs),
                       Text(
-                        'Last updated: December 23, 2026',
+                        'Last updated: December 24, 2026',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: tokens.mutedForeground,
                         ),
@@ -479,6 +479,23 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'also opt in to OpenStreetMap public tiles '
                                   '(unless disallowed by an admin) or a custom tile '
                                   'server.',
+                            ),
+                            PrivacyTopic(
+                              title: 'Looking up lyrics online',
+                              body:
+                                  'Off by default. If an admin turns on Look '
+                                  'up lyrics online, a person can ask for the '
+                                  'lyrics of one song that has none. Only '
+                                  'then, and only after they check what will '
+                                  'be sent, your Quark sends that song\'s '
+                                  'title, artist, album, and length to LRCLIB '
+                                  '(lrclib.net), a free lyrics database.\n\n'
+                                  'LRCLIB can see your home\'s IP address, the '
+                                  'time, and those song details. The request '
+                                  'carries no account, device ID, file, or '
+                                  'file name, and Quark never looks up lyrics '
+                                  'by itself. Lyrics are kept with the song '
+                                  'only when the person taps Save.',
                             ),
                             PrivacyTopic(
                               title: 'Device updates',

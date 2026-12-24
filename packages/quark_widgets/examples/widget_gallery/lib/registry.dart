@@ -7325,6 +7325,49 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'LyricsLookupPanel',
+    group: 'Music',
+    build: (context, log) {
+      const details = LyricsLookupDetails(
+        title: 'Morning on the Harbor',
+        artist: 'The Tide Pools',
+        album: 'Salt Air',
+        length: Duration(minutes: 3, seconds: 41),
+      );
+      const found = [
+        MusicLyricLine(text: 'Morning on the harbor'),
+        MusicLyricLine(text: 'Gulls above the tide'),
+        MusicLyricLine(text: ''),
+        MusicLyricLine(text: 'Coffee on the windowsill'),
+      ];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final stage in LyricsLookupStage.values) ...[
+            Text(stage.name),
+            const SizedBox(height: 8),
+            LyricsLookupPanel(
+              height: stage == LyricsLookupStage.confirm ? 460 : 300,
+              stage: stage,
+              details: details,
+              service: 'LRCLIB',
+              host: 'lrclib.net',
+              lines: found,
+              onStart: () => log('LyricsLookupPanel.onStart'),
+              onSearch: (sent) => log(
+                'LyricsLookupPanel.onSearch(${sent.title}, ${sent.artist}, '
+                '${sent.album}, ${sent.lengthLabel})',
+              ),
+              onSave: () => log('LyricsLookupPanel.onSave'),
+              onCancel: () => log('LyricsLookupPanel.onCancel'),
+            ),
+            const SizedBox(height: 24),
+          ],
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'MusicLyricsView',
     group: 'Music',
     build: (context, log) {
@@ -10017,6 +10060,16 @@ final List<GalleryEntry> registry = [
     build: (context, log) => LookBackSetting(
       enabled: true,
       onChanged: (on) => log('LookBackSetting.onChanged($on)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'LyricsLookupSetting',
+    group: 'Settings',
+    build: (context, log) => LyricsLookupSetting(
+      enabled: false,
+      service: 'LRCLIB',
+      host: 'lrclib.net',
+      onChanged: (on) => log('LyricsLookupSetting.onChanged($on)'),
     ),
   ),
   GalleryEntry(

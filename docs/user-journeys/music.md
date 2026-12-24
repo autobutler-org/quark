@@ -292,7 +292,7 @@ lists readable played tracks. The strips are keyed `music_recent_section` (`musi
 **Notes:** #4767, #3002. The Quark reads lyrics only from its own files, in this order: the `.lrc` beside the song,
 then its tags (ID3 `SYLT`/`SLT` millisecond frames across all frames, ID3 `USLT`/`ULT`, Vorbis `LYRICS` and
 `UNSYNCEDLYRICS`, MP4 `©lyr`, WAV embedded ID3 tags, and WMA `WM/Lyrics_Synchronised` and `WM/Lyrics`), then a
-`.txt` beside it. Nothing is looked up online. A sidecar above 256 KiB is passed over. `GET /api/v0/music/lyrics`
+`.txt` beside it. Reading lyrics looks nothing up online (JN-MU-027 is the lookup a person asks for). A sidecar above 256 KiB is passed over. `GET /api/v0/music/lyrics`
 also reports `editable` and `canEmbed` for future editing flows. The button is keyed `audio_player_lyrics`, the
 layout `music_player_lyrics_sheet` (narrow) or `music_player_lyrics_split` (wide), the compact bar
 `music_compact_playback_bar` (`music_compact_play`), the panel `audio_player_lyrics_view`, its lines
@@ -702,3 +702,51 @@ follows in a separate frontend ticket.
 - Step 5 shows none of the first account's smart playlists and returns 404 on direct URL access.
 
 **Notes:** #3001. Smart playlist endpoints live at `POST /api/v0/music/smart-playlists`, `POST /api/v0/music/smart-playlists/preview`, `GET/PUT/DELETE /api/v0/music/smart-playlists/{name}`, and `POST /api/v0/music/smart-playlists/{name}/snapshot`, with per-account track ratings and favorites via `PUT /api/v0/music/tracks/rating` (sharing `music_ratings` and `music_favorites` with OpenSubsonic, #3003) and export support on `GET /api/v0/music/playlists/{name}/export?format=m3u8|m3u|pls|xspf|nsp`. Keys: `music_new_smart_playlist`, `smart_playlist_editor`, `smart_playlist_name_input`, `smart_playlist_preset_<id>`, `smart_playlist_match_mode`, `smart_playlist_rule_<index>`, `smart_playlist_add_rule`, `smart_playlist_plain_summary`, `smart_playlist_preview_count`, `smart_playlist_save`, `smart_playlist_header`, `smart_playlist_play`, `smart_playlist_edit`, `smart_playlist_snapshot`, `smart_playlist_export`, `smart_playlist_rename`, `smart_playlist_delete`, and `smart_playlist_load_more`.
+
+---
+
+### JN-MU-027: Look up a song's lyrics online
+
+**Preconditions:** JN-MU-010's first step passes. Signed in as an admin. The song playing has a title and artist in
+its tags, no lyrics in its tags, and no `.lrc` or `.txt` file beside it. The Quark can reach the internet.
+
+**Steps:**
+
+1. Play the song, tap **Lyrics**, and look for a way to find lyrics online.
+2. Open **Settings > Apps**, find **Online lyrics**, and turn on **Look up lyrics online**.
+3. Play the song again, tap **Lyrics**, then tap **Find lyrics online**.
+4. Read what will be sent, correct the title or artist if needed, and tap **Send and search**.
+5. Read the lyrics found, then tap **Save**.
+6. Tap **Lyrics** on a song the service does not know, tap **Find lyrics online**, then **Send and search**.
+
+**Expected result:**
+
+- Step 1 shows only "No lyrics for this song yet": the lookup is off until an admin turns it on, and nothing is
+  sent anywhere.
+- Step 2's switch starts off and says in plain words what turning it on allows: "Quark will send the song title,
+  artist, album, and length to LRCLIB (lrclib.net)". Only an admin sees it. Turning it on sends nothing.
+- Step 3 sends nothing. It shows the song title, artist and album in fields the person can edit, the song's length,
+  and a line saying the audio file and its file name are never sent. A file with no real tags starts with the title
+  blank, so a private file name is never offered. **Send and search** stays off until there is a title and an artist.
+- Step 4 shows "Looking for lyrics…", then the lyrics found, marked "Not saved yet". Nothing has been written to
+  the person's files.
+- Step 5 saves the lyrics as a `.lrc` file beside the song, and the player shows them as in JN-MU-013 from then on,
+  with no further request. In a folder the person can only view, there is no **Save**, only **Close**.
+- Step 6 says "No lyrics found" with **Check the details** to try other wording and **Close**.
+- Asking again for the same song with the same details sends nothing: the Quark remembers the answer.
+- When the service is slow or the Quark is asked too often, the details stay on screen with a plain sentence
+  ("The lyrics service didn't answer. Try again in a little while." or "Too many lyrics searches just now. Wait a
+  minute, then try again.").
+
+**Notes:** #3002, design in [`docs/design/music-lyrics.md`](../design/music-lyrics.md) section 5 (Option L1). The
+switch is the household setting `music.lyricsLookup` (`GET`/`PUT /api/v0/music/lyrics/lookup/settings`, `PUT`
+admin-only). `POST /api/v0/music/lyrics/lookup` makes the Quark send one HTTPS `GET` to `lrclib.net/api/get` with
+`track_name`, `artist_name`, `album_name` and `duration` and a `User-Agent` naming the Quark software: no cookie,
+account, device id, path or file name, a 5-second timeout, a 256 KiB answer cap, redirects not followed, and a
+per-account and whole-Quark rate limit (`429` with `Retry-After`, which also honors the service's own). Answers are
+remembered per track under `cache/lyrics-lookup` in the data directory ("not found" for a week).
+`POST /api/v0/music/lyrics/lookup/save` writes `<song>.lrc` and refuses to replace one (`409`). Nothing runs on a
+scan, on play, or on opening the lyrics panel. Keys: `settings_lyrics_lookup`, `audio_player_lyrics_lookup`,
+`lyrics_lookup_find`, `lyrics_lookup_title`, `lyrics_lookup_artist`, `lyrics_lookup_album`, `lyrics_lookup_send`,
+`lyrics_lookup_cancel`, `lyrics_lookup_preview`, `lyrics_lookup_save`, `lyrics_lookup_retry`, `lyrics_lookup_close`
+and `lyrics_lookup_error`.

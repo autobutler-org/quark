@@ -53,6 +53,7 @@ import 'package:quark/widgets/settings/pinned_apps_setting.dart';
 import 'package:quark/widgets/settings/new_recovery_phrase/new_recovery_phrase_dialog.dart';
 import 'package:quark/widgets/settings/kept_albums_setting.dart';
 import 'package:quark/widgets/settings/look_back_setting_section.dart';
+import 'package:quark/widgets/settings/lyrics_lookup_setting_section.dart';
 import 'package:quark/widgets/settings/new_event_reminder_setting_section.dart';
 import 'package:quark/widgets/settings/morning_summary_section.dart';
 import 'package:quark/widgets/settings/photo_folders_setting.dart';
@@ -692,6 +693,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       hasLimiter: kIsWeb,
                       onChanged: settings.setMusicEqualizer,
                     )
+                  : null,
+              // Whether lyrics may be looked up online is the household's
+              // call, so an admin's. Off until one turns it on.
+              lyricsLookup: hasHost && signedIn && isAdmin
+                  ? const LyricsLookupSettingSection()
                   : null,
               // Password autofill service chooser on Android (#3600) and
               // opt-in QuickType login suggestions on iOS (#3599).

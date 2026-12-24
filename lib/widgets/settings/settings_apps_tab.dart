@@ -9,7 +9,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The Apps and notifications section of Settings (#5170): per-app defaults
 /// split out from the old General tab — notifications (#2493, #3717), Calendar
 /// defaults (#2521, #4838, #4845, #4850, #4852), Photos defaults (#3497,
-/// #3557, #4172, #4181, #4188, #4496), Music defaults (#4765, #4766), and
+/// #3557, #4172, #4181, #4188, #4496), Music defaults (#4765, #4766) and the
+/// household's online lyrics switch, and
 /// cloud import / storage shortcuts (#904, #3985).
 class SettingsAppsTab extends StatelessWidget {
   /// Creates the Apps and notifications section.
@@ -32,6 +33,7 @@ class SettingsAppsTab extends StatelessWidget {
     this.photoMap,
     this.musicLeveling,
     this.musicEqualizer,
+    this.lyricsLookup,
     this.vaultAutofill,
     this.onImportCloud,
     this.onOpenStorage,
@@ -95,6 +97,9 @@ class SettingsAppsTab extends StatelessWidget {
 
   /// Music equalizer control (#4766).
   final Widget? musicEqualizer;
+
+  /// Household switch for looking up lyrics online, for admins.
+  final Widget? lyricsLookup;
 
   /// Password autofill service control on Android (#3600).
   final Widget? vaultAutofill;
@@ -179,6 +184,7 @@ class SettingsAppsTab extends StatelessWidget {
       ?photoMap,
       ?musicLeveling,
       ?musicEqualizer,
+      ?lyricsLookup,
       ?vaultAutofill,
       if (importRows.isNotEmpty)
         QuarkSection(
