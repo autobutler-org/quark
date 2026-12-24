@@ -10,8 +10,8 @@
 -- same read (#4540). A pinned capture date (#4446) outlasts every reread of
 -- the EXIF.
 -- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption, width, height)
-VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes), sqlc.arg(projection), sqlc.arg(media_kinds), sqlc.arg(embedded_caption), sqlc.arg(width), sqlc.arg(height))
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption, width, height, file_size, file_mtime, original_content_hash)
+VALUES (sqlc.arg(device_serial), sqlc.arg(rel_path), sqlc.arg(dhash), sqlc.arg(content_hash), sqlc.arg(taken_at), sqlc.arg(latitude), sqlc.arg(longitude), sqlc.arg(taken_checked), sqlc.arg(motion_video_bytes), sqlc.arg(projection), sqlc.arg(media_kinds), sqlc.arg(embedded_caption), sqlc.arg(width), sqlc.arg(height), sqlc.arg(file_size), sqlc.arg(file_mtime), sqlc.arg(original_content_hash))
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = COALESCE(excluded.dhash, photo_hashes.dhash),
@@ -26,6 +26,9 @@ DO UPDATE SET
     embedded_caption = COALESCE(excluded.embedded_caption, photo_hashes.embedded_caption),
     width         = COALESCE(excluded.width, photo_hashes.width),
     height        = COALESCE(excluded.height, photo_hashes.height),
+    file_size     = COALESCE(excluded.file_size, photo_hashes.file_size),
+    file_mtime    = COALESCE(excluded.file_mtime, photo_hashes.file_mtime),
+    original_content_hash = COALESCE(excluded.original_content_hash, photo_hashes.original_content_hash),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now');
 
 -- SetPhotoTakenAt records the capture date (#2592) and GPS position (#3557)
@@ -161,6 +164,18 @@ ORDER BY dhash, device_serial, rel_path;
 SELECT device_serial, rel_path
 FROM photo_hashes
 WHERE content_hash = sqlc.arg(content_hash)
+ORDER BY id;
+
+-- ListPhotosByContentHashes returns every stored photo or video matching any
+-- of the given SHA-256 content hashes or preserved pre-edit hashes (#3701).
+-- Hashes travel as a JSON array in TEXT (db.MarshalStringList) rather than
+-- TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+-- name: ListPhotosByContentHashes :many
+SELECT device_serial, rel_path, content_hash, original_content_hash, file_size, file_mtime
+FROM photo_hashes
+WHERE
+    content_hash IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(hashes) AS TEXT) AS JSONB)))
+    OR original_content_hash IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(hashes) AS TEXT) AS JSONB)))
 ORDER BY id;
 
 -- DeletePhotoHash drops the hashes of one photo that is no longer on disk.

@@ -5718,6 +5718,78 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'BackupStatusBanner',
+    group: 'Photos',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        BackupStatusBanner(
+          headline: 'All 4,212 photos on this phone are safe · 2 hours ago',
+          tone: BackupStatusTone.safe,
+          onTap: () => log('BackupStatusBanner.onTap(safe)'),
+        ),
+        BackupStatusBanner(
+          headline: '38 not yet on your Quark',
+          tone: BackupStatusTone.warning,
+          pendingLabel: '38 not yet',
+          onTap: () => log('BackupStatusBanner.onTap(pending)'),
+          onTapPending: () => log('BackupStatusBanner.onTapPending'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'BackupStatusCard',
+    group: 'Photos',
+    build: (context, log) => BackupStatusCard(
+      device: const BackupStatusDeviceItem(
+        id: 'moms-iphone',
+        name: "Mom's iPhone",
+        headline: '38 not yet on your Quark',
+        detail: '4,212 of 4,250 photos on this phone are safe.',
+        tone: BackupStatusTone.warning,
+        isThisDevice: true,
+        pendingLabel: '38 not yet',
+        facts: ['Last backed up 2 hours ago', 'Newest photo: Oct 18, 2026'],
+        canBackUpNow: true,
+      ),
+      onTapPending: () => log('BackupStatusCard.onTapPending'),
+      onBackUpNow: () => log('BackupStatusCard.onBackUpNow'),
+      onForget: () => log('BackupStatusCard.onForget'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'BackupStatusList',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      height: 520,
+      child: BackupStatusList(
+        devices: const [
+          BackupStatusDeviceItem(
+            id: 'this-phone',
+            name: "Mom's iPhone",
+            headline: 'All 4,212 photos on this phone are safe',
+            detail: 'Last backed up 2 hours ago.',
+            tone: BackupStatusTone.safe,
+            isThisDevice: true,
+            facts: ['4,212 photos and videos on this phone are safe'],
+          ),
+          BackupStatusDeviceItem(
+            id: 'dads-pixel',
+            name: "Dad's Pixel",
+            headline: "Dad's Pixel: 38 not yet on your Quark",
+            detail: '4,174 of 4,212 photos on this phone are safe.',
+            tone: BackupStatusTone.warning,
+            pendingLabel: '38 not yet',
+            facts: ['Checked 3 hours ago'],
+          ),
+        ],
+        onTapPending: (id) => log('BackupStatusList.onTapPending($id)'),
+        onForget: (id) => log('BackupStatusList.onForget($id)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'PhotoStorageSummary',
     group: 'Photos',
     build: (context, log) => PhotoStorageSummary(

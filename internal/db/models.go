@@ -573,15 +573,27 @@ type PhotoAlbumShare struct {
 }
 
 type PhotoBackupDevice struct {
-	ID               int64
-	UserID           int64
-	ClientID         string
-	Platform         string
-	LibraryCount     sql.NullInt64
-	LibraryNewestAt  sql.NullTime
-	LibraryCheckedAt sql.NullTime
-	LastUploadAt     sql.NullTime
-	CreatedAt        time.Time
+	ID                  int64
+	UserID              int64
+	ClientID            string
+	Platform            string
+	LibraryCount        sql.NullInt64
+	LibraryNewestAt     sql.NullTime
+	LibraryCheckedAt    sql.NullTime
+	LastUploadAt        sql.NullTime
+	CreatedAt           time.Time
+	Label               string
+	BackupEnabled       bool
+	TargetSerial        string
+	LibraryAccess       sql.NullString
+	SafeCount           sql.NullInt64
+	PendingCount        sql.NullInt64
+	FailedCount         sql.NullInt64
+	WaitingIcloudCount  sql.NullInt64
+	RemovedOnQuarkCount sql.NullInt64
+	NewestSafeAt        sql.NullTime
+	LastFinishedAt      sql.NullTime
+	ServerCountAtReport sql.NullInt64
 }
 
 type PhotoBackupUpload struct {
@@ -620,23 +632,26 @@ type PhotoFavorite struct {
 }
 
 type PhotoHash struct {
-	ID               int64
-	DeviceSerial     string
-	RelPath          string
-	Dhash            sql.NullString
-	ContentHash      sql.NullString
-	ComputedAt       time.Time
-	TakenAt          sql.NullTime
-	TakenChecked     bool
-	MotionVideoBytes sql.NullInt64
-	Latitude         sql.NullFloat64
-	Longitude        sql.NullFloat64
-	Projection       sql.NullString
-	TakenPinned      bool
-	MediaKinds       sql.NullInt64
-	EmbeddedCaption  sql.NullString
-	Width            sql.NullInt64
-	Height           sql.NullInt64
+	ID                  int64
+	DeviceSerial        string
+	RelPath             string
+	Dhash               sql.NullString
+	ContentHash         sql.NullString
+	ComputedAt          time.Time
+	TakenAt             sql.NullTime
+	TakenChecked        bool
+	MotionVideoBytes    sql.NullInt64
+	Latitude            sql.NullFloat64
+	Longitude           sql.NullFloat64
+	Projection          sql.NullString
+	TakenPinned         bool
+	MediaKinds          sql.NullInt64
+	EmbeddedCaption     sql.NullString
+	Width               sql.NullInt64
+	Height              sql.NullInt64
+	FileSize            sql.NullInt64
+	FileMtime           sql.NullTime
+	OriginalContentHash sql.NullString
 }
 
 type PhotoImport struct {

@@ -357,6 +357,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Lensfun:      deps.Lensfun,
 			MapPacks:     deps.MapPacks,
 			PhotoEdits:   deps.PhotoEdits,
+			PhotoIndex:   deps.PhotoIndex,
 			PhotoPresets: deps.PhotoPresets,
 			PhotoUnlocks: deps.PhotoUnlocks,
 			Storage:      deps.StorageService,

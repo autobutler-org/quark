@@ -448,6 +448,58 @@ func (q *Queries) ListPhotosByContentHash(ctx context.Context, contentHash sql.N
 	return items, nil
 }
 
+const listPhotosByContentHashes = `-- name: ListPhotosByContentHashes :many
+SELECT device_serial, rel_path, content_hash, original_content_hash, file_size, file_mtime
+FROM photo_hashes
+WHERE
+    content_hash IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
+    OR original_content_hash IN (SELECT jsonb_array_elements_text(CAST(CAST($1 AS TEXT) AS JSONB)))
+ORDER BY id
+`
+
+type ListPhotosByContentHashesRow struct {
+	DeviceSerial        string
+	RelPath             string
+	ContentHash         sql.NullString
+	OriginalContentHash sql.NullString
+	FileSize            sql.NullInt64
+	FileMtime           sql.NullTime
+}
+
+// ListPhotosByContentHashes returns every stored photo or video matching any
+// of the given SHA-256 content hashes or preserved pre-edit hashes (#3701).
+// Hashes travel as a JSON array in TEXT (db.MarshalStringList) rather than
+// TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+func (q *Queries) ListPhotosByContentHashes(ctx context.Context, hashes string) ([]ListPhotosByContentHashesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPhotosByContentHashes, hashes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPhotosByContentHashesRow
+	for rows.Next() {
+		var i ListPhotosByContentHashesRow
+		if err := rows.Scan(
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.ContentHash,
+			&i.OriginalContentHash,
+			&i.FileSize,
+			&i.FileMtime,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectedPhotos = `-- name: ListProjectedPhotos :many
 SELECT device_serial, rel_path, CAST(projection AS TEXT) AS projection
 FROM photo_hashes
@@ -621,8 +673,8 @@ func (q *Queries) SetPhotoTakenAt(ctx context.Context, arg SetPhotoTakenAtParams
 }
 
 const upsertPhotoHash = `-- name: UpsertPhotoHash :exec
-INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption, width, height)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+INSERT INTO photo_hashes (device_serial, rel_path, dhash, content_hash, taken_at, latitude, longitude, taken_checked, motion_video_bytes, projection, media_kinds, embedded_caption, width, height, file_size, file_mtime, original_content_hash)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 ON CONFLICT (device_serial, rel_path)
 DO UPDATE SET
     dhash         = COALESCE(excluded.dhash, photo_hashes.dhash),
@@ -637,24 +689,30 @@ DO UPDATE SET
     embedded_caption = COALESCE(excluded.embedded_caption, photo_hashes.embedded_caption),
     width         = COALESCE(excluded.width, photo_hashes.width),
     height        = COALESCE(excluded.height, photo_hashes.height),
+    file_size     = COALESCE(excluded.file_size, photo_hashes.file_size),
+    file_mtime    = COALESCE(excluded.file_mtime, photo_hashes.file_mtime),
+    original_content_hash = COALESCE(excluded.original_content_hash, photo_hashes.original_content_hash),
     computed_at   = strftime('%Y-%m-%d %H:%M:%f', 'now')
 `
 
 type UpsertPhotoHashParams struct {
-	DeviceSerial     string
-	RelPath          string
-	Dhash            sql.NullString
-	ContentHash      sql.NullString
-	TakenAt          sql.NullTime
-	Latitude         sql.NullFloat64
-	Longitude        sql.NullFloat64
-	TakenChecked     bool
-	MotionVideoBytes sql.NullInt64
-	Projection       sql.NullString
-	MediaKinds       sql.NullInt64
-	EmbeddedCaption  sql.NullString
-	Width            sql.NullInt64
-	Height           sql.NullInt64
+	DeviceSerial        string
+	RelPath             string
+	Dhash               sql.NullString
+	ContentHash         sql.NullString
+	TakenAt             sql.NullTime
+	Latitude            sql.NullFloat64
+	Longitude           sql.NullFloat64
+	TakenChecked        bool
+	MotionVideoBytes    sql.NullInt64
+	Projection          sql.NullString
+	MediaKinds          sql.NullInt64
+	EmbeddedCaption     sql.NullString
+	Width               sql.NullInt64
+	Height              sql.NullInt64
+	FileSize            sql.NullInt64
+	FileMtime           sql.NullTime
+	OriginalContentHash sql.NullString
 }
 
 // UpsertPhotoHash stores a photo's or video's hashes, and its capture date and
@@ -684,6 +742,9 @@ func (q *Queries) UpsertPhotoHash(ctx context.Context, arg UpsertPhotoHashParams
 		arg.EmbeddedCaption,
 		arg.Width,
 		arg.Height,
+		arg.FileSize,
+		arg.FileMtime,
+		arg.OriginalContentHash,
 	)
 	return err
 }

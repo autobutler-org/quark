@@ -73,6 +73,8 @@ func StorePhotoHashes(params StorePhotoHashesParams) (string,
 	content := ""
 	var facts exifFacts
 	var motionVideoBytes sql.NullInt64
+	var fileSize sql.NullInt64
+	var fileMtime sql.NullTime
 	if params.Source != nil {
 		var err error
 		if facts, err = readExifFacts(params.Source, relPath); err != nil {
@@ -83,10 +85,17 @@ func StorePhotoHashes(params StorePhotoHashesParams) (string,
 			return "", fmt.Errorf("rewind photo: %w", err)
 		}
 		h := sha256.New()
-		if _, err := io.Copy(h, params.Source); err != nil {
+		n, err := io.Copy(h, params.Source)
+		if err != nil {
 			return "", fmt.Errorf("hash photo: %w", err)
 		}
 		content = hex.EncodeToString(h.Sum(nil))
+		fileSize = sql.NullInt64{Int64: n, Valid: true}
+		if statSource, ok := params.Source.(interface{ Stat() (os.FileInfo, error) }); ok {
+			if info, err := statSource.Stat(); err == nil {
+				fileMtime = sql.NullTime{Time: info.ModTime().UTC(), Valid: true}
+			}
+		}
 	}
 	if err := params.Queries.UpsertPhotoHash(params.Ctx, db.UpsertPhotoHashParams{
 		DeviceSerial: params.Serial,
@@ -104,8 +113,13 @@ func StorePhotoHashes(params StorePhotoHashesParams) (string,
 		EmbeddedCaption:  sql.NullString{String: facts.caption, Valid: params.Source != nil},
 		Width:            sql.NullInt64{Int64: int64(facts.width), Valid: params.Source != nil},
 		Height:           sql.NullInt64{Int64: int64(facts.height), Valid: params.Source != nil},
+		FileSize:         fileSize,
+		FileMtime:        fileMtime,
 	}); err != nil {
 		return "", fmt.Errorf("store photo hashes: %w", err)
+	}
+	if content != "" {
+		bumpPhotoHashEpochQuietly(params.Ctx, params.Queries)
 	}
 	return content, nil
 }
@@ -149,6 +163,14 @@ func StoreContentHash(params StoreContentHashParams) error {
 	if params.FS != nil && IsDocumentMedia(params.Ctx, params.FS, relPath) {
 		return nil
 	}
+	var fileSize sql.NullInt64
+	var fileMtime sql.NullTime
+	if params.FS != nil {
+		if info, err := params.FS.Stat(params.Ctx, relPath); err == nil {
+			fileSize = sql.NullInt64{Int64: info.Size, Valid: true}
+			fileMtime = sql.NullTime{Time: info.ModTime.UTC(), Valid: true}
+		}
+	}
 	if params.Replaced {
 		if err := params.Queries.DeletePhotoHash(params.Ctx, db.DeletePhotoHashParams{
 			DeviceSerial: params.Serial,
@@ -161,9 +183,12 @@ func StoreContentHash(params StoreContentHashParams) error {
 		DeviceSerial: params.Serial,
 		RelPath:      relPath,
 		ContentHash:  sql.NullString{String: params.ContentHash, Valid: true},
+		FileSize:     fileSize,
+		FileMtime:    fileMtime,
 	}); err != nil {
 		return fmt.Errorf("store content hash: %w", err)
 	}
+	bumpPhotoHashEpochQuietly(params.Ctx, params.Queries)
 	return nil
 }
 
@@ -499,34 +524,26 @@ type KnownHashesParams struct {
 func KnownHashes(params KnownHashesParams) ([]string,
 
 	error) {
-	if len(params.Hashes) > MaxKnownHashes {
-		return nil, fmt.Errorf("%w: at most %d hashes in one request, got %d",
-			ErrInvalidHashes, MaxKnownHashes, len(params.Hashes))
-	}
-	for _, hash := range params.Hashes {
-		if !isSHA256Hex(hash) {
-			return nil, fmt.Errorf("%w: each hash must be 64 lowercase hex characters", ErrInvalidHashes)
+	var stat func(serial, relPath string, needOriginal bool) FileStat
+	if params.Exists != nil {
+		stat = func(serial, relPath string, _ bool) FileStat {
+			if params.Exists(serial, relPath) {
+				return FileStat{Presence: FilePresent, HasOriginal: true}
+			}
+			return FileStat{Presence: FileMissing}
 		}
 	}
-
-	known := []string{}
-	asked := map[string]bool{}
-	for _, hash := range params.Hashes {
-		if asked[hash] {
-			continue
-		}
-		asked[hash] = true
-		_, found, err := FindByContentHash(FindByContentHashParams{
-			Ctx: params.Ctx, Queries: params.Queries, Hash: hash, Access: params.Access, Exists: params.Exists,
-		})
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			known = append(known, hash)
-		}
+	res, err := CheckBackupHashes(CheckBackupHashesParams{
+		Ctx:     params.Ctx,
+		Queries: params.Queries,
+		Hashes:  params.Hashes,
+		Access:  params.Access,
+		Stat:    stat,
+	})
+	if err != nil {
+		return nil, err
 	}
-	return known, nil
+	return res.Known, nil
 }
 
 // FindByContentHashParams names one content hash to look up.
@@ -1170,10 +1187,25 @@ type BackupDeviceID struct {
 
 // BackupLibrary is what a device read from its own photo library.
 type BackupLibrary struct {
-	// Count is how many photos the library holds.
+	// Access is full, limited, denied, unsupported, or empty for older clients.
+	Access string
+	// Count is how many photos and videos the library holds.
 	Count int64
+	// SafeCount is how many items on the device the Quark confirmed safe.
+	SafeCount *int64
+	// PendingCount is how many items are not yet on the Quark.
+	PendingCount *int64
+	// FailedCount is how many items failed to back up.
+	FailedCount *int64
+	// WaitingICloudCount is how many items are only in iCloud.
+	WaitingICloudCount *int64
+	// RemovedOnQuarkCount is how many previously backed-up items were deleted
+	// on the Quark.
+	RemovedOnQuarkCount *int64
 	// NewestAt is when its newest photo was made. Nil for an empty library.
 	NewestAt *time.Time
+	// NewestSafeAt is the newest capture date confirmed safe on the Quark.
+	NewestSafeAt *time.Time
 	// CheckedAt is when the device said so, by the Quark's clock.
 	CheckedAt time.Time
 }
@@ -1183,14 +1215,28 @@ type BackupLibrary struct {
 type BackupDevice struct {
 	// ClientID is the device's own id.
 	ClientID string
+	// Label is the user-chosen name for the phone, empty if unnamed.
+	Label string
 	// Platform is one of [BackupPlatforms].
 	Platform string
+	// BackupEnabled reports whether automatic phone backup is turned on.
+	BackupEnabled bool
+	// TargetSerial is the storage device serial the phone backs up to, empty
+	// for built-in storage.
+	TargetSerial string
+	// TargetDriveOnline reports whether TargetSerial is currently mounted.
+	TargetDriveOnline bool
 	// PhotoCount is how many photos the device copied that are still where
 	// they landed, or where they were moved to since.
 	PhotoCount int64
+	// DeletedSinceReport is how many of this device's uploaded photos were
+	// deleted on the Quark since its last library report.
+	DeletedSinceReport int64
 	// LastUploadAt is when the device last copied a photo, by the Quark's
 	// clock. Nil until it has.
 	LastUploadAt *time.Time
+	// LastFinishedAt is when the device last completed a full backup run.
+	LastFinishedAt *time.Time
 	// NewestTakenAt is the latest capture date among the copied photos, as
 	// each photo's own data spells it. Nil while none has been read.
 	NewestTakenAt *time.Time
@@ -1206,14 +1252,17 @@ type ListBackupDevicesParams struct {
 	Queries db.Querier
 	// UserID is the account.
 	UserID int64
+	// Registry, when set, checks whether each device's target USB drive is
+	// currently mounted.
+	Registry vfs.Registry
 }
 
 // ListBackupDevicesResult holds the account's devices, oldest first.
 
 // ListBackupDevices reports, for each device an account has copied photos
 // from or checked in from, what is on the Quark and what the device last said
-// its library held (#3569). It reports and compares nothing: whether a device
-// is behind is the reader's call.
+// its library held (#3569, #3701). It reports and compares nothing: whether a
+// device is behind is the reader's call.
 func ListBackupDevices(params ListBackupDevicesParams) ([]BackupDevice, error) {
 	rows, err := params.Queries.ListPhotoBackupDevices(params.Ctx, params.UserID)
 	if err != nil {
@@ -1230,17 +1279,30 @@ func ListBackupDevices(params ListBackupDevicesParams) ([]BackupDevice, error) {
 			return nil, fmt.Errorf("failed to read the newest copied photo: %w", err)
 		}
 		device := BackupDevice{
-			ClientID:      row.ClientID,
-			Platform:      row.Platform,
-			PhotoCount:    count,
-			LastUploadAt:  timeOrNil(row.LastUploadAt),
-			NewestTakenAt: timeOrNil(newest),
+			ClientID:           row.ClientID,
+			Label:              row.Label,
+			Platform:           row.Platform,
+			BackupEnabled:      row.BackupEnabled,
+			TargetSerial:       row.TargetSerial,
+			TargetDriveOnline:  DriveOnline(params.Registry, row.TargetSerial),
+			PhotoCount:         count,
+			DeletedSinceReport: computeDeletedSinceReport(row.ServerCountAtReport, count, row.LastUploadAt, row.LibraryCheckedAt),
+			LastUploadAt:       timeOrNil(row.LastUploadAt),
+			LastFinishedAt:     timeOrNil(row.LastFinishedAt),
+			NewestTakenAt:      timeOrNil(newest),
 		}
 		if row.LibraryCheckedAt.Valid {
 			device.Library = &BackupLibrary{
-				Count:     row.LibraryCount.Int64,
-				NewestAt:  timeOrNil(row.LibraryNewestAt),
-				CheckedAt: row.LibraryCheckedAt.Time,
+				Access:              row.LibraryAccess.String,
+				Count:               row.LibraryCount.Int64,
+				SafeCount:           int64PtrOrNil(row.SafeCount),
+				PendingCount:        int64PtrOrNil(row.PendingCount),
+				FailedCount:         int64PtrOrNil(row.FailedCount),
+				WaitingICloudCount:  int64PtrOrNil(row.WaitingIcloudCount),
+				RemovedOnQuarkCount: int64PtrOrNil(row.RemovedOnQuarkCount),
+				NewestAt:            timeOrNil(row.LibraryNewestAt),
+				NewestSafeAt:        timeOrNil(row.NewestSafeAt),
+				CheckedAt:           row.LibraryCheckedAt.Time,
 			}
 		}
 		devices = append(devices, device)
@@ -1256,6 +1318,14 @@ type ReportBackupLibraryParams struct {
 	Queries db.Querier
 	// Device is the device reporting.
 	Device BackupDeviceID
+	// Label, when non-nil, updates the user-chosen phone name.
+	Label *string
+	// BackupEnabled, when non-nil, updates whether automatic backup is enabled.
+	BackupEnabled *bool
+	// TargetSerial, when non-nil, updates the chosen target storage serial.
+	TargetSerial *string
+	// LastFinishedAt, when non-nil, updates when a full backup last finished.
+	LastFinishedAt *time.Time
 	// Library is what it read. Nil says it cannot read its library, which
 	// clears whatever it said before. CheckedAt is ignored: Now is stored.
 	Library *BackupLibrary
@@ -1266,24 +1336,67 @@ type ReportBackupLibraryParams struct {
 // ReportBackupLibraryResult is empty: the report is stored or it failed.
 
 // ReportBackupLibrary stores what a device read from its own photo library,
-// registering the device if this is the first the Quark hears of it (#3569).
+// registering the device if this is the first the Quark hears of it (#3569,
+// #3701).
 func ReportBackupLibrary(params ReportBackupLibraryParams) error {
-	if params.Library != nil && params.Library.Count < 0 {
-		return fmt.Errorf("%w: the library count is below zero", ErrInvalidBackupDevice)
+	if params.Label != nil {
+		trimmed := strings.TrimSpace(*params.Label)
+		if len(trimmed) > MaxBackupDeviceLabelLen {
+			return fmt.Errorf("%w: the device label is too long", ErrInvalidBackupDevice)
+		}
+		params.Label = &trimmed
+	}
+	if params.TargetSerial != nil && len(*params.TargetSerial) > MaxBackupTargetSerialLen {
+		return fmt.Errorf("%w: the target storage serial is too long", ErrInvalidBackupDevice)
+	}
+	if library := params.Library; library != nil {
+		if library.Count < 0 {
+			return fmt.Errorf("%w: the library count is below zero", ErrInvalidBackupDevice)
+		}
+		if !validBackupLibraryAccess(library.Access) {
+			return fmt.Errorf("%w: unknown library access %q", ErrInvalidBackupDevice, library.Access)
+		}
+		for name, count := range map[string]*int64{
+			"safeCount":           library.SafeCount,
+			"pendingCount":        library.PendingCount,
+			"failedCount":         library.FailedCount,
+			"waitingICloudCount":  library.WaitingICloudCount,
+			"removedOnQuarkCount": library.RemovedOnQuarkCount,
+		} {
+			if count != nil && *count < 0 {
+				return fmt.Errorf("%w: %s is below zero", ErrInvalidBackupDevice, name)
+			}
+		}
 	}
 	row, err := registerBackupDevice(params.Ctx, params.Queries, params.Device)
 	if err != nil {
 		return err
 	}
-	update := db.SetPhotoBackupLibraryParams{ID: row.ID}
-	if library := params.Library; library != nil {
-		update.LibraryCount = sql.NullInt64{Int64: library.Count, Valid: true}
-		update.LibraryCheckedAt = sql.NullTime{Time: params.Now.UTC(), Valid: true}
-		if library.NewestAt != nil {
-			update.LibraryNewestAt = sql.NullTime{Time: library.NewestAt.UTC(), Valid: true}
-		}
+	update := db.SetPhotoBackupStatusParams{
+		ID:             row.ID,
+		Label:          nullStringFromPtr(params.Label),
+		BackupEnabled:  nullBoolFromPtr(params.BackupEnabled),
+		TargetSerial:   nullStringFromPtr(params.TargetSerial),
+		LastFinishedAt: nullTimeFromPtr(params.LastFinishedAt),
 	}
-	if err := params.Queries.SetPhotoBackupLibrary(params.Ctx, update); err != nil {
+	if library := params.Library; library != nil {
+		serverCount, err := params.Queries.CountPhotoBackupUploads(params.Ctx, row.ID)
+		if err != nil {
+			return fmt.Errorf("failed to count copied photos: %w", err)
+		}
+		update.LibraryAccess = nullStringIfNonEmpty(library.Access)
+		update.LibraryCount = sql.NullInt64{Int64: library.Count, Valid: true}
+		update.SafeCount = nullInt64FromPtr(library.SafeCount)
+		update.PendingCount = nullInt64FromPtr(library.PendingCount)
+		update.FailedCount = nullInt64FromPtr(library.FailedCount)
+		update.WaitingIcloudCount = nullInt64FromPtr(library.WaitingICloudCount)
+		update.RemovedOnQuarkCount = nullInt64FromPtr(library.RemovedOnQuarkCount)
+		update.LibraryNewestAt = nullTimeFromPtr(library.NewestAt)
+		update.NewestSafeAt = nullTimeFromPtr(library.NewestSafeAt)
+		update.LibraryCheckedAt = sql.NullTime{Time: params.Now.UTC(), Valid: true}
+		update.ServerCountAtReport = sql.NullInt64{Int64: serverCount, Valid: true}
+	}
+	if err := params.Queries.SetPhotoBackupStatus(params.Ctx, update); err != nil {
 		return fmt.Errorf("failed to store the library report: %w", err)
 	}
 	return nil

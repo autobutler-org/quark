@@ -1,14 +1,15 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/photo_backup_device.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
-/// The backup record API, `/api/v0/photos/backup-devices` (#3569): which
-/// devices the account copies photos from, what each has on the Quark, and
-/// what each says its own photo library holds.
+/// The backup record API, `/api/v0/photos/backup-devices` (#3569, #3701):
+/// which devices the account copies photos from, what each has on the Quark,
+/// and what each says its own photo library holds.
 class PhotoBackupService with AuthenticatedService {
   PhotoBackupService._();
 
@@ -24,10 +25,11 @@ class PhotoBackupService with AuthenticatedService {
     '/api/v0/photos/backup-devices/${Uri.encodeComponent(id)}$rest',
   );
 
-  /// The account's devices, oldest first.
+  /// The account's devices (oldest first) alongside the account-level library
+  /// index and offline-drive summary (#3701).
   ///
   /// api: GET /api/v0/photos/backup-devices
-  static Future<List<PhotoBackupDevice>> list() async {
+  static Future<BackupDevicesStatusResponse> listStatus() async {
     final response = await instance.authenticatedGet(
       apiBaseUri.resolve('/api/v0/photos/backup-devices'),
     );
@@ -35,31 +37,60 @@ class PhotoBackupService with AuthenticatedService {
     final body = jsonDecode(response.body);
     final devices = body is Map<String, dynamic> ? body['devices'] : null;
     if (devices is! List) throw const FormatException('Invalid backup devices');
-    return [
-      for (final device in devices)
-        if (device is Map<String, dynamic>) PhotoBackupDevice.fromJson(device),
-    ];
+    final libraryRaw = body is Map<String, dynamic> ? body['library'] : null;
+    return BackupDevicesStatusResponse(
+      devices: [
+        for (final device in devices)
+          if (device is Map<String, dynamic>)
+            PhotoBackupDevice.fromJson(device),
+      ],
+      library: libraryRaw is Map<String, dynamic>
+          ? BackupLibrarySummary.fromJson(libraryRaw)
+          : const BackupLibrarySummary(),
+    );
   }
 
+  /// The account's devices, oldest first.
+  ///
+  /// api: none
+  static Future<List<PhotoBackupDevice>> list() async =>
+      (await listStatus()).devices;
+
   /// Tells the Quark what the device [id] on [platform] read from its own
-  /// photo library. A null [library] says it cannot read it, which clears
+  /// photo library, plus optional per-phone settings and reconciled counts
+  /// (#3569, #3701). A null [library] says it cannot read it, which clears
   /// what it said before.
   ///
   /// api: PUT /api/v0/photos/backup-devices/{id}
   static Future<void> reportLibrary(
     String id,
     String platform,
-    DeviceLibrary? library,
-  ) async {
+    DeviceLibrary? library, {
+    String? label,
+    bool? backupEnabled,
+    String? targetSerial,
+    DateTime? lastFinishedAt,
+  }) async {
     final response = await instance.authenticatedPut(
       _device(id),
       headers: _json,
       body: jsonEncode({
         'platform': platform,
+        'label': ?label,
+        'backupEnabled': ?backupEnabled,
+        'targetSerial': ?targetSerial,
+        'lastFinishedAt': ?lastFinishedAt?.toUtc().toIso8601String(),
         if (library != null)
           'library': {
+            'access': ?library.access?.wireValue,
             'count': library.count,
+            'safeCount': ?library.safeCount,
+            'pendingCount': ?library.pendingCount,
+            'failedCount': ?library.failedCount,
+            'waitingICloudCount': ?library.waitingICloudCount,
+            'removedOnQuarkCount': ?library.removedOnQuarkCount,
             'newestAt': ?library.newestAt?.toUtc().toIso8601String(),
+            'newestSafeAt': ?library.newestSafeAt?.toUtc().toIso8601String(),
           },
       }),
     );

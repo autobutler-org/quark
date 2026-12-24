@@ -1,11 +1,12 @@
 import 'dart:convert';
 
+import 'package:quark/models/backup_status.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// Asks the Quark which photos and videos it already holds, by content hash
-/// (#4161, #4736).
+/// (#4161, #4736, #3701).
 class PhotoHashesService with AuthenticatedService {
   PhotoHashesService._();
 
@@ -15,16 +16,17 @@ class PhotoHashesService with AuthenticatedService {
   /// The most hashes the Quark answers about in one request.
   static const int maxHashesPerRequest = 1000;
 
-  /// The subset of [hashes] the signed-in account can already read on the
-  /// Quark (outside Trash). Each hash is a SHA-256 in lowercase hex, at most
-  /// [maxHashesPerRequest] of them.
-  ///
-  /// A hash left out means the Quark does not hold an indexed, non-trashed
-  /// copy readable by the signed-in account.
+  /// Checks which of [hashes] (up to [maxHashesPerRequest] 64-char lowercase
+  /// hex SHA-256 hashes) are safely stored on an online drive readable by the
+  /// signed-in account, which live on currently unplugged external drives,
+  /// whether the server hash index pass is complete, and the current library
+  /// hash epoch (#3701).
   ///
   /// api: POST /api/v0/photos/known-hashes
-  static Future<Set<String>> knownHashes(List<String> hashes) async {
-    if (hashes.isEmpty) return const {};
+  static Future<BackupHashesResult> knownHashesStatus(
+    List<String> hashes,
+  ) async {
+    if (hashes.isEmpty) return BackupHashesResult.empty;
     final response = await instance.authenticatedPost(
       apiBaseUri.resolve('/api/v0/photos/known-hashes'),
       headers: const {'Content-Type': 'application/json'},
@@ -37,12 +39,71 @@ class PhotoHashesService with AuthenticatedService {
       );
     }
     final body = jsonDecode(response.body);
-    final known = body is Map<String, dynamic> ? body['known'] : null;
-    return {
-      if (known is List)
-        for (final hash in known)
-          if (hash is String) hash,
+    if (body is! Map<String, dynamic>) {
+      return BackupHashesResult.empty;
+    }
+    Set<String> stringSet(Object? raw) => {
+      if (raw is List)
+        for (final value in raw)
+          if (value is String) value,
     };
+    return BackupHashesResult(
+      known: stringSet(body['known']),
+      unavailable: stringSet(body['unavailable']),
+      indexComplete: body['indexComplete'] as bool? ?? true,
+      hashEpoch: (body['hashEpoch'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// The subset of [hashes] the signed-in account can already read on the
+  /// Quark (outside Trash). Each hash is a SHA-256 in lowercase hex, at most
+  /// [maxHashesPerRequest] of them.
+  ///
+  /// A hash left out means the Quark does not hold an indexed, non-trashed
+  /// copy readable by the signed-in account.
+  ///
+  /// api: none
+  static Future<Set<String>> knownHashes(List<String> hashes) async =>
+      (await knownHashesStatus(hashes)).known;
+
+  /// Checks [hashes] in batches of at most [maxHashesPerRequest] unique
+  /// hashes, combining `known`, `unavailable`, `indexComplete`, and
+  /// `hashEpoch` across all batches (#3701).
+  ///
+  /// Throws without returning a partial answer if any request fails.
+  ///
+  /// api: none
+  static Future<BackupHashesResult> knownHashesStatusBatched(
+    Iterable<String> hashes, {
+    Future<BackupHashesResult> Function(List<String> hashes) knownHashesStatus =
+        PhotoHashesService.knownHashesStatus,
+  }) async {
+    final unique = {
+      for (final hash in hashes)
+        if (hash.isNotEmpty) hash,
+    }.toList();
+    if (unique.isEmpty) return BackupHashesResult.empty;
+    final known = <String>{};
+    final unavailable = <String>{};
+    var indexComplete = true;
+    var hashEpoch = 0;
+    for (var start = 0; start < unique.length; start += maxHashesPerRequest) {
+      final batch = unique.skip(start).take(maxHashesPerRequest).toList();
+      final batchSet = batch.toSet();
+      final answer = await knownHashesStatus(batch);
+      known.addAll(answer.known.intersection(batchSet));
+      unavailable.addAll(
+        answer.unavailable.intersection(batchSet).difference(known),
+      );
+      indexComplete = indexComplete && answer.indexComplete;
+      if (answer.hashEpoch > hashEpoch) hashEpoch = answer.hashEpoch;
+    }
+    return BackupHashesResult(
+      known: known,
+      unavailable: unavailable,
+      indexComplete: indexComplete,
+      hashEpoch: hashEpoch,
+    );
   }
 
   /// The subset of [hashes] the signed-in account can already read on the
@@ -58,17 +119,11 @@ class PhotoHashesService with AuthenticatedService {
     Future<Set<String>> Function(List<String> hashes) knownHashes =
         PhotoHashesService.knownHashes,
   }) async {
-    final unique = {
-      for (final hash in hashes)
-        if (hash.isNotEmpty) hash,
-    }.toList();
-    if (unique.isEmpty) return const {};
-    final known = <String>{};
-    for (var start = 0; start < unique.length; start += maxHashesPerRequest) {
-      final batch = unique.skip(start).take(maxHashesPerRequest).toList();
-      // The Quark answers for what it was asked, nothing more.
-      known.addAll((await knownHashes(batch)).intersection(batch.toSet()));
-    }
-    return known;
+    final res = await knownHashesStatusBatched(
+      hashes,
+      knownHashesStatus: (batch) async =>
+          BackupHashesResult(known: await knownHashes(batch)),
+    );
+    return res.known;
   }
 }

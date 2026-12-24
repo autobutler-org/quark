@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/backup_status_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/models/phone_backup.dart';
 import 'package:quark/router.dart';
+import 'package:quark/utils/backup_status_verdict.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
@@ -59,6 +62,40 @@ class _PhoneBackupPageState extends State<PhoneBackupPage> {
         final running = _controller.isRunning;
         final enabled = _controller.settings.enabled;
         final pending = _controller.pending;
+        final total = _controller.listedCount ?? status.total;
+        final pendingCount = pending?.length ?? 0;
+        final removedCount = pending == null
+            ? 0
+            : pending
+                  .where(
+                    (item) =>
+                        item.state == PhoneBackupItemState.removedFromQuark,
+                  )
+                  .length;
+        final safeCount = total >= pendingCount ? total - pendingCount : 0;
+        final verdict = enabled && _controller.isLoaded && pending != null
+            ? photoBackupDeviceVerdict(
+                name: _controller.settings.phoneName.isEmpty
+                    ? PhoneBackupConfig.fallbackPhoneName
+                    : _controller.settings.phoneName,
+                isThisDevice: true,
+                now: DateTime.now(),
+                access: backupLibraryAccessFromPhone(_controller.photoAccess),
+                backupEnabled: enabled,
+                targetDriveOnline: !_controller.hasUnavailableDrive,
+                targetDriveName: _controller.deviceName,
+                isUploading: running,
+                libraryCount: total,
+                safeCount: safeCount,
+                pendingCount: pendingCount,
+                failedCount: _controller.failures.length,
+                waitingICloudCount: status.waitingOnICloud,
+                removedOnQuarkCount: removedCount,
+                lastFinishedAt: _controller.lastFinishedAt,
+                newestSafeAt: _controller.newestCapture,
+                isQuarkUnverified: _controller.isQuarkUnverified,
+              )
+            : null;
         return Scaffold(
           key: const ValueKey('phone_backup_page'),
           appBar: ChromeAppBar(title: const Text(PhoneBackupText.title)),
@@ -69,6 +106,17 @@ class _PhoneBackupPageState extends State<PhoneBackupPage> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.all(tokens.spacingMd),
                 children: [
+                  if (verdict != null) ...[
+                    BackupStatusBanner(
+                      headline: verdict.headline,
+                      tone: verdict.tone,
+                      pendingLabel: verdict.pendingLabel,
+                      onTapPending: verdict.pendingLabel == null
+                          ? null
+                          : () => context.push(AppRoutes.phoneBackupPending),
+                    ),
+                    SizedBox(height: tokens.spacingSm),
+                  ],
                   if (!enabled) const QuarkInfoNote(text: PhoneBackupText.off),
                   if (_controller.isQuarkUnverified) ...[
                     if (!enabled) SizedBox(height: tokens.spacingSm),

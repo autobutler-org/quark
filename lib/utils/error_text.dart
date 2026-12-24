@@ -727,6 +727,16 @@ abstract final class Errors {
         PhoneBackupFailureReason.expired => 'Its upload kept being cut off',
       };
 
+  /// Why checking or updating photo backup status failed (#3701): plain copy
+  /// for bounded hash requests (413) and bad requests (400), else [message].
+  static String backupStatus(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 413) =>
+      'Too many photos were checked at once. Try again.',
+    ApiException(statusCode: 400) =>
+      "Couldn't check your photo backup status right now. Try again.",
+    _ => message(error, action),
+  };
+
   /// An action on a selection of photos that failed for [failed] of the
   /// [total] it ran on (#4154). Names how many, and adds why when the reason
   /// says more than that it failed. [action] words the action for the photos

@@ -64,6 +64,9 @@ type Querier interface {
 	// checks that exactly one row changed: zero means the id is missing, in
 	// another channel, uploaded by someone else, or already bound.
 	BindChatAttachment(ctx context.Context, arg BindChatAttachmentParams) (int64, error)
+	// BumpPhotoHashEpoch atomically increments the monotonic photo library hash
+	// epoch in settings and returns the new epoch (#3701).
+	BumpPhotoHashEpoch(ctx context.Context) (int64, error)
 	CancelJob(ctx context.Context, id int64) (Job, error)
 	// ChatAliasIsUsername is whether an alias is some account's username in any
 	// case, which an alias may never be, so it can't pass for an account.
@@ -1239,6 +1242,11 @@ type Querier interface {
 	// a client asking which photos the Quark already holds (#4161). It takes one
 	// hash, not a list.
 	ListPhotosByContentHash(ctx context.Context, contentHash sql.NullString) ([]ListPhotosByContentHashRow, error)
+	// ListPhotosByContentHashes returns every stored photo or video matching any
+	// of the given SHA-256 content hashes or preserved pre-edit hashes (#3701).
+	// Hashes travel as a JSON array in TEXT (db.MarshalStringList) rather than
+	// TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
+	ListPhotosByContentHashes(ctx context.Context, hashes string) ([]ListPhotosByContentHashesRow, error)
 	// ListPlaybackBookmarks returns an account's bookmarks in one file, in the
 	// order they come in the file (#4931).
 	ListPlaybackBookmarks(ctx context.Context, arg ListPlaybackBookmarksParams) ([]PlaybackBookmark, error)
@@ -1691,9 +1699,12 @@ type Querier interface {
 	SetGroupPathAccess(ctx context.Context, arg SetGroupPathAccessParams) error
 	SetMusicTrackAlbumKey(ctx context.Context, arg SetMusicTrackAlbumKeyParams) error
 	SetPhotoBackupLastUpload(ctx context.Context, arg SetPhotoBackupLastUploadParams) error
-	// SetPhotoBackupLibrary stores what a device said about its own photo
-	// library. All three are NULL for a device that cannot read it.
-	SetPhotoBackupLibrary(ctx context.Context, arg SetPhotoBackupLibraryParams) error
+	// SetPhotoBackupStatus updates the unified per-phone status snapshot reported
+	// by a device (#3701). Optional identity fields (label, backup_enabled,
+	// target_serial, last_finished_at) keep their previous value when NULL so
+	// older callers do not wipe them; library snapshot fields clear when a device
+	// reports no library.
+	SetPhotoBackupStatus(ctx context.Context, arg SetPhotoBackupStatusParams) error
 	// SetPhotoDateEdit records a photo's corrected capture date and time zone,
 	// leaving a location edit on the same row as it is.
 	SetPhotoDateEdit(ctx context.Context, arg SetPhotoDateEditParams) error
