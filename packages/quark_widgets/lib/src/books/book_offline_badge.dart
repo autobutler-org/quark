@@ -177,10 +177,18 @@ class BookOfflineBadge extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
+      excludeSemantics: true,
+      onTap: onTap,
       child: InkWell(
         borderRadius: BorderRadius.circular(tokens.radiusSm),
         onTap: onTap,
-        child: content,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: kMinInteractiveDimension,
+            minHeight: kMinInteractiveDimension,
+          ),
+          child: Center(widthFactor: 1, heightFactor: 1, child: content),
+        ),
       ),
     );
   }
