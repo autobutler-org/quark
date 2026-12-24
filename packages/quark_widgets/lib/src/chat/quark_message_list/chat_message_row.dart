@@ -683,6 +683,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                                         replyId: message.id,
                                         quote: message.quote!,
                                         onTap: widget.onOpenQuote,
+                                        householdEmoji: widget.householdEmoji,
                                       ),
                                     if (message.body.isNotEmpty ||
                                         message.kind != ChatMessageKind.text ||

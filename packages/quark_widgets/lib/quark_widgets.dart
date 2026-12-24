@@ -121,6 +121,7 @@ export 'src/chat/chat_emoji.dart';
 export 'src/chat/chat_emoji_catalog.dart';
 export 'src/chat/chat_emoji_picker.dart';
 export 'src/chat/chat_household_emoji_image.dart';
+export 'src/chat/chat_preview_text.dart';
 export 'src/chat/chat_sticker_image.dart';
 export 'src/chat/chat_stickers.dart';
 export 'src/chat/chat_links.dart';

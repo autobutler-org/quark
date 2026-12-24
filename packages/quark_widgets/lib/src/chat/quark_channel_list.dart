@@ -53,6 +53,7 @@ class QuarkChannelList extends StatelessWidget {
     this.isLoading = false,
     this.error,
     this.onSelect,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -84,6 +85,10 @@ class QuarkChannelList extends StatelessWidget {
   /// Called with the id of the channel that was tapped. Null makes the rows
   /// inert.
   final ValueChanged<String>? onSelect;
+
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// each channel's preview.
+  final Map<String, ImageProvider> householdEmoji;
 
   @override
   Widget build(BuildContext context) {
@@ -141,6 +146,7 @@ class QuarkChannelList extends StatelessWidget {
                   channel: channel,
                   isSelected: channel.id == selectedChannelId,
                   onSelect: onSelect,
+                  householdEmoji: householdEmoji,
                 ),
             ],
       ],

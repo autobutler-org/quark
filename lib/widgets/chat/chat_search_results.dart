@@ -16,6 +16,7 @@ class ChatSearchResults extends StatelessWidget {
     required this.results,
     required this.nameOf,
     required this.onOpen,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -27,6 +28,10 @@ class ChatSearchResults extends StatelessWidget {
 
   /// Goes to a message, by id.
   final ValueChanged<int> onOpen;
+
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// each message's text.
+  final Map<String, ImageProvider> householdEmoji;
 
   @override
   Widget build(BuildContext context) {
@@ -41,10 +46,10 @@ class ChatSearchResults extends StatelessWidget {
         final author = entry.authorId;
         return ListTile(
           key: ValueKey('chat_search_result_${entry.id}'),
-          title: Text(
+          title: ChatPreviewText(
             entry.text,
             maxLines: 3,
-            overflow: TextOverflow.ellipsis,
+            householdEmoji: householdEmoji,
             style: TextStyle(color: tokens.foreground),
           ),
           subtitle: Text(

@@ -69,7 +69,10 @@ void main() {
     await pumpAt(tester, panel(parentOf(long)), size: size);
 
     final title = tester.widget<Text>(
-      find.byKey(const ValueKey('branch_panel_title')),
+      find.descendant(
+        of: find.byKey(const ValueKey('branch_panel_title')),
+        matching: find.byType(Text),
+      ),
     );
     expect(title.maxLines, 1);
     expect(title.overflow, TextOverflow.ellipsis);

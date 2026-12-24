@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/chat_emoji_controller.dart';
 import 'package:quark/controllers/chat_saved_controller.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -16,6 +17,7 @@ class ChatSavedListSheet extends StatelessWidget {
     required this.channelName,
     required this.onOpen,
     required this.onRemove,
+    required this.emoji,
     super.key,
   });
 
@@ -31,9 +33,12 @@ class ChatSavedListSheet extends StatelessWidget {
   /// Takes a message off the list, by id.
   final ValueChanged<String> onRemove;
 
+  /// The household's own emoji (#5366), drawn in each message's line.
+  final ChatEmojiController emoji;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: saved,
+    listenable: Listenable.merge([saved, emoji]),
     builder: (context, _) {
       final error = saved.error;
       return QuarkSavedMessageList(
@@ -46,6 +51,7 @@ class ChatSavedListSheet extends StatelessWidget {
         onLoadMore: () => saved.load(more: true),
         onOpen: onOpen,
         onRemove: onRemove,
+        householdEmoji: emoji.emoji,
       );
     },
   );

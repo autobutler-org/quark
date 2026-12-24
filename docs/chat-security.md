@@ -451,7 +451,7 @@ What the Quark sees:
   The access log records the request's path, which has the name in it, and the address it came from, as it does for
   every request.
 - **Not which emoji a message or a reaction uses, or that it uses one.** The name stays in the ciphertext. Fetching a
-  picture because a message, a reaction or the picker shows it would give it away, so an app downloads the whole set ahead of time, draws
+  picture because a message, a preview, a reaction or the picker shows it would give it away, so an app downloads the whole set ahead of time, draws
   from its own copy, and shows a name it has no picture for as text.
 
 The Quark takes an upload of at most 10 MiB and 64 million pixels, shrinks it to fit 128x128 and keeps only the

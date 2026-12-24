@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/chat_search_entry.dart';
@@ -48,4 +50,28 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('draws the household emoji in a match (#5366)', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+        home: Scaffold(
+          body: ChatSearchResults(
+            results: [
+              ChatSearchEntry(
+                id: 4,
+                authorId: null,
+                sentAt: DateTime(2026, 2, 1, 12),
+                text: 'walk :our-dog:',
+              ),
+            ],
+            nameOf: (id) => 'person $id',
+            onOpen: (_) {},
+            householdEmoji: {'our-dog': MemoryImage(Uint8List(1))},
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(ChatHouseholdEmojiImage), findsOneWidget);
+  });
 }

@@ -48,6 +48,7 @@ class QuarkSavedMessageList extends StatelessWidget {
     this.error,
     this.hasMore = false,
     this.onLoadMore,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -73,6 +74,10 @@ class QuarkSavedMessageList extends StatelessWidget {
 
   /// Loads the next page. Null leaves the Load more button out.
   final VoidCallback? onLoadMore;
+
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// each message's line.
+  final Map<String, ImageProvider> householdEmoji;
 
   /// The line at the head of the list.
   static const String privacyNote = 'Only you can see what you save.';
@@ -137,6 +142,7 @@ class QuarkSavedMessageList extends StatelessWidget {
             SavedMessageRow(
               key: ValueKey('saved_row_${item.messageId}'),
               item: item,
+              householdEmoji: householdEmoji,
               onTap: () => onOpen(item),
               onRemove: onRemove == null
                   ? null

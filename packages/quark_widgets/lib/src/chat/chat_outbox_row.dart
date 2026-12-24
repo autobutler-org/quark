@@ -4,6 +4,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../core/quark_loader.dart';
 import '../models/chat_outbox_item.dart';
 import '../theme/quark_tokens.dart';
+import 'chat_preview_text.dart';
 
 /// One outbound chat message tracked by the durable outbox (#3702).
 ///
@@ -58,6 +59,7 @@ class ChatOutboxRow extends StatelessWidget {
     this.onCopyToDraft,
     this.onCancel,
     this.onDiscard,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -83,6 +85,10 @@ class ChatOutboxRow extends StatelessWidget {
   /// Called when **Discard** is tapped on a queued, paused, or failed row
   /// (when [onCancel] is not provided).
   final VoidCallback? onDiscard;
+
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// the message's text.
+  final Map<String, ImageProvider> householdEmoji;
 
   static const _buttonStyle = ButtonStyle(
     minimumSize: WidgetStatePropertyAll(
@@ -168,10 +174,10 @@ class ChatOutboxRow extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (item.text.isNotEmpty)
-                Text(
+                ChatPreviewText(
                   item.text,
                   maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  householdEmoji: householdEmoji,
                   style: TextStyle(color: tokens.foreground),
                 ),
               if (item.attachments.isNotEmpty) ...[

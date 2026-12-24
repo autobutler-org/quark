@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../models/chat_quote_item.dart';
 import '../../../theme/quark_tokens.dart';
 import '../../chat_markdown.dart';
+import '../../chat_preview_text.dart';
 import '../../chat_sticker_image.dart';
 
 /// The message a reply quotes, above the reply's body (#2426): its author
@@ -25,6 +26,7 @@ class ChatMessageQuote extends StatelessWidget {
     required this.replyId,
     required this.quote,
     this.onTap,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -36,6 +38,10 @@ class ChatMessageQuote extends StatelessWidget {
 
   /// Goes to the quoted message. Null leaves the quote inert.
   final VoidCallback? onTap;
+
+  /// The household's own emoji by name (#5366), each with its picture, drawn in
+  /// the quoted text.
+  final Map<String, ImageProvider> householdEmoji;
 
   /// Read in place of a quoted message that can't be shown.
   static const String unavailableText = 'Original message unavailable';
@@ -91,12 +97,11 @@ class ChatMessageQuote extends StatelessWidget {
                             fontSize: 12,
                           ),
                         ),
-                      Text(
+                      ChatPreviewText(
                         text == null
                             ? unavailableText
                             : ChatMarkdown.oneLine(text),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        householdEmoji: householdEmoji,
                         style: TextStyle(
                           color: tokens.mutedForeground,
                           fontStyle: text == null ? FontStyle.italic : null,
