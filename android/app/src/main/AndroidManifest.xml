@@ -113,6 +113,31 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <!-- Password autofill service (#3600): enabled on API 26+ only via
+             @bool/quark_autofill_enabled so API 24 and 25 install and run
+             without the service. Only the system can bind it. -->
+        <service
+            android:name="org.autobutler.vault.QuarkAutofillService"
+            android:label="@string/autofill_service_label"
+            android:enabled="@bool/quark_autofill_enabled"
+            android:exported="true"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/autofill_service" />
+        </service>
+        <!-- cspell:ignore Recents -->
+        <!-- Biometric unlock and credential picker launched only by
+             QuarkAutofillService's immutable PendingIntent (#3600). -->
+        <activity
+            android:name="org.autobutler.vault.AutofillUnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/AutofillUnlockTheme" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
@@ -124,10 +149,25 @@
          https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+    <!-- cspell:ignore sbrowser emmx duckduckgo vivaldi -->
     <queries>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />
         </intent>
+        <!-- Allowlisted browsers whose signing certificates QuarkAutofillService
+             verifies before trusting AssistStructure ViewNode.webDomain (#3600,
+             #3706). Declaring them here avoids QUERY_ALL_PACKAGES on API 30+. -->
+        <package android:name="com.android.chrome" />
+        <package android:name="com.chrome.beta" />
+        <package android:name="org.mozilla.firefox" />
+        <package android:name="org.mozilla.firefox_beta" />
+        <package android:name="com.brave.browser" />
+        <package android:name="com.brave.browser_beta" />
+        <package android:name="com.sec.android.app.sbrowser" />
+        <package android:name="com.sec.android.app.sbrowser.beta" />
+        <package android:name="com.microsoft.emmx" />
+        <package android:name="com.duckduckgo.mobile.android" />
+        <package android:name="com.vivaldi.browser" />
     </queries>
 </manifest>

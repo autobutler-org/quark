@@ -126,6 +126,7 @@ List<SettingsHubGroup> settingsHubGroups({
           'Photo map',
           'Music volume leveling',
           'Music equalizer',
+          'Password autofill',
           'Import from cloud provider',
           'Import from Google Drive',
           'Storage devices',

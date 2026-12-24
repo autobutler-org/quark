@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Enabled on API 26 and newer (#3600). -->
+    <bool name="quark_autofill_enabled">true</bool>
+</resources>
