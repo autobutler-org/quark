@@ -131,17 +131,23 @@ func read(t *testing.T, fsys vfs.VFS, p string) Metadata {
 }
 
 func TestReadMetadataEPUB3(t *testing.T) {
-	fsys := put(t, map[string][]byte{"books/fellowship.epub": epub3(t)})
+	data := epub3(t)
+	wantHash, err := PartialMD5(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fsys := put(t, map[string][]byte{"books/fellowship.epub": data})
 	got := read(t, fsys, "books/fellowship.epub")
 	want := Metadata{
-		Title:       "The Fellowship of the Ring",
-		SortTitle:   "Fellowship of the Ring, The",
-		Authors:     []Author{{Name: "J. R. R. Tolkien", SortName: "Tolkien, J. R. R."}},
-		Series:      "The Lord of the Rings",
-		SeriesIndex: 1,
-		Language:    "en-GB",
-		Format:      FormatEPUB,
-		Cover:       Cover{Kind: CoverPackage, Path: "OEBPS/images/cover art.jpg"},
+		Title:        "The Fellowship of the Ring",
+		SortTitle:    "Fellowship of the Ring, The",
+		Authors:      []Author{{Name: "J. R. R. Tolkien", SortName: "Tolkien, J. R. R."}},
+		Series:       "The Lord of the Rings",
+		SeriesIndex:  1,
+		Language:     "en-GB",
+		Format:       FormatEPUB,
+		Cover:        Cover{Kind: CoverPackage, Path: "OEBPS/images/cover art.jpg"},
+		KOReaderHash: wantHash,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
@@ -154,16 +160,21 @@ func TestReadMetadataEPUB3(t *testing.T) {
 
 func TestReadMetadataEPUB2(t *testing.T) {
 	data := buildEPUB(t, "META-INF/container.xml", containerXML, "OEBPS/content.opf", epub2OPF, "cover.png", "PNG")
+	wantHash, err := PartialMD5(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := read(t, put(t, map[string][]byte{"moby.epub": data}), "moby.epub")
 	want := Metadata{
-		Title:       "Moby Dick",
-		SortTitle:   "Moby Dick",
-		Authors:     []Author{{Name: "Herman Melville", SortName: "Melville, Herman"}},
-		Series:      "Sea Stories",
-		SeriesIndex: 2.5,
-		Language:    "en",
-		Format:      FormatEPUB,
-		Cover:       Cover{Kind: CoverPackage, Path: "cover.png"},
+		Title:        "Moby Dick",
+		SortTitle:    "Moby Dick",
+		Authors:      []Author{{Name: "Herman Melville", SortName: "Melville, Herman"}},
+		Series:       "Sea Stories",
+		SeriesIndex:  2.5,
+		Language:     "en",
+		Format:       FormatEPUB,
+		Cover:        Cover{Kind: CoverPackage, Path: "cover.png"},
+		KOReaderHash: wantHash,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
@@ -228,19 +239,25 @@ func TestReadMetadataSidecarIgnoredInASharedFolder(t *testing.T) {
 }
 
 func TestReadMetadataPDF(t *testing.T) {
-	fsys := put(t, map[string][]byte{
+	files := map[string][]byte{
 		"a.pdf":         infoPDF("<< /Title (The Old Man and the Sea) /Author (Ernest Hemingway; Someone Else) >>"),
 		"no-info.pdf":   buildPDF([]string{"<< /Pages 2 0 R >>", "<< /Count 2 >>"}, ""),
 		"encrypted.pdf": buildPDF([]string{"<< /Pages 2 0 R >>", "<< /Count 2 >>", "<< /Title (x) >>"}, "/Info 3 0 R /Encrypt 3 0 R"),
 		"truncated.pdf": infoPDF("<< /Title (Gone) >>")[:200],
-	})
+	}
+	fsys := put(t, files)
+	wantAHash, err := PartialMD5(bytes.NewReader(files["a.pdf"]))
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := read(t, fsys, "a.pdf")
 	want := Metadata{
-		Title:     "The Old Man and the Sea",
-		SortTitle: "Old Man and the Sea, The",
-		Authors:   []Author{{Name: "Ernest Hemingway", SortName: "Hemingway, Ernest"}, {Name: "Someone Else", SortName: "Else, Someone"}},
-		Format:    FormatPDF,
-		PageCount: 3,
+		Title:        "The Old Man and the Sea",
+		SortTitle:    "Old Man and the Sea, The",
+		Authors:      []Author{{Name: "Ernest Hemingway", SortName: "Hemingway, Ernest"}, {Name: "Someone Else", SortName: "Else, Someone"}},
+		Format:       FormatPDF,
+		PageCount:    3,
+		KOReaderHash: wantAHash,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
@@ -249,7 +266,11 @@ func TestReadMetadataPDF(t *testing.T) {
 		t.Fatalf("no info: got %+v", got)
 	}
 	for _, name := range []string{"encrypted", "truncated"} {
-		if got := read(t, fsys, name+".pdf"); !reflect.DeepEqual(got, Metadata{Title: name, SortTitle: name, Format: FormatPDF}) {
+		wantHash, err := PartialMD5(bytes.NewReader(files[name+".pdf"]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := read(t, fsys, name+".pdf"); !reflect.DeepEqual(got, Metadata{Title: name, SortTitle: name, Format: FormatPDF, KOReaderHash: wantHash}) {
 			t.Fatalf("%s: got %+v", name, got)
 		}
 	}
