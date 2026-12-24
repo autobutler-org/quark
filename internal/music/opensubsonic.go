@@ -44,16 +44,17 @@ type CatalogTrack struct {
 	CoverKey    string
 }
 
-// CatalogAlbum extends Album with cover track ID, genre, creation time, and
-// per-user play stats for OpenSubsonic album views.
+// CatalogAlbum extends Album with cover track ID, genre, creation time,
+// per-user play stats, and effective rating for OpenSubsonic album views.
 type CatalogAlbum struct {
 	Album
-	CoverTrackID int64
-	Genre        string
-	Created      int64
-	MaxTrackID   int64
-	PlayCount    int64
-	LastPlayedAt time.Time
+	CoverTrackID    int64
+	Genre           string
+	Created         int64
+	MaxTrackID      int64
+	PlayCount       int64
+	LastPlayedAt    time.Time
+	EffectiveRating float64
 }
 
 // CatalogArtist extends Artist with a representative track ID for cover art.
@@ -322,12 +323,10 @@ type ListAlbumListParams struct {
 // params.Type, with pagination bounded by MaxAlbumListLimit.
 func ListAlbumList(params ListAlbumListParams) ([]CatalogAlbum, error) {
 	switch params.Type {
-	case AlbumListStarred, AlbumListHighest:
-		// Quark has no music favorites or ratings yet; return empty list cleanly.
-		return []CatalogAlbum{}, nil
 	case AlbumListAlphabeticalByName, AlbumListAlphabeticalByArtist,
 		AlbumListNewest, AlbumListRecent, AlbumListFrequent,
-		AlbumListRandom, AlbumListByYear, AlbumListByGenre:
+		AlbumListRandom, AlbumListByYear, AlbumListByGenre,
+		AlbumListStarred, AlbumListHighest:
 	default:
 		return nil, ErrInvalidSort
 	}
@@ -344,8 +343,16 @@ func ListAlbumList(params ListAlbumListParams) ([]CatalogAlbum, error) {
 			return nil, err
 		}
 	}
+	var userState *UserMusicState
+	if params.Type == AlbumListStarred || params.Type == AlbumListHighest {
+		var err error
+		userState, err = GetUserMusicState(params.Ctx, params.DB, userID)
+		if err != nil {
+			return nil, err
+		}
+	}
 
-	albums, err := collectReadableAlbums(params.Ctx, params.DB, params.Access, params.Artist, playStats)
+	albums, err := collectReadableAlbums(params.Ctx, params.DB, params.Access, params.Artist, playStats, userState)
 	if err != nil {
 		return nil, err
 	}
@@ -456,6 +463,43 @@ func ListAlbumList(params ListAlbumListParams) ([]CatalogAlbum, error) {
 				cmp.Compare(a.AlbumKey, b.AlbumKey),
 			)
 		})
+	case AlbumListStarred:
+		filtered := albums[:0]
+		for _, a := range albums {
+			if _, ok := userState.AlbumStarred(a.AlbumKey); ok {
+				filtered = append(filtered, a)
+			}
+		}
+		albums = filtered
+		slices.SortFunc(albums, func(a, b CatalogAlbum) int {
+			ta, _ := userState.AlbumStarred(a.AlbumKey)
+			tb, _ := userState.AlbumStarred(b.AlbumKey)
+			if !ta.Equal(tb) {
+				if ta.After(tb) {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Or(
+				cmp.Compare(sqlLower(a.Title), sqlLower(b.Title)),
+				cmp.Compare(a.AlbumKey, b.AlbumKey),
+			)
+		})
+	case AlbumListHighest:
+		filtered := albums[:0]
+		for _, a := range albums {
+			if a.EffectiveRating > 0 {
+				filtered = append(filtered, a)
+			}
+		}
+		albums = filtered
+		slices.SortFunc(albums, func(a, b CatalogAlbum) int {
+			return cmp.Or(
+				cmp.Compare(b.EffectiveRating, a.EffectiveRating),
+				cmp.Compare(sqlLower(a.Title), sqlLower(b.Title)),
+				cmp.Compare(a.AlbumKey, b.AlbumKey),
+			)
+		})
 	}
 
 	limit := params.Limit
@@ -474,10 +518,13 @@ func collectReadableAlbums(
 	access accessutil.Access,
 	artistFilter *string,
 	playStats map[TrackLocation]TrackPlayStat,
+	userState *UserMusicState,
 ) ([]CatalogAlbum, error) {
 	type group struct {
-		album CatalogAlbum
-		cover catalogCoverPick
+		album     CatalogAlbum
+		cover     catalogCoverPick
+		ratingSum int
+		ratingCnt int
 	}
 	groups := map[string]*group{}
 	err := streamReadable(ctx, sqlDB, access, func(row db.MusicTrack) {
@@ -520,6 +567,12 @@ func collectReadableAlbums(
 				}
 			}
 		}
+		if userState != nil {
+			if r := userState.TrackRating(row.Serial, row.RelPath); r > 0 {
+				g.ratingSum += r
+				g.ratingCnt++
+			}
+		}
 		g.cover.consider(row)
 	})
 	if err != nil {
@@ -531,6 +584,13 @@ func collectReadableAlbums(
 		g.album.CoverPath = g.cover.relPath
 		if g.cover.hasCover {
 			g.album.CoverTrackID = g.cover.trackID
+		}
+		if userState != nil {
+			if direct := userState.AlbumRating(g.album.AlbumKey); direct > 0 {
+				g.album.EffectiveRating = float64(direct)
+			} else if g.ratingCnt > 0 {
+				g.album.EffectiveRating = float64(g.ratingSum) / float64(g.ratingCnt)
+			}
 		}
 		out = append(out, g.album)
 	}
@@ -588,7 +648,7 @@ func SearchCatalog(params SearchCatalogParams) (SearchCatalogResult, error) {
 	}
 
 	if params.AlbumCount > 0 {
-		albums, err := collectReadableAlbums(params.Ctx, params.DB, params.Access, nil, nil)
+		albums, err := collectReadableAlbums(params.Ctx, params.DB, params.Access, nil, nil, nil)
 		if err != nil {
 			return SearchCatalogResult{}, err
 		}

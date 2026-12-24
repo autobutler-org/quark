@@ -14,6 +14,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
 	"github.com/autobutler-org/quark/pkg/util/ratelimitutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -54,7 +55,11 @@ type Deps struct {
 	LoginGuard *ratelimitutil.LoginGuard
 	// NowPlaying receives scrobble?submission=false reports so third-party
 	// playback appears on the household photo frame. Optional.
-	NowPlaying  *music.NowPlayingStore
+	NowPlaying *music.NowPlayingStore
+	// EventBus receives file and music_library_changed notifications when
+	// playlists, favorites, ratings, or scrobbles mutate state so the Quark
+	// app does not display stale data. Optional.
+	EventBus    *eventbus.Bus
 	Settings    *settingsutil.Store
 	Storage     *storageutil.StorageService
 	VFSRegistry vfs.Registry
@@ -213,6 +218,20 @@ func (h *handler) dispatch(c *gin.Context) {
 		h.handleGetPlaylists(c)
 	case "getPlaylist":
 		h.handleGetPlaylist(c)
+	case "createPlaylist":
+		h.handleCreatePlaylist(c)
+	case "updatePlaylist":
+		h.handleUpdatePlaylist(c)
+	case "deletePlaylist":
+		h.handleDeletePlaylist(c)
+	case "star":
+		h.handleStar(c, true)
+	case "unstar":
+		h.handleStar(c, false)
+	case "getStarred2":
+		h.handleGetStarred2(c)
+	case "setRating":
+		h.handleSetRating(c)
 	default:
 		h.writeError(c, errCodeNotFound, "Unsupported endpoint")
 	}

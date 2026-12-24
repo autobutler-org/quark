@@ -167,6 +167,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 
 	opensubsonicDeps := opensubsonic.Deps{
 		Database:    deps.Database,
+		EventBus:    deps.EventBus,
 		IOSemaphore: deps.IOSemaphore,
 		LoginGuard:  deps.SubsonicLoginGuard,
 		NowPlaying:  nowPlaying,

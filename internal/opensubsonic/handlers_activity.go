@@ -3,6 +3,7 @@ package opensubsonic
 // cspell:ignore scrobble
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -12,9 +13,21 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/music"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/gin-gonic/gin"
 )
+
+func (h *handler) publishMusicLibraryChanged(serial string) {
+	if h.deps.EventBus == nil {
+		return
+	}
+	h.deps.EventBus.Publish(eventbus.Event{
+		Kind:         eventbus.EventMusicLibraryChanged,
+		DeviceSerial: serial,
+	})
+}
 
 func (h *handler) handleScrobble(c *gin.Context) {
 	access, ok := requestAccess(c)
@@ -54,6 +67,7 @@ func (h *handler) handleScrobble(c *gin.Context) {
 	userID := access.Principal().UserID
 	if submission {
 		times := paramValues(c, "time")
+		changedSerials := map[string]struct{}{}
 		for i, tr := range tracks {
 			var playedAt time.Time
 			if i < len(times) {
@@ -72,6 +86,10 @@ func (h *handler) handleScrobble(c *gin.Context) {
 				c.AbortWithStatus(http.StatusInternalServerError)
 				return
 			}
+			changedSerials[tr.Serial] = struct{}{}
+		}
+		for serial := range changedSerials {
+			h.publishMusicLibraryChanged(serial)
 		}
 	} else if h.deps.NowPlaying != nil {
 		last := tracks[len(tracks)-1]
@@ -177,6 +195,21 @@ func (h *handler) handleGetPlaylist(c *gin.Context) {
 		return
 	}
 
+	body, err := h.buildPlaylistBody(ctx, access, caller, pl)
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	h.writeOK(c, func(r *response) {
+		r.Playlist = &body
+	})
+}
+
+func (h *handler) buildPlaylistBody(ctx context.Context, access accessutil.Access, caller string, pl music.Playlist) (playlistBody, error) {
+	state, err := h.loadWireState(ctx, access.Principal().UserID, true)
+	if err != nil {
+		return playlistBody{}, err
+	}
 	entries := make([]child, 0, len(pl.Tracks))
 	var durationMs int64
 	hasCover := false
@@ -192,13 +225,11 @@ func (h *handler) handleGetPlaylist(c *gin.Context) {
 			continue
 		}
 		if rowErr != nil {
-			c.AbortWithStatus(http.StatusInternalServerError)
-			return
+			return playlistBody{}, rowErr
 		}
 		tr, found, err := music.GetTrackByID(ctx, h.deps.Database.Db, access, row.ID)
 		if err != nil {
-			c.AbortWithStatus(http.StatusInternalServerError)
-			return
+			return playlistBody{}, err
 		}
 		if !found {
 			continue
@@ -207,7 +238,7 @@ func (h *handler) handleGetPlaylist(c *gin.Context) {
 			hasCover = true
 		}
 		durationMs += tr.DurationMs
-		entries = append(entries, trackToChild(tr, albumID(tr.AlbumKey), nil))
+		entries = append(entries, trackToChild(tr, albumID(tr.AlbumKey), state))
 	}
 
 	updated := pl.UpdatedAt.UTC().Format(time.RFC3339)
@@ -215,18 +246,16 @@ func (h *handler) handleGetPlaylist(c *gin.Context) {
 	if hasCover {
 		coverArt = playlistID(pl.Name)
 	}
-	h.writeOK(c, func(r *response) {
-		r.Playlist = &playlistBody{
-			ID:        playlistID(pl.Name),
-			Name:      pl.Name,
-			Owner:     caller,
-			Public:    false,
-			SongCount: len(entries),
-			Duration:  durationMs / 1000,
-			Created:   updated,
-			Changed:   updated,
-			CoverArt:  coverArt,
-			Entry:     entries,
-		}
-	})
+	return playlistBody{
+		ID:        playlistID(pl.Name),
+		Name:      pl.Name,
+		Owner:     caller,
+		Public:    false,
+		SongCount: len(entries),
+		Duration:  durationMs / 1000,
+		Created:   updated,
+		Changed:   updated,
+		CoverArt:  coverArt,
+		Entry:     entries,
+	}, nil
 }

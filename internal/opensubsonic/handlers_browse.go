@@ -4,6 +4,7 @@ package opensubsonic
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -44,7 +45,8 @@ func (h *handler) handleGetIndexes(c *gin.Context) {
 		return
 	}
 
-	tracks, err := music.ListCatalogTracks(c.Request.Context(), h.deps.Database.Db, access)
+	ctx := c.Request.Context()
+	tracks, err := music.ListCatalogTracks(ctx, h.deps.Database.Db, access)
 	if err != nil {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
@@ -68,6 +70,12 @@ func (h *handler) handleGetIndexes(c *gin.Context) {
 		}
 	}
 
+	state, err := h.loadWireState(ctx, access.Principal().UserID, true)
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+
 	type topDirKey struct {
 		serial string
 		name   string
@@ -79,7 +87,7 @@ func (h *handler) handleGetIndexes(c *gin.Context) {
 	for _, tr := range tracks {
 		first, rest, hasSlash := strings.Cut(tr.RelPath, "/")
 		if !hasSlash || rest == "" {
-			rootChildren = append(rootChildren, trackToChild(tr, "", nil))
+			rootChildren = append(rootChildren, trackToChild(tr, "", state))
 			continue
 		}
 		key := topDirKey{serial: tr.Serial, name: first}
@@ -136,7 +144,8 @@ func (h *handler) handleGetMusicDirectory(c *gin.Context) {
 		return
 	}
 
-	tracks, err := music.ListCatalogTracks(c.Request.Context(), h.deps.Database.Db, access)
+	ctx := c.Request.Context()
+	tracks, err := music.ListCatalogTracks(ctx, h.deps.Database.Db, access)
 	if err != nil {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
@@ -191,8 +200,13 @@ func (h *handler) handleGetMusicDirectory(c *gin.Context) {
 			Title:  name,
 		})
 	}
+	state, err := h.loadWireState(ctx, access.Principal().UserID, true)
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
 	for _, tr := range directTracks {
-		children = append(children, trackToChild(tr, thisID, nil))
+		children = append(children, trackToChild(tr, thisID, state))
 	}
 
 	parentDir := path.Dir(relPath)
@@ -245,14 +259,20 @@ func (h *handler) handleGetArtists(c *gin.Context) {
 		h.writeError(c, errCodeNotFound, "The requested data was not found")
 		return
 	}
-	artists, err := music.ListCatalogArtists(c.Request.Context(), h.deps.Database.Db, access)
+	ctx := c.Request.Context()
+	artists, err := music.ListCatalogArtists(ctx, h.deps.Database.Db, access)
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	state, err := h.loadWireState(ctx, access.Principal().UserID, false)
 	if err != nil {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
 	wire := make([]artistID3, 0, len(artists))
 	for _, a := range artists {
-		wire = append(wire, catalogArtistToWire(a))
+		wire = append(wire, catalogArtistToWire(a, state))
 	}
 	buckets := groupIntoBuckets(wire, func(a artistID3) string { return a.Name })
 	indexes := make([]artistIndexID, 0, len(buckets))
@@ -314,10 +334,15 @@ func (h *handler) handleGetArtist(c *gin.Context) {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
-	out := catalogArtistToWire(*matched)
+	state, err := h.loadWireState(ctx, access.Principal().UserID, false)
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
+	out := catalogArtistToWire(*matched, state)
 	out.Album = make([]albumID3, 0, len(albums))
 	for _, a := range albums {
-		out.Album = append(out.Album, catalogAlbumToWire(a))
+		out.Album = append(out.Album, catalogAlbumToWire(a, state))
 	}
 	h.writeOK(c, func(r *response) {
 		r.Artist = &out
@@ -356,8 +381,9 @@ func (h *handler) handleGetAlbumList2(c *gin.Context) {
 		return
 	}
 
+	ctx := c.Request.Context()
 	albums, err := music.ListAlbumList(music.ListAlbumListParams{
-		Ctx:      c.Request.Context(),
+		Ctx:      ctx,
 		DB:       h.deps.Database.Db,
 		Access:   access,
 		UserID:   access.Principal().UserID,
@@ -376,10 +402,15 @@ func (h *handler) handleGetAlbumList2(c *gin.Context) {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
+	state, err := h.loadWireState(ctx, access.Principal().UserID, false)
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
 
 	wire := make([]albumID3, 0, len(albums))
 	for _, a := range albums {
-		wire = append(wire, catalogAlbumToWire(a))
+		wire = append(wire, catalogAlbumToWire(a, state))
 	}
 	h.writeOK(c, func(r *response) {
 		r.AlbumList2 = &albumList2{Album: wire}
@@ -413,17 +444,17 @@ func (h *handler) handleGetAlbum(c *gin.Context) {
 		h.writeError(c, errCodeNotFound, "The requested data was not found")
 		return
 	}
-	stats, err := music.GetTrackPlayStats(ctx, h.deps.Database.Db, access.Principal().UserID)
+	state, err := h.loadWireState(ctx, access.Principal().UserID, true)
 	if err != nil {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
 
-	wire := catalogAlbumToWire(album)
+	wire := catalogAlbumToWire(album, state)
 	wire.Song = make([]child, 0, len(tracks))
 	parent := albumID(album.AlbumKey)
 	for _, tr := range tracks {
-		wire.Song = append(wire.Song, trackToChild(tr, parent, stats))
+		wire.Song = append(wire.Song, trackToChild(tr, parent, state))
 	}
 	h.writeOK(c, func(r *response) {
 		r.Album = &wire
@@ -457,13 +488,13 @@ func (h *handler) handleGetSong(c *gin.Context) {
 		h.writeError(c, errCodeNotFound, "The requested data was not found")
 		return
 	}
-	stats, err := music.GetTrackPlayStats(ctx, h.deps.Database.Db, access.Principal().UserID)
+	state, err := h.loadWireState(ctx, access.Principal().UserID, true)
 	if err != nil {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
 
-	song := trackToChild(tr, albumID(tr.AlbumKey), stats)
+	song := trackToChild(tr, albumID(tr.AlbumKey), state)
 	h.writeOK(c, func(r *response) {
 		r.Song = &song
 	})
@@ -500,8 +531,9 @@ func (h *handler) handleSearch3(c *gin.Context) {
 	songCount := parseBoundedInt(params.Get("songCount"), defaultSearchCount, 0, maxSearchCount)
 	songOffset := parseBoundedInt(params.Get("songOffset"), 0, 0, 1_000_000)
 
+	ctx := c.Request.Context()
 	res, err := music.SearchCatalog(music.SearchCatalogParams{
-		Ctx:          c.Request.Context(),
+		Ctx:          ctx,
 		DB:           h.deps.Database.Db,
 		Access:       access,
 		Query:        query,
@@ -516,16 +548,21 @@ func (h *handler) handleSearch3(c *gin.Context) {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
+	state, err := h.loadWireState(ctx, access.Principal().UserID, len(res.Songs) > 0)
+	if err != nil {
+		c.AbortWithStatus(http.StatusInternalServerError)
+		return
+	}
 
 	out := &searchResult3{}
 	for _, a := range res.Artists {
-		out.Artist = append(out.Artist, catalogArtistToWire(a))
+		out.Artist = append(out.Artist, catalogArtistToWire(a, state))
 	}
 	for _, a := range res.Albums {
-		out.Album = append(out.Album, catalogAlbumToWire(a))
+		out.Album = append(out.Album, catalogAlbumToWire(a, state))
 	}
 	for _, tr := range res.Songs {
-		out.Song = append(out.Song, trackToChild(tr, albumID(tr.AlbumKey), nil))
+		out.Song = append(out.Song, trackToChild(tr, albumID(tr.AlbumKey), state))
 	}
 
 	h.writeOK(c, func(r *response) {
@@ -533,21 +570,48 @@ func (h *handler) handleSearch3(c *gin.Context) {
 	})
 }
 
-func catalogArtistToWire(a music.CatalogArtist) artistID3 {
-	return artistID3{
+type wireState struct {
+	stats map[music.TrackLocation]music.TrackPlayStat
+	music *music.UserMusicState
+}
+
+func (h *handler) loadWireState(ctx context.Context, userID int64, wantStats bool) (*wireState, error) {
+	userState, err := music.GetUserMusicState(ctx, h.deps.Database.Db, userID)
+	if err != nil {
+		return nil, err
+	}
+	var stats map[music.TrackLocation]music.TrackPlayStat
+	if wantStats {
+		stats, err = music.GetTrackPlayStats(ctx, h.deps.Database.Db, userID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &wireState{stats: stats, music: userState}, nil
+}
+
+func catalogArtistToWire(a music.CatalogArtist, state *wireState) artistID3 {
+	out := artistID3{
 		ID:         artistID(a.Name),
 		Name:       a.Name,
 		CoverArt:   coverIDForTrack(a.CoverTrackID),
 		AlbumCount: a.AlbumCount,
 	}
+	if state != nil && state.music != nil {
+		if ts, ok := state.music.ArtistStarred(a.Name); ok {
+			out.Starred = ts.UTC().Format(time.RFC3339)
+		}
+		out.UserRating = state.music.ArtistRating(a.Name)
+	}
+	return out
 }
 
-func catalogAlbumToWire(a music.CatalogAlbum) albumID3 {
+func catalogAlbumToWire(a music.CatalogAlbum, state *wireState) albumID3 {
 	var created string
 	if a.Created > 0 {
 		created = time.Unix(a.Created, 0).UTC().Format(time.RFC3339)
 	}
-	return albumID3{
+	out := albumID3{
 		ID:        albumID(a.AlbumKey),
 		Name:      a.Title,
 		Artist:    a.AlbumArtist,
@@ -559,9 +623,16 @@ func catalogAlbumToWire(a music.CatalogAlbum) albumID3 {
 		Year:      a.Year,
 		Genre:     a.Genre,
 	}
+	if state != nil && state.music != nil {
+		if ts, ok := state.music.AlbumStarred(a.AlbumKey); ok {
+			out.Starred = ts.UTC().Format(time.RFC3339)
+		}
+		out.UserRating = state.music.AlbumRating(a.AlbumKey)
+	}
+	return out
 }
 
-func trackToChild(tr music.CatalogTrack, parent string, stats map[music.TrackLocation]music.TrackPlayStat) child {
+func trackToChild(tr music.CatalogTrack, parent string, state *wireState) child {
 	ext := path.Ext(tr.RelPath)
 	displayPath := tr.RelPath
 	if tr.Serial != "" {
@@ -603,12 +674,20 @@ func trackToChild(tr music.CatalogTrack, parent string, stats map[music.TrackLoc
 		Type:        "music",
 		MediaType:   "song",
 	}
-	if len(stats) > 0 {
-		if st, ok := stats[music.TrackLocation{Serial: tr.Serial, RelPath: tr.RelPath}]; ok {
-			out.PlayCount = st.PlayCount
-			if !st.LastPlayedAt.IsZero() {
-				out.Played = st.LastPlayedAt.UTC().Format(time.RFC3339)
+	if state != nil {
+		if len(state.stats) > 0 {
+			if st, ok := state.stats[music.TrackLocation{Serial: tr.Serial, RelPath: tr.RelPath}]; ok {
+				out.PlayCount = st.PlayCount
+				if !st.LastPlayedAt.IsZero() {
+					out.Played = st.LastPlayedAt.UTC().Format(time.RFC3339)
+				}
 			}
+		}
+		if state.music != nil {
+			if ts, ok := state.music.TrackStarred(tr.Serial, tr.RelPath); ok {
+				out.Starred = ts.UTC().Format(time.RFC3339)
+			}
+			out.UserRating = state.music.TrackRating(tr.Serial, tr.RelPath)
 		}
 	}
 	return out
