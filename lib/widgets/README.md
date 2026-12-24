@@ -717,6 +717,10 @@ lib/widgets/
                                 RecoveryPhraseController and Errors for
                                 error text, shows a snack bar once added
   vault/
+    vault_autofill_linked_apps.dart
+                                native Android apps linked to a vault entry
+                                (#3601), with a plain-words Unlink action;
+                                reads the app's VaultAndroidApp model
     vault_bar_bottom.dart       the unlocked vault's second bar row (#3589):
                                 New entry, New folder, Import and Export,
                                 collapsing into a "Manage" menu on a narrow

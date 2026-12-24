@@ -9,6 +9,7 @@ import android.os.Build
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.autobutler.vault.VaultAutofillAppLinksChannel
 import org.autobutler.vault.VaultAutofillSettingsChannel
 import java.util.TimeZone
 
@@ -62,6 +63,8 @@ class MainActivity : AudioServiceActivity() {
         VaultKeystoreChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Android AutofillService status and chooser settings (#3600).
         VaultAutofillSettingsChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // Pending native Android app links recorded during autofill (#3601).
+        VaultAutofillAppLinksChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -81,6 +84,7 @@ class MainActivity : AudioServiceActivity() {
             HdrPhotoChannel.detach()
             VaultKeystoreChannel.detach()
             VaultAutofillSettingsChannel.detach()
+            VaultAutofillAppLinksChannel.detach()
         }
     }
 

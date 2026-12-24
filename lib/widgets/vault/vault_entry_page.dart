@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/vault_controller.dart';
+import 'package:quark/models/vault_item.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/widgets/layout/chrome_app_bar.dart';
+import 'package:quark/widgets/vault/vault_autofill_linked_apps.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -44,6 +46,7 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
   late bool _editing = widget.entryId == null || widget.startEditing;
   bool _showPassword = false;
   bool _saving = false;
+  bool _unlinking = false;
   bool _left = false;
 
   @override
@@ -59,11 +62,16 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
   }
 
   /// Leaves once the vault locks, or the entry is deleted elsewhere: what was
-  /// on screen is no longer the vault's to show.
+  /// on screen is no longer the vault's to show. Otherwise refreshes so edits
+  /// or linked-app changes appear immediately.
   void _onVaultChanged() {
     final id = widget.entryId;
     final gone = id != null && widget.controller.itemById(id) == null;
-    if (widget.controller.status != VaultStatus.unlocked || gone) _leave();
+    if (widget.controller.status != VaultStatus.unlocked || gone) {
+      _leave();
+    } else if (mounted) {
+      setState(() {});
+    }
   }
 
   /// Pops this page, once however many changes ask for it.
@@ -110,6 +118,31 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
     }
   }
 
+  Future<void> _unlinkApp(int id, VaultAndroidApp app) async {
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Unlink ${app.displayName}?',
+      body:
+          "Quark won't offer this login automatically for ${app.displayName} "
+          'anymore. You can link it again next time you sign in.',
+      confirmLabel: 'Unlink',
+      destructive: false,
+      keyPrefix: 'unlink_vault_app',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _unlinking = true);
+    try {
+      await widget.controller.unlinkAndroidApp(id, app.packageName);
+      if (!mounted) return;
+      showMessage(context, 'Unlinked from ${app.displayName}');
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.vault(e, 'unlink the app'));
+    } finally {
+      if (mounted) setState(() => _unlinking = false);
+    }
+  }
+
   String _generate() {
     try {
       return widget.controller.generate();
@@ -124,6 +157,9 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
     final controller = widget.controller;
     final id = widget.entryId;
     final draft = id == null ? const VaultEntryDraft() : controller.draftOf(id);
+    final linkedApps = id == null
+        ? const <VaultAndroidApp>[]
+        : (controller.itemById(id)?.data.androidApps ?? const []);
     return Scaffold(
       appBar: ChromeAppBar(
         title: Text(
@@ -167,18 +203,33 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
                 onSave: _save,
               )
             : SingleChildScrollView(
-                child: VaultEntryDetails(
-                  entry: draft,
-                  folderName: controller.folderNameOf(draft.folderId),
-                  showPassword: _showPassword,
-                  onToggleShowPassword: () {
-                    controller.touch();
-                    setState(() => _showPassword = !_showPassword);
-                  },
-                  onCopy: (label, value) {
-                    controller.touch();
-                    copyToClipboard(context, value, message: '$label copied');
-                  },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    VaultEntryDetails(
+                      entry: draft,
+                      folderName: controller.folderNameOf(draft.folderId),
+                      showPassword: _showPassword,
+                      onToggleShowPassword: () {
+                        controller.touch();
+                        setState(() => _showPassword = !_showPassword);
+                      },
+                      onCopy: (label, value) {
+                        controller.touch();
+                        copyToClipboard(
+                          context,
+                          value,
+                          message: '$label copied',
+                        );
+                      },
+                    ),
+                    if (linkedApps.isNotEmpty)
+                      VaultAutofillLinkedApps(
+                        apps: linkedApps,
+                        isUnlinking: _unlinking,
+                        onUnlink: (app) => _unlinkApp(id, app),
+                      ),
+                  ],
                 ),
               ),
       ),

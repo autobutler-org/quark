@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, listEquals;
 
 /// What a vault item is: a login entry, or a folder entries are filed in.
 enum VaultItemKind {
@@ -281,13 +281,145 @@ class VaultPasskey {
   );
 }
 
+/// An Android application linked to a vault login entry (#3601), identified by
+/// both its package name and one or more SHA-256 signing certificate
+/// fingerprints.
+///
+/// Matching always verifies both [packageName] and a valid 64-hex SHA-256
+/// digest from [sha256CertFingerprints]; a package name alone never matches so
+/// a look-alike app signed by a different key cannot receive a saved login.
+@immutable
+class VaultAndroidApp {
+  /// Builds an Android app link.
+  const VaultAndroidApp({
+    required this.packageName,
+    required this.sha256CertFingerprints,
+    this.label = '',
+  });
+
+  /// Android application package name (for example `com.example.bank`).
+  final String packageName;
+
+  /// One or more APK signing certificate SHA-256 fingerprints (typically
+  /// uppercase colon-separated hex as used by Digital Asset Links).
+  final List<String> sha256CertFingerprints;
+
+  /// Human-readable application name shown in the vault UI when available.
+  final String label;
+
+  /// Plain-words display name: [label] when present, else [packageName].
+  String get displayName =>
+      label.trim().isNotEmpty ? label.trim() : packageName;
+
+  static final RegExp _sha256Hex = RegExp(r'^[0-9a-f]{64}$');
+
+  /// Normalizes a SHA-256 certificate fingerprint (colon-separated or plain
+  /// hex, any case) to 64 lowercase hex characters, or returns null if invalid.
+  static String? normalizeSha256Fingerprint(String raw) {
+    final clean = raw.replaceAll(RegExp(r'[:\s]'), '').toLowerCase();
+    return _sha256Hex.hasMatch(clean) ? clean : null;
+  }
+
+  /// Formats a valid SHA-256 certificate fingerprint as uppercase
+  /// colon-separated pairs (`AA:BB:...`), or returns null if invalid.
+  static String? formatSha256Fingerprint(String raw) {
+    final hex = normalizeSha256Fingerprint(raw);
+    if (hex == null) return null;
+    final upper = hex.toUpperCase();
+    final buffer = StringBuffer();
+    for (var i = 0; i < upper.length; i += 2) {
+      if (i > 0) buffer.write(':');
+      buffer.write(upper.substring(i, i + 2));
+    }
+    return buffer.toString();
+  }
+
+  /// Whether this link matches an installed Android app with [candidatePackage]
+  /// and single-signer SHA-256 digest [candidateDigest]. Never matches on
+  /// package name alone or when [sha256CertFingerprints] has no valid digest.
+  bool matches(String candidatePackage, String candidateDigest) {
+    if (packageName.isEmpty || packageName != candidatePackage) return false;
+    final normalizedCandidate = normalizeSha256Fingerprint(candidateDigest);
+    if (normalizedCandidate == null) return false;
+    for (final stored in sha256CertFingerprints) {
+      final normalizedStored = normalizeSha256Fingerprint(stored);
+      if (normalizedStored != null && normalizedStored == normalizedCandidate) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Merges [other] (for the same [packageName]) into this link, preserving
+  /// existing fingerprints, adding any new unique fingerprints, and updating
+  /// [label] when [other] provides one.
+  VaultAndroidApp mergeWith(VaultAndroidApp other) {
+    final seen = <String>{};
+    final merged = <String>[];
+    for (final fp in [
+      ...sha256CertFingerprints,
+      ...other.sha256CertFingerprints,
+    ]) {
+      final key = normalizeSha256Fingerprint(fp) ?? fp.trim();
+      if (key.isEmpty || !seen.add(key)) continue;
+      merged.add(fp);
+    }
+    return VaultAndroidApp(
+      packageName: packageName,
+      sha256CertFingerprints: merged,
+      label: other.label.trim().isNotEmpty ? other.label.trim() : label,
+    );
+  }
+
+  /// Reads one Android app link from Plaintext Layout 1 JSON. Throws
+  /// [FormatException] if `packageName` is missing or empty.
+  factory VaultAndroidApp.fromJson(Map<String, dynamic> json) {
+    final rawPackage = json['packageName'];
+    if (rawPackage is! String || rawPackage.trim().isEmpty) {
+      throw const FormatException('missing or invalid androidApp packageName');
+    }
+    final rawFingerprints = json['sha256CertFingerprints'];
+    final fingerprints = <String>[
+      if (rawFingerprints is List)
+        for (final entry in rawFingerprints)
+          if (entry is String && entry.trim().isNotEmpty) entry.trim(),
+    ];
+    final rawLabel = json['label'];
+    return VaultAndroidApp(
+      packageName: rawPackage.trim(),
+      sha256CertFingerprints: fingerprints,
+      label: rawLabel is String ? rawLabel.trim() : '',
+    );
+  }
+
+  /// Serializes this link inside Plaintext Layout 1 JSON.
+  Map<String, dynamic> toJson() => {
+    'packageName': packageName,
+    'sha256CertFingerprints': List<String>.of(sha256CertFingerprints),
+    if (label.isNotEmpty) 'label': label,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is VaultAndroidApp &&
+          packageName == other.packageName &&
+          label == other.label &&
+          listEquals(sha256CertFingerprints, other.sha256CertFingerprints);
+
+  @override
+  int get hashCode =>
+      Object.hash(packageName, label, Object.hashAll(sha256CertFingerprints));
+}
+
 /// Everything one vault item holds, which is all encrypted on the client
 /// (#3461): the Quark stores only the ciphertext of [toJson], and sees
 /// neither the kind, the name, the folder nor any secret.
 ///
 /// The JSON is the plaintext layout [formatVersion] names. Fields that are
 /// empty are left out, and a missing field reads as empty, so a field added
-/// later reads from an older item without a new version.
+/// later reads from an older item without a new version. Unrecognized keys
+/// from newer clients are kept in [unknownFields] and written back unchanged.
 class VaultItemData {
   /// Builds an item.
   const VaultItemData({
@@ -302,6 +434,8 @@ class VaultItemData {
     this.folderId,
     this.matchMode = VaultMatchMode.baseDomain,
     this.passkey,
+    this.androidApps = const [],
+    this.unknownFields = const {},
   });
 
   /// A folder named [name].
@@ -315,11 +449,28 @@ class VaultItemData {
       customFields = const [],
       folderId = null,
       matchMode = VaultMatchMode.baseDomain,
-      passkey = null;
+      passkey = null,
+      androidApps = const [],
+      unknownFields = const {};
 
   /// The plaintext layout this class reads and writes, sent beside the
   /// ciphertext as `formatVersion` and bound into it as additional data.
   static const int formatVersion = 1;
+
+  static const Set<String> _knownKeys = {
+    'kind',
+    'name',
+    'url',
+    'username',
+    'password',
+    'notes',
+    'totpSecret',
+    'customFields',
+    'folderId',
+    'matchMode',
+    'passkey',
+    'androidApps',
+  };
 
   /// Entry or folder.
   final VaultItemKind kind;
@@ -358,8 +509,53 @@ class VaultItemData {
   /// plaintext when null so entries without passkeys remain byte-compatible.
   final VaultPasskey? passkey;
 
+  /// Native Android apps explicitly linked to this entry (#3601), each pinned
+  /// by package name and signing certificate SHA-256 fingerprint(s). Left out
+  /// of the plaintext when empty so entries without links remain
+  /// byte-compatible.
+  final List<VaultAndroidApp> androidApps;
+
+  /// Unrecognized top-level keys from newer clients or extensions, preserved
+  /// across edits (#3601).
+  final Map<String, dynamic> unknownFields;
+
   /// Whether this item holds a WebAuthn passkey.
   bool get hasPasskey => passkey != null;
+
+  /// Returns a copy with any supplied fields replaced, keeping all others
+  /// (including [androidApps], [passkey], [customFields], [matchMode], and
+  /// [unknownFields]).
+  VaultItemData copyWith({
+    VaultItemKind? kind,
+    String? name,
+    String? url,
+    String? username,
+    String? password,
+    String? notes,
+    String? totpSecret,
+    List<VaultCustomField>? customFields,
+    int? folderId,
+    bool clearFolder = false,
+    VaultMatchMode? matchMode,
+    VaultPasskey? passkey,
+    bool clearPasskey = false,
+    List<VaultAndroidApp>? androidApps,
+    Map<String, dynamic>? unknownFields,
+  }) => VaultItemData(
+    kind: kind ?? this.kind,
+    name: name ?? this.name,
+    url: url ?? this.url,
+    username: username ?? this.username,
+    password: password ?? this.password,
+    notes: notes ?? this.notes,
+    totpSecret: totpSecret ?? this.totpSecret,
+    customFields: customFields ?? this.customFields,
+    folderId: clearFolder ? null : (folderId ?? this.folderId),
+    matchMode: matchMode ?? this.matchMode,
+    passkey: clearPasskey ? null : (passkey ?? this.passkey),
+    androidApps: androidApps ?? this.androidApps,
+    unknownFields: unknownFields ?? this.unknownFields,
+  );
 
   /// [url]'s host, lowercased, or empty when it has none. A URL typed with
   /// no scheme (`example.com/login`) is read as https.
@@ -383,6 +579,23 @@ class VaultItemData {
     final kind =
         VaultItemKind.values.asNameMap()[kindName] ??
         (throw FormatException('unknown vault item kind', kindName));
+    final parsedApps = <VaultAndroidApp>[];
+    if (json['androidApps'] case final List rawApps) {
+      for (final raw in rawApps) {
+        if (raw is! Map) continue;
+        try {
+          parsedApps.add(
+            VaultAndroidApp.fromJson(Map<String, dynamic>.from(raw)),
+          );
+        } on FormatException {
+          // Skip malformed entries so one bad link never hides the login.
+        }
+      }
+    }
+    final unknown = <String, dynamic>{
+      for (final entry in json.entries)
+        if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    };
     return VaultItemData(
       kind: kind,
       name: json['name'] as String? ?? '',
@@ -402,11 +615,14 @@ class VaultItemData {
               Map<String, dynamic>.from(json['passkey'] as Map),
             )
           : null,
+      androidApps: parsedApps,
+      unknownFields: unknown,
     );
   }
 
   /// The item as it is encrypted.
   Map<String, dynamic> toJson() => {
+    ...unknownFields,
     'kind': kind.name,
     'name': name,
     if (url.isNotEmpty) 'url': url,
@@ -419,6 +635,8 @@ class VaultItemData {
     'folderId': ?folderId,
     if (matchMode != VaultMatchMode.baseDomain) 'matchMode': matchMode.name,
     if (passkey != null) 'passkey': passkey!.toJson(),
+    if (androidApps.isNotEmpty)
+      'androidApps': [for (final app in androidApps) app.toJson()],
   };
 
   /// [toJson] as the UTF-8 bytes that are encrypted.

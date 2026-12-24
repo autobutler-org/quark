@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Plain-language strings for Android password autofill (#3600, #3706). -->
+    <!-- Plain-language strings for Android password autofill (#3600, #3601, #3706). -->
     <string name="autofill_service_label">Quark</string>
     <string name="autofill_unlock_title">Unlock Quark</string>
     <string name="autofill_open_quark_title">Open Quark</string>
@@ -14,10 +14,20 @@
     <string name="autofill_prompt_cancel">Cancel</string>
     <string name="autofill_open_quark_action">Open Quark</string>
     <string name="autofill_cancel_action">Cancel</string>
+    <string name="autofill_back_action">Back</string>
     <string name="autofill_locked_message">Open Quark and unlock your vault to use autofill.</string>
     <string name="autofill_biometric_changed_message">Your fingerprints or face changed, so unlock with your password once.</string>
     <string name="autofill_no_match_message">No saved login for %1$s.</string>
+    <string name="autofill_app_unverified_message">Quark couldn\'t verify %1$s, so it won\'t fill a login there.</string>
+    <string name="autofill_checking_app_message">Checking %1$s…</string>
     <string name="autofill_choose_login_message">Choose a saved login to fill:</string>
+    <string name="autofill_choose_link_login_message">No saved login is linked to %1$s yet. Choose a login to use:</string>
+    <string name="autofill_search_hint">Search saved logins</string>
+    <string name="autofill_search_empty_message">No matching logins.</string>
+    <string name="autofill_link_confirm_title">Use this login for %1$s?</string>
+    <string name="autofill_link_confirm_detail">%1$s\nQuark will remember this login for %2$s on this device.</string>
+    <string name="autofill_link_remember_action">Use and remember</string>
+    <string name="autofill_link_just_once_action">Just this once</string>
     <string name="autofill_stale_footer">Last updated %1$s. Open Quark to refresh.</string>
     <string name="autofill_icon_description">Quark</string>
 </resources>

@@ -1,3 +1,4 @@
+// cspell:ignore assetlinks
 import 'dart:convert';
 import 'dart:io';
 
@@ -242,6 +243,28 @@ void main() {
       expect(await store.read(keyA), isNull);
       expect(await store.read(keyB), '{"b":2}');
     });
+
+    test(
+      'writing preserves native autofill sidecars while clear wipes everything',
+      () async {
+        await store.write(keyA, '{"a":1}');
+        final dir = Directory(
+          '${root.path}/${VaultAutofillCache.directoryName}',
+        );
+        File('${dir.path}/pending-app-links.json').writeAsStringSync('{}');
+        File('${dir.path}/assetlinks-cache.json').writeAsStringSync('{}');
+
+        await store.write(keyB, '{"b":2}');
+        expect(fileNames(), [
+          '$keyB.json',
+          'assetlinks-cache.json',
+          'pending-app-links.json',
+        ]);
+
+        await store.clear();
+        expect(fileNames(), isEmpty);
+      },
+    );
 
     test(
       'delete removes one account file and any leftover temp file',

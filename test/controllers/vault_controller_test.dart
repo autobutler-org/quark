@@ -9,6 +9,7 @@ import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/vault_item.dart';
 import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/vault_autofill_app_links.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/vault_export.dart';
 import 'package:quark_widgets/quark_widgets.dart' show VaultEntryDraft;
@@ -1015,4 +1016,279 @@ void main() {
       expect(fresh.entries.single.data.passkey, githubPasskey);
     });
   });
+
+  group('native Android app links (#3601)', () {
+    const accountKey =
+        'acct_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const bankDigestHex =
+        '146de983c5730650d8eeb9952f34fc6416a08342e61dbea88a0496b23fcf44e5';
+    const bankDigestColon =
+        '14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:'
+        '16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5';
+    const secondDigestColon =
+        'FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:'
+        'FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF:FF';
+
+    test('editing an entry keeps its Android app link and fields from a '
+        'newer app', () async {
+      final c = await unlocked();
+      final id = await c.save(
+        VaultItemData.fromJson({
+          'kind': 'entry',
+          'name': 'Bank',
+          'username': 'grace',
+          'androidApps': [
+            {
+              'packageName': 'com.example.bank',
+              'sha256CertFingerprints': [bankDigestColon],
+              'label': 'Example Bank',
+            },
+          ],
+          'futureFlag': true,
+        }),
+      );
+
+      await c.saveDraft(
+        const VaultEntryDraft(name: 'Bank', username: 'ada'),
+        id: id,
+      );
+
+      final other = controller();
+      await other.load();
+      await other.unlock(_password);
+      final json = other.itemById(id)!.data.toJson();
+      expect(json['username'], 'ada');
+      expect(json['androidApps'], [
+        {
+          'packageName': 'com.example.bank',
+          'sha256CertFingerprints': [bankDigestColon],
+          'label': 'Example Bank',
+        },
+      ]);
+      expect(json['futureFlag'], isTrue);
+    });
+
+    test(
+      'linkAndroidApp and unlinkAndroidApp encrypt changes and reject package-only links',
+      () async {
+        final fakeLinks = _MemoryAppLinksStore();
+        final c = server.controller(
+          crypto,
+          events: events.stream,
+          session: session,
+          autofillAppLinksStore: fakeLinks,
+          accountKey: () => accountKey,
+        );
+        addTearDown(c.dispose);
+        await c.load();
+        await c.setUp(_password);
+
+        final id = await c.save(
+          const VaultItemData(
+            kind: VaultItemKind.entry,
+            name: 'Example Bank',
+            url: 'https://bank.example',
+            username: 'grace',
+            password: 'bank-password',
+          ),
+        );
+
+        // Rejects package-only or malformed fingerprints.
+        await expectLater(
+          c.linkAndroidApp(
+            id,
+            const VaultAndroidApp(
+              packageName: 'com.example.bank',
+              sha256CertFingerprints: [],
+            ),
+          ),
+          throwsArgumentError,
+        );
+        await expectLater(
+          c.linkAndroidApp(
+            id,
+            const VaultAndroidApp(
+              packageName: 'com.example.bank',
+              sha256CertFingerprints: ['AB:CD'],
+            ),
+          ),
+          throwsArgumentError,
+        );
+
+        // Link with valid SHA-256 digest; merges second digest idempotently.
+        expect(
+          await c.linkAndroidApp(
+            id,
+            const VaultAndroidApp(
+              packageName: 'com.example.bank',
+              sha256CertFingerprints: [bankDigestHex],
+              label: 'Example Bank',
+            ),
+          ),
+          isTrue,
+        );
+        expect(
+          await c.linkAndroidApp(
+            id,
+            const VaultAndroidApp(
+              packageName: 'com.example.bank',
+              sha256CertFingerprints: [bankDigestColon, secondDigestColon],
+              label: 'Example Bank',
+            ),
+          ),
+          isTrue,
+        );
+
+        // Server receives only formatVersion 1 ciphertext (no plaintext).
+        expect(server.items[id]!.formatVersion, 1);
+        expect(server.sent.last, isNot(contains('com.example.bank')));
+        expect(server.sent.last, isNot(contains(bankDigestColon)));
+
+        final linked = c.itemById(id)!.data.androidApps.single;
+        expect(linked.packageName, 'com.example.bank');
+        expect(linked.sha256CertFingerprints, [
+          bankDigestColon,
+          secondDigestColon,
+        ]);
+
+        // Search finds entries by linked app package name and label.
+        c.search('com.example.bank');
+        expect(c.visibleEntries.map((e) => e.id), [id]);
+        c.search('');
+
+        // Unlinking removes the link and clears any matching pending record.
+        fakeLinks.pending.add(
+          const VaultPendingAndroidAppLink(
+            accountKey: accountKey,
+            itemId: 1,
+            app: VaultAndroidApp(
+              packageName: 'com.example.bank',
+              sha256CertFingerprints: [bankDigestColon],
+              label: 'Example Bank',
+            ),
+          ),
+        );
+        final revBefore = c.autofillRevision;
+        expect(await c.unlinkAndroidApp(id, 'com.example.bank'), isTrue);
+        expect(c.itemById(id)!.data.androidApps, isEmpty);
+        expect(c.autofillRevision, greaterThan(revBefore));
+        expect(fakeLinks.pending, isEmpty);
+      },
+    );
+
+    test(
+      'syncPendingAndroidAppLinks drains on unlock, drops orphans, and clears on sign-out',
+      () async {
+        final fakeLinks = _MemoryAppLinksStore();
+        final setup = await unlocked();
+        final id = await setup.save(
+          const VaultItemData(
+            kind: VaultItemKind.entry,
+            name: 'Example Bank',
+            url: 'https://bank.example',
+            username: 'grace',
+          ),
+        );
+
+        fakeLinks.pending.addAll([
+          VaultPendingAndroidAppLink(
+            accountKey: accountKey,
+            itemId: id,
+            app: const VaultAndroidApp(
+              packageName: 'com.example.bank',
+              sha256CertFingerprints: [bankDigestColon],
+              label: 'Example Bank',
+            ),
+          ),
+          const VaultPendingAndroidAppLink(
+            accountKey: accountKey,
+            itemId: 9999,
+            app: VaultAndroidApp(
+              packageName: 'com.deleted.app',
+              sha256CertFingerprints: [bankDigestColon],
+            ),
+          ),
+        ]);
+
+        final c = server.controller(
+          crypto,
+          events: events.stream,
+          session: session,
+          autofillAppLinksStore: fakeLinks,
+          accountKey: () => accountKey,
+        );
+        addTearDown(c.dispose);
+
+        await c.load();
+        await c.unlock(_password);
+
+        // Both the valid link and the orphaned link were drained.
+        expect(fakeLinks.pending, isEmpty);
+        final stored = c.itemById(id)!.data.androidApps.single;
+        expect(stored.packageName, 'com.example.bank');
+        expect(stored.sha256CertFingerprints, [bankDigestColon]);
+        expect(stored.label, 'Example Bank');
+
+        // Re-queue a pending link, then sign out: pending links are wiped.
+        fakeLinks.pending.add(
+          VaultPendingAndroidAppLink(
+            accountKey: accountKey,
+            itemId: id,
+            app: const VaultAndroidApp(
+              packageName: 'com.another.app',
+              sha256CertFingerprints: [bankDigestColon],
+            ),
+          ),
+        );
+        session.value = null;
+        await Future<void>.delayed(Duration.zero);
+        expect(fakeLinks.pending, isEmpty);
+      },
+    );
+  });
+}
+
+class _MemoryAppLinksStore implements VaultAutofillAppLinksStore {
+  final List<VaultPendingAndroidAppLink> pending = [];
+
+  @override
+  Future<List<VaultPendingAndroidAppLink>> listPending(
+    String accountKey,
+  ) async => [
+    for (final link in pending)
+      if (link.accountKey == accountKey) link,
+  ];
+
+  @override
+  Future<void> removePending({
+    required String accountKey,
+    required int itemId,
+    required String packageName,
+  }) async {
+    pending.removeWhere(
+      (link) =>
+          link.accountKey == accountKey &&
+          link.itemId == itemId &&
+          link.app.packageName == packageName,
+    );
+  }
+
+  @override
+  Future<void> removePendingPackage({
+    required String accountKey,
+    required String packageName,
+    int? itemId,
+  }) async {
+    pending.removeWhere(
+      (link) =>
+          link.accountKey == accountKey &&
+          link.app.packageName == packageName &&
+          (itemId == null || link.itemId == itemId),
+    );
+  }
+
+  @override
+  Future<void> clearPendingForAccount(String accountKey) async {
+    pending.removeWhere((link) => link.accountKey == accountKey);
+  }
 }

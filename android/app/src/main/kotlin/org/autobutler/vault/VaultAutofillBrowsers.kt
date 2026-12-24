@@ -86,6 +86,22 @@ object VaultAutofillBrowsers {
     }
 
     /**
+     * Reads the single active APK signing certificate SHA-256 digest (64
+     * lowercase hex characters) for [packageName] via `PackageManager` (#3601).
+     *
+     * Fails closed (`null`) if [packageName] is blank, cannot be queried, has
+     * no signers, or has multiple signers. Shared by browser trust checks and
+     * native Android app matching so no entry is ever matched on package name
+     * alone.
+     */
+    fun installedSingleSignerDigest(context: Context, packageName: String?): String? {
+        val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val digests = installedSignerDigests(context.packageManager, pkg) ?: return null
+        if (digests.size != 1) return null
+        return digests[0].lowercase()
+    }
+
+    /**
      * Pure certificate verification helper: requires [packageName] to be
      * allowlisted, [signerDigests] to contain exactly one signer, and that
      * signer's SHA-256 hex digest to match the allowlist.

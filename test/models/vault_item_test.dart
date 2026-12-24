@@ -160,4 +160,201 @@ void main() {
       expect(subdomain.matchesRpId('example.com'), isFalse);
     });
   });
+
+  group('VaultAndroidApp and unknownFields (#3601)', () {
+    const validDigestHex =
+        '146de983c5730650d8eeb9952f34fc6416a08342e61dbea88a0496b23fcf44e5';
+    const validDigestColon =
+        '14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:'
+        '16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5';
+    const otherDigestHex =
+        'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';
+
+    const linkedJson = {
+      'kind': 'entry',
+      'name': 'Example Bank',
+      'url': 'https://bank.example',
+      'username': 'grace',
+      'androidApps': [
+        {
+          'packageName': 'com.example.bank',
+          'sha256CertFingerprints': [validDigestColon],
+          'label': 'Example Bank',
+        },
+      ],
+    };
+
+    test('reads and writes an Android app link in Plaintext Layout 1', () {
+      final data = VaultItemData.fromJson(linkedJson);
+
+      final app = data.androidApps.single;
+      expect(app.packageName, 'com.example.bank');
+      expect(app.sha256CertFingerprints, [validDigestColon]);
+      expect(app.label, 'Example Bank');
+      expect(app.displayName, 'Example Bank');
+      expect(data.unknownFields, isEmpty);
+      expect(VaultItemData.decode(data.encode()).toJson(), linkedJson);
+    });
+
+    test(
+      'omits label when empty and falls back displayName to packageName',
+      () {
+        final data = VaultItemData.fromJson({
+          'kind': 'entry',
+          'name': 'Mail',
+          'androidApps': [
+            {
+              'packageName': 'com.example.mail',
+              'sha256CertFingerprints': [validDigestColon],
+            },
+          ],
+        });
+
+        expect(data.androidApps.single.displayName, 'com.example.mail');
+        expect(data.androidApps.single.toJson(), {
+          'packageName': 'com.example.mail',
+          'sha256CertFingerprints': [validDigestColon],
+        });
+      },
+    );
+
+    test('an entry with no Android apps writes no androidApps key', () {
+      const data = VaultItemData(kind: VaultItemKind.entry, name: 'Mail');
+
+      expect(data.toJson(), {'kind': 'entry', 'name': 'Mail'});
+    });
+
+    test('normalizes and formats SHA-256 fingerprints strictly', () {
+      expect(
+        VaultAndroidApp.normalizeSha256Fingerprint(validDigestColon),
+        validDigestHex,
+      );
+      expect(
+        VaultAndroidApp.normalizeSha256Fingerprint('  $validDigestHex  '),
+        validDigestHex,
+      );
+      expect(
+        VaultAndroidApp.formatSha256Fingerprint(validDigestHex),
+        validDigestColon,
+      );
+      expect(VaultAndroidApp.normalizeSha256Fingerprint(''), isNull);
+      expect(VaultAndroidApp.normalizeSha256Fingerprint('AB:CD'), isNull);
+      expect(VaultAndroidApp.normalizeSha256Fingerprint('z' * 64), isNull);
+    });
+
+    test('matches only when both packageName and SHA-256 digest match', () {
+      const app = VaultAndroidApp(
+        packageName: 'com.example.bank',
+        sha256CertFingerprints: [validDigestColon],
+        label: 'Example Bank',
+      );
+
+      expect(app.matches('com.example.bank', validDigestHex), isTrue);
+      expect(app.matches('com.example.bank', validDigestColon), isTrue);
+
+      // Never match on package name alone.
+      expect(app.matches('com.example.bank', otherDigestHex), isFalse);
+      expect(app.matches('com.example.bank', ''), isFalse);
+      expect(app.matches('com.example.bank', 'AB:CD'), isFalse);
+
+      // Never match a different package even with the same certificate.
+      expect(app.matches('com.evil.bank', validDigestHex), isFalse);
+
+      // An entry with no valid fingerprints never matches anything.
+      const emptyFp = VaultAndroidApp(
+        packageName: 'com.example.bank',
+        sha256CertFingerprints: [],
+      );
+      expect(emptyFp.matches('com.example.bank', validDigestHex), isFalse);
+
+      const bogusFp = VaultAndroidApp(
+        packageName: 'com.example.bank',
+        sha256CertFingerprints: ['AB:CD'],
+      );
+      expect(bogusFp.matches('com.example.bank', 'AB:CD'), isFalse);
+    });
+
+    test('mergeWith deduplicates fingerprints and preserves/updates label', () {
+      const initial = VaultAndroidApp(
+        packageName: 'com.example.bank',
+        sha256CertFingerprints: [validDigestColon],
+      );
+      final merged = initial.mergeWith(
+        const VaultAndroidApp(
+          packageName: 'com.example.bank',
+          sha256CertFingerprints: [validDigestHex, otherDigestHex],
+          label: 'Example Bank',
+        ),
+      );
+
+      expect(merged.sha256CertFingerprints, [validDigestColon, otherDigestHex]);
+      expect(merged.label, 'Example Bank');
+    });
+
+    test(
+      'skips malformed androidApps elements without failing item decode',
+      () {
+        final data = VaultItemData.fromJson({
+          'kind': 'entry',
+          'name': 'Bank',
+          'androidApps': [
+            'not-a-map',
+            {'packageName': ''},
+            {
+              'packageName': 'com.example.bank',
+              'sha256CertFingerprints': [validDigestColon],
+            },
+          ],
+        });
+
+        expect(data.androidApps, hasLength(1));
+        expect(data.androidApps.single.packageName, 'com.example.bank');
+      },
+    );
+
+    test('unrecognized fields from newer apps survive a round trip', () {
+      final json = {
+        ...linkedJson,
+        'favorite': true,
+        'futureNested': {'version': 2},
+      };
+
+      final data = VaultItemData.decode(VaultItemData.fromJson(json).encode());
+
+      expect(data.unknownFields.keys, ['favorite', 'futureNested']);
+      expect(data.toJson(), json);
+    });
+
+    test(
+      'copyWith updates supplied fields and keeps androidApps and unknownFields',
+      () {
+        final data = VaultItemData.fromJson({
+          ...linkedJson,
+          'folderId': 7,
+          'customFields': [
+            {'label': 'PIN', 'value': '1234', 'hidden': true},
+          ],
+          'favorite': true,
+        });
+
+        final edited = data.copyWith(username: 'ada');
+        expect(edited.toJson(), {...data.toJson(), 'username': 'ada'});
+
+        final noFolder = data.copyWith(clearFolder: true);
+        expect(noFolder.folderId, isNull);
+        expect(noFolder.androidApps.single.packageName, 'com.example.bank');
+        expect(noFolder.unknownFields, {'favorite': true});
+      },
+    );
+
+    test('clearing a known field never resurrects it from unknownFields', () {
+      final data = VaultItemData.fromJson({
+        'kind': 'entry',
+        'name': 'Old',
+        'password': 'secret',
+      }).copyWith(password: '');
+
+      expect(data.toJson().containsKey('password'), isFalse);
+    });
+  });
 }
