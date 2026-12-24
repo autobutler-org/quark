@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart' show HardwareKeyboard, KeyEvent;
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/book_lookup_controller.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/reading_annotation.dart';
@@ -94,6 +96,10 @@ class BookReaderPage extends StatefulWidget {
   /// The reader's state; a test passes one with fake services.
   final BookReaderController? controller;
 
+  /// The local dictionary lookup controller; a test passes one with fake
+  /// services (#4879).
+  final BookLookupController? lookupController;
+
   /// Opens a web address outside the app; a test passes a fake.
   final void Function(Uri uri) openExternal;
 
@@ -105,6 +111,7 @@ class BookReaderPage extends StatefulWidget {
     required this.filePath,
     this.deviceSerial = '',
     this.controller,
+    this.lookupController,
     this.openExternal = _launchExternal,
     this.imageBuilder,
     super.key,
@@ -125,6 +132,8 @@ class _BookReaderPageState extends State<BookReaderPage>
         path: widget.filePath,
         serial: serialOrNull(widget.deviceSerial),
       );
+  late final BookLookupController _lookupController =
+      widget.lookupController ?? BookLookupController();
   bool _barsVisible = true;
   bool _hasSelection = false;
   int _lastAnnouncementId = 0;
@@ -140,7 +149,15 @@ class _BookReaderPageState extends State<BookReaderPage>
     _controller.load();
   }
 
-  bool _onKey(KeyEvent event) => _controller.handleVolumeKey(event);
+  bool _onKey(KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape &&
+        _lookupController.isOpen) {
+      _lookupController.close();
+      return true;
+    }
+    return _controller.handleVolumeKey(event);
+  }
 
   @override
   void didChangeDependencies() {
@@ -168,6 +185,7 @@ class _BookReaderPageState extends State<BookReaderPage>
     HardwareKeyboard.instance.removeHandler(_onKey);
     _controller.removeListener(_onControllerChanged);
     if (widget.controller == null) _controller.dispose();
+    if (widget.lookupController == null) _lookupController.dispose();
     super.dispose();
   }
 
@@ -383,10 +401,14 @@ class _BookReaderPageState extends State<BookReaderPage>
   }
 
   void _backToBooks() => context.go(AppRoutes.books);
+
+  void _openLookupSettings() =>
+      context.go(AppRoutes.settingsTab(SettingsTab.maintenance));
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _controller,
+      listenable: Listenable.merge([_controller, _lookupController]),
       builder: (context, _) {
         final appTheme = Theme.of(context);
         final palettes = QuarkReaderPalettes.of(context);
@@ -408,7 +430,9 @@ class _BookReaderPageState extends State<BookReaderPage>
                 title: _controller.title,
                 showBar: barsVisible,
                 hasDownloadAction: true,
-                backStep: _controller.openNoteData != null
+                backStep: _lookupController.isOpen
+                    ? _lookupController.close
+                    : _controller.openNoteData != null
                     ? _controller.closeNote
                     : _controller.canGoBack
                     ? _controller.goBack
@@ -723,6 +747,7 @@ class _BookReaderPageState extends State<BookReaderPage>
                                             !_controller.searchOpen &&
                                             !_controller.notebookOpen &&
                                             _controller.openNoteData == null &&
+                                            !_lookupController.isOpen &&
                                             !_controller.autoAdvanceActive,
                                         onOpenLink: _openLink,
                                         onOpenImage: (image) =>
@@ -742,6 +767,14 @@ class _BookReaderPageState extends State<BookReaderPage>
                                               onAfterAction: _controller
                                                   .view
                                                   .clearSelection,
+                                              onLookUp: (text) => unawaited(
+                                                _lookupController.openLookup(
+                                                  text,
+                                                  bookLanguage: _controller
+                                                      .manifest
+                                                      ?.language,
+                                                ),
+                                              ),
                                               onSearchInBook: _controller
                                                   .searchForSelection,
                                               onHighlight: (sel) => unawaited(
@@ -774,6 +807,17 @@ class _BookReaderPageState extends State<BookReaderPage>
                                         onDismissResumeNotice:
                                             _controller.dismissResumeNotice,
                                         palette: palette,
+                                        lookupController: _lookupController,
+                                        onLookupSearchInBook:
+                                            _controller.searchForSelection,
+                                        onLookupSearchWeb: (word) => unawaited(
+                                          searchBookTextOnWeb(
+                                            themedContext,
+                                            word,
+                                          ),
+                                        ),
+                                        onLookupOpenSettings:
+                                            _openLookupSettings,
                                       ),
                                     ),
                               ),

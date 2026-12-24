@@ -16,6 +16,11 @@ the package when its page is decoupled.
 ```text
 lib/widgets/
   book_reader/
+    book_lookup_overlay.dart    bottom dictionary sheet overlay (#4879):
+                                QuarkBookLookupSheet wired to
+                                BookLookupController with a dismiss barrier and
+                                Errors.bookLookup wording; shared by EPUB and
+                                PDF readers
     book_reader_body.dart       the reader's surface (#4842): QuarkBookView
                                 fed from BookReaderController inside a
                                 QuarkBookTapRegion, the disconnected view, or

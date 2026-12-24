@@ -78,8 +78,8 @@ class BookManifest {
   /// The book's authors from its metadata; empty when it names none.
   final List<String> authors;
 
-  /// The book's BCP-47 language tag from its metadata (e.g. `en-US`, `de`);
-  /// empty when the book carries none (#4858).
+  /// The book's BCP-47 or ISO-639 language tag from its metadata (e.g.
+  /// `en-US`, `de`); empty when the book carries none (#4836, #4858, #4879).
   final String language;
 
   /// Each chapter's uncompressed size in bytes, in reading order. The

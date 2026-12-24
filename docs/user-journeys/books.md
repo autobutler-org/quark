@@ -1,5 +1,7 @@
 # Books Journeys
 
+<!-- cspell:ignore Queequeg -->
+
 Covers the Books page (`/books`): every PDF, EPUB and audiobook (`.m4b` or one-book-per-folder audiobook) the Quark
 holds, as a grid of covers or a list, in the order the reader picks (#1678, #4889, #4932), the book reader at
 `/read/<path>`, where an EPUB is read (#4842) and moved around in (#4846), the audiobook player at `/listen/<path>`,
@@ -2370,3 +2372,47 @@ The Aa panel control is `QuarkReaderHyphenationControl` (`reader_hyphenate_switc
 Server-side `&shy;` search folding, syncing `hyphenate` in saved `ReaderStyle`s, and lifting the web gate once the
 pinned Flutter SDK renders web soft hyphens follow in separate tickets ([design](../design/book-hyphenation.md),
 #4858).
+
+---
+
+### JN-BK-081: Look up a word without leaving the book or the house
+
+**Preconditions:** JN-BK-043 passes, with an EPUB open in `/read/<path>` (or a PDF open in `/view/<path>`).
+
+**Steps:**
+
+1. Before any dictionary pack is installed on the Quark, select a single word (1 to 4 words, <= 60 characters) and tap
+   **Look up** in the floating selection menu.
+2. Observe the lookup sheet as an admin (and separately as a non-admin member), then dismiss it with **×**, tapping the
+   page behind it, or pressing `Escape`.
+3. Install a per-language `.qdict` dictionary pack (for example `en`, built from Wiktionary/Kaikki under CC-BY-SA 4.0)
+   into `<data dir>/dictionaries/` via the admin install route (`POST /api/v0/books/dictionaries`).
+4. Select an inflected word such as `"running"` (or a word with outer punctuation/footnote superscripts such as
+   `"“whaling,”¹"` or a possessive `"Captain’s"`), and tap **Look up**.
+5. Tap **More** in the lookup sheet to expand remaining senses, examples, synonyms, and license attribution.
+6. Tap **Search in book** from the lookup sheet footer; repeat with an unknown proper noun (such as `"Queequeg"`) and
+   verify **Search the web** remains an explicit tap only.
+7. Select a full paragraph (more than 4 words) and check the selection menu.
+
+**Expected result:**
+
+- With no dictionary installed yet, the sheet opens in the reader's own font and page colors without moving the text
+  behind it and says plainly `"No English dictionary installed yet."` with the install step in plain words: admins see
+  **Open Settings** (navigating to **Settings > Maintenance > Keep it running**) alongside **Search the web**; regular
+  members see guidance to ask their Quark admin and **Search the web**.
+- With an English `.qdict` pack installed, **Look up** sends `POST /api/v0/books/dictionary/lookup` to the household's
+  Quark with zero external network requests, `Cache-Control: no-store`, and no queried word in URLs, access logs, or
+  server logs.
+- Inflected words resolve to their base lemma (for example `"running"` shows **run** with IPA and
+  `"Form of run (from \"running\")"`), showing the first 3 senses in compact mode and revealing all senses, examples,
+  synonyms, and `"Wiktionary · CC-BY-SA 4.0"` attribution when **More** is tapped.
+- Unknown words show `"No entry for \"Queequeg\" in English."` with **Search in book** and explicit **Search the web**
+  buttons.
+- Selections longer than 4 words or 60 characters omit **Look up** from the selection menu.
+
+**Notes:** Dictionary packs live outside the repository and binary under `<data dir>/dictionaries/<lang>.qdict`
+(single-file sorted index + gzip blocks, zero new Go or Dart dependencies, CC-BY-SA 4.0 external data boundary).
+Streaming bounded import (`BuildBookLookupPackFromKaikki`), pure normalization functions, lookup/installed/admin
+pack API routes, `QuarkBookLookupSheet`, `BookLookupController`, and EPUB + PDF reader integration ship in this first
+slice; the Settings > Maintenance UI card and optional on-device offline mirroring follow in separate tickets
+([design](../design/book-lookup.md), #4879).

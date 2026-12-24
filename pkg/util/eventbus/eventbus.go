@@ -224,6 +224,11 @@ const (
 	// GET /photos/map-pack again".
 	EventMapPackChanged EventKind = "map_pack_changed"
 
+	// EventDictionaryPacksChanged fires when an offline book dictionary pack
+	// is installed, updated or removed (#4879). Path and Data are empty: it
+	// only says "fetch GET /books/dictionaries again".
+	EventDictionaryPacksChanged EventKind = "dictionary_packs_changed"
+
 	// EventPhotoTagsChanged fires when an account creates, renames or deletes
 	// one of its photo tags, or applies or removes its tags on photos (#4550).
 	// Data is a PhotoTagsChanged; Path is empty. It reaches only that

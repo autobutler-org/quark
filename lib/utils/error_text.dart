@@ -501,6 +501,14 @@ abstract final class Errors {
     BookRefusalCode.tooLarge => 'This book is too large for Quark to open.',
   };
 
+  /// Why looking up [word] in the local book dictionary failed (#4879).
+  static String bookLookup(Object? error, {required String word}) {
+    if (error != null && isQuarkUnreachableError(error)) {
+      return "You're offline. Connect to your Quark to look up \"$word\".";
+    }
+    return message(error, 'look up that word');
+  }
+
   static String unsupportedVideoFormat(String extension) =>
       "This video format ($extension) isn't supported for in-browser "
       'playback. Download the file to watch it locally.';

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/book_lookup_controller.dart';
 import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/models/book.dart';
@@ -6,6 +7,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/reader_config.dart';
+import 'package:quark/widgets/book_reader/book_lookup_overlay.dart';
 import 'package:quark/widgets/book_reader/book_reader_picture.dart';
 import 'package:quark/widgets/book_reader/book_reader_refusal.dart';
 import 'package:quark/widgets/book_reader/book_resume_notice.dart';
@@ -111,6 +113,18 @@ class BookReaderBody extends StatelessWidget {
   /// the app theme.
   final QuarkReaderPalette? palette;
 
+  /// Coordinates the local dictionary lookup sheet when open (#4879).
+  final BookLookupController? lookupController;
+
+  /// Called when **Search in book** is tapped inside the lookup sheet.
+  final ValueChanged<String>? onLookupSearchInBook;
+
+  /// Called when **Search the web** is tapped inside the lookup sheet.
+  final ValueChanged<String>? onLookupSearchWeb;
+
+  /// Called when an admin taps **Open Settings** inside the lookup sheet.
+  final VoidCallback? onLookupOpenSettings;
+
   const BookReaderBody({
     required this.controller,
     required this.onToggleBars,
@@ -133,6 +147,10 @@ class BookReaderBody extends StatelessWidget {
     this.onEditHighlightNote,
     this.onCopyHighlight,
     this.palette,
+    this.lookupController,
+    this.onLookupSearchInBook,
+    this.onLookupSearchWeb,
+    this.onLookupOpenSettings,
     super.key,
   });
 
@@ -272,7 +290,11 @@ class BookReaderBody extends StatelessWidget {
           child: Stack(
             children: [
               Positioned.fill(child: view),
-              if (reading && backTo != null && openNote == null && !autoAdvance)
+              if (reading &&
+                  backTo != null &&
+                  openNote == null &&
+                  !(lookupController?.isOpen ?? false) &&
+                  !autoAdvance)
                 Positioned(
                   left: tokens.spacingMd,
                   right: tokens.spacingMd,
@@ -325,6 +347,14 @@ class BookReaderBody extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
+              if (reading && lookupController != null)
+                BookLookupOverlay(
+                  controller: lookupController!,
+                  style: controller.readerStyle,
+                  onSearchInBook: onLookupSearchInBook,
+                  onSearchWeb: onLookupSearchWeb,
+                  onOpenSettings: onLookupOpenSettings,
                 ),
               if (reading && autoAdvance)
                 Positioned(
