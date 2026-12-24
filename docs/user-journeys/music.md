@@ -1,6 +1,6 @@
 # Music Journeys
 
-<!-- cspell:ignore MPRIS iTunSMPB alimiter SYLT USLT UNSYNCEDLYRICS Synchronised -->
+<!-- cspell:ignore MPRIS iTunSMPB alimiter SYLT USLT UNSYNCEDLYRICS Synchronised MOVEMENTNAME MOVEMENTNUMBER MUSICBRAINZ WORKID COMPOSERSORT -->
 
 Covers the Music page (`/music/<tab>`): the songs, albums, artists and genres the Quark found in the audio files
 the user can read, search over their tags, and the album and artist pages (#3283). The library is built by a scan
@@ -653,3 +653,29 @@ Wi-Fi or Quark Remote Access.
 Device passwords are managed at `/api/v0/auth/device-passwords` (reusing the shared `device_passwords` store from
 #4921) and setup addresses and plain-language instructions come from `GET /api/v0/opensubsonic/info`. Settings UI
 follows in a separate frontend ticket.
+
+---
+
+### JN-MU-025: Browse classical music by composer, work, and recording
+
+**Preconditions:** JN-MU-001 passes. The library holds audio files tagged with classical metadata (`COMPOSER`, `WORK` or shared `GROUPING`, `MOVEMENTNAME` / `MOVEMENTNUMBER`, `CONDUCTOR`, `ENSEMBLE`, `SOLOIST`, and optionally `MUSICBRAINZ_WORKID`) — including at least two recordings of the same work and one composer whose tracks carry `COMPOSER` with no `WORK` tag. A non-classical library holds only tracks with no `COMPOSER` or `WORK` tags.
+
+**Steps:**
+
+1. Open `/music` on a non-classical library and inspect the tab bar.
+2. Open `/music` on the classical library, tap the **Composers** tab, and tap a composer with grouped works.
+3. Tap a work on the composer's page to open `/music/works/<workKey>`.
+4. Compare the recordings side by side and tap **Play whole work** on one recording (or tap movement 2 directly).
+5. Use the breadcrumb (`Composers > <Composer> > <Work>`) to return to the composer, then open a composer whose files have `COMPOSER` tagged without `WORK`.
+6. Open an album containing a grouped classical work on `/music/albums/<albumKey>`.
+
+**Expected result:**
+
+- Step 1 keeps the five existing tabs (**Songs**, **Albums**, **Artists**, **Genres**, **Playlists**) with zero classical clutter when `GET /api/v0/music/status` reports `hasClassical: false`.
+- Step 2 reveals the **Composers** (`/music/composers`) and **Works** (`/music/works`) tabs automatically when `hasClassical: true`, sorting composers by `COMPOSERSORT` when tagged (and alphabetically by display name otherwise) while always showing natural names and plain counts.
+- Step 3 opens the work page with a plain breadcrumb (`Composers > <Composer> > <Work>`) and lists every readable recording of that work — unifying recordings across albums by `MUSICBRAINZ_WORKID` first and conservative normalized `(composer, work_title)` second, with zero online lookups.
+- Step 4 queues that recording's movements in playback order with shuffle turned off, playing seamlessly into the audio player. Recordings with more than eight movements collapse behind **Show all N movements**.
+- Step 5 lists tracks lacking a `WORK` tag under **Albums & other tracks**, so a composer page never comes back empty.
+- Step 6 groups movements under a work header with **Play work** and a link to the work comparison page, while untagged tracks render normally.
+
+**Notes:** #2995. All classical metadata is derived strictly from embedded file tags (ID3v2, Vorbis/FLAC/Ogg/Opus, MP4/M4A, WAV `id3 `, and WMA) into `music_tracks` and `music_track_credits` (`ScannerVersion = 3`), with per-user read isolation on `GET /api/v0/music/composers`, `GET /api/v0/music/works`, `GET /api/v0/music/works/{workKey}`, and `GET /api/v0/music/people/{name}`, plus full-text search filters (`composer:`, `work:`, `conductor:`, `ensemble:`, `soloist:`, `catalog:`). Keys: `classical_composer_<name>`, `classical_work_<workKey>`, `classical_breadcrumb`, `classical_breadcrumb_<index>`, `classical_recording_<recordingKey>`, `classical_recording_play_<recordingKey>`, `classical_recording_expand_<recordingKey>`, `classical_movement_<path>`, `classical_work_header_<workKey>`, and `classical_work_header_play_<workKey>`.

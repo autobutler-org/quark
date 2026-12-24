@@ -439,4 +439,81 @@ void main() {
     expect(requests.last.method, 'DELETE');
     expect(requests.last.url.path, '/api/v0/music/playlists/Highway');
   });
+
+  test('lists composers, works, work detail, and person detail', () async {
+    answer(200, {
+      'composers': [
+        {
+          'name': 'Ludwig van Beethoven',
+          'sortName': 'Beethoven, Ludwig van',
+          'workCount': 2,
+          'recordingCount': 3,
+          'trackCount': 12,
+        },
+      ],
+      'total': 1,
+    });
+    final composers = await MusicService.listComposers();
+    expect(requests.last.url.path, '/api/v0/music/composers');
+    expect(composers.single.name, 'Ludwig van Beethoven');
+
+    answer(200, {
+      'works': [
+        {
+          'workKey': 'mb:sym5',
+          'title': 'Symphony No. 5 in C minor, Op. 67',
+          'composer': 'Ludwig van Beethoven',
+          'catalogNo': 'Op. 67',
+          'recordingCount': 2,
+          'trackCount': 8,
+        },
+      ],
+      'total': 1,
+    });
+    final works = await MusicService.listWorks(
+      composer: 'Ludwig van Beethoven',
+    );
+    expect(requests.last.url.path, '/api/v0/music/works');
+    expect(
+      requests.last.url.queryParameters['composer'],
+      'Ludwig van Beethoven',
+    );
+    expect(works.single.workKey, 'mb:sym5');
+
+    answer(200, {
+      'workKey': 'mb:sym5',
+      'title': 'Symphony No. 5 in C minor, Op. 67',
+      'composer': 'Ludwig van Beethoven',
+      'recordings': [
+        {
+          'recordingKey': 'rec-1',
+          'albumTitle': 'Symphonies 5 & 7',
+          'year': 1963,
+          'conductor': 'Herbert von Karajan',
+          'movements': [
+            {
+              'relPath': 'sym5/01.flac',
+              'title': 'I. Allegro con brio',
+              'movementName': 'I. Allegro con brio',
+              'movementNo': 1,
+            },
+          ],
+        },
+      ],
+    });
+    final detail = await MusicService.getWork('mb:sym5');
+    expect(requests.last.url.path, '/api/v0/music/works/mb:sym5');
+    expect(detail.recordings.single.movements.single.movementNo, 1);
+
+    answer(200, {
+      'name': 'Leonard Bernstein',
+      'roles': ['composer', 'conductor'],
+      'worksComposed': [],
+      'recordingsPerformed': [],
+      'albums': [],
+    });
+    final person = await MusicService.getPerson('Leonard Bernstein');
+    expect(requests.last.url.path, '/api/v0/music/people/Leonard%20Bernstein');
+    expect(person.roles, ['composer', 'conductor']);
+  });
 }

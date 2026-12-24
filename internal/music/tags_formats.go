@@ -1,6 +1,6 @@
 package music
 
-// cspell:ignore chpl Synchronised
+// cspell:ignore chpl Synchronised Brainz
 
 import (
 	"bytes"
@@ -48,6 +48,8 @@ func readASF(src io.ReaderAt, size int64) (parsed, error) {
 		return parsed{}, err
 	}
 	var found parsed
+	var classical classicalRaw
+	var hasClassical bool
 	for b, count := header[30:], 0; len(b) >= 24 && count < maxBoxes; count++ {
 		objLen := binary.LittleEndian.Uint64(b[16:24])
 		if objLen < 24 || objLen > uint64(len(b)) {
@@ -62,11 +64,15 @@ func readASF(src io.ReaderAt, size int64) (parsed, error) {
 				return parsed{}, err
 			}
 		case bytes.Equal(obj[:16], asfExtendedDescription):
-			if err := asfExtendedTags(obj[24:], &found); err != nil {
+			if err := asfExtendedTags(obj[24:], &found, &classical); err != nil {
 				return parsed{}, err
 			}
+			hasClassical = true
 		}
 		b = b[objLen:]
+	}
+	if hasClassical {
+		classical.applyTo(&found.tags)
 	}
 	return found, nil
 }
@@ -107,7 +113,7 @@ func asfContentTags(b []byte, t *Tags) error {
 
 // asfExtendedTags reads the Extended Content Description object's named
 // descriptors, WM/Picture among them.
-func asfExtendedTags(b []byte, found *parsed) error {
+func asfExtendedTags(b []byte, found *parsed, classical *classicalRaw) error {
 	if len(b) < 2 {
 		return ErrMalformed
 	}
@@ -147,6 +153,30 @@ func asfExtendedTags(b []byte, found *parsed) error {
 			zeroBasedTrack = leadingInt(asfText(kind, value))
 		case "WM/PartOfSet":
 			t.DiscNo = clampCount(leadingInt(asfText(kind, value)))
+		case "WM/Composer":
+			classical.addComposers(asfText(kind, value))
+		case "WM/ComposerSortOrder":
+			classical.setComposerSort(asfText(kind, value))
+		case "WM/Work":
+			classical.setWork(asfText(kind, value))
+		case "WM/ContentGroupDescription":
+			classical.setGrouping(asfText(kind, value))
+		case "WM/MovementName":
+			classical.setMovementName(asfText(kind, value))
+		case "WM/MovementNumber":
+			classical.setMovementNumber(asfText(kind, value))
+		case "WM/MovementTotal":
+			classical.setMovementTotal(asfText(kind, value))
+		case "WM/Conductor":
+			classical.addConductors(asfText(kind, value))
+		case "WM/Ensemble":
+			classical.addEnsembles(asfText(kind, value))
+		case "WM/Performer":
+			classical.addPerformerEntry(asfText(kind, value))
+		case "MusicBrainz/Work Id":
+			classical.setMBWorkID(asfText(kind, value))
+		case "MusicBrainz/Track Id":
+			classical.setMBRecordingID(asfText(kind, value))
 		case "WM/Lyrics":
 			if kind == asfString && len(value) > 0 && len(value) <= MaxLyricsBytes {
 				found.lyrics.asfTexts = append(found.lyrics.asfTexts, value)
@@ -253,6 +283,8 @@ const (
 func readFLAC(src io.ReaderAt, size int64) (parsed, error) {
 	var dur time.Duration
 	var exact bool
+	var classical classicalRaw
+	var hasClassical bool
 	off := int64(4)
 	hdr := make([]byte, 4)
 	for blocks := 0; ; blocks++ {
@@ -277,8 +309,12 @@ func readFLAC(src io.ReaderAt, size int64) (parsed, error) {
 				}
 			}
 		case flacVorbisComment:
-			if err := checkVorbisComment(io.NewSectionReader(src, body, n), n); err != nil {
+			raw, err := checkAndReadVorbisComment(io.NewSectionReader(src, body, n), n)
+			if err != nil {
 				return parsed{}, err
+			}
+			if !hasClassical {
+				classical, hasClassical = raw, true
 			}
 		case flacPicture:
 			if err := checkPictureBlock(io.NewSectionReader(src, body, n), n); err != nil {
@@ -296,6 +332,9 @@ func readFLAC(src io.ReaderAt, size int64) (parsed, error) {
 	found, err := libraryTags(src, 0, off, tag.ReadFLACTags)
 	if err != nil {
 		return parsed{}, err
+	}
+	if hasClassical {
+		classical.applyTo(&found.tags)
 	}
 	found.tags.Duration, found.tags.DurationExact = dur, exact
 	return found, nil
@@ -331,6 +370,8 @@ func readMP4(src io.ReaderAt, size int64) (parsed, error) {
 	var dur time.Duration
 	var exact bool
 	var chpl *mp4Box
+	var classical classicalRaw
+	var hasClassical bool
 	err = walkMP4(src, moov.off+moov.hdr, moov.off+moov.n, func(b mp4Box) error {
 		switch b.name {
 		case "mvhd":
@@ -339,7 +380,13 @@ func readMP4(src io.ReaderAt, size int64) (parsed, error) {
 			if chpl == nil {
 				chpl = findMP4Box(src, b, "chpl")
 			}
-			return checkMP4Tags(src, b)
+			raw, err := checkAndReadMP4Tags(src, b)
+			if err != nil {
+				return err
+			}
+			if !hasClassical {
+				classical, hasClassical = raw, true
+			}
 		}
 		return nil
 	})
@@ -350,6 +397,9 @@ func readMP4(src io.ReaderAt, size int64) (parsed, error) {
 	if err != nil {
 		return parsed{}, err
 	}
+	if hasClassical {
+		classical.applyTo(&found.tags)
+	}
 	found.tags.Duration, found.tags.DurationExact = dur, exact
 	found.chapters.chpl = chpl
 	found.chapters.moov = moov
@@ -359,21 +409,8 @@ func readMP4(src io.ReaderAt, size int64) (parsed, error) {
 // checkMP4Tags walks udta down to ilst, so every atom the library reads data
 // from sits inside its parent, and holds ilst to MaxTagBytes.
 func checkMP4Tags(src io.ReaderAt, udta mp4Box) error {
-	return walkMP4(src, udta.off+udta.hdr, udta.off+udta.n, func(meta mp4Box) error {
-		if meta.name != "meta" {
-			return nil
-		}
-		// meta is a full box: four bytes of version and flags before its children.
-		return walkMP4(src, meta.off+meta.hdr+4, meta.off+meta.n, func(ilst mp4Box) error {
-			if ilst.name != "ilst" {
-				return nil
-			}
-			if ilst.n > MaxTagBytes {
-				return ErrTagTooLarge
-			}
-			return walkMP4(src, ilst.off+ilst.hdr, ilst.off+ilst.n, func(mp4Box) error { return nil })
-		})
-	})
+	_, err := checkAndReadMP4Tags(src, udta)
+	return err
 }
 
 // walkMP4 calls fn for each atom between start and end, refusing an atom that
@@ -472,6 +509,8 @@ func readMPEG(src io.ReaderAt, size int64) (parsed, error) {
 		if found, err = libraryTags(src, 0, n, tag.ReadID3v2Tags); err != nil {
 			return parsed{}, err
 		}
+		classical := readID3v2Classical(src, 0, n)
+		classical.applyTo(&found.tags)
 		audioStart = n
 	}
 	audioEnd := size
@@ -666,6 +705,7 @@ func readOgg(src io.ReaderAt, size int64) (parsed, error) {
 	body := make([]byte, 255*255)
 	off := int64(0)
 	comment := false
+	var classical classicalRaw
 	for !comment {
 		if off > MaxTagBytes {
 			return parsed{}, ErrTagTooLarge
@@ -707,9 +747,11 @@ func readOgg(src io.ReaderAt, size int64) (parsed, error) {
 				idPacket = pkt[:min(len(pkt), 64):min(len(pkt), 64)]
 			}
 			if prefix := commentPrefix(pkt); prefix != nil {
-				if err := checkVorbisComment(bytes.NewReader(pkt[len(prefix):]), int64(len(pkt)-len(prefix))); err != nil {
+				raw, err := checkAndReadVorbisComment(bytes.NewReader(pkt[len(prefix):]), int64(len(pkt)-len(prefix)))
+				if err != nil {
 					return parsed{}, err
 				}
+				classical = raw
 				comment = true
 				break
 			}
@@ -723,6 +765,7 @@ func readOgg(src io.ReaderAt, size int64) (parsed, error) {
 		if found, err = libraryTags(src, 0, off, func(r io.ReadSeeker) (tag.Metadata, error) { return tag.ReadOGGTags(r) }); err != nil {
 			return parsed{}, err
 		}
+		classical.applyTo(&found.tags)
 	}
 	found.tags.Duration, found.tags.DurationExact = oggDuration(src, size, firstSerial, idPacket)
 	return found, nil
@@ -846,6 +889,8 @@ func readWAV(src io.ReaderAt, size int64) (parsed, error) {
 			if id3, err = libraryTags(src, body, n, tag.ReadID3v2Tags); err != nil {
 				return parsed{}, err
 			}
+			classical := readID3v2Classical(src, body, n)
+			classical.applyTo(&id3.tags)
 		}
 		off = body + n + n&1
 	}

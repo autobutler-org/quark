@@ -3,7 +3,6 @@ package music
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -82,6 +81,24 @@ type Tags struct {
 	// Picture describes the embedded cover, nil when there is none. The
 	// picture's bytes are hashed and dropped; ReadPicture reads them again.
 	Picture *PictureRef
+
+	// Classical metadata fields (#2995), populated strictly from embedded file
+	// tags with zero cloud lookups. Empty/zero when the file carries none.
+	Composers     []string
+	ComposerSort  string
+	Work          string
+	WorkSource    string
+	Grouping      string
+	MovementName  string
+	MovementNo    int
+	MovementTotal int
+	Conductors    []string
+	Ensembles     []string
+	Soloists      []ClassicalCredit
+	Performers    []ClassicalCredit
+	MBWorkID      string
+	MBRecordingID string
+	CatalogNo     string
 }
 
 // PictureRef identifies an embedded picture without holding its bytes.
@@ -474,6 +491,31 @@ func mergeTags(base, over Tags) Tags {
 	base.TrackNo = pickInt(base.TrackNo, over.TrackNo)
 	base.DiscNo = pickInt(base.DiscNo, over.DiscNo)
 	base.Year = pickInt(base.Year, over.Year)
+	if len(over.Composers) > 0 {
+		base.Composers = over.Composers
+	}
+	base.ComposerSort = pick(base.ComposerSort, over.ComposerSort)
+	base.Work = pick(base.Work, over.Work)
+	base.WorkSource = pick(base.WorkSource, over.WorkSource)
+	base.Grouping = pick(base.Grouping, over.Grouping)
+	base.MovementName = pick(base.MovementName, over.MovementName)
+	base.MovementNo = pickInt(base.MovementNo, over.MovementNo)
+	base.MovementTotal = pickInt(base.MovementTotal, over.MovementTotal)
+	if len(over.Conductors) > 0 {
+		base.Conductors = over.Conductors
+	}
+	if len(over.Ensembles) > 0 {
+		base.Ensembles = over.Ensembles
+	}
+	if len(over.Soloists) > 0 {
+		base.Soloists = over.Soloists
+	}
+	if len(over.Performers) > 0 {
+		base.Performers = over.Performers
+	}
+	base.MBWorkID = pick(base.MBWorkID, over.MBWorkID)
+	base.MBRecordingID = pick(base.MBRecordingID, over.MBRecordingID)
+	base.CatalogNo = pick(base.CatalogNo, over.CatalogNo)
 	return base
 }
 
@@ -572,57 +614,10 @@ const metadataBlockPicture = "metadata_block_picture="
 
 // checkVorbisComment walks a Vorbis comment block of n bytes (vendor string,
 // comment count, comments) and refuses any declared length that runs past
-// it. A METADATA_BLOCK_PICTURE comment is decoded as it streams by and its
-// picture block checked too: the library allocates that picture's declared
-// length without looking at the data that is actually there.
+// it.
 func checkVorbisComment(r io.Reader, n int64) error {
-	f := &fieldReader{r: r, left: n}
-	vendor, err := f.u32(binary.LittleEndian)
-	if err != nil {
-		return err
-	}
-	if err := f.skip(int64(vendor)); err != nil {
-		return err
-	}
-	count, err := f.u32(binary.LittleEndian)
-	if err != nil {
-		return err
-	}
-	key := make([]byte, len(metadataBlockPicture))
-	for i := uint32(0); i < count; i++ {
-		l, err := f.u32(binary.LittleEndian)
-		if err != nil {
-			return err
-		}
-		length := int64(l)
-		if length < int64(len(key)) {
-			if err := f.skip(length); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := f.prefix(key); err != nil {
-			return err
-		}
-		rest := length - int64(len(key))
-		if !strings.EqualFold(string(key), metadataBlockPicture) {
-			if err := f.skip(rest); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := f.take(rest); err != nil {
-			return err
-		}
-		decoded := base64.NewDecoder(base64.StdEncoding, io.LimitReader(f.r, rest))
-		if err := checkPictureBlock(decoded, rest/4*3); err != nil {
-			return err
-		}
-		if _, err := io.Copy(io.Discard, decoded); err != nil {
-			return ErrMalformed
-		}
-	}
-	return nil
+	_, err := checkAndReadVorbisComment(r, n)
+	return err
 }
 
 // checkPictureBlock walks a FLAC picture block of at most n bytes (type, MIME

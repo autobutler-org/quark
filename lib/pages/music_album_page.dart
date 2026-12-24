@@ -10,9 +10,9 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/add_to_playlist_dialog.dart';
+import 'package:quark/widgets/music/classical_album_track_list.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
 import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
-import 'package:quark/widgets/music/music_track_list.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -71,6 +71,28 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
       AppRoutes.viewFilePath(
         track.relPath,
         serial: track.serial,
+        from: AppRoutes.musicAlbum(widget.albumKey),
+      ),
+    );
+  }
+
+  void _playWork(List<MusicTrack> movements, String workTitle) {
+    if (movements.isEmpty) return;
+    final first = movements.first;
+    PlayQueueController.instance.playFrom(
+      movements,
+      first,
+      shuffleMode: MusicQueueShuffleMode.off,
+      source: MusicQueueSource(
+        kind: MusicQueueContextKind.work,
+        title: workTitle,
+        id: first.workKey,
+      ),
+    );
+    context.go(
+      AppRoutes.viewFilePath(
+        first.relPath,
+        serial: first.serial,
         from: AppRoutes.musicAlbum(widget.albumKey),
       ),
     );
@@ -172,9 +194,11 @@ class _MusicAlbumPageState extends State<MusicAlbumPage>
             error: _controller.error,
             action: 'load the album',
             onRetry: manualRefresh,
-            child: MusicTrackList(
+            child: ClassicalAlbumTrackList(
               tracks: _controller.tracks,
-              onTap: _play,
+              onTrackTap: _play,
+              onPlayWork: _playWork,
+              onOpenWork: (workKey) => context.go(AppRoutes.musicWork(workKey)),
               onEditInfo: _editTrackInfo,
             ),
           ),

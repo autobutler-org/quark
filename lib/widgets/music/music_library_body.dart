@@ -5,6 +5,8 @@ import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/file_type_search_bar.dart';
+import 'package:quark/widgets/music/classical_composer_list.dart';
+import 'package:quark/widgets/music/classical_work_list.dart';
 import 'package:quark/widgets/music/music_album_grid.dart';
 import 'package:quark/widgets/music/music_artist_list.dart';
 import 'package:quark/widgets/music/music_genre_filter.dart';
@@ -53,6 +55,8 @@ class MusicLibraryBody extends StatelessWidget {
     this.onDeletePlaylist,
     this.onAddTrackToPlaylist,
     this.onAddAlbumToPlaylist,
+    this.onComposerTap,
+    this.onWorkTap,
     this.onScan,
     super.key,
   });
@@ -125,6 +129,12 @@ class MusicLibraryBody extends StatelessWidget {
   /// Called when "Add to playlist" is picked from an album's context menu.
   final ValueChanged<MusicAlbum>? onAddAlbumToPlaylist;
 
+  /// Called with the composer name tapped on the Composers tab (#2995).
+  final ValueChanged<String>? onComposerTap;
+
+  /// Called with the canonical work key tapped on the Works tab (#2995).
+  final ValueChanged<String>? onWorkTap;
+
   /// Queues a scan from the empty state. Null, for anyone but an admin,
   /// hides the button.
   final VoidCallback? onScan;
@@ -135,6 +145,19 @@ class MusicLibraryBody extends StatelessWidget {
     final status = c.status;
     final genre = c.genre;
     final tracksByPath = {for (final t in c.results) t.track.relPath: t.track};
+    final showClassical =
+        c.hasClassical || tab == MusicTab.composers || tab == MusicTab.works;
+    final visibleTabs = <MusicTab>[
+      MusicTab.songs,
+      MusicTab.albums,
+      MusicTab.artists,
+      MusicTab.genres,
+      MusicTab.playlists,
+      if (showClassical) ...[MusicTab.composers, MusicTab.works],
+    ];
+    final selectedIndex = visibleTabs
+        .indexOf(tab)
+        .clamp(0, visibleTabs.length - 1);
     return Column(
       children: [
         FileTypeSearchBar(
@@ -190,9 +213,8 @@ class MusicLibraryBody extends StatelessWidget {
                           ],
                         )
                       : QuarkTabView(
-                          selectedIndex: tab.index,
-                          onTabSelected: (i) =>
-                              onTabSelected(MusicTab.values[i]),
+                          selectedIndex: selectedIndex,
+                          onTabSelected: (i) => onTabSelected(visibleTabs[i]),
                           tabs: [
                             QuarkTab(
                               label: 'Songs',
@@ -256,6 +278,22 @@ class MusicLibraryBody extends StatelessWidget {
                                     onDeletePlaylist?.call(name),
                               ),
                             ),
+                            if (showClassical) ...[
+                              QuarkTab(
+                                label: 'Composers',
+                                child: ClassicalComposerList(
+                                  composers: c.composers,
+                                  onTap: (name) => onComposerTap?.call(name),
+                                ),
+                              ),
+                              QuarkTab(
+                                label: 'Works',
+                                child: ClassicalWorkList(
+                                  works: c.works,
+                                  onTap: (workKey) => onWorkTap?.call(workKey),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                 ),

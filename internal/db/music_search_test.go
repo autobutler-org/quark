@@ -95,6 +95,19 @@ func TestBuildPostgresMusicQuery(t *testing.T) {
 			},
 			wantArgs: []any{"jazz", "nina", "jazz", "nina", 10, 0},
 		},
+		{
+			name:   "classical column filters",
+			raw:    `composer:"Beethoven" AND catalog:op67`,
+			limit:  10,
+			offset: 0,
+			wantContains: []string{
+				"phraseto_tsquery('music_search'::regconfig, $1) && phraseto_tsquery('music_search'::regconfig, $2)",
+				"to_tsvector('music_search'::regconfig, t.composer) @@ phraseto_tsquery('music_search'::regconfig, $3)",
+				"to_tsvector('music_search'::regconfig, t.catalog_no) @@ phraseto_tsquery('music_search'::regconfig, $4)",
+				"LIMIT $5 OFFSET $6",
+			},
+			wantArgs: []any{"Beethoven", "op67", "Beethoven", "op67", 10, 0},
+		},
 	}
 
 	for _, tc := range tests {

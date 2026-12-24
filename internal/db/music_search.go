@@ -47,6 +47,9 @@ func SearchMusicTracks(ctx context.Context, sqlDB *sql.DB, params SearchMusicPar
 			&t.Title, &t.Artist, &t.AlbumArtist, &t.Album, &t.AlbumKey, &t.Genre,
 			&t.TrackNo, &t.DiscNo, &t.Year, &t.DurationMs, &t.DurationExact,
 			&t.CoverSource, &t.CoverKey,
+			&t.Composer, &t.ComposerSort, &t.WorkTitle, &t.WorkKey, &t.WorkSource,
+			&t.Grouping, &t.MbWorkID, &t.CatalogNo, &t.MovementName, &t.MovementNo,
+			&t.MovementTotal, &t.RecordingKey, &t.Conductor, &t.Ensemble, &t.Soloist,
 			&snippet,
 		); err != nil {
 			return nil, fmt.Errorf("scan music search result: %w", err)
@@ -59,13 +62,20 @@ func SearchMusicTracks(ctx context.Context, sqlDB *sql.DB, params SearchMusicPar
 	return results, nil
 }
 
-// postgresMusicVector matches idx_music_tracks_search_vector (066_music_search)
+// postgresMusicVector matches idx_music_tracks_search_vector (118_classical_music)
 // verbatim so the planner uses the GIN index.
 const postgresMusicVector = `(
     setweight(to_tsvector('music_search'::regconfig, t.title), 'A') ||
+    setweight(to_tsvector('music_search'::regconfig, t.work_title), 'A') ||
+    setweight(to_tsvector('music_search'::regconfig, t.movement_name), 'A') ||
+    setweight(to_tsvector('music_search'::regconfig, t.composer), 'B') ||
     setweight(to_tsvector('music_search'::regconfig, t.artist), 'B') ||
     setweight(to_tsvector('music_search'::regconfig, t.album_artist), 'B') ||
+    setweight(to_tsvector('music_search'::regconfig, t.conductor), 'B') ||
+    setweight(to_tsvector('music_search'::regconfig, t.ensemble), 'B') ||
+    setweight(to_tsvector('music_search'::regconfig, t.soloist), 'B') ||
     setweight(to_tsvector('music_search'::regconfig, t.album), 'C') ||
+    setweight(to_tsvector('music_search'::regconfig, t.catalog_no), 'C') ||
     setweight(to_tsvector('music_search'::regconfig, t.genre), 'D')
 )`
 
@@ -77,12 +87,18 @@ var musicSearchColumns = map[string]string{
 	"album_artist": "t.album_artist",
 	"album":        "t.album",
 	"genre":        "t.genre",
+	"composer":     "t.composer",
+	"work":         "t.work_title",
+	"conductor":    "t.conductor",
+	"ensemble":     "t.ensemble",
+	"soloist":      "t.soloist",
+	"catalog":      "t.catalog_no",
 }
 
 // musicColumnFilterPattern matches column:value or column:"quoted value"
 // filters for music track metadata columns.
 var (
-	musicColumnFilterPattern = regexp.MustCompile(`(?i)\b(title|artist|album_artist|album|genre)\s*:\s*(?:"([^"]*)"|([^\s()]+))`)
+	musicColumnFilterPattern = regexp.MustCompile(`(?i)\b(title|artist|album_artist|album|genre|composer|work|conductor|ensemble|soloist|catalog)\s*:\s*(?:"([^"]*)"|([^\s()]+))`)
 	danglingBoolEdges        = regexp.MustCompile(`(?i)^(?:\s*(?:AND|OR)\b\s*)+|(?:\s*\b(?:AND|OR)\s*)+$`)
 )
 
@@ -157,12 +173,22 @@ func buildPostgresMusicQuery(raw string, limit, offset int) (string, []any, bool
 	    t.title, t.artist, t.album_artist, t.album, t.album_key, t.genre,
 	    t.track_no, t.disc_no, t.year, t.duration_ms, t.duration_exact,
 	    t.cover_source, t.cover_key,
+	    t.composer, t.composer_sort, t.work_title, t.work_key, t.work_source,
+	    t.grouping, t.mb_work_id, t.catalog_no, t.movement_name, t.movement_no,
+	    t.movement_total, t.recording_key, t.conductor, t.ensemble, t.soloist,
 	    ts_headline('music_search'::regconfig,
 	        concat_ws(' · ',
 	            NULLIF(t.title, ''),
+	            NULLIF(t.work_title, ''),
+	            NULLIF(t.movement_name, ''),
+	            NULLIF(t.composer, ''),
 	            NULLIF(t.artist, ''),
 	            NULLIF(t.album_artist, ''),
+	            NULLIF(t.conductor, ''),
+	            NULLIF(t.ensemble, ''),
+	            NULLIF(t.soloist, ''),
 	            NULLIF(t.album, ''),
+	            NULLIF(t.catalog_no, ''),
 	            NULLIF(t.genre, '')
 	        ),
 	        hit.q,

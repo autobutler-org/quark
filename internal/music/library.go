@@ -26,8 +26,9 @@ import (
 
 // ScannerVersion is stored on every row. Raise it when tag reading or
 // filtering improves: a backfill re-reads every row stored under an older
-// version. 2 excludes .m4b files and detected audiobook folders (#4932).
-const ScannerVersion = 2
+// version. 2 excludes .m4b files and detected audiobook folders (#4932);
+// 3 indexes classical metadata tags and track credits (#2995).
+const ScannerVersion = 3
 
 // RescanKind is the jobutil kind of a full library scan: every device,
 // through BackfillDevice. The server registers its handler; Rescan queues it.
@@ -87,6 +88,28 @@ type Track struct {
 	DurationExact bool `json:"durationExact"`
 	// HasCover reports embedded or folder cover art.
 	HasCover bool `json:"hasCover"`
+	// Composer is the credited composer(s), empty when untagged.
+	Composer string `json:"composer,omitempty"`
+	// WorkKey is the canonical cross-album work key, empty when untagged.
+	WorkKey string `json:"workKey,omitempty"`
+	// RecordingKey groups movements of one performance, empty when untagged.
+	RecordingKey string `json:"recordingKey,omitempty"`
+	// WorkTitle is the work title from WORK or confirmed GROUPING.
+	WorkTitle string `json:"workTitle,omitempty"`
+	// CatalogNo is an extracted composition catalog number (e.g. "Op. 67", "BWV 1007").
+	CatalogNo string `json:"catalogNo,omitempty"`
+	// MovementName is the movement name when tagged.
+	MovementName string `json:"movementName,omitempty"`
+	// MovementNo is the movement number, 0 when untagged.
+	MovementNo int `json:"movementNo,omitempty"`
+	// MovementTotal is the total number of movements, 0 when untagged.
+	MovementTotal int `json:"movementTotal,omitempty"`
+	// Conductor is the credited conductor(s), empty when untagged.
+	Conductor string `json:"conductor,omitempty"`
+	// Ensemble is the credited orchestra/ensemble(s), empty when untagged.
+	Ensemble string `json:"ensemble,omitempty"`
+	// Soloist is the credited soloist(s), empty when untagged.
+	Soloist string `json:"soloist,omitempty"`
 }
 
 // Album is a group of tracks sharing an AlbumKey.
@@ -305,7 +328,13 @@ type ListTracksParams struct {
 	// case. It may point at "", the untagged artist.
 	Artist *string
 	// Genre keeps one genre's tracks when set, compared without case.
-	Genre      *string
+	Genre *string
+	// WorkKey keeps one work's tracks when set.
+	WorkKey string
+	// RecordingKey keeps one recording's tracks when set.
+	RecordingKey string
+	// Composer keeps one composer's tracks when set, compared without case.
+	Composer   *string
 	Sort       TrackSort
 	Descending bool
 	Offset     int
@@ -441,6 +470,9 @@ type StatusResult struct {
 	// ScanJobID is the scan pending or running now, absent when there is
 	// none.
 	ScanJobID *int64 `json:"scanJobId,omitempty"`
+	// HasClassical is true when the caller can read at least one track with a
+	// composer credit or grouped work (#2995).
+	HasClassical bool `json:"hasClassical"`
 }
 
 // Status counts the caller's tracks and reports the library's scans.
@@ -603,6 +635,20 @@ func upsertParams(serial, relPath string, size, mtime int64, tags Tags, cover fo
 	artist := strings.TrimSpace(tags.Artist)
 	albumArtist := cmp.Or(strings.TrimSpace(tags.AlbumArtist), artist)
 	album := strings.TrimSpace(tags.Album)
+	composer := joinStrings(tags.Composers)
+	primaryComposer := ""
+	if len(tags.Composers) > 0 {
+		primaryComposer = tags.Composers[0]
+	}
+	conductor := joinStrings(tags.Conductors)
+	ensemble := joinStrings(tags.Ensembles)
+	soloist := joinCreditNames(tags.Soloists)
+	workTitle := strings.TrimSpace(tags.Work)
+	workKey := computeWorkKey(primaryComposer, workTitle, tags.MBWorkID)
+	recordingKey := computeRecordingKey(
+		serial, relPath, albumArtist, album, tags.DiscNo,
+		workKey, conductor, ensemble, soloist,
+	)
 	params := db.UpsertMusicTrackParams{
 		Serial:         serial,
 		RelPath:        relPath,
@@ -620,6 +666,21 @@ func upsertParams(serial, relPath string, size, mtime int64, tags Tags, cover fo
 		Year:           nullInt(tags.Year),
 		DurationMs:     sql.NullInt64{Int64: tags.Duration.Milliseconds(), Valid: tags.Duration > 0},
 		DurationExact:  boolInt(tags.DurationExact),
+		Composer:       composer,
+		ComposerSort:   strings.TrimSpace(tags.ComposerSort),
+		WorkTitle:      workTitle,
+		WorkKey:        workKey,
+		WorkSource:     tags.WorkSource,
+		Grouping:       strings.TrimSpace(tags.Grouping),
+		MbWorkID:       tags.MBWorkID,
+		CatalogNo:      tags.CatalogNo,
+		MovementName:   strings.TrimSpace(tags.MovementName),
+		MovementNo:     nullInt(tags.MovementNo),
+		MovementTotal:  nullInt(tags.MovementTotal),
+		RecordingKey:   recordingKey,
+		Conductor:      conductor,
+		Ensemble:       ensemble,
+		Soloist:        soloist,
 	}
 	switch {
 	case tags.Picture != nil:
@@ -648,6 +709,17 @@ func trackFromRow(row db.MusicTrack) Track {
 		DurationMs:    row.DurationMs.Int64,
 		DurationExact: row.DurationExact != 0,
 		HasCover:      row.CoverSource != "",
+		Composer:      row.Composer,
+		WorkKey:       row.WorkKey,
+		RecordingKey:  row.RecordingKey,
+		WorkTitle:     row.WorkTitle,
+		CatalogNo:     row.CatalogNo,
+		MovementName:  row.MovementName,
+		MovementNo:    int(row.MovementNo.Int64),
+		MovementTotal: int(row.MovementTotal.Int64),
+		Conductor:     row.Conductor,
+		Ensemble:      row.Ensemble,
+		Soloist:       row.Soloist,
 	}
 }
 
@@ -793,7 +865,20 @@ func indexFile(ctx context.Context, sqlDB *sql.DB, fsys vfs.VFS, serial, relPath
 		cover = covers.lookup(ctx, fsys, folderOf(relPath))
 	}
 	params := upsertParams(serial, relPath, fi.Size, fi.ModTime.Unix(), read.Tags, cover)
-	if _, err := db.NewQueries(sqlDB).UpsertMusicTrack(ctx, params); err != nil {
+	err = db.InTx(ctx, sqlDB, func(q db.Querier) error {
+		row, err := q.UpsertMusicTrack(ctx, params)
+		if err != nil {
+			return err
+		}
+		if err := syncTrackCredits(ctx, q, row.ID, read.Tags); err != nil {
+			return err
+		}
+		if params.Grouping != "" && params.WorkSource != "work" {
+			return reconcileAlbumGrouping(ctx, q, params.AlbumKey)
+		}
+		return nil
+	})
+	if err != nil {
 		return IndexTrackResult{}, err
 	}
 	result.Indexed = true
@@ -1014,9 +1099,15 @@ func movePath(params MovePathParams) (MovePathResult, error) {
 			return err
 		}
 		for _, row := range moved {
-			if err := q.SetMusicTrackAlbumKey(params.Ctx, db.SetMusicTrackAlbumKeyParams{
-				ID:       row.ID,
-				AlbumKey: albumKey(params.Serial, row.RelPath, row.AlbumArtist, row.Album),
+			newAlbumKey := albumKey(params.Serial, row.RelPath, row.AlbumArtist, row.Album)
+			newRecordingKey := computeRecordingKey(
+				params.Serial, row.RelPath, row.AlbumArtist, row.Album,
+				int(row.DiscNo.Int64), row.WorkKey, row.Conductor, row.Ensemble, row.Soloist,
+			)
+			if err := q.SetMusicTrackKeys(params.Ctx, db.SetMusicTrackKeysParams{
+				ID:           row.ID,
+				AlbumKey:     newAlbumKey,
+				RecordingKey: newRecordingKey,
 			}); err != nil {
 				return err
 			}
@@ -1058,6 +1149,11 @@ func listTracks(params ListTracksParams) (ListTracksResult, error) {
 	if params.Genre != nil {
 		list.FilterGenre, list.Genre = 1, *params.Genre
 	}
+	list.FilterWorkKey, list.WorkKey = boolInt(params.WorkKey != ""), params.WorkKey
+	list.FilterRecordingKey, list.RecordingKey = boolInt(params.RecordingKey != ""), params.RecordingKey
+	if params.Composer != nil {
+		list.FilterComposer, list.Composer = 1, *params.Composer
+	}
 
 	if params.Access.Principal().IsAdmin {
 		list.Limit, list.Offset = int64(limit), int64(offset)
@@ -1069,6 +1165,9 @@ func listTracks(params ListTracksParams) (ListTracksResult, error) {
 			FilterAlbumKey: list.FilterAlbumKey, AlbumKey: list.AlbumKey,
 			FilterArtist: list.FilterArtist, Artist: list.Artist,
 			FilterGenre: list.FilterGenre, Genre: list.Genre,
+			FilterWorkKey: list.FilterWorkKey, WorkKey: list.WorkKey,
+			FilterRecordingKey: list.FilterRecordingKey, RecordingKey: list.RecordingKey,
+			FilterComposer: list.FilterComposer, Composer: list.Composer,
 		})
 		if err != nil {
 			return ListTracksResult{}, err
@@ -1309,7 +1408,11 @@ func status(params StatusParams) (StatusResult, error) {
 	if err != nil {
 		return StatusResult{}, err
 	}
-	result := StatusResult{TrackCount: tracks.Total}
+	hasClassical, err := hasClassicalForAccess(params.Ctx, params.DB, params.Access)
+	if err != nil {
+		return StatusResult{}, err
+	}
+	result := StatusResult{TrackCount: tracks.Total, HasClassical: hasClassical}
 	if params.Jobs == nil {
 		return result, nil
 	}
