@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/auth"
+	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/testkit"
@@ -641,16 +642,26 @@ func TestDeleteAccount_RemovesProfilePicture(t *testing.T) {
 }
 
 // TestDeleteAccount_DatabaseResetRemovesEveryPicture verifies a reset leaves
-// no picture for a recycled account id to inherit.
+// no picture for a recycled account id to inherit, and no household emoji.
 func TestDeleteAccount_DatabaseResetRemovesEveryPicture(t *testing.T) {
 	engine, _, _ := newDeleteAccountEngine(t)
 	other := seedAvatar(t, 99)
+	emoji := chat.EmojiDir(storageutil.GetDataDir())
+	if err := os.MkdirAll(emoji, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(emoji, "our-dog.png"), []byte("picture"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	if w := deleteAccountRequest(engine, "database=true"); w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 	if _, err := os.Stat(other); !os.IsNotExist(err) {
 		t.Errorf("a picture outlived the reset (stat err %v)", err)
+	}
+	if _, err := os.Stat(emoji); !os.IsNotExist(err) {
+		t.Errorf("the emoji outlived the reset (stat err %v)", err)
 	}
 }
 

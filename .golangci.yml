@@ -98,6 +98,8 @@ linters:
             - "!**/internal/books/book_lookup_import.go"
             - "!**/internal/books/book_lookup_packs.go"
             - "!**/internal/chat/attachments.go"
+            # The household emoji library beside the avatars, which only the Quark names and writes (#5366).
+            - "!**/internal/chat/emoji.go"
             - "!**/internal/chat/poll_voters.go"
             - "!**/internal/files/upload.go"
             # Google Drive OAuth refresh tokens stored under <DataDir>/gdrive-tokens outside FilesDir and backups (#3985).

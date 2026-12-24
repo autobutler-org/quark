@@ -37,6 +37,8 @@ var (
 	// ErrNotImage reports an upload that is not a decodable image, or one
 	// whose dimensions exceed MaxPixels.
 	ErrNotImage = errors.New("the upload is not a supported image")
+	// ErrTooManyPixels is the ErrNotImage of an image over MaxPixels.
+	ErrTooManyPixels = fmt.Errorf("%w: too many pixels", ErrNotImage)
 	// ErrNotFound reports a user with no picture.
 	ErrNotFound = errors.New("no profile picture")
 )
@@ -114,58 +116,69 @@ func legacyDir(dataDir string) string {
 // ErrNotImage; in both cases the previous picture is left alone.
 func Save(params SaveParams) (SaveResult, error) {
 	dir := Dir(params.DataDir)
+	var result SaveResult
+	err := WithSpooledImage(dir, params.Source, func(spool *os.File, ext string) error {
+		keep, drop := ".jpg", ".png"
+		if ext == ".png" {
+			keep, drop = ".png", ".jpg"
+		}
+		generated, err := photos.GenerateFromReader(photos.GenerateFromReaderParams{
+			Reader:     spool,
+			Ext:        ext,
+			Width:      Size,
+			Height:     Size,
+			CachedPath: filepath.Join(dir, fmt.Sprintf("%d%s", params.UserID, keep)),
+		})
+		if errors.Is(err, photos.ErrUnsupportedSource) {
+			return fmt.Errorf("%w: %w", ErrNotImage, err)
+		}
+		if err != nil {
+			return err
+		}
+		if err := os.Remove(filepath.Join(dir, fmt.Sprintf("%d%s", params.UserID, drop))); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove previous picture: %w", err)
+		}
+		// Clean up any pre-#2968 legacy picture so stale copies do not linger.
+		for _, legacyExt := range []string{".jpg", ".png"} {
+			_ = os.Remove(filepath.Join(legacyDir(params.DataDir), fmt.Sprintf("%d%s", params.UserID, legacyExt)))
+		}
+		result.UpdatedAt = generated.CachedModTime
+		return nil
+	})
+	return result, err
+}
+
+// WithSpooledImage streams an uploaded image into a temporary file in dir,
+// which it creates, and calls use with the file, rewound, and the extension
+// its format goes by. The file is gone once use returns. An upload over
+// MaxUploadBytes is ErrTooLarge and one that is not an image is ErrNotImage;
+// use is called for neither.
+func WithSpooledImage(dir string, source io.Reader, use func(spool *os.File, ext string) error) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return SaveResult{}, fmt.Errorf("create avatars directory: %w", err)
+		return fmt.Errorf("create pictures directory: %w", err)
 	}
 
-	// Spooled inside the hidden avatars directory, not /tmp (which is RAM on
+	// Spooled inside the hidden pictures directory, not /tmp (which is RAM on
 	// some devices), using WriteTempPrefix so any crash leftover is reaped.
-	spool, err := os.CreateTemp(dir, storageutil.WriteTempPrefix+"avatar-*")
+	spool, err := os.CreateTemp(dir, storageutil.WriteTempPrefix+"upload-*")
 	if err != nil {
-		return SaveResult{}, fmt.Errorf("create upload spool: %w", err)
+		return fmt.Errorf("create upload spool: %w", err)
 	}
 	defer os.Remove(spool.Name())
 	defer spool.Close()
 
-	n, err := io.Copy(spool, io.LimitReader(params.Source, MaxUploadBytes+1))
+	n, err := io.Copy(spool, io.LimitReader(source, MaxUploadBytes+1))
 	if err != nil {
-		return SaveResult{}, fmt.Errorf("read upload: %w", err)
+		return fmt.Errorf("read upload: %w", err)
 	}
 	if n > MaxUploadBytes {
-		return SaveResult{}, ErrTooLarge
+		return ErrTooLarge
 	}
-
 	ext, err := sniffImage(spool)
 	if err != nil {
-		return SaveResult{}, err
+		return err
 	}
-
-	keep, drop := ".jpg", ".png"
-	if ext == ".png" {
-		keep, drop = ".png", ".jpg"
-	}
-	target := filepath.Join(dir, fmt.Sprintf("%d%s", params.UserID, keep))
-	generated, err := photos.GenerateFromReader(photos.GenerateFromReaderParams{
-		Reader:     spool,
-		Ext:        ext,
-		Width:      Size,
-		Height:     Size,
-		CachedPath: target,
-	})
-	if errors.Is(err, photos.ErrUnsupportedSource) {
-		return SaveResult{}, fmt.Errorf("%w: %w", ErrNotImage, err)
-	}
-	if err != nil {
-		return SaveResult{}, err
-	}
-	if err := os.Remove(filepath.Join(dir, fmt.Sprintf("%d%s", params.UserID, drop))); err != nil && !os.IsNotExist(err) {
-		return SaveResult{}, fmt.Errorf("remove previous picture: %w", err)
-	}
-	// Clean up any pre-#2968 legacy picture so stale copies do not linger.
-	for _, legacyExt := range []string{".jpg", ".png"} {
-		_ = os.Remove(filepath.Join(legacyDir(params.DataDir), fmt.Sprintf("%d%s", params.UserID, legacyExt)))
-	}
-	return SaveResult{UpdatedAt: generated.CachedModTime}, nil
+	return use(spool, ext)
 }
 
 // Stat reports whether a user has a picture and its version.

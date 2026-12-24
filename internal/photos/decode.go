@@ -2487,15 +2487,21 @@ func cropToFit(img image.Image, width, height uint) (image.Image, string, error)
 }
 
 // fitLongEdge scales a srcW x srcH image so its long edge is at most
-// longEdge, keeping its aspect ratio. A smaller image is returned as it is.
+// longEdge, keeping its aspect ratio. A smaller image is returned as it is,
+// and the short edge of a sliver never rounds down to nothing.
 func fitLongEdge(img image.Image, srcW, srcH, longEdge uint) image.Image {
 	if max(srcW, srcH) <= longEdge {
 		return img
 	}
-	if srcW >= srcH {
-		return resize.Resize(longEdge, 0, img, resize.Lanczos3)
+	// Zero has resize work the short edge out from the aspect ratio.
+	var shortEdge uint
+	if 2*min(srcW, srcH)*longEdge < max(srcW, srcH) {
+		shortEdge = 1
 	}
-	return resize.Resize(0, longEdge, img, resize.Lanczos3)
+	if srcW >= srcH {
+		return resize.Resize(longEdge, shortEdge, img, resize.Lanczos3)
+	}
+	return resize.Resize(shortEdge, longEdge, img, resize.Lanczos3)
 }
 
 // maxCopyNames bounds how many "_copy_<n>" names [CopyPhoto] tries before it

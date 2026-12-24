@@ -68,6 +68,7 @@ func TestProbeDisk_InvalidDir(t *testing.T) {
 func TestInternalAndBackedUpNames(t *testing.T) {
 	for _, name := range []string{
 		storageutil.AvatarsDirName,
+		storageutil.EmojiDirName,
 		storageutil.ClientThumbnailsDirName,
 		storageutil.ProbeTempPrefix + "12345",
 		storageutil.WriteTempPrefix + "convert-abc.qsheet",
@@ -79,6 +80,7 @@ func TestInternalAndBackedUpNames(t *testing.T) {
 	for _, name := range []string{
 		storageutil.OriginalsDirName,
 		storageutil.AvatarsDirName,
+		storageutil.EmojiDirName,
 		storageutil.ClientThumbnailsDirName,
 	} {
 		if !storageutil.IsBackedUpInternalName(name) {

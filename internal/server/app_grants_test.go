@@ -359,6 +359,34 @@ func TestAppGrants_RouterEnforcement(t *testing.T) {
 			expectNon403: expect2xx,
 		},
 		{
+			name: "chat emoji list",
+			app:  authutil.AppChat,
+			makeRequest: func(tok string) *httptest.ResponseRecorder {
+				return h.doJSON(http.MethodGet, "/api/v0/chat/emoji", tok, nil)
+			},
+			expectNon403: expect2xx,
+		},
+		{
+			name: "chat emoji picture",
+			app:  authutil.AppChat,
+			makeRequest: func(tok string) *httptest.ResponseRecorder {
+				return h.doJSON(http.MethodGet, "/api/v0/chat/emoji/our-dog", tok, nil)
+			},
+			expectNon403: func(t *testing.T, w *httptest.ResponseRecorder) {
+				if w.Code != http.StatusNotFound {
+					t.Fatalf("status = %d, want 404", w.Code)
+				}
+			},
+		},
+		{
+			name: "chat emoji add",
+			app:  authutil.AppChat,
+			makeRequest: func(tok string) *httptest.ResponseRecorder {
+				return h.doMultipart(http.MethodPut, "/api/v0/chat/emoji/our-dog", tok, "file", "dog.jpg", tinyJPEGBytes(t))
+			},
+			expectNon403: expect2xx,
+		},
+		{
 			name: "vault items",
 			app:  authutil.AppVault,
 			makeRequest: func(tok string) *httptest.ResponseRecorder {
@@ -401,6 +429,11 @@ func TestAppGrants_AdminEditorAndNonAppRoutes(t *testing.T) {
 		"/api/v0/books",
 	} {
 		assertAppRefused(t, "admin without app "+target, h.doJSON(http.MethodGet, target, chatOnlyAdmin.token, nil))
+	}
+	filesOnlyAdmin := h.account(t, "files-admin", true, []string{authutil.AppFiles})
+	assertAppRefused(t, "admin without chat removing an emoji", h.doJSON(http.MethodDelete, "/api/v0/chat/emoji/our-dog", filesOnlyAdmin.token, nil))
+	if w := h.doJSON(http.MethodDelete, "/api/v0/chat/emoji/our-dog", chatOnlyAdmin.token, nil); w.Code != http.StatusNotFound {
+		t.Fatalf("admin with chat removing a missing emoji = %d, want 404; body = %s", w.Code, w.Body.String())
 	}
 	if w := h.doJSON(http.MethodGet, "/api/v0/chat/channels", chatOnlyAdmin.token, nil); w.Code != http.StatusOK {
 		t.Fatalf("admin granted chat = %d, want 200; body = %s", w.Code, w.Body.String())
