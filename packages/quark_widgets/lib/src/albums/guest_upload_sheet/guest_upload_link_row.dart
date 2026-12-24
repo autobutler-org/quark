@@ -92,9 +92,10 @@ class GuestUploadLinkRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SelectableText(
+                    Text(
                       link.url,
                       maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: tokens.mutedForeground,
                       ),
