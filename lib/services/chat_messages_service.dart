@@ -8,6 +8,7 @@ import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/utils/error_text.dart';
 
 /// The chat message routes (#2418): paging a channel's messages, posting
 /// one, editing one (#2426), and deleting one; reacting to one and taking a reaction back
@@ -143,8 +144,28 @@ class ChatMessagesService with AuthenticatedService {
         ),
       ),
     );
-    throwUnlessOk(response, 'post to channel $channelId');
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final serverText = serverErrorText(response.body);
+      final retryAfter = response.statusCode == 429
+          ? _parseRetryAfter(response.headers['retry-after'])
+          : null;
+      throw ChatPostException(
+        response.statusCode,
+        retryAfter: retryAfter,
+        serverMessage: serverText is String ? serverText : null,
+        context: 'post to channel $channelId',
+      );
+    }
     return ChatMessage.fromJson(_json(response));
+  }
+
+  /// Parses an integer-seconds `Retry-After` header value into a [Duration],
+  /// or null when absent or unparseable.
+  static Duration? _parseRetryAfter(String? raw) {
+    if (raw == null) return null;
+    final seconds = int.tryParse(raw.trim());
+    if (seconds == null || seconds <= 0) return null;
+    return Duration(seconds: seconds);
   }
 
   /// The JSON object [postMessage] sends.

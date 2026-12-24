@@ -151,8 +151,6 @@ lib/widgets/
                                 because only ChatPage uses it
     chat_unlock_prompt.dart     the password prompt in place of chat while it
                                 is locked (web after a reload)
-    chat_failed_send_bar.dart   Retry and Discard for a message that didn't
-                                send; the package list has no failed row
     chat_channel_header.dart    the open channel's name and topic, and its
                                 settings menu
     chat_channel_not_found.dart a link to a channel the account can't open,

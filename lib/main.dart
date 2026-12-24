@@ -14,6 +14,7 @@ import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
+import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/albums_cache.dart';
@@ -169,6 +170,9 @@ Future<void> _startServices() async {
   ChatIdentityTrustStore.instance.start();
   // Shares channel keys with members who are waiting for them (#2417).
   ChatChannelKeysController.instance.start();
+  // Persists and flushes offline chat messages across restarts and reconnects
+  // (#3702).
+  ChatOutboxController.instance.start();
   // Keeps the encrypted vault ciphertext cache current for native autofill
   // on iOS and Android (#3596).
   VaultAutofillController.instance.start(vault: VaultController.instance);

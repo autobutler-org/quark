@@ -34,7 +34,6 @@ import 'package:quark/widgets/chat/chat_branch_pane.dart';
 import 'package:quark/widgets/chat/chat_channel_header.dart';
 import 'package:quark/widgets/chat/chat_channel_not_found.dart';
 import 'package:quark/widgets/chat/chat_create_sheet.dart';
-import 'package:quark/widgets/chat/chat_failed_send_bar.dart';
 import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_search_results.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
@@ -301,6 +300,25 @@ class _ChatPageState extends State<ChatPage>
     final channel = _controller.selectedChannel;
     if (channel == null) return;
     context.go(AppRoutes.chatChannel('${channel.id}'));
+  }
+
+  /// Copies an unsent outbox entry back into the channel composer draft and
+  /// remounts the composer so the restored text shows immediately (#3702).
+  Future<void> _copyOutboxToDraft(String id) async {
+    final restored = await _controller.copyOutboxToDraft(id);
+    if (restored && mounted) {
+      setState(() => _composerEpoch++);
+    }
+  }
+
+  /// Sends [text] and surfaces an outbox cap error when one occurs.
+  Future<void> _sendMessage(String text) async {
+    await _controller.send(text);
+    final error = _controller.outboxEnqueueError;
+    if (error == null || !mounted) return;
+    _controller.clearOutboxEnqueueError();
+    showMessage(context, Errors.message(error, 'send the message'));
+    setState(() => _composerEpoch++);
   }
 
   /// Opens the side conversation suggested for repeated quote-replies (#4435),
@@ -1306,6 +1324,14 @@ class _ChatPageState extends State<ChatPage>
                         messages: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (c.offlineBannerMessage
+                                case final offlineMessage?)
+                              ChatOutboxOfflineBanner(
+                                message: offlineMessage,
+                                detail: c.offlineBannerDetail,
+                                isBusy: c.isCheckingConnection,
+                                onTryAgain: c.isOffline ? c.tryReconnect : null,
+                              ),
                             if (c.isSearching)
                               ChatSearchBar(
                                 matchCount: matches,
@@ -1468,18 +1494,15 @@ class _ChatPageState extends State<ChatPage>
                                     : null,
                                 onLearnMore: _explainEncryption,
                               ),
-                            for (final send in c.outboundSends)
-                              ChatFailedSendBar(
-                                id: send.id,
-                                text: send.text,
-                                error: send.failed
-                                    ? Errors.message(
-                                        send.error,
-                                        'send the message',
-                                      )
+                            for (final item in c.outboundItems)
+                              ChatOutboxRow(
+                                item: item,
+                                onRetry: () => unawaited(c.retry(item.id)),
+                                onCopyToDraft: item.canCopyToDraft
+                                    ? () =>
+                                          unawaited(_copyOutboxToDraft(item.id))
                                     : null,
-                                onRetry: () => c.retry(send.id),
-                                onDiscard: () => c.discard(send.id),
+                                onDiscard: () => c.discard(item.id),
                               ),
                             QuarkTypingIndicator(names: c.typingNames),
                             if (branchSuggestion != null)
@@ -1568,7 +1591,7 @@ class _ChatPageState extends State<ChatPage>
                                           ? _submitEdit
                                           : staged != null
                                           ? _sendStaged
-                                          : c.send,
+                                          : _sendMessage,
                                       attachment: staged,
                                       isSendingAttachment:
                                           channel != null &&

@@ -94,4 +94,31 @@ abstract final class ChatConfig {
   /// How long the search index waits for more messages before it is written,
   /// so a page of history is one write.
   static const Duration searchIndexSaveDelay = Duration(seconds: 2);
+
+  /// The most messages the native on-device outbox holds across all channels
+  /// (#3702).
+  static const int outboxMaxEntriesNative = 200;
+
+  /// The most serialized bytes the native on-device outbox holds across all
+  /// channels (#3702).
+  static const int outboxMaxBytesNative = 4 << 20;
+
+  /// The most messages the web `sessionStorage` outbox holds for one tab
+  /// (#3702).
+  static const int outboxMaxEntriesWeb = 50;
+
+  /// How long an unconfirmed outbox entry waits before transitioning to
+  /// failed so week-old messages never fire unexpectedly (#3702).
+  static const Duration outboxExpiry = Duration(days: 7);
+
+  /// Initial backoff delay after a transient outbox send failure (#3702).
+  static const Duration outboxBackoffInitial = Duration(seconds: 1);
+
+  /// Maximum backoff delay between transient outbox retries (#3702).
+  static const Duration outboxBackoffMax = Duration(seconds: 60);
+
+  /// Maximum outbound posts per second across all channels combined — half of
+  /// the Quark's steady-state `ChatWriteRate` (10/s) so flushing a backlog
+  /// never trips 429 for other devices or actions (#3702).
+  static const int outboxMaxPostsPerSecond = 5;
 }

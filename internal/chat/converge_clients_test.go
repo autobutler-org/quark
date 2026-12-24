@@ -177,6 +177,19 @@ func (s *session) apply(t *testing.T, evt eventbus.Event) {
 		s.noteWindow(msg.ID)
 		s.putEvent(msg)
 		s.created = append(s.created, msg.ID)
+	case eventbus.EventChatMessageEdited:
+		data, ok := evt.Data.(eventbus.ChatMessageChanged)
+		if !ok {
+			t.Fatalf("chat_message_edited data %T", evt.Data)
+		}
+		msg, ok := data.Message.(chat.Message)
+		if !ok {
+			t.Fatalf("chat_message_edited message %T", data.Message)
+		}
+		if prev, exists := s.msgs[msg.ID]; exists {
+			msg.Reactions = prev.Reactions
+		}
+		s.putEvent(msg)
 	case eventbus.EventChatMessageDeleted:
 		data, ok := evt.Data.(eventbus.ChatMessageChanged)
 		if !ok {
@@ -1013,4 +1026,62 @@ func readMarker(t *testing.T, h harness, room, as string, channelID int64) (chat
 	}
 	t.Fatalf("channel %d missing from %s's list", channelID, as)
 	return chat.MarkReadResult{}, false
+}
+
+// TestChatConverge_OfflineQueue covers the offline outbox + edit convergence
+// case (#3481, #3702): carol-2 disconnects and queues 3 messages while bob
+// posts 2 and edits 1; after reconnecting, carol-2 flushes her 3 queued
+// messages in order (with 1 lost response retried under the same
+// clientMessageId) and catches up. Every session converges on the server page
+// with bob's edit applied and carol's 3 messages in compose order after bob's
+// 2, each stored once.
+func TestChatConverge_OfflineQueue(t *testing.T) {
+	h := newHarness(t)
+	roomID, room := roomWithKey(t, h)
+	messages := room + "/messages"
+	h.expect(t, http.StatusOK, http.MethodPut, room+"/members", "bob", userBody(h.users["carol"], member...), nil)
+	bob := openSession(t, h, "bob", "bob", false)
+	carol1 := openSession(t, h, "carol", "carol-1", false)
+	carol2 := openSession(t, h, "carol", "carol-2", false)
+
+	seed := postMsg(t, h, messages, "bob", '0')
+	deliver(t, h, bob, carol1, carol2)
+	carol2.disconnect()
+
+	// While carol-2 is offline, bob posts 2 messages and edits the first.
+	bobFirst := postMsg(t, h, messages, "bob", 'a')
+	bobSecond := postMsg(t, h, messages, "bob", 'b')
+	var edited chat.Message
+	h.expect(t, http.StatusOK, http.MethodPut, "/chat/messages/"+strconv.FormatInt(bobFirst.ID, 10), "bob", messageBody('A', 64, 1), &edited)
+	deliver(t, h, bob, carol1)
+
+	// carol-2 reconnects and flushes 3 offline-queued messages in FIFO order.
+	// The second post loses its HTTP response and is retried with a fresh
+	// nonce under the same clientMessageId.
+	carol2.reconnect(t)
+	var q1, q2, q3 chat.Message
+	h.expect(t, http.StatusCreated, http.MethodPost, messages, "carol", withClientID(messageBody('1', 64, 1), "carol-q1"), &q1)
+	if code, body := h.do(t, http.MethodPost, messages, "carol", withClientID(messageBody('2', 64, 1), "carol-q2")); code != http.StatusCreated {
+		t.Fatalf("carol-q2 first post = %d %s", code, body)
+	}
+	h.expect(t, http.StatusOK, http.MethodPost, messages, "carol", withClientID(messageBody('9', 64, 1), "carol-q2"), &q2)
+	h.expect(t, http.StatusCreated, http.MethodPost, messages, "carol", withClientID(messageBody('3', 64, 1), "carol-q3"), &q3)
+	deliver(t, h, bob, carol1, carol2)
+
+	carol2.catchUp(t, messages)
+	carol1.catchUp(t, messages)
+	bob.catchUp(t, messages)
+
+	requirePage(t, h, messages, true, bob, carol1, carol2)
+	requireUnread(t, h, roomID, bob, carol1, carol2)
+
+	wantOrder := []int64{seed.ID, bobFirst.ID, bobSecond.ID, q1.ID, q2.ID, q3.ID}
+	if got := messageIDs(carol2.messages()); !slices.Equal(got, wantOrder) {
+		t.Fatalf("carol-2 order = %v, want %v", got, wantOrder)
+	}
+	if !bytes.Equal(carol2.msgs[bobFirst.ID].Ciphertext, edited.Ciphertext) {
+		t.Errorf("carol-2 missed bob's edit on %d", bobFirst.ID)
+	}
+	bob.assertCreatedOnce(t, wantOrder)
+	carol1.assertCreatedOnce(t, wantOrder)
 }

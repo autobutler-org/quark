@@ -369,19 +369,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('message_composer_send')));
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('chat_failed_send_retry_pending_0')),
+      find.byKey(const ValueKey('chat_outbox_retry_pending_0')),
       findsOneWidget,
     );
 
     final before = fake.opened[1]!.sent.length;
     fake.opened[1]!.onSend = null;
-    await tester.tap(
-      find.byKey(const ValueKey('chat_failed_send_retry_pending_0')),
-    );
+    await tester.tap(find.byKey(const ValueKey('chat_outbox_retry_pending_0')));
     await tester.pumpAndSettle();
     expect(fake.opened[1]!.sent.skip(before), ['one']);
     expect(
-      find.byKey(const ValueKey('chat_failed_send_retry_pending_0')),
+      find.byKey(const ValueKey('chat_outbox_retry_pending_0')),
       findsNothing,
     );
 
@@ -392,7 +390,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('message_composer_send')));
     await tester.pump();
     expect(
-      find.byKey(const ValueKey('chat_send_sending_pending_1')),
+      find.byKey(const ValueKey('chat_outbox_sending_pending_1')),
       findsOneWidget,
     );
 
@@ -400,7 +398,7 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('chat_send_sending_pending_1')),
+      find.byKey(const ValueKey('chat_outbox_sending_pending_1')),
       findsNothing,
     );
     expect(tester.takeException(), isNull);

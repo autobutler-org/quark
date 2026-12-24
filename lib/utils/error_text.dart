@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/chat_outbox_entry.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/app_settings.dart';
@@ -71,6 +72,14 @@ abstract final class Errors {
     if (error is DriveNotConnected) return driveNotConnected;
     if (error is FollowCalendarRefused) return followRefused(error.reason);
     if (error is BookRefusal) return bookRefusal(error.code);
+    if (error is ChatOutboxFullException) return chatOutboxFull;
+    if (error is ChatPostException) {
+      final server = error.serverMessage;
+      if (server != null && server.trim().isNotEmpty) {
+        return _sentence(server);
+      }
+      return _forStatus(error.statusCode, action);
+    }
     if (error is ApiException) return _forStatus(error.statusCode, action);
     // Everything above is an answer from the Quark, which a refused
     // certificate never gets as far as. The handshake failure itself reaches
@@ -1772,6 +1781,61 @@ abstract final class Errors {
   static const String chatMessageTooLong =
       'That message is too long. Split it into shorter ones.';
 
+  /// Status label for a chat message persisted in the durable outbox and
+  /// waiting for a connection or its turn to send (#3702).
+  static const String chatOutboxWaiting = 'Waiting to send';
+
+  /// Status label while an outbox entry's HTTP request is in flight (#3702).
+  static const String chatOutboxSending = 'Sending…';
+
+  /// Plain-language failure copy for each [ChatOutboxFailureKind] (#3702).
+  static String chatOutboxFailure(ChatOutboxFailureKind kind) => switch (kind) {
+    ChatOutboxFailureKind.tooLong => chatMessageTooLong,
+    ChatOutboxFailureKind.noPermission =>
+      "You can't send messages in this channel anymore.",
+    ChatOutboxFailureKind.channelGone => 'This channel is no longer available.',
+    ChatOutboxFailureKind.expired => 'This message waited too long to send.',
+    ChatOutboxFailureKind.conflict ||
+    ChatOutboxFailureKind.permanent => "Couldn't send this message.",
+  };
+
+  /// Status line for a queued outbox message held because one or more channel
+  /// members have an unverified encryption key change (#2748, #3702).
+  static String chatOutboxPausedKeyMismatch(List<String> memberNames) =>
+      memberNames.length == 1
+      ? "Paused until you review ${memberNames.first}'s encryption key."
+      : 'Paused until you review the changed encryption keys.';
+
+  /// Status line for a queued outbox message held while waiting for a channel
+  /// key (#3702).
+  static const String chatOutboxPausedWaitingForKey =
+      'Waiting for the channel key before sending.';
+
+  /// Status line for a queued outbox message held while chat is locked (#3702).
+  static const String chatOutboxPausedLocked = 'Unlock your messages to send.';
+
+  /// Shown when enqueuing another offline message would exceed the outbox cap
+  /// (#3702).
+  static const String chatOutboxFull =
+      'Too many messages are waiting to send. Wait until you reconnect or '
+      'discard some first.';
+
+  /// Banner shown in Chat when the Quark cannot be reached (#3702).
+  static const String chatOfflineBanner =
+      "Can't reach your Quark. Messages you send will wait until you "
+      'reconnect.';
+
+  /// Supporting line on the web app explaining the tab-scoped `sessionStorage`
+  /// outbox boundary (#3702).
+  static const String chatOfflineWebNotice =
+      'Messages you send while offline will send when you reconnect, as long '
+      'as this tab stays open.';
+
+  /// Shown when the platform keystore or browser storage cannot persist queued
+  /// messages across app restarts (#3702).
+  static const String chatOutboxStorageUnavailable =
+      "Messages you send while offline won't survive closing the app.";
+
   /// A poll whose question and options don't fit the Quark's 16 KiB cap
   /// once encrypted (#3894).
   static const String chatPollTooLong =
@@ -1984,6 +2048,35 @@ class ApiException implements Exception {
   @override
   String toString() =>
       'ApiException($statusCode)${context == null ? '' : ': $context'}';
+}
+
+/// Non-2xx response from posting a chat message (#3702).
+///
+/// Preserves the HTTP [statusCode], any parsed `Retry-After` delay (present on
+/// channel slow-mode 429s, absent on per-account rate-limit 429s), and the
+/// Quark's user-facing `error` sentence so `ChatOutboxController` classifies
+/// transient vs permanent failures accurately while `Errors.message` still
+/// renders the server's plain copy.
+class ChatPostException extends ApiException {
+  /// Creates a chat post failure for [statusCode].
+  const ChatPostException(
+    int statusCode, {
+    this.retryAfter,
+    this.serverMessage,
+    String? context,
+  }) : super(statusCode, context);
+
+  /// Parsed `Retry-After` duration from a slow-mode 429, or null.
+  final Duration? retryAfter;
+
+  /// The Quark's own `error` text when it sent one, or null.
+  final String? serverMessage;
+
+  @override
+  String toString() =>
+      'ChatPostException($statusCode'
+      '${retryAfter == null ? '' : ', retryAfter=${retryAfter!.inSeconds}s'})'
+      '${context == null ? '' : ': $context'}';
 }
 
 /// A 404 the Quark sent because the request named a drive it does not have:
