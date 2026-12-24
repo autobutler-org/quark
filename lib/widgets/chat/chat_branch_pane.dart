@@ -41,6 +41,9 @@ class ChatBranchPane extends StatelessWidget {
     required this.onOpenLink,
     required this.onCopyCode,
     required this.avatarBuilder,
+    this.householdEmoji = const {},
+    this.onAddEmoji,
+    this.onRemoveEmoji,
     this.composerEpoch = 0,
     super.key,
   });
@@ -81,6 +84,15 @@ class ChatBranchPane extends StatelessWidget {
   /// Builds an author's avatar, by account id.
   final Widget Function(BuildContext context, String userId) avatarBuilder;
 
+  /// The household's own emoji (#5366) on this device, by name.
+  final Map<String, ImageProvider> householdEmoji;
+
+  /// Adds a household emoji; null where the Quark has none to add to.
+  final VoidCallback? onAddEmoji;
+
+  /// Removes a household emoji, by name; null for anyone but an admin.
+  final ValueChanged<String>? onRemoveEmoji;
+
   /// Bumped by the page to remount the composer.
   final int composerEpoch;
 
@@ -103,6 +115,7 @@ class ChatBranchPane extends StatelessWidget {
       messages: QuarkMessageList(
         key: ValueKey('chat_branch_messages_$rootId'),
         messages: c.branchItems,
+        householdEmoji: householdEmoji,
         isBranch: true,
         isLoading: c.isLoadingBranch,
         error: error == null
@@ -185,6 +198,9 @@ class ChatBranchPane extends StatelessWidget {
               isWaitingForKey: c.isWaitingForKey,
               maxLength: ChatConfig.maxMessageLength,
               mentionNames: c.mentionNames,
+              householdEmoji: householdEmoji,
+              onAddEmoji: onAddEmoji,
+              onRemoveEmoji: onRemoveEmoji,
               onSend: editing != null
                   ? onSubmitEdit
                   : editingWaiting != null

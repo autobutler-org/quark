@@ -2248,10 +2248,28 @@ abstract final class Errors {
       "That account can't join a group. Only accounts that can sign in can be "
       'added.';
 
-  /// A profile picture over the Quark's 10 MiB limit, which it refuses with
-  /// a 413. The app checks the size first, so most never leave the device.
-  static const String avatarTooLarge =
+  /// A picture over the Quark's 10 MiB limit, for a profile or a household
+  /// emoji (#5366), which it refuses with a 413. The app checks the size
+  /// first, so most never leave the device.
+  static const String pictureTooLarge =
       'That picture is larger than 10 MB. Pick a smaller one.';
+
+  /// [pictureTooLarge], for a profile picture.
+  static const String avatarTooLarge = pictureTooLarge;
+
+  /// Why a household emoji (#5366) can't be called [name], or null when it
+  /// can. A built-in shortcode always means the built-in emoji, so the app
+  /// never gives one away; [isTaken] says whether the household has the name.
+  static String? emojiName(String name, {required bool isTaken}) {
+    if (!ChatEmojis.isHouseholdName(name)) {
+      return 'Use 2 to 32 lowercase letters, numbers, dashes or underscores.';
+    }
+    final builtIn = ChatEmojis.lookup(name);
+    if (builtIn != null) {
+      return ':$name: is already $builtIn. Pick another name.';
+    }
+    return isTaken ? 'There is already an emoji with that name.' : null;
+  }
 
   /// A profile picture the Quark couldn't read as an image, a 400.
   static const String avatarNotImage =

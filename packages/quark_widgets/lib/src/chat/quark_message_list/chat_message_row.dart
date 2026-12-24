@@ -81,6 +81,9 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// away. With [onCopyCode] set, a code block in a text message has a copy
 /// button that hands it the block's code.
 ///
+/// Each `:name:` in a text message that names one of [householdEmoji] is drawn
+/// as its picture (#5366), in an unverified sender's message too.
+///
 /// Each `@name` in a text message that names one of [mentionNames] is drawn
 /// as a mention (see `ChatMessageBody`). A message that mentions [selfName],
 /// the reader, stands on a tint of the primary color with a bar down its
@@ -142,6 +145,7 @@ class ChatMessageRow extends StatefulWidget {
     this.thumbnailBuilder,
     this.mentionNames = const [],
     this.selfName,
+    this.householdEmoji = const {},
     this.touchMenu = false,
     super.key,
   });
@@ -247,6 +251,9 @@ class ChatMessageRow extends StatefulWidget {
   /// The reader's own name. A message that mentions it is highlighted. Null
   /// highlights nothing.
   final String? selfName;
+
+  /// The household's own emoji by name, each with its picture.
+  final Map<String, ImageProvider> householdEmoji;
 
   /// Whether the row uses the touch presentation: a long press opens the
   /// `ChatMessageContextMenu`, there is no three-dot button, and the actions
@@ -435,6 +442,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         thumbnailBuilder: row.thumbnailBuilder,
         mentionNames: row.mentionNames,
         selfName: row.selfName,
+        householdEmoji: row.householdEmoji,
         touchMenu: true,
       ),
       entries: row.menuEntries(context),
@@ -546,6 +554,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
         onCopyCode: reacts ? widget.onCopyCode : null,
         mentionNames: mentionNames,
         selfName: selfName,
+        householdEmoji: widget.householdEmoji,
       ),
     };
 

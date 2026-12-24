@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/household_emoji.dart';
 import '../support/pump.dart';
 
 /// The full reaction picker (#3452): every emoji, searched by name, and a
@@ -271,6 +272,136 @@ void main() {
       await tester.tap(find.byKey(stickerTab));
       await tester.pump();
       expect(find.text('cat'), findsOneWidget);
+    });
+  });
+
+  group('household emoji (#5366)', () {
+    const ourDog = ValueKey('message_react_composer_:our-dog:');
+    const add = ValueKey('household_emoji_add');
+    const remove = ValueKey('household_emoji_remove');
+
+    ChatEmojiPicker picker({
+      Map<String, ImageProvider>? emoji,
+      ValueChanged<String>? onPick,
+      VoidCallback? onAdd,
+      ValueChanged<String>? onRemove,
+    }) => ChatEmojiPicker(
+      messageId: 'composer',
+      onPick: onPick ?? (_) {},
+      onPickSticker: (_) {},
+      onClose: () {},
+      householdEmoji: emoji ?? household,
+      onAddEmoji: onAdd,
+      onRemoveEmoji: onRemove,
+    );
+
+    testBothViewports('is the first group, above the built-in ones', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(
+        tester,
+        picker(onAdd: () {}, onRemove: (_) {}),
+        size: size,
+      );
+
+      final top = tester.getTopLeft(find.byKey(ourDog)).dy;
+      expect(tester.getTopLeft(find.text('Custom')).dy, lessThan(top));
+      expect(
+        tester.getTopLeft(find.text('Smileys & Emotion')).dy,
+        greaterThan(top),
+      );
+      expect(find.byKey(add), findsOneWidget);
+      expect(find.byKey(remove), findsOneWidget);
+      await expectTapTargetGuidelines(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testLargeText('the heading and its buttons fit', (tester, size) async {
+      await pumpAt(
+        tester,
+        picker(onAdd: () {}, onRemove: (_) {}),
+        size: size,
+      );
+      expect(find.byKey(add).hitTestable(), findsOneWidget);
+      expect(find.byKey(remove).hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a tap picks the text that stands for it', (tester) async {
+      String? picked;
+      await pumpAt(tester, picker(onPick: (emoji) => picked = emoji));
+      await tester.tap(find.byKey(ourDog));
+      expect(picked, ':our-dog:');
+    });
+
+    testWidgets('search finds it by name', (tester) async {
+      await pumpAt(tester, picker());
+      const search = ValueKey('message_emoji_search_composer');
+      await tester.enterText(find.byKey(search), 'our-d');
+      await tester.pump();
+      expect(find.byKey(ourDog), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('message_react_composer_:grandma_ann:')),
+        findsNothing,
+      );
+      expect(find.text('No matches'), findsNothing);
+      await tester.enterText(find.byKey(search), 'zzzz');
+      await tester.pump();
+      expect(find.text('No matches'), findsOneWidget);
+    });
+
+    testWidgets('Add emoji is offered with none yet', (tester) async {
+      var asked = 0;
+      await pumpAt(tester, picker(emoji: const {}, onAdd: () => asked++));
+      await tester.tap(find.byKey(add));
+      expect(asked, 1);
+      expect(find.byKey(remove), findsNothing);
+    });
+
+    testWidgets('a picker given none shows no household group', (tester) async {
+      await pumpAt(tester, picker(emoji: const {}));
+      expect(find.text('Custom'), findsNothing);
+    });
+
+    testWidgets('Remove is only there when it is allowed', (tester) async {
+      await pumpAt(tester, picker(onAdd: () {}));
+      expect(find.byKey(remove), findsNothing);
+    });
+
+    testWidgets('while removing a tap asks to remove, until Done', (
+      tester,
+    ) async {
+      final removed = <String>[];
+      final picked = <String>[];
+      await pumpAt(
+        tester,
+        picker(
+          // Named like a built-in shortcode: never offered, still removable.
+          emoji: {...household, 'tada': householdPicture},
+          onPick: picked.add,
+          onRemove: removed.add,
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('message_react_composer_:tada:')),
+        findsNothing,
+      );
+
+      await tester.tap(find.byKey(remove));
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('household_emoji_remove_our-dog')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('household_emoji_remove_tada')),
+      );
+      expect(removed, ['our-dog', 'tada']);
+
+      await tester.tap(find.byKey(remove));
+      await tester.pump();
+      await tester.tap(find.byKey(ourDog));
+      expect(picked, [':our-dog:']);
     });
   });
 }

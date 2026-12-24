@@ -15,14 +15,17 @@ import 'package:quark/pages/chat_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_crypto.dart';
+import 'package:quark/services/chat_emoji_service.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/chat/chat_branch_pane.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_chat.dart';
 import '../support/fake_chat_alerts.dart';
+import '../support/fake_chat_emoji.dart';
 import '../support/fake_search_index.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -38,6 +41,7 @@ void main() {
     String location = '/chat/general',
     FakeChat? chat,
     FakeChatAlerts? alerts,
+    FakeChatEmoji? emoji,
   }) async {
     ChatController.clearSessionDrafts();
     addTearDown(() {
@@ -55,6 +59,7 @@ void main() {
             branchId: state.uri.queryParameters[AppRoutes.chatBranchParam],
             controller: fake.controller,
             alerts: alerts?.controller,
+            emoji: emoji?.controller,
           ),
         );
     final r = GoRouter(
@@ -2038,6 +2043,239 @@ void main() {
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }
+    });
+  });
+
+  group('household emoji (#5366)', () {
+    const openPicker = ValueKey('message_composer_emoji');
+    const addButton = ValueKey('household_emoji_add');
+    const removeButton = ValueKey('household_emoji_remove');
+    const submit = ValueKey('add_emoji_submit');
+    late FakeChatEmoji emoji;
+    late _CancelingFilePicker picker;
+
+    setUp(() {
+      emoji = FakeChatEmoji({'grandma': 1, 'our-dog': 1});
+      picker = _CancelingFilePicker();
+      FilePickerPlatform.instance = picker;
+    });
+    tearDown(() => emoji.dispose());
+
+    ChatTimelineMessage entry(int id, String text) => ChatTimelineMessage(
+      message: ChatMessage(
+        id: id,
+        channelId: 1,
+        authorId: 8,
+        keyVersion: 1,
+        ciphertext: null,
+        createdAt: DateTime.utc(2026, 9, 25, 10, id % 60),
+      ),
+      state: ChatMessageState.ready,
+      text: text,
+    );
+
+    FakeChat withMessages({bool isAdmin = false}) {
+      final chat = FakeChat(isAdmin: isAdmin);
+      chat.entries[1] = [
+        for (var i = 1; i <= 40; i++)
+          entry(i, i.isEven ? 'hi :our-dog:' : 'who is :a-stranger:?'),
+      ];
+      return chat;
+    }
+
+    Future<void> openEmoji(WidgetTester tester) async {
+      await tester.tap(find.byKey(openPicker));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('showing, scrolling to, picking, suggesting and sending one '
+        'asks the Quark for nothing', (tester) async {
+      final (_, chat) = await pumpChat(
+        tester,
+        wide,
+        chat: withMessages(),
+        emoji: emoji,
+      );
+      expect(emoji.requests, ['list', 'read grandma 1', 'read our-dog 1']);
+      expect(find.byType(ChatHouseholdEmojiImage), findsWidgets);
+      emoji.requests.clear();
+
+      await tester.drag(find.byType(QuarkMessageList), const Offset(0, 900));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(':a-stranger:'), findsWidgets);
+
+      await tester.enterText(find.byKey(field), ':our');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('emoji_suggestion_our-dog')),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byKey(field), '');
+      await tester.pumpAndSettle();
+
+      await openEmoji(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('message_react_composer_:our-dog:')),
+      );
+      await tester.pumpAndSettle();
+      expect(fieldText(tester), contains(':our-dog:'));
+      await tester.tap(find.byKey(const ValueKey('message_composer_send')));
+      await tester.pumpAndSettle();
+
+      expect(chat.opened[1]!.sent.single, contains(':our-dog:'));
+      expect(emoji.requests, isEmpty);
+    });
+
+    testWidgets('a Quark without them shows names, no group and no error', (
+      tester,
+    ) async {
+      emoji.emoji = null;
+      await pumpChat(tester, wide, chat: withMessages(), emoji: emoji);
+
+      expect(find.byType(ChatHouseholdEmojiImage), findsNothing);
+      expect(find.textContaining(':our-dog:'), findsWidgets);
+      await openEmoji(tester);
+      expect(find.byKey(addButton), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('anyone can add one, but only an admin sees Remove', (
+      tester,
+    ) async {
+      await pumpChat(tester, wide, chat: withMessages(), emoji: emoji);
+      await openEmoji(tester);
+      expect(find.byKey(addButton), findsOneWidget);
+      expect(find.byKey(removeButton), findsNothing);
+    });
+
+    testWidgets('an admin removes one after the warning', (tester) async {
+      await pumpChat(
+        tester,
+        wide,
+        chat: withMessages(isAdmin: true),
+        emoji: emoji,
+      );
+      Future<void> askToRemove() async {
+        await openEmoji(tester);
+        await tester.tap(find.byKey(removeButton));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('household_emoji_remove_our-dog')),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await askToRemove();
+      expect(
+        find.textContaining('old messages will show the new picture'),
+        findsOneWidget,
+      );
+      expect(emoji.requests, isNot(contains('remove our-dog')));
+
+      await tester.tap(find.byKey(const ValueKey('remove_emoji_confirm')));
+      await tester.pumpAndSettle();
+
+      expect(emoji.requests, contains('remove our-dog'));
+      expect(
+        find.descendant(
+          of: find.byType(QuarkMessageList),
+          matching: find.byType(ChatHouseholdEmojiImage),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining(':our-dog:'), findsWidgets);
+    });
+
+    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
+      testWidgets(
+        'adding one refuses a bad name and shows a refusal ($label)',
+        (tester) async {
+          picker.result = _PickedFile('cat.png', emojiPng);
+          emoji.addError = const MessageException('the library is full');
+          await pumpChat(tester, size, chat: FakeChat(), emoji: emoji);
+          await openEmoji(tester);
+          await tester.tap(find.byKey(addButton));
+          await tester.pumpAndSettle();
+          expect(find.text(QuarkAddEmojiDialog.privacyText), findsOneWidget);
+
+          await tester.tap(find.byKey(const ValueKey('add_emoji_pick')));
+          await tester.pumpAndSettle();
+          expect(picker.types, [FileType.image]);
+
+          Future<void> name(String text) async {
+            await tester.enterText(
+              find.byKey(const ValueKey('add_emoji_name')),
+              text,
+            );
+            await tester.pumpAndSettle();
+          }
+
+          Future<void> add() async {
+            await tester.ensureVisible(find.byKey(submit));
+            await tester.tap(find.byKey(submit), warnIfMissed: false);
+            await tester.pumpAndSettle();
+          }
+
+          for (final (taken, reason) in [
+            ('tada', 'is already'),
+            ('our-dog', 'is already an emoji'),
+            ('é', 'Use 2 to 32'),
+          ]) {
+            await name(taken);
+            expect(find.textContaining(reason), findsOneWidget);
+            await add();
+          }
+          expect(emoji.requests.where((r) => r.startsWith('add')), isEmpty);
+
+          await name('New Cat');
+          await add();
+          expect(find.textContaining('library is full'), findsOneWidget);
+
+          emoji.addError = null;
+          await add();
+          expect(find.byType(QuarkAddEmojiDialog), findsNothing);
+          expect(emoji.requests, contains('add new-cat'));
+          expect(emoji.controller.emoji.keys, contains('new-cat'));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('a picture over the limit is refused before it is read', (
+      tester,
+    ) async {
+      picker.result = _PickedFile(
+        'huge.png',
+        Uint8List(ChatEmojiService.maxBytes + 1),
+      );
+      await pumpChat(tester, wide, emoji: emoji);
+      await openEmoji(tester);
+      await tester.tap(find.byKey(addButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('add_emoji_pick')));
+      await tester.pumpAndSettle();
+
+      expect(find.text(Errors.pictureTooLarge), findsOneWidget);
+      expect(find.text('Choose a picture'), findsOneWidget);
+    });
+
+    testWidgets('a side conversation draws and offers them too', (
+      tester,
+    ) async {
+      final chat = FakeChat();
+      chat.entries[1] = [entry(5, 'look at :our-dog:')];
+      chat.roots[5] = entry(5, 'look at :our-dog:');
+      await pumpChat(
+        tester,
+        wide,
+        location: '/chat/1?branch=5',
+        chat: chat,
+        emoji: emoji,
+      );
+      final branch = tester.widget<ChatBranchPane>(find.byType(ChatBranchPane));
+      expect(branch.householdEmoji.keys, ['grandma', 'our-dog']);
+      expect(branch.onAddEmoji, isNotNull);
+      expect(branch.onRemoveEmoji, isNull);
     });
   });
 

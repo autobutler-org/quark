@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/controllers/chat_emoji_controller.dart';
 import 'package:quark/controllers/chat_saved_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_keys.dart';
@@ -37,6 +38,7 @@ import 'package:quark/widgets/chat/chat_create_sheet.dart';
 import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_search_results.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
+import 'package:quark/widgets/chat/show_add_household_emoji.dart';
 import 'package:quark/widgets/chat/show_chat_poll_editor.dart';
 import 'package:quark/widgets/chat/show_chat_poll_export.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
@@ -127,6 +129,12 @@ import 'package:url_launcher/url_launcher.dart';
 /// `context.go`, so a reload or a shared link reopens it; one that is no
 /// message of this channel opens the channel alone. Opening one and closing
 /// it again leaves nothing behind: the first reply is what starts it.
+///
+/// The household's own emoji (#5366) are the first group in the composer's
+/// emoji picker, where anyone adds one and an admin removes one after
+/// confirming. A message carries only `:our-dog:`, drawn from the copy
+/// [ChatEmojiController] keeps on this device; the page never asks the Quark
+/// for an emoji because it shows one.
 class ChatPage extends StatefulWidget {
   /// Creates the page on channel [channelId].
   const ChatPage({
@@ -134,6 +142,7 @@ class ChatPage extends StatefulWidget {
     this.branchId,
     this.controller,
     this.alerts,
+    this.emoji,
     super.key,
   });
 
@@ -156,6 +165,10 @@ class ChatPage extends StatefulWidget {
   /// The chat alerts to use instead of the app's own.
   @visibleForTesting
   final ChatAlertsController? alerts;
+
+  /// The household emoji to use instead of the app's own.
+  @visibleForTesting
+  final ChatEmojiController? emoji;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -184,6 +197,10 @@ class _ChatPageState extends State<ChatPage>
   /// Alerts for new messages, and which channels are muted (#2427).
   late final ChatAlertsController _alerts =
       widget.alerts ?? ChatAlertsController.instance;
+
+  /// The household's own emoji (#5366).
+  late final ChatEmojiController _emoji =
+      widget.emoji ?? ChatEmojiController.instance;
 
   /// This account's saved messages (#3562), made when the list first opens
   /// and read afresh each time.
@@ -260,7 +277,11 @@ class _ChatPageState extends State<ChatPage>
   }
 
   @override
-  Future<void> refresh() => _controller.refresh();
+  Future<void> refresh() {
+    // Not waited for: messages show their emoji as text until it lands.
+    unawaited(_emoji.refresh());
+    return _controller.refresh();
+  }
 
   /// Puts the URL on the channel actually open, when the one asked for fell
   /// back to the default, and on the side conversation actually open, when
@@ -396,6 +417,28 @@ class _ChatPageState extends State<ChatPage>
     final error = await _controller.deleteMessage(id);
     if (error == null || !mounted) return;
     showMessage(context, Errors.message(error, 'delete the message'));
+  }
+
+  void _addEmoji() => unawaited(showAddHouseholdEmoji(context, emoji: _emoji));
+
+  Future<void> _removeEmoji(String name) async {
+    final confirmed = await confirmDestructive(
+      context,
+      title: 'Remove :$name:?',
+      body:
+          'Messages that use it will show :$name: as text. If someone later '
+          'adds another picture with this name, those old messages will show '
+          'the new picture.',
+      keyPrefix: 'remove_emoji',
+      confirmLabel: 'Remove',
+    );
+    if (!confirmed) return;
+    try {
+      await _emoji.remove(name);
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.message(e, 'remove the emoji'));
+    }
   }
 
   Future<void> _regenerateKey() async {
@@ -1164,6 +1207,7 @@ class _ChatPageState extends State<ChatPage>
       listenable: Listenable.merge([
         _controller,
         _alerts,
+        _emoji,
         _channelPane,
         _memberPane,
         _branchPane,
@@ -1172,6 +1216,8 @@ class _ChatPageState extends State<ChatPage>
       builder: (context, _) {
         final c = _controller;
         final channel = c.selectedChannel;
+        final onAddEmoji = _emoji.isSupported ? _addEmoji : null;
+        final onRemoveEmoji = c.isAdmin ? _removeEmoji : null;
         final settings = AppSettings.instance;
         final canSaveToFiles = settings.hasApp(AppId.files);
         final hostIndex = settings.activeIndex;
@@ -1395,6 +1441,7 @@ class _ChatPageState extends State<ChatPage>
                                         'chat_messages_${channel?.id ?? 'none'}',
                                       ),
                                       messages: c.messageItems,
+                                      householdEmoji: _emoji.emoji,
                                       isLoading:
                                           c.isLoadingMessages ||
                                           (channel == null &&
@@ -1618,6 +1665,9 @@ class _ChatPageState extends State<ChatPage>
                                       disabledReason: c.composerDisabledReason,
                                       maxLength: ChatConfig.maxMessageLength,
                                       mentionNames: c.mentionNames,
+                                      householdEmoji: _emoji.emoji,
+                                      onAddEmoji: onAddEmoji,
+                                      onRemoveEmoji: onRemoveEmoji,
                                       onSend: editing != null
                                           ? _submitEdit
                                           : editingWaiting != null
@@ -1746,6 +1796,9 @@ class _ChatPageState extends State<ChatPage>
                                 onOpenLink: _openLink,
                                 onCopyCode: _copyCode,
                                 avatarBuilder: _messageAvatar,
+                                householdEmoji: _emoji.emoji,
+                                onAddEmoji: onAddEmoji,
+                                onRemoveEmoji: onRemoveEmoji,
                                 composerEpoch: _composerEpoch,
                               ),
                         branchTitle: QuarkBranchPanel.titleFor(c.branchParent),

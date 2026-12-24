@@ -12,6 +12,7 @@ import '../../chat_emoji.dart';
 import '../../chat_links.dart';
 import '../../chat_markdown.dart';
 import '../../chat_mentions.dart';
+import 'chat_message_body/chat_inline_emoji.dart';
 
 /// The text of a chat message, formatted by the rules of [ChatMarkdown]
 /// (#4408): bold, italic, strikethrough, code, fenced code blocks, quotes,
@@ -40,6 +41,12 @@ import '../../chat_mentions.dart';
 /// tappable. Neither mentions nor addresses are found inside code, and one
 /// inside a link stays part of the link.
 ///
+/// Each `:name:` in [text] that names one of [householdEmoji] (#5366) is drawn
+/// as its picture at the height of the text, by the same rule: not inside
+/// code or a link. It counts as an emoji for the big size, is read out by its
+/// name, and copies as the text typed (see `ChatInlineEmoji`). Any other
+/// `:name:` stays text.
+///
 /// A part of `ChatMessageRow`, tested through `QuarkMessageList` and its own
 /// test. Spans carry no keys, so a test or a script reaches a link by its
 /// text inside the key the row puts on this widget.
@@ -64,6 +71,7 @@ class ChatMessageBody extends StatefulWidget {
     this.onCopyCode,
     this.mentionNames = const [],
     this.selfName,
+    this.householdEmoji = const {},
     super.key,
   });
 
@@ -87,6 +95,10 @@ class ChatMessageBody extends StatefulWidget {
   /// The reader's own name, whose mentions stand out from the rest. Null
   /// draws every mention alike.
   final String? selfName;
+
+  /// The household's own emoji by name, each with its picture already on this
+  /// device: drawing one must not fetch it.
+  final Map<String, ImageProvider> householdEmoji;
 
   /// The web addresses in [text], in order, by the rules of
   /// [ChatLinks.linksIn].
@@ -112,7 +124,11 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.text != widget.text ||
         (oldWidget.onOpenLink == null) != (widget.onOpenLink == null) ||
-        !listEquals(oldWidget.mentionNames, widget.mentionNames)) {
+        !listEquals(oldWidget.mentionNames, widget.mentionNames) ||
+        !setEquals(
+          oldWidget.householdEmoji.keys.toSet(),
+          widget.householdEmoji.keys.toSet(),
+        )) {
       _disposeRecognizers();
       _parse();
     }
@@ -124,8 +140,14 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
     super.dispose();
   }
 
+  /// Whether the message is one to three emoji and nothing else.
+  bool get _isBigEmoji => ChatEmojis.isBigEmojiOnly(
+    widget.text,
+    household: widget.householdEmoji.keys,
+  );
+
   void _parse() {
-    if (ChatEmojis.isBigEmojiOnly(widget.text)) {
+    if (_isBigEmoji) {
       _blocks = const [];
       _codes = const [];
       _recognizers = const [];
@@ -135,6 +157,7 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
       widget.text,
       findLinks: widget.onOpenLink != null,
       mentionNames: widget.mentionNames,
+      household: widget.householdEmoji.keys,
     );
     final links = <int, Uri>{};
     final codes = <String>[];
@@ -185,17 +208,42 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
         )
       : span;
 
+  /// The picture of household emoji [name] in text drawn in [style], standing
+  /// for the [text] typed.
+  InlineSpan _emoji(String name, String text, TextStyle style) => WidgetSpan(
+    alignment: PlaceholderAlignment.middle,
+    style: style,
+    child: ChatInlineEmoji(
+      name: name,
+      text: text,
+      image: widget.householdEmoji[name]!,
+      size: (style.fontSize ?? 14) * ChatInlineEmoji.scale,
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final style = DefaultTextStyle.of(context).style.merge(widget.style);
-    if (ChatEmojis.isBigEmojiOnly(widget.text)) {
-      final baseSize = style.fontSize ?? 14;
-      return Text(
-        widget.text.trim(),
-        style: style.copyWith(
-          fontSize: baseSize * ChatEmojis.bigEmojiScale,
-          height: 1.2,
+    if (_isBigEmoji) {
+      final text = widget.text.trim();
+      final big = style.copyWith(
+        fontSize: (style.fontSize ?? 14) * ChatEmojis.bigEmojiScale,
+        height: 1.2,
+      );
+      final pictures = ChatEmojis.householdIn(text, widget.householdEmoji.keys);
+      if (pictures.isEmpty) return Text(text, style: big);
+      var at = 0;
+      return Text.rich(
+        TextSpan(
+          style: big,
+          children: [
+            for (final (:start, :end, :name) in pictures) ...[
+              TextSpan(text: text.substring(at, start)),
+              _emoji(name, text.substring(start, at = end), big),
+            ],
+            TextSpan(text: text.substring(at)),
+          ],
         ),
       );
     }
@@ -236,6 +284,13 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
               element.attributes[ChatMarkdown.linkIndexAttribute]!,
             )],
           ),
+      ],
+      ChatMarkdown.emojiTag => [
+        _emoji(
+          element.attributes[ChatMarkdown.nameAttribute]!,
+          element.textContent,
+          style,
+        ),
       ],
       _ => null,
     };

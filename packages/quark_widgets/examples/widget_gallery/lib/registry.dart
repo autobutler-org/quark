@@ -8850,6 +8850,7 @@ final List<GalleryEntry> registry = [
         mentionNames: const ['ada', 'bob', 'eve'],
         mentionEveryoneAuthorIds: const {'bob'},
         currentUserName: galleryChatUserId,
+        householdEmoji: galleryHouseholdEmoji,
         onCopy: (id) => log('QuarkMessageList.onCopy($id)'),
         onForward: (id) => log('QuarkMessageList.onForward($id)'),
         onOpenBranch: (id) => log('QuarkMessageList.onOpenBranch($id)'),
@@ -9102,6 +9103,10 @@ final List<GalleryEntry> registry = [
           hintText: 'Message #general, @ to mention, everyone included',
           permissions: ChatPermissionPreset.moderator.permissions,
           mentionNames: const ['ada', 'bob', 'eve'],
+          householdEmoji: galleryHouseholdEmoji,
+          onAddEmoji: () => log('QuarkMessageComposer.onAddEmoji'),
+          onRemoveEmoji: (name) =>
+              log('QuarkMessageComposer.onRemoveEmoji($name)'),
           onSend: (text) => log('QuarkMessageComposer.onSend($text)'),
           onAttach: () => log('QuarkMessageComposer.onAttach'),
         ),
@@ -9154,10 +9159,67 @@ final List<GalleryEntry> registry = [
     build: (context, log) => ChatEmojiPicker(
       messageId: 'gallery',
       title: 'Emoji',
+      householdEmoji: galleryHouseholdEmoji,
+      onAddEmoji: () => log('ChatEmojiPicker.onAddEmoji'),
+      onRemoveEmoji: (name) => log('ChatEmojiPicker.onRemoveEmoji($name)'),
       onPick: (emoji) => log('ChatEmojiPicker.onPick($emoji)'),
       onPickSticker: (sticker) =>
           log('ChatEmojiPicker.onPickSticker(${sticker.id})'),
       onClose: () => log('ChatEmojiPicker.onClose'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ChatHouseholdEmojiImage',
+    group: 'Chat',
+    build: (context, log) => Wrap(
+      spacing: 16,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final size in [18.0, 32.0, 48.0])
+          ChatHouseholdEmojiImage(
+            name: 'our-dog',
+            image: galleryHouseholdEmoji['our-dog']!,
+            size: size,
+          ),
+        // A picture this device can't read shows the name.
+        ChatHouseholdEmojiImage(
+          name: 'broken',
+          image: MemoryImage(Uint8List(1)),
+          size: 48,
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkAddEmojiDialog',
+    group: 'Chat',
+    build: (context, log) => Wrap(
+      spacing: 24,
+      runSpacing: 24,
+      children: [
+        QuarkAddEmojiDialog(
+          onPickImage: () => log('QuarkAddEmojiDialog.onPickImage'),
+          onSubmit: (name) => log('QuarkAddEmojiDialog.onSubmit($name)'),
+          onCancel: () => log('QuarkAddEmojiDialog.onCancel'),
+        ),
+        QuarkAddEmojiDialog(
+          image: galleryHouseholdEmoji['our-dog'],
+          validator: (name) => galleryHouseholdEmoji.containsKey(name)
+              ? 'There is already an emoji with that name.'
+              : null,
+          error: 'This Quark already has 200 emoji.',
+          onPickImage: () => log('QuarkAddEmojiDialog.onPickImage'),
+          onSubmit: (name) => log('QuarkAddEmojiDialog.onSubmit($name)'),
+          onCancel: () => log('QuarkAddEmojiDialog.onCancel'),
+        ),
+        QuarkAddEmojiDialog(
+          image: galleryHouseholdEmoji['our-dog'],
+          isSubmitting: true,
+          onPickImage: () => log('QuarkAddEmojiDialog.onPickImage'),
+          onSubmit: (name) => log('QuarkAddEmojiDialog.onSubmit($name)'),
+          onCancel: () => log('QuarkAddEmojiDialog.onCancel'),
+        ),
+      ],
     ),
   ),
   GalleryEntry(
@@ -9198,7 +9260,9 @@ final List<GalleryEntry> registry = [
               (shortcode: 'tada', emoji: '🎉', name: 'party popper'),
               (shortcode: 'thumbsup', emoji: '👍', name: 'thumbs up'),
               (shortcode: 'heart', emoji: '❤️', name: 'red heart'),
+              (shortcode: 'our-dog', emoji: ':our-dog:', name: 'our-dog'),
             ],
+            householdEmoji: galleryHouseholdEmoji,
             highlighted: 'thumbsup',
             onSelect: (suggestion) =>
                 log('QuarkEmojiSuggestions.onSelect(${suggestion.shortcode})'),

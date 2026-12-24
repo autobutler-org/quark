@@ -1,4 +1,25 @@
+// cspell:ignore BAAAAA
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+/// The fake household emoji (#5366) the chat entries share: an orange square
+/// and a blue one, each a single pixel drawn large.
+final Map<String, ImageProvider> galleryHouseholdEmoji = {
+  'grandma-ann': MemoryImage(
+    base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN41qMBAAP2AZ'
+      'tqCxLkAAAAAElFTkSuQmCC',
+    ),
+  ),
+  'our-dog': MemoryImage(
+    base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMwqrgDAAJmAY'
+      'eNAd3BAAAAAElFTkSuQmCC',
+    ),
+  ),
+};
 
 /// The fake channels the chat entries share: two open, one private with
 /// unread messages, one of which mentions the reader, and a private
@@ -206,7 +227,7 @@ final List<ChatMessageItem> galleryChatMessages = [
     authorId: 'ada',
     authorName: 'Ada Lovelace',
     sentAt: DateTime(2026, 9, 23, 20, 2),
-    body: 'I will bring the snacks.',
+    body: 'I will bring the snacks, and the dog :our-dog:',
     reactions: const [
       ChatReactionItem(emoji: '🎉', count: 2, reactedByMe: true),
       ChatReactionItem(emoji: '👍', count: 1),

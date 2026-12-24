@@ -14,6 +14,10 @@ typedef ChatEmojiQuery = ({int start, String query});
 /// both colons and the name, and [emoji] is the replacement Unicode text.
 typedef ChatEmojiShortcodeMatch = ({int start, int end, String emoji});
 
+/// A household emoji's `:name:` found in a message (#5366): `[start, end)`
+/// covers both colons, and [name] is the name between them.
+typedef ChatHouseholdEmojiRange = ({int start, int end, String name});
+
 final class _CatalogEntry {
   const _CatalogEntry({
     required this.suggestion,
@@ -51,6 +55,11 @@ final class _EmojiIndex {
 /// nothing changes on the Quark or in the protocol: the composer converts
 /// `:shortcodes` when inserted, and `ChatMessageBody` draws messages of one to
 /// three emoji (ignoring whitespace) at [bigEmojiScale].
+///
+/// A household emoji (#5366), a picture someone added to the Quark, travels as
+/// the text `:name:` instead. The calls that take `household` are given the
+/// names the caller holds a picture for; any other `:name:` stays text. A name
+/// that is also a built-in shortcode is always the built-in.
 abstract final class ChatEmojis {
   /// The maximum number of `:shortcode` suggestions shown at once.
   static const int suggestionLimit = 5;
@@ -62,6 +71,15 @@ abstract final class ChatEmojis {
   static const double bigEmojiScale = 3.0;
 
   static final RegExp _word = RegExp(r'[\p{L}\p{N}_]', unicode: true);
+
+  /// The longest name a household emoji can have.
+  static const int maxHouseholdNameLength = 32;
+
+  static final RegExp _householdName = RegExp(r'^[a-z0-9_-]{2,32}$');
+  static final RegExp _householdMark = RegExp(
+    ':([a-z0-9_-]{2,32}):',
+    caseSensitive: false,
+  );
   static final RegExp _shortcodeChar = RegExp(r'^[a-zA-Z0-9_+-]$');
   static final RegExp _nonSlug = RegExp(r'[^a-z0-9]+');
   static final RegExp _edgeUnderscores = RegExp(r'^_+|_+$');
@@ -329,6 +347,45 @@ abstract final class ChatEmojis {
     return key.isEmpty ? null : _index.byShortcode[key];
   }
 
+  /// Whether [name] can name a household emoji: 2 to
+  /// [maxHouseholdNameLength] of `a-z`, `0-9`, `_` and `-`. It may still be a
+  /// built-in shortcode, which [lookup] finds.
+  static bool isHouseholdName(String name) => _householdName.hasMatch(name);
+
+  /// The `:name:`s in [text] that name one of [household], in order. Two in a
+  /// row, `:our-dog::our-dog:`, are two. Letter case is ignored.
+  static List<ChatHouseholdEmojiRange> householdIn(
+    String text,
+    Iterable<String> household,
+  ) {
+    if (household.isEmpty) return const [];
+    final found = <ChatHouseholdEmojiRange>[];
+    var at = text.indexOf(':');
+    while (at >= 0) {
+      final match = _householdMark.matchAsPrefix(text, at);
+      final name = match?.group(1)!.toLowerCase();
+      final known =
+          name != null && household.contains(name) && lookup(name) == null;
+      if (known) found.add((start: at, end: match!.end, name: name));
+      // An unknown name's closing colon may open the next one.
+      at = text.indexOf(':', known ? match!.end : at + 1);
+    }
+    return found;
+  }
+
+  /// The names in [household] that contain [query], ignoring case, in the
+  /// order given, without any that is a built-in shortcode.
+  static List<String> searchHousehold(
+    String query,
+    Iterable<String> household,
+  ) {
+    final q = query.trim().toLowerCase();
+    return [
+      for (final name in household)
+        if (name.contains(q) && lookup(name) == null) name,
+    ];
+  }
+
   /// Catalog entries whose CLDR name, CLDR slug, or common shortcode alias
   /// matches [query] (ignoring case), in catalog order.
   static List<ChatEmoji> searchCatalog(String query) {
@@ -391,14 +448,26 @@ abstract final class ChatEmojis {
   /// Up to [limit] suggestions matching [query], ranked so exact shortcodes,
   /// common aliases, and base emoji appear before substring and skin-tone
   /// matches, deduplicated by emoji.
+  ///
+  /// The names in [household] that match rank ahead of the built-in emoji that
+  /// match as well. Such a suggestion's `emoji` is its `:name:`, the text to
+  /// insert.
   static List<ChatEmojiSuggestion> matching(
     String query, {
     int limit = suggestionLimit,
+    Iterable<String> household = const [],
   }) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty || limit <= 0) return const [];
 
     final buckets = [for (var i = 0; i < 6; i++) <ChatEmojiSuggestion>[]];
+    for (final name in searchHousehold(q, household)) {
+      buckets[name.startsWith(q) ? 1 : 3].add((
+        shortcode: name,
+        emoji: ':$name:',
+        name: 'Custom emoji',
+      ));
+    }
     for (final entry in _index.entries) {
       final s = entry.suggestion;
       final sc = s.shortcode;
@@ -432,10 +501,20 @@ abstract final class ChatEmojis {
   }
 
   /// Whether [text] consists exclusively of 1 to [maxBigEmoji] emoji (ignoring
-  /// whitespace), counting multi-codepoint ZWJ and skin-tone sequences as one.
-  static bool isBigEmojiOnly(String text) {
-    var count = 0;
-    for (final cluster in text.characters) {
+  /// whitespace), counting multi-codepoint ZWJ and skin-tone sequences as one,
+  /// and each `:name:` of [household] as one.
+  static bool isBigEmojiOnly(
+    String text, {
+    Iterable<String> household = const [],
+  }) {
+    final pictures = householdIn(text, household);
+    var count = pictures.length;
+    if (count > maxBigEmoji) return false;
+    var rest = text;
+    for (final picture in pictures.reversed) {
+      rest = rest.replaceRange(picture.start, picture.end, ' ');
+    }
+    for (final cluster in rest.characters) {
       if (cluster.trim().isEmpty) continue;
       if (!_isEmojiCluster(cluster)) return false;
       count++;

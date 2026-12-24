@@ -147,6 +147,11 @@ import 'quark_message_list/chat_system_line.dart';
 /// author is in [mentionEveryoneAuthorIds] (#4293); from anyone else it is
 /// plain text.
 ///
+/// Each `:name:` in a text message that names one of [householdEmoji] is drawn
+/// as that picture (#5366). The caller holds every picture before it is
+/// needed, so the list never says which one a message uses. Reactions offer
+/// no household emoji.
+///
 /// With [onEncryptionHelp] set, each system line about encryption
 /// ([ChatMessageItem.isEncryptionEvent]) and each unverified system line ends
 /// in a "(?)" button with [encryptionHelpTooltip]; a tap fires
@@ -225,6 +230,7 @@ class QuarkMessageList extends StatefulWidget {
     this.mentionNames = const [],
     this.currentUserName,
     this.mentionEveryoneAuthorIds = const {},
+    this.householdEmoji = const {},
     this.onCopy,
     this.onReply,
     this.onForward,
@@ -320,6 +326,10 @@ class QuarkMessageList extends StatefulWidget {
   /// member: the members holding [ChatPermission.mentionEveryone]. Empty
   /// leaves `@everyone` plain text in every message.
   final Set<String> mentionEveryoneAuthorIds;
+
+  /// The household's own emoji by name, each with a picture already on this
+  /// device. A `:name:` not in it is drawn as text.
+  final Map<String, ImageProvider> householdEmoji;
 
   /// Called with a text message's id to copy its text; the clipboard is the
   /// caller's. Null leaves "Copy text" out of every menu.
@@ -903,6 +913,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                       ),
                     ),
                     selfName: widget.currentUserName,
+                    householdEmoji: widget.householdEmoji,
                     avatar: !QuarkMessageList.startsGroup(message, older)
                         ? null
                         : avatarBuilder != null

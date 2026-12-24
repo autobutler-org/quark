@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/household_emoji.dart';
 import '../support/pump.dart';
 
 /// The emoji whose `:shortcode` matches what is being typed (#4409).
@@ -123,6 +124,24 @@ void main() {
     );
 
     expectNoClippedText(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports('a household emoji shows its picture (#5366)', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      QuarkEmojiSuggestions(
+        suggestions: ChatEmojis.matching('our-', household: household.keys),
+        householdEmoji: household,
+        onSelect: (_) {},
+      ),
+      size: size,
+    );
+    expect(find.byType(ChatHouseholdEmojiImage), findsOneWidget);
+    expect(find.text(':our-dog:'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
