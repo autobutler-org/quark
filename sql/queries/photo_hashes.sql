@@ -178,6 +178,84 @@ WHERE
     OR original_content_hash IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(hashes) AS TEXT) AS JSONB)))
 ORDER BY id;
 
+-- GetPhotoHash returns the stored content hash, preserved pre-edit hash, and
+-- file metadata for one photo or video (#3701).
+-- name: GetPhotoHash :one
+SELECT content_hash, original_content_hash, file_size, file_mtime
+FROM photo_hashes
+WHERE device_serial = sqlc.arg(device_serial) AND rel_path = sqlc.arg(rel_path);
+
+-- SetPhotoEditHash records the edited file's content hash and metadata after a
+-- replace edit on the Quark, preserving the first pre-edit hash in
+-- original_content_hash so phones never falsely flag edited photos as deleted
+-- (#3701). Clears dhash so duplicate detection re-hashes the edited pixels.
+-- name: SetPhotoEditHash :exec
+INSERT INTO photo_hashes (device_serial, rel_path, content_hash, original_content_hash, file_size, file_mtime, computed_at)
+VALUES (
+    sqlc.arg(device_serial),
+    sqlc.arg(rel_path),
+    sqlc.arg(content_hash),
+    sqlc.arg(original_content_hash),
+    sqlc.arg(file_size),
+    sqlc.arg(file_mtime),
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT (device_serial, rel_path)
+DO UPDATE SET
+    dhash = NULL,
+    content_hash = excluded.content_hash,
+    original_content_hash = COALESCE(photo_hashes.original_content_hash, excluded.original_content_hash),
+    file_size = excluded.file_size,
+    file_mtime = excluded.file_mtime,
+    computed_at = CURRENT_TIMESTAMP;
+
+-- ClearPhotoOriginalHash restores a reverted photo's content hash and clears
+-- original_content_hash once the kept pre-edit original is restored onto disk
+-- (#3701). Clears dhash so duplicate detection re-hashes the restored pixels.
+-- name: ClearPhotoOriginalHash :exec
+INSERT INTO photo_hashes (device_serial, rel_path, content_hash, original_content_hash, file_size, file_mtime, computed_at)
+VALUES (
+    sqlc.arg(device_serial),
+    sqlc.arg(rel_path),
+    sqlc.arg(content_hash),
+    NULL,
+    sqlc.arg(file_size),
+    sqlc.arg(file_mtime),
+    CURRENT_TIMESTAMP
+)
+ON CONFLICT (device_serial, rel_path)
+DO UPDATE SET
+    dhash = NULL,
+    content_hash = excluded.content_hash,
+    original_content_hash = NULL,
+    file_size = excluded.file_size,
+    file_mtime = excluded.file_mtime,
+    computed_at = CURRENT_TIMESTAMP;
+
+-- MovePhotoHashes re-keys photo_hashes rows when a photo or folder is moved or
+-- renamed so backup status stays honest without waiting for a full rescan
+-- (#3701).
+-- name: MovePhotoHashes :exec
+UPDATE photo_hashes
+SET
+    device_serial = sqlc.arg(new_device_serial),
+    rel_path = sqlc.arg(new_rel_path) || substr(photo_hashes.rel_path, length(CAST(sqlc.arg(old_rel_path) AS TEXT)) + 1)
+WHERE
+    photo_hashes.device_serial = sqlc.arg(old_device_serial)
+    AND (
+        photo_hashes.rel_path = sqlc.arg(old_rel_path)
+        OR substr(photo_hashes.rel_path, 1, length(sqlc.arg(old_rel_path)) + 1) = sqlc.arg(old_rel_path) || '/'
+    );
+
+-- ListContentHashedPhotoPaths returns every indexed photo or video path that
+-- carries a content hash, for per-library backup status counts (#3701).
+-- Callers filter rows by accessutil.Read.
+-- name: ListContentHashedPhotoPaths :many
+SELECT device_serial, rel_path
+FROM photo_hashes
+WHERE content_hash IS NOT NULL
+ORDER BY id;
+
 -- DeletePhotoHash drops the hashes of one photo that is no longer on disk.
 -- name: DeletePhotoHash :exec
 DELETE FROM photo_hashes

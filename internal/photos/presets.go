@@ -227,9 +227,13 @@ func applyOne(params ApplyParams, photo ApplyPhoto) (asCopy bool, err error) {
 		}
 		defer sem.Release()
 	}
+	var queries db.Querier
+	if params.Database != nil {
+		queries = params.Database.Queries
+	}
 	save := func(toCopy bool) (SaveAdjustResult, error) {
 		return SaveAdjust(SaveAdjustParams{
-			Ctx: ctx, FS: fsys, Bus: params.EventBus, Serial: photo.Serial, Store: params.Edits,
+			Ctx: ctx, FS: fsys, Bus: params.EventBus, Queries: queries, Serial: photo.Serial, Store: params.Edits,
 			Path: relPath, AsCopy: toCopy, Adjustments: params.Job.Adjustments,
 		})
 	}

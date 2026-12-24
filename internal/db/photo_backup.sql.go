@@ -157,6 +157,141 @@ func (q *Queries) ListPhotoBackupDevices(ctx context.Context, userID int64) ([]P
 	return items, nil
 }
 
+const listPhotoBackupUploadsAt = `-- name: ListPhotoBackupUploadsAt :many
+SELECT u.backup_device_id, d.user_id
+FROM photo_backup_uploads u
+JOIN photo_backup_devices d ON d.id = u.backup_device_id
+WHERE u.device_serial = $1 AND u.rel_path = $2
+ORDER BY u.backup_device_id
+`
+
+type ListPhotoBackupUploadsAtParams struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+type ListPhotoBackupUploadsAtRow struct {
+	BackupDeviceID int64
+	UserID         int64
+}
+
+// ListPhotoBackupUploadsAt returns every device upload provenance row pointing
+// at one photo, alongside its owning user_id, so duplicate merges can carry
+// backup provenance onto the kept copy for accounts that can read it (#3701).
+func (q *Queries) ListPhotoBackupUploadsAt(ctx context.Context, arg ListPhotoBackupUploadsAtParams) ([]ListPhotoBackupUploadsAtRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPhotoBackupUploadsAt, arg.DeviceSerial, arg.RelPath)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPhotoBackupUploadsAtRow
+	for rows.Next() {
+		var i ListPhotoBackupUploadsAtRow
+		if err := rows.Scan(&i.BackupDeviceID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSharedAlbumBackupSummariesForUser = `-- name: ListSharedAlbumBackupSummariesForUser :many
+SELECT
+    pa.id AS album_id,
+    pa.name,
+    owner_u.username AS owner_username,
+    CAST(COALESCE(pa.user_id, 0) AS BIGINT) AS owner_user_id,
+    COUNT(pai.id) AS item_count
+FROM
+    photo_albums pa
+    JOIN users owner_u ON owner_u.id = pa.user_id
+    LEFT JOIN photo_album_items pai
+        ON pai.album_id = pa.id
+        AND NOT EXISTS (
+            SELECT 1
+            FROM photo_visibility pv
+            WHERE
+                pv.user_id = pa.user_id
+                AND pv.state = 'private'
+                AND pv.device_serial = pai.device_serial
+                AND pv.rel_path = pai.rel_path
+        )
+WHERE
+    owner_u.status = 'active'
+    AND pa.rules IS NULL
+    AND pa.smart_type IS NULL
+    AND (
+        EXISTS (
+            SELECT 1
+            FROM photo_album_shares s
+            WHERE s.album_id = pa.id AND s.user_id = $1
+        )
+        OR (
+            pa.user_id = CAST($1 AS BIGINT)
+            AND EXISTS (
+                SELECT 1
+                FROM photo_album_shares s
+                WHERE s.album_id = pa.id
+            )
+        )
+    )
+GROUP BY
+    pa.id,
+    pa.name,
+    owner_u.username,
+    pa.user_id
+ORDER BY
+    LOWER(pa.name),
+    pa.id
+`
+
+type ListSharedAlbumBackupSummariesForUserRow struct {
+	AlbumID       int64
+	Name          string
+	OwnerUsername string
+	OwnerUserID   int64
+	ItemCount     int64
+}
+
+// ListSharedAlbumBackupSummariesForUser lists every shared album visible to
+// user_id (either owned by user_id and shared with someone, or shared with
+// user_id by another active account) with its count of non-private photos
+// (#3701).
+func (q *Queries) ListSharedAlbumBackupSummariesForUser(ctx context.Context, userID int64) ([]ListSharedAlbumBackupSummariesForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSharedAlbumBackupSummariesForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSharedAlbumBackupSummariesForUserRow
+	for rows.Next() {
+		var i ListSharedAlbumBackupSummariesForUserRow
+		if err := rows.Scan(
+			&i.AlbumID,
+			&i.Name,
+			&i.OwnerUsername,
+			&i.OwnerUserID,
+			&i.ItemCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const movePhotoBackupUploads = `-- name: MovePhotoBackupUploads :exec
 UPDATE photo_backup_uploads
 SET

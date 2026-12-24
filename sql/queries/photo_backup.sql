@@ -85,6 +85,69 @@ WHERE
 ORDER BY photo_hashes.taken_at DESC
 LIMIT 1;
 
+-- ListPhotoBackupUploadsAt returns every device upload provenance row pointing
+-- at one photo, alongside its owning user_id, so duplicate merges can carry
+-- backup provenance onto the kept copy for accounts that can read it (#3701).
+-- name: ListPhotoBackupUploadsAt :many
+SELECT u.backup_device_id, d.user_id
+FROM photo_backup_uploads u
+JOIN photo_backup_devices d ON d.id = u.backup_device_id
+WHERE u.device_serial = sqlc.arg(device_serial) AND u.rel_path = sqlc.arg(rel_path)
+ORDER BY u.backup_device_id;
+
+-- ListSharedAlbumBackupSummariesForUser lists every shared album visible to
+-- user_id (either owned by user_id and shared with someone, or shared with
+-- user_id by another active account) with its count of non-private photos
+-- (#3701).
+-- name: ListSharedAlbumBackupSummariesForUser :many
+SELECT
+    pa.id AS album_id,
+    pa.name,
+    owner_u.username AS owner_username,
+    CAST(COALESCE(pa.user_id, 0) AS BIGINT) AS owner_user_id,
+    COUNT(pai.id) AS item_count
+FROM
+    photo_albums pa
+    JOIN users owner_u ON owner_u.id = pa.user_id
+    LEFT JOIN photo_album_items pai
+        ON pai.album_id = pa.id
+        AND NOT EXISTS (
+            SELECT 1
+            FROM photo_visibility pv
+            WHERE
+                pv.user_id = pa.user_id
+                AND pv.state = 'private'
+                AND pv.device_serial = pai.device_serial
+                AND pv.rel_path = pai.rel_path
+        )
+WHERE
+    owner_u.status = 'active'
+    AND pa.rules IS NULL
+    AND pa.smart_type IS NULL
+    AND (
+        EXISTS (
+            SELECT 1
+            FROM photo_album_shares s
+            WHERE s.album_id = pa.id AND s.user_id = sqlc.arg(user_id)
+        )
+        OR (
+            pa.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+            AND EXISTS (
+                SELECT 1
+                FROM photo_album_shares s
+                WHERE s.album_id = pa.id
+            )
+        )
+    )
+GROUP BY
+    pa.id,
+    pa.name,
+    owner_u.username,
+    pa.user_id
+ORDER BY
+    LOWER(pa.name),
+    pa.id;
+
 -- DeletePhotoBackupUploadsUnder drops the record of a deleted path, and of
 -- everything under it when the path is a folder, for every device.
 -- name: DeletePhotoBackupUploadsUnder :exec

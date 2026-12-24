@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/backup_status.dart';
+import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/photo_backup_device.dart';
 import 'package:quark/utils/backup_status_verdict.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 void main() {
@@ -274,6 +276,106 @@ void main() {
       expect(item.name, "Mom's iPhone");
       expect(item.headline, "Mom's iPhone: all 4,212 photos were safe");
       expect(item.tone, BackupStatusTone.safe);
+    });
+
+    test('classifies every not-yet reason with plain-English copy', () {
+      final t0 = DateTime.utc(2026, 12, 24, 10);
+      final t1 = DateTime.utc(2026, 12, 24, 11);
+
+      final wifi = BackupStatusPhotoRecord(
+        id: '1',
+        libraryId: 'personal',
+        libraryName: 'Personal library',
+        fileName: 'a.jpg',
+        sha256: 'h1',
+        modified: t0,
+        waitingForWifi: true,
+      );
+      expect(
+        Errors.backupStatusNotYetReason(backupStatusNotYetReasonOf(wifi)),
+        'Waiting for Wi-Fi',
+      );
+
+      final edited = BackupStatusPhotoRecord(
+        id: '2',
+        libraryId: 'personal',
+        libraryName: 'Personal library',
+        fileName: 'b.jpg',
+        sha256: 'h2-new',
+        modified: t1,
+        uploadedSha256: 'h2-old',
+        uploadedModified: t0,
+      );
+      expect(
+        Errors.backupStatusNotYetReason(backupStatusNotYetReasonOf(edited)),
+        'File changed since upload',
+      );
+
+      final deleted = BackupStatusPhotoRecord(
+        id: '3',
+        libraryId: 'personal',
+        libraryName: 'Personal library',
+        fileName: 'c.jpg',
+        sha256: 'h3',
+        modified: t0,
+        removedOnQuark: true,
+      );
+      expect(
+        Errors.backupStatusNotYetReason(backupStatusNotYetReasonOf(deleted)),
+        'Deleted on your Quark',
+      );
+
+      final failed = BackupStatusPhotoRecord(
+        id: '4',
+        libraryId: 'personal',
+        libraryName: 'Personal library',
+        fileName: 'd.jpg',
+        sha256: 'h4',
+        modified: t0,
+        failureReason: PhoneBackupFailureReason.mismatch,
+      );
+      expect(
+        Errors.backupStatusNotYetReason(backupStatusNotYetReasonOf(failed)),
+        "It didn't reach your Quark intact",
+      );
+    });
+
+    test('formats large-library checking and index progress messages', () {
+      expect(
+        backupStatusProgressMessage(12000, 100000),
+        'Checking 12,000 of 100,000 photos…',
+      );
+      expect(
+        backupStatusIndexProgressMessage(
+          const BackupLibrarySummary(
+            indexComplete: false,
+            indexIndexed: 8400,
+            indexTotal: 12100,
+          ),
+        ),
+        'Finishing library check (8,400 of 12,100 checked).',
+      );
+      expect(
+        backupStatusIndexProgressMessage(
+          const BackupLibrarySummary(indexComplete: true),
+        ),
+        isNull,
+      );
+    });
+
+    test('builds per-library items for local records and shared albums', () {
+      final albumItem = backupStatusLibraryItemFromBucket(
+        const BackupLibraryBucket(
+          id: 'album:5',
+          name: 'Summer trip',
+          kind: BackupLibraryKind.sharedAlbum,
+          itemCount: 42,
+          ownerUsername: 'bob',
+        ),
+      );
+      expect(albumItem.kindLabel, 'Shared album');
+      expect(albumItem.headline, '42 photos on your Quark');
+      expect(albumItem.detail, 'Shared by bob');
     });
   });
 }

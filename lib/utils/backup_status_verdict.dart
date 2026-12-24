@@ -1,4 +1,5 @@
 import 'package:quark/models/backup_status.dart';
+import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/photo_backup_device.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 import 'package:quark/utils/photo_backup_status.dart';
@@ -522,3 +523,165 @@ const List<String> _months = [
 
 String _shortDate(DateTime date) =>
     '${_months[date.month - 1]} ${date.day}, ${date.year}';
+
+/// Plain-English progress sentence while verifying a large library in bounded
+/// hash batches (#3701), shown instead of an indeterminate spinner.
+String backupStatusProgressMessage(int checked, int total) => total <= 0
+    ? 'Checking your photo library…'
+    : 'Checking ${PhoneBackupText.count(checked)} of '
+          '${PhoneBackupText.count(total)} photos…';
+
+/// Plain-English notice while the Quark's background library hash index pass
+/// is still running (#3701), or null once complete.
+String? backupStatusIndexProgressMessage(BackupLibrarySummary summary) {
+  if (summary.indexComplete) return null;
+  if (summary.indexTotal > 0) {
+    return 'Finishing library check '
+        '(${PhoneBackupText.count(summary.indexIndexed)} of '
+        '${PhoneBackupText.count(summary.indexTotal)} checked).';
+  }
+  return 'Your Quark is still checking its photo library. Counts update once '
+      'that finishes.';
+}
+
+/// Plain-English category label for a [BackupLibraryKind] (#3701).
+String backupStatusLibraryKindLabel(BackupLibraryKind kind) => switch (kind) {
+  BackupLibraryKind.personal => 'Personal library',
+  BackupLibraryKind.sharedLibrary => 'Shared library',
+  BackupLibraryKind.sharedAlbum => 'Shared album',
+  BackupLibraryKind.phoneLibrary => 'Phone library',
+};
+
+/// Classifies one non-safe [BackupStatusPhotoRecord] into the highest-priority
+/// plain-English [BackupNotYetReason] (#3701).
+BackupNotYetReason backupStatusNotYetReasonOf(BackupStatusPhotoRecord record) {
+  if (record.failureReason != null) {
+    return switch (record.failureReason!) {
+      PhoneBackupFailureReason.unreadable => BackupNotYetReason.unreadable,
+      PhoneBackupFailureReason.empty => BackupNotYetReason.emptyFile,
+      PhoneBackupFailureReason.changed =>
+        BackupNotYetReason.fileChangedSinceUpload,
+      PhoneBackupFailureReason.mismatch => BackupNotYetReason.checksumMismatch,
+      PhoneBackupFailureReason.refused => BackupNotYetReason.refused,
+      PhoneBackupFailureReason.canceled => BackupNotYetReason.canceled,
+      PhoneBackupFailureReason.expired => BackupNotYetReason.expired,
+    };
+  }
+  if (record.removedOnQuark) return BackupNotYetReason.deletedOnQuark;
+  final changedAfterUpload =
+      (record.uploadedSha256 != null &&
+          record.sha256.isNotEmpty &&
+          record.sha256 != record.uploadedSha256) ||
+      (record.uploadedModified != null &&
+          record.modified != record.uploadedModified);
+  if (changedAfterUpload) return BackupNotYetReason.fileChangedSinceUpload;
+  if (record.waitingOnICloud) return BackupNotYetReason.waitingOnICloud;
+  if (record.waitingForDrive) return BackupNotYetReason.waitingForDrive;
+  if (record.uploading) return BackupNotYetReason.uploading;
+  if (record.waitingForWifi) return BackupNotYetReason.waitingForWifi;
+  return BackupNotYetReason.waitingToBackUp;
+}
+
+/// Builds a [BackupStatusLibraryItem] for one local phone library or shared
+/// album from its live [records] (#3701).
+BackupStatusLibraryItem backupStatusLibraryItemFromRecords({
+  required String id,
+  required String name,
+  required BackupLibraryKind kind,
+  required List<BackupStatusPhotoRecord> records,
+  String ownerUsername = '',
+  bool selected = false,
+}) {
+  final total = records.length;
+  var safe = 0;
+  var failed = 0;
+  var waitingWifi = 0;
+  var changed = 0;
+  var deletedOnQuark = 0;
+  for (final record in records) {
+    if (record.isSafe) {
+      safe++;
+      continue;
+    }
+    if (record.failureReason != null) failed++;
+    final reason = backupStatusNotYetReasonOf(record);
+    if (reason == BackupNotYetReason.waitingForWifi) waitingWifi++;
+    if (reason == BackupNotYetReason.fileChangedSinceUpload) changed++;
+    if (reason == BackupNotYetReason.deletedOnQuark) deletedOnQuark++;
+  }
+  final notYet = total - safe;
+  final kindLabel = backupStatusLibraryKindLabel(kind);
+  final ownerNote = ownerUsername.isNotEmpty ? 'Shared by $ownerUsername' : '';
+
+  if (total == 0) {
+    return BackupStatusLibraryItem(
+      id: id,
+      name: name,
+      kindLabel: kindLabel,
+      headline: 'No photos in this library yet',
+      detail: ownerNote.isEmpty ? null : ownerNote,
+      tone: BackupStatusTone.neutral,
+      selected: selected,
+    );
+  }
+  if (notYet == 0) {
+    return BackupStatusLibraryItem(
+      id: id,
+      name: name,
+      kindLabel: kindLabel,
+      headline: 'All ${_photos(safe)} ${_areIs(safe)} safe',
+      detail: ownerNote.isEmpty ? null : ownerNote,
+      tone: BackupStatusTone.safe,
+      selected: selected,
+    );
+  }
+
+  final tone = failed > 0 ? BackupStatusTone.error : BackupStatusTone.warning;
+  final parts = <String>[
+    '${PhoneBackupText.count(safe)} of ${PhoneBackupText.count(total)} '
+        'photos are safe.',
+    if (waitingWifi > 0)
+      '${PhoneBackupText.count(waitingWifi)} waiting for Wi-Fi.',
+    if (changed > 0) '${PhoneBackupText.count(changed)} changed since upload.',
+    if (deletedOnQuark > 0)
+      '${PhoneBackupText.count(deletedOnQuark)} deleted on your Quark.',
+    if (ownerNote.isNotEmpty) ownerNote,
+  ];
+  return BackupStatusLibraryItem(
+    id: id,
+    name: name,
+    kindLabel: kindLabel,
+    headline: '${PhoneBackupText.count(notYet)} not yet on your Quark',
+    detail: parts.join(' '),
+    tone: tone,
+    pendingLabel: '${PhoneBackupText.count(notYet)} not yet',
+    selected: selected,
+  );
+}
+
+/// Builds a [BackupStatusLibraryItem] from a server-reported
+/// [BackupLibraryBucket] (#3701) when no local phone records exist for that
+/// library (for example on web or another device).
+BackupStatusLibraryItem backupStatusLibraryItemFromBucket(
+  BackupLibraryBucket bucket, {
+  bool selected = false,
+}) {
+  final kindLabel = backupStatusLibraryKindLabel(bucket.kind);
+  final headline = bucket.itemCount == 0
+      ? 'No photos stored here yet'
+      : '${_photos(bucket.itemCount)} on your Quark';
+  final detail = bucket.ownerUsername.isNotEmpty
+      ? 'Shared by ${bucket.ownerUsername}'
+      : null;
+  return BackupStatusLibraryItem(
+    id: bucket.id,
+    name: bucket.name,
+    kindLabel: kindLabel,
+    headline: headline,
+    detail: detail,
+    tone: bucket.itemCount > 0
+        ? BackupStatusTone.safe
+        : BackupStatusTone.neutral,
+    selected: selected,
+  );
+}

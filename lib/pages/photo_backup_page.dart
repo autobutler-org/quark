@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/backup_status_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/photo_backup_controller.dart';
+import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
@@ -44,7 +45,46 @@ class _PhotoBackupPageState extends State<PhotoBackupPage>
       widget.controller != null
       ? null
       : (widget.statusController ??
-            BackupStatusController(readLocalPhone: _readLivePhoneSnapshot));
+            BackupStatusController(
+              readLocalPhone: _readLivePhoneSnapshot,
+              readLocalRecords: _readLivePhoneRecords,
+            ));
+
+  static Future<List<BackupStatusPhotoRecord>?> _readLivePhoneRecords() async {
+    final phone = PhoneBackupController.instance;
+    if (!phone.isSupported) return null;
+    final pending = phone.pending;
+    if (pending == null || pending.isEmpty) return const [];
+    final isShared = phone.settings.toSharedLibrary;
+    final libraryId = isShared ? 'shared_library' : 'personal';
+    final libraryName = isShared ? 'Shared library' : 'Personal library';
+    final libraryKind = isShared
+        ? BackupLibraryKind.sharedLibrary
+        : BackupLibraryKind.personal;
+    final waitingWifi = phone.status.phase == PhoneBackupPhase.waitingForWifi;
+    return [
+      for (final item in pending)
+        BackupStatusPhotoRecord(
+          id: item.asset.id,
+          libraryId: libraryId,
+          libraryName: libraryName,
+          libraryKind: libraryKind,
+          fileName: item.failure?.name.isNotEmpty == true
+              ? item.failure!.name
+              : item.asset.id,
+          sha256: '',
+          modified: item.asset.modified,
+          isSafe: false,
+          removedOnQuark: item.state == PhoneBackupItemState.removedFromQuark,
+          waitingOnICloud: item.state == PhoneBackupItemState.waitingOnICloud,
+          waitingForWifi:
+              waitingWifi && item.state == PhoneBackupItemState.waiting,
+          waitingForDrive: phone.hasUnavailableDrive,
+          uploading: item.state == PhoneBackupItemState.uploading,
+          failureReason: item.failure?.reason,
+        ),
+    ];
+  }
 
   static Future<LocalPhoneBackupSnapshot?> _readLivePhoneSnapshot() async {
     final phone = PhoneBackupController.instance;
@@ -156,12 +196,21 @@ class _PhotoBackupPageState extends State<PhotoBackupPage>
               onRefresh: manualRefresh,
               child: BackupStatusList(
                 devices: statusController.devices,
+                libraries: statusController.libraries,
+                notYetItems: statusController.notYetItems,
+                notYetTitle: statusController.notYetTitle,
                 isLoading: isInitialLoad,
+                progressMessage: statusController.progressMessage,
+                progressValue: statusController.progressFraction,
                 error: error == null
                     ? null
                     : Errors.backupStatus(error, statusController.errorAction),
                 indexNotice: statusController.indexNotice,
                 onTapPending: (_) => context.push(AppRoutes.phoneBackupPending),
+                onSelectLibrary: statusController.selectLibrary,
+                onRetryItem: (id) => unawaited(statusController.retryItem(id)),
+                onRetryNotYetAll: () =>
+                    unawaited(statusController.retryAllNotYet()),
                 onBackUpNow: (_) =>
                     unawaited(PhoneBackupController.instance.backUpPending()),
                 onRetryAll: (_) =>

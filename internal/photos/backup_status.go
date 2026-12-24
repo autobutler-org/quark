@@ -2,9 +2,12 @@ package photos
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"path"
 	"strconv"
@@ -325,8 +328,21 @@ func CheckBackupHashes(params CheckBackupHashesParams) (CheckBackupHashesResult,
 		sawOffline := false
 		for _, item := range candidates {
 			row := item.row
-			if storageutil.IsTrashPath(row.RelPath) || storageutil.IsBackupPath(row.RelPath) ||
-				!params.Access.Check(row.DeviceSerial, row.RelPath, accessutil.Read).Readable {
+			if storageutil.IsTrashPath(row.RelPath) || storageutil.IsBackupPath(row.RelPath) {
+				continue
+			}
+			if !params.Access.Check(row.DeviceSerial, row.RelPath, accessutil.Read).Readable {
+				// Access.Check returns unreadable for non-admins when an
+				// external drive is detached because there is no mounted
+				// directory to resolve symlinks against. Check the stored
+				// path-grant Level so the drive's owner still gets
+				// unavailable (never known) while unauthorized accounts learn
+				// nothing about offline drives.
+				if row.DeviceSerial != "" && params.Stat != nil &&
+					params.Access.Level(row.DeviceSerial, row.RelPath) >= accessutil.Read &&
+					statOf(row.DeviceSerial, row.RelPath, item.viaOriginal).Presence == DriveOffline {
+					sawOffline = true
+				}
 				continue
 			}
 			if params.Stat == nil {
@@ -457,15 +473,254 @@ func nullBoolFromPtr(v *bool) sql.NullBool {
 	return sql.NullBool{Bool: *v, Valid: true}
 }
 
-// BackupLibrarySummary reports account-level library index and offline-drive
-// state beside the per-device backup status list (#3701).
+// BackupLibraryBucket summarizes one photo library or shared album visible to
+// the signed-in account (#3701).
+type BackupLibraryBucket struct {
+	// ID is a stable identifier ("personal", "shared_library", or
+	// "album:<id>").
+	ID string `json:"id"`
+	// Name is the plain-English library or shared album name.
+	Name string `json:"name"`
+	// Kind is "personal", "shared_library", or "shared_album".
+	Kind string `json:"kind"`
+	// ItemCount is how many readable photos and videos currently live in this
+	// library on the Quark.
+	ItemCount int64 `json:"itemCount"`
+	// OwnerUsername is set for shared albums owned by another household
+	// account.
+	OwnerUsername string `json:"ownerUsername,omitempty"`
+}
+
+// BackupLibrarySummary reports account-level library totals, per-library
+// breakdown (personal library, shared library, and shared albums), index
+// progress, hash epoch, and unplugged target drives beside the per-device
+// backup status list (#3701).
 type BackupLibrarySummary struct {
 	// IndexComplete is true when no background hash index pass is running or
 	// paused.
 	IndexComplete bool `json:"indexComplete"`
+	// IndexIndexed is how many library photos have been hashed in the active or
+	// last background index pass.
+	IndexIndexed int `json:"indexIndexed"`
+	// IndexTotal is how many library photos the active or last background index
+	// pass found.
+	IndexTotal int `json:"indexTotal"`
 	// HashEpoch is the monotonic library hash epoch.
 	HashEpoch int64 `json:"hashEpoch"`
 	// OfflineDrives lists target drive serials referenced by the account's
 	// backup devices that are currently unplugged.
 	OfflineDrives []string `json:"offlineDrives"`
+	// TotalItems is the count of readable indexed photos and videos across the
+	// account's personal and shared libraries.
+	TotalItems int64 `json:"totalItems"`
+	// SharedLibraryEnabled reports whether the household shared library is
+	// enabled and accessible to this account.
+	SharedLibraryEnabled bool `json:"sharedLibraryEnabled"`
+	// SharedLibraryItems is the count of indexed items in the household shared
+	// library when enabled.
+	SharedLibraryItems int64 `json:"sharedLibraryItems"`
+	// Libraries lists each library and shared album visible to the account.
+	Libraries []BackupLibraryBucket `json:"libraries"`
+}
+
+// hashVFSFile streams path from fsys through SHA-256 without buffering the
+// whole file in memory and returns its lowercase hex digest, size, and mtime.
+func hashVFSFile(ctx context.Context, fsys vfs.VFS, relPath string) (string, int64, time.Time, error) {
+	info, err := fsys.Stat(ctx, relPath)
+	if err != nil {
+		return "", 0, time.Time{}, err
+	}
+	f, err := fsys.Open(ctx, relPath)
+	if err != nil {
+		return "", 0, time.Time{}, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, time.Time{}, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, info.ModTime.UTC(), nil
+}
+
+// SyncPhotoHashAfterEdit synchronously updates photo_hashes after a replace
+// edit on the Quark (#3701): stores the edited bytes' SHA-256, size, and
+// mtime, preserves the first pre-edit SHA-256 in original_content_hash so
+// phones never falsely report "Deleted on Quark", and bumps the library hash
+// epoch.
+func SyncPhotoHashAfterEdit(ctx context.Context, queries db.Querier, fsys vfs.VFS, serial, relPath string) error {
+	if queries == nil || fsys == nil {
+		return nil
+	}
+	relPath = accessutil.Canonical(relPath)
+	if relPath == "" || storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
+		return nil
+	}
+	if IsDocumentMedia(ctx, fsys, relPath) {
+		return nil
+	}
+	editedHash, editedSize, editedMtime, err := hashVFSFile(ctx, fsys, relPath)
+	if err != nil {
+		return fmt.Errorf("hash edited photo %q: %w", relPath, err)
+	}
+
+	var originalHash sql.NullString
+	existing, err := queries.GetPhotoHash(ctx, db.GetPhotoHashParams{
+		DeviceSerial: serial,
+		RelPath:      relPath,
+	})
+	switch {
+	case err == nil && existing.OriginalContentHash.Valid && existing.OriginalContentHash.String != "":
+		originalHash = existing.OriginalContentHash
+	case err == nil && existing.ContentHash.Valid && existing.ContentHash.String != "":
+		originalHash = existing.ContentHash
+	case err == nil || errors.Is(err, sql.ErrNoRows):
+		if origSum, _, _, origErr := hashVFSFile(ctx, fsys, OriginalPath(relPath)); origErr == nil {
+			originalHash = sql.NullString{String: origSum, Valid: true}
+		}
+	default:
+		return fmt.Errorf("read existing photo hash for %q: %w", relPath, err)
+	}
+
+	if err := queries.SetPhotoEditHash(ctx, db.SetPhotoEditHashParams{
+		DeviceSerial:        serial,
+		RelPath:             relPath,
+		ContentHash:         sql.NullString{String: editedHash, Valid: true},
+		OriginalContentHash: originalHash,
+		FileSize:            sql.NullInt64{Int64: editedSize, Valid: true},
+		FileMtime:           sql.NullTime{Time: editedMtime, Valid: !editedMtime.IsZero()},
+	}); err != nil {
+		return fmt.Errorf("store edited photo hash for %q: %w", relPath, err)
+	}
+	bumpPhotoHashEpochQuietly(ctx, queries)
+	return nil
+}
+
+// SyncPhotoHashAfterRevert synchronously updates photo_hashes after reverting
+// an edited photo back to its original (#3701): restores content_hash, size,
+// and mtime from the reverted file, clears original_content_hash, and bumps
+// the library hash epoch.
+func SyncPhotoHashAfterRevert(ctx context.Context, queries db.Querier, fsys vfs.VFS, serial, relPath string) error {
+	if queries == nil || fsys == nil {
+		return nil
+	}
+	relPath = accessutil.Canonical(relPath)
+	if relPath == "" || storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
+		return nil
+	}
+	revertedHash, revertedSize, revertedMtime, err := hashVFSFile(ctx, fsys, relPath)
+	if err != nil {
+		return fmt.Errorf("hash reverted photo %q: %w", relPath, err)
+	}
+	if err := queries.ClearPhotoOriginalHash(ctx, db.ClearPhotoOriginalHashParams{
+		DeviceSerial: serial,
+		RelPath:      relPath,
+		ContentHash:  sql.NullString{String: revertedHash, Valid: true},
+		FileSize:     sql.NullInt64{Int64: revertedSize, Valid: true},
+		FileMtime:    sql.NullTime{Time: revertedMtime, Valid: !revertedMtime.IsZero()},
+	}); err != nil {
+		return fmt.Errorf("restore reverted photo hash for %q: %w", relPath, err)
+	}
+	bumpPhotoHashEpochQuietly(ctx, queries)
+	return nil
+}
+
+// SummarizeBackupLibraries builds the account-scoped per-library summary
+// returned alongside GET /api/v0/photos/backup-devices (#3701). Every count
+// strictly respects accessutil.Read and shared album visibility so one account
+// never learns about another account's private photos.
+func SummarizeBackupLibraries(
+	ctx context.Context,
+	queries db.Querier,
+	access accessutil.Access,
+	photoIndex *IndexControl,
+	offlineDrives []string,
+) (*BackupLibrarySummary, error) {
+	if offlineDrives == nil {
+		offlineDrives = []string{}
+	}
+	summary := &BackupLibrarySummary{
+		IndexComplete: PhotoIndexComplete(photoIndex),
+		OfflineDrives: offlineDrives,
+		Libraries:     []BackupLibraryBucket{},
+	}
+	if photoIndex != nil {
+		st := photoIndex.snapshot()
+		summary.IndexIndexed = st.Hashed
+		summary.IndexTotal = st.Total
+	}
+	if queries == nil {
+		return summary, nil
+	}
+
+	epoch, err := ReadPhotoHashEpoch(ctx, queries)
+	if err != nil {
+		return nil, err
+	}
+	summary.HashEpoch = epoch
+
+	shared, err := LoadSharedLibrary(ctx, queries, access)
+	if err != nil {
+		return nil, err
+	}
+	summary.SharedLibraryEnabled = shared.Path != ""
+
+	rows, err := queries.ListContentHashedPhotoPaths(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list indexed photo paths: %w", err)
+	}
+	var personalCount, sharedCount int64
+	for _, row := range rows {
+		if storageutil.IsTrashPath(row.RelPath) || storageutil.IsBackupPath(row.RelPath) {
+			continue
+		}
+		if !access.Check(row.DeviceSerial, row.RelPath, accessutil.Read).Readable {
+			continue
+		}
+		if shared.Contains(row.DeviceSerial, row.RelPath) {
+			sharedCount++
+		} else {
+			personalCount++
+		}
+	}
+	summary.SharedLibraryItems = sharedCount
+	summary.TotalItems = personalCount + sharedCount
+
+	summary.Libraries = append(summary.Libraries, BackupLibraryBucket{
+		ID:        "personal",
+		Name:      "Personal library",
+		Kind:      "personal",
+		ItemCount: personalCount,
+	})
+	if summary.SharedLibraryEnabled {
+		summary.Libraries = append(summary.Libraries, BackupLibraryBucket{
+			ID:        "shared_library",
+			Name:      "Shared library",
+			Kind:      "shared_library",
+			ItemCount: sharedCount,
+		})
+	}
+
+	userID := access.Principal().UserID
+	if userID > 0 {
+		albums, err := queries.ListSharedAlbumBackupSummariesForUser(ctx, userID)
+		if err != nil {
+			return nil, fmt.Errorf("list shared album summaries: %w", err)
+		}
+		for _, album := range albums {
+			owner := ""
+			if album.OwnerUserID != userID {
+				owner = album.OwnerUsername
+			}
+			summary.Libraries = append(summary.Libraries, BackupLibraryBucket{
+				ID:            fmt.Sprintf("album:%d", album.AlbumID),
+				Name:          album.Name,
+				Kind:          "shared_album",
+				ItemCount:     album.ItemCount,
+				OwnerUsername: owner,
+			})
+		}
+	}
+
+	return summary, nil
 }

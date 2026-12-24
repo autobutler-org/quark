@@ -82,4 +82,74 @@ void main() {
     expect(pendingIds, ['phone-a']);
     expect(forgottenIds, ['phone-a']);
   });
+
+  testBothViewports(
+    'renders checking progress message instead of spinner, libraries, and not-yet items',
+    (tester, size) async {
+      final selectedLibraries = <String>[];
+      final retriedItems = <String>[];
+      var retriedAll = 0;
+
+      await pumpAt(
+        tester,
+        BackupStatusList(
+          devices: const [],
+          isLoading: true,
+          progressMessage: 'Checking 12,000 of 100,000 photos…',
+          progressValue: 0.12,
+          libraries: const [
+            BackupStatusLibraryItem(
+              id: 'personal',
+              name: 'Personal library',
+              kindLabel: 'Personal library',
+              headline: 'All 1,000 photos are safe',
+              tone: BackupStatusTone.safe,
+            ),
+            BackupStatusLibraryItem(
+              id: 'album:1',
+              name: 'Family trip',
+              kindLabel: 'Shared album',
+              headline: '2 not yet on your Quark',
+              tone: BackupStatusTone.warning,
+              pendingLabel: '2 not yet',
+            ),
+          ],
+          notYetItems: const [
+            BackupStatusNotYetItem(
+              id: 'item-1',
+              title: 'IMG_01.HEIC',
+              reason: 'Waiting for Wi-Fi',
+              libraryName: 'Family trip',
+            ),
+          ],
+          onSelectLibrary: selectedLibraries.add,
+          onRetryItem: retriedItems.add,
+          onRetryNotYetAll: () => retriedAll++,
+        ),
+        size: size,
+      );
+
+      expect(
+        find.byKey(const ValueKey('backup_status_list_progress')),
+        findsOneWidget,
+      );
+      expect(find.text('Checking 12,000 of 100,000 photos…'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.byType(QuarkLoader), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey('backup_status_library_card_album:1')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('backup_status_not_yet_retry_item-1')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('backup_status_not_yet_retry_all')),
+      );
+
+      expect(selectedLibraries, ['album:1']);
+      expect(retriedItems, ['item-1']);
+      expect(retriedAll, 1);
+    },
+  );
 }

@@ -267,9 +267,10 @@ func hashPhoto(t *testing.T, q db.Querier, serial, relPath string) {
 	}
 }
 
-// TestMoveFileDropsPhotoHashes: a moved photo's hashes go with the old path,
-// so the duplicates view never lists a path that is no longer there (#1666).
-func TestMoveFileDropsPhotoHashes(t *testing.T) {
+// TestMoveFileMovesPhotoHashes: a moved photo's hashes follow it to the new
+// path so neither duplicates (#1666) nor backup status (#3701) sees the old
+// path or loses the moved photo's content hash.
+func TestMoveFileMovesPhotoHashes(t *testing.T) {
 	ctx := context.Background()
 	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
 	for _, p := range []string{"a.jpg", "trip/b.jpg", "trips/c.jpg"} {
@@ -296,7 +297,7 @@ func TestMoveFileDropsPhotoHashes(t *testing.T) {
 		}
 	}
 
-	if got, want := hashKeys(t, q), []string{"|trips/c.jpg"}; !reflect.DeepEqual(got, want) {
+	if got, want := hashKeys(t, q), []string{"|2024/trip/b.jpg", "|renamed.jpg", "|trips/c.jpg"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("hashes = %v, want %v", got, want)
 	}
 }

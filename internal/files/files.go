@@ -229,10 +229,20 @@ func movePhotoRows(ctx context.Context, q db.Querier, oldSerial, oldPath, newSer
 	}); err != nil {
 		return err
 	}
-	// Hashes are dropped rather than carried: the next thumbnail at the new
-	// path computes them again, and a stale row would list a duplicate that
-	// is no longer there (#1666).
-	return q.DeletePhotoHashesUnder(ctx, db.DeletePhotoHashesUnderParams{DeviceSerial: oldSerial, RelPath: oldPath})
+	// Carry photo hashes onto the moved path after clearing any hash that
+	// belonged to an overwritten destination so backup status stays honest
+	// across moves and renames without a full rescan (#3701).
+	if err := q.DeletePhotoHashesUnder(ctx, db.DeletePhotoHashesUnderParams{DeviceSerial: newSerial, RelPath: newPath}); err != nil {
+		return err
+	}
+	if err := q.MovePhotoHashes(ctx, db.MovePhotoHashesParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	_, err := q.BumpPhotoHashEpoch(ctx)
+	return err
 }
 
 // climbsOut reports whether the parts, joined, leave the directory they are

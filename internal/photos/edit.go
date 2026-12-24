@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
@@ -311,6 +312,9 @@ type SaveEditParams struct {
 	FS  vfs.VFS
 	// Bus hears that the photo changed. Nil publishes nothing.
 	Bus *eventbus.Bus
+	// Queries, when set, synchronously updates photo_hashes (preserving
+	// original_content_hash) and bumps the library hash epoch (#3701).
+	Queries db.Querier
 	// Serial is the device FS belongs to, empty for the internal drive.
 	Serial string
 	// Path is the photo's path on FS.
@@ -388,6 +392,9 @@ func (s *EditStore) Save(params SaveEditParams) (SaveEditResult, error) {
 		// The edit is saved; it only cannot be reopened.
 		slog.Warn("photo edits: could not keep a saved edit's instructions", "path", p, "err", err)
 		_ = writeInstructions(ctx, fsys, p, nil)
+	}
+	if err := SyncPhotoHashAfterEdit(ctx, params.Queries, fsys, params.Serial, p); err != nil {
+		slog.Warn("photo edits: could not update backup status hash after edit", "path", p, "err", err)
 	}
 	publishChanged(params.Bus, params.Serial, p)
 	return SaveEditResult{KeptOriginal: kept}, nil
@@ -477,6 +484,9 @@ type RevertParams struct {
 	FS  vfs.VFS
 	// Bus hears that the photo changed. Nil publishes nothing.
 	Bus *eventbus.Bus
+	// Queries, when set, synchronously restores content_hash, clears
+	// original_content_hash, and bumps the library hash epoch (#3701).
+	Queries db.Querier
 	// Serial is the device FS belongs to, empty for the internal drive.
 	Serial string
 	// Path is the photo's path on FS.
@@ -523,6 +533,9 @@ func (s *EditStore) Revert(params RevertParams) error {
 		slog.Warn("photo edits: could not drop a reverted photo's original", "path", original, "err", err)
 	}
 	sidecarutil.RemoveIfEmpty(ctx, fsys, path.Dir(original))
+	if err := SyncPhotoHashAfterRevert(ctx, params.Queries, fsys, params.Serial, p); err != nil {
+		slog.Warn("photo edits: could not update backup status hash after revert", "path", p, "err", err)
+	}
 	publishChanged(params.Bus, params.Serial, p)
 	return nil
 }
@@ -1269,6 +1282,8 @@ type SaveRenderedParams struct {
 	FS  vfs.VFS
 	// Bus hears about the file written. Nil publishes nothing.
 	Bus *eventbus.Bus
+	// Queries, when set, synchronously updates photo_hashes on replace edits (#3701).
+	Queries db.Querier
 	// Serial is the device FS belongs to, empty for the internal drive.
 	Serial string
 	// Store finishes the edit and keeps the original.
@@ -1344,7 +1359,7 @@ func SaveRendered(params SaveRenderedParams) (SaveRenderedResult, error) {
 		result.Path = copied.Path
 	} else {
 		_, err = params.Store.Save(SaveEditParams{
-			Ctx: params.Ctx, FS: params.FS, Bus: params.Bus, Serial: params.Serial,
+			Ctx: params.Ctx, FS: params.FS, Bus: params.Bus, Queries: params.Queries, Serial: params.Serial,
 			Path: params.Path, Content: pr,
 			Instructions: params.Instructions, FromOriginal: source != params.Path,
 		})
