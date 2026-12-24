@@ -91,6 +91,9 @@ type Querier interface {
 	// ClearFeedGroups unpublishes a feed: with no groups it is its user_id's
 	// personal feed again.
 	ClearFeedGroups(ctx context.Context, feedID int64) error
+	// ClearVaultKeyManifest resets manifest metadata when a pre-enforcement legacy
+	// item write lands on a vault that already carries a manifest (#3703).
+	ClearVaultKeyManifest(ctx context.Context, userID int64) error
 	// CloseChatPoll closes a poll by hand, once: a poll already closed keeps its
 	// first closed_at and the count is 0.
 	CloseChatPoll(ctx context.Context, messageID int64) (int64, error)
@@ -290,6 +293,9 @@ type Querier interface {
 	// CreateUserInvitation records a new pending invitation.
 	CreateUserInvitation(ctx context.Context, arg CreateUserInvitationParams) (CreateUserInvitationRow, error)
 	CreateVaultItem(ctx context.Context, arg CreateVaultItemParams) (VaultItem, error)
+	// CreateVaultItemWithID stores a new item with an explicit per-account random
+	// safe-integer ID (#3617, #3703).
+	CreateVaultItemWithID(ctx context.Context, arg CreateVaultItemWithIDParams) (VaultItem, error)
 	// CreateVaultKey stores an account's first vault key. A second create is a
 	// unique violation rather than a replace, so a client can never overwrite the
 	// key its items are encrypted under by setting the vault up again.
@@ -792,6 +798,10 @@ type Querier interface {
 	// GetVaultKey returns an account's wrapped vault key. Only the account itself
 	// may be served it.
 	GetVaultKey(ctx context.Context, userID int64) (VaultKey, error)
+	// GetVaultKeyForUpdate locks an account's vault key row for the enclosing
+	// transaction so a manifest compare-and-swap commit serializes cleanly against
+	// concurrent writers (#3617, #3703).
+	GetVaultKeyForUpdate(ctx context.Context, userID int64) (VaultKey, error)
 	// Grants apps, a JSON array of app ids, to every account that follows the
 	// default apps (#5132), leaving out pending requests, which approval grants.
 	GrantDefaultApps(ctx context.Context, apps string) error
@@ -1876,6 +1886,9 @@ type Querier interface {
 	// is the same, so the items stay as they are. No row updated means the
 	// account has no vault.
 	UpdateVaultKey(ctx context.Context, arg UpdateVaultKeyParams) (int64, error)
+	// UpdateVaultKeyManifest stores an account's authenticated binary manifest and
+	// its monotonic compare-and-swap counter inside a commit transaction (#3617).
+	UpdateVaultKeyManifest(ctx context.Context, arg UpdateVaultKeyManifestParams) (int64, error)
 	// UpgradeToAuthKey moves an account from its password to the auth key a
 	// sign-in carried beside it (#2430), and clears the password hash in the same
 	// write, so the password crosses the wire at most once. Only an account with
@@ -1957,6 +1970,9 @@ type Querier interface {
 	// newer device published meanwhile; with another X25519 key it is stored as
 	// NULL, so a new identity never inherits the old one's.
 	UpsertUserChatKeys(ctx context.Context, arg UpsertUserChatKeysParams) (UserChatKey, error)
+	// UpsertVaultItem inserts or replaces one item inside an atomic manifest
+	// commit transaction (#3617, #3703).
+	UpsertVaultItem(ctx context.Context, arg UpsertVaultItemParams) (VaultItem, error)
 }
 
 var _ Querier = (*Queries)(nil)

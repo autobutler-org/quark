@@ -156,6 +156,8 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
   Widget build(BuildContext context) {
     final controller = widget.controller;
     final id = widget.entryId;
+    final writesPaused = controller.writesPaused;
+    final editing = !writesPaused && (id == null || _editing);
     final draft = id == null ? const VaultEntryDraft() : controller.draftOf(id);
     final linkedApps = id == null
         ? const <VaultAndroidApp>[]
@@ -165,7 +167,7 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
         title: Text(
           id == null
               ? 'New entry'
-              : _editing
+              : editing
               ? 'Edit entry'
               : draft.name,
         ),
@@ -174,7 +176,7 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
             mainAxisSize: MainAxisSize.min,
             spacing: QuarkTokens.of(context).spacingSm,
             children: [
-              if (id != null && !_editing) ...[
+              if (id != null && !editing && !writesPaused) ...[
                 QuarkBarIconButton(
                   key: const ValueKey('vault_entry_edit'),
                   icon: QuarkIcons.edit_outlined,
@@ -194,7 +196,7 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
         ],
       ),
       body: SafeArea(
-        child: id == null || _editing
+        child: editing
             ? VaultEntryForm(
                 initial: draft,
                 folders: controller.folderOptions,
@@ -223,7 +225,7 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
                         );
                       },
                     ),
-                    if (linkedApps.isNotEmpty)
+                    if (id != null && linkedApps.isNotEmpty && !writesPaused)
                       VaultAutofillLinkedApps(
                         apps: linkedApps,
                         isUnlinking: _unlinking,

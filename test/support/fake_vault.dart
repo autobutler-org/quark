@@ -11,7 +11,12 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/services/vault_autofill_app_links.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
+import 'package:quark/services/vault_integrity.dart';
+import 'package:quark/services/vault_integrity_pin_store.dart';
+import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/error_text.dart';
+
+import 'fake_vault_integrity_pin_store.dart';
 
 /// Argon2id's floor, so a vault test spends its time on logic.
 const cheapKdf = KdfParams(opsLimit: 1, memLimit: 8192);
@@ -39,6 +44,13 @@ class FakeVault {
 
   /// The stored items by id.
   final items = <int, VaultCiphertext>{};
+
+  /// The stored opaque manifest bytes, or null before the first commit.
+  Uint8List? manifest;
+
+  /// The stored compare-and-swap manifest counter.
+  int manifestCounter = 0;
+
   int _nextId = 1;
   int _nextRevision = 1;
 
@@ -119,6 +131,42 @@ class FakeVault {
     }
     key = null;
     items.clear();
+    manifest = null;
+    manifestCounter = 0;
+  }
+
+  /// `GET /vault/state`.
+  Future<VaultIntegrityState?> fetchState() async {
+    if (key == null) return null;
+    return VaultIntegrityState(
+      counter: manifestCounter,
+      manifest: manifest == null ? null : Uint8List.fromList(manifest!),
+      items: await listItems(),
+    );
+  }
+
+  /// `POST /vault/commit`.
+  Future<int> commit(VaultIntegrityCommit req) async {
+    sent.add(jsonEncode(req.toJson()));
+    if (key == null) throw const ApiException(409);
+    if (req.expectedCounter != manifestCounter) {
+      throw VaultCommitConflictException(serverCounter: manifestCounter);
+    }
+    for (final item in req.put) {
+      items[item.id] = VaultCiphertext(
+        id: item.id,
+        ciphertext: Uint8List.fromList(item.ciphertext),
+        nonce: Uint8List.fromList(item.nonce),
+        formatVersion: item.formatVersion,
+        etag: '"v${_nextRevision++}"',
+      );
+    }
+    for (final id in req.delete) {
+      items.remove(id);
+    }
+    manifest = Uint8List.fromList(req.manifest);
+    manifestCounter = req.expectedCounter + 1;
+    return manifestCounter;
   }
 
   /// `GET /vault/items`.
@@ -188,6 +236,9 @@ class FakeVault {
     VaultBiometricKeystore? biometricKeystore,
     VaultAutofillCacheStore? autofillCacheStore,
     VaultAutofillAppLinksStore? autofillAppLinksStore,
+    VaultIntegrityPinStore? integrityPinStore,
+    DateTime Function()? now,
+    bool useAtomicCommits = true,
     String? Function()? accountKey,
     bool Function()? isSignedIn,
   }) => VaultController(
@@ -200,11 +251,21 @@ class FakeVault {
     createItem: createItem,
     updateItem: updateItem,
     deleteItem: deleteItem,
+    fetchState: fetchState,
+    commit: commit,
+    integrityPinStore: integrityPinStore ?? FakeVaultIntegrityPinStore(),
+    now: now,
+    useAtomicCommits: useAtomicCommits,
     authSalt: authSalt ?? () async => fakeVaultSalt,
     biometricKeystore: biometricKeystore,
     autofillCacheStore: autofillCacheStore,
     autofillAppLinksStore: autofillAppLinksStore,
-    accountKey: accountKey,
+    accountKey:
+        accountKey ??
+        () => vaultBiometricAccountKey(
+          host: 'https://quark.local',
+          username: 'ada',
+        ),
     isSignedIn: isSignedIn,
     events: events,
     session: session,

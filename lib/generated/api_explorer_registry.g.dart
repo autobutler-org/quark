@@ -20811,6 +20811,57 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['VaultService.deleteVault'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/vault/commit',
+    inSwagger: true,
+    tags: ['vault'],
+    summary: 'Atomically commit vault item changes and a new manifest',
+    description: 'Applies item puts and deletes together with a new authenticated manifest in one transaction guarded by expectedCounter compare-and-swap (#3617, #3703). Returns 409 with the current counter when another device committed first, or 409 when the account has no vault yet. Publishes one vault_changed event to the caller\'s sessions.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The expected counter, new manifest, and item puts/deletes',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_CommitRequest.json"],"format":"uri","readOnly":true,"type":"string"},"delete":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"expectedCounter":{"format":"int64","type":"integer"},"manifest":{"contentEncoding":"base64","type":"string"},"put":{"items":{"additionalProperties":false,"properties":{"ciphertext":{"contentEncoding":"base64","type":"string"},"formatVersion":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"nonce":{"contentEncoding":"base64","type":"string"}},"required":["id","ciphertext","nonce","formatVersion"],"type":"object"},"type":["array","null"]}},"required":["expectedCounter","manifest"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_CommitResult.json"],"format":"uri","readOnly":true,"type":"string"},"counter":{"format":"int64","type":"integer"}},"required":["counter"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['VaultService.commit'],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/vault/items',
     inSwagger: true,
@@ -20842,7 +20893,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['vault'],
     summary: 'Add an item to the caller\'s vault',
-    description: 'Stores a new item, an entry (password, passkey, or combined login+passkey) or a folder, encrypted on the client under the caller\'s vault key: a non-empty ciphertext, a nonce of at most 64 bytes, both base64, and formatVersion, the client\'s plaintext layout version, at least 1. The body is at most 1 MiB. The caller must have set its vault up with PUT /vault/key first, or gets 409. Returns the stored item with a strong ETag response header representing its revision for optimistic concurrency on PUT /vault/items/{id}. Publishes vault_changed with the new item\'s id to the caller\'s sessions.',
+    description: 'Stores a new item, an entry (password, passkey, or combined login+passkey) or a folder, encrypted on the client under the caller\'s vault key: a non-empty ciphertext, a nonce of at most 64 bytes, both base64, and formatVersion, the client\'s plaintext layout version, at least 1. An optional positive id below 2^53 may be supplied; otherwise the Quark assigns a random per-account safe integer id (#3617). The body is at most 1 MiB. The caller must have set its vault up with PUT /vault/key first, or gets 409. Returns the stored item with a strong ETag response header representing its revision for optimistic concurrency on PUT /vault/items/{id}. Publishes vault_changed with the new item\'s id to the caller\'s sessions.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -20852,7 +20903,7 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'The encrypted item',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_ItemFields.json"],"format":"uri","readOnly":true,"type":"string"},"ciphertext":{"contentEncoding":"base64","type":"string"},"formatVersion":{"format":"int64","type":"integer"},"nonce":{"contentEncoding":"base64","type":"string"}},"required":["ciphertext","nonce","formatVersion"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_CreateVaultItemBody.json"],"format":"uri","readOnly":true,"type":"string"},"ciphertext":{"contentEncoding":"base64","type":"string"},"formatVersion":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"nonce":{"contentEncoding":"base64","type":"string"}},"required":["ciphertext","nonce","formatVersion"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '201',
@@ -21131,6 +21182,37 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['VaultService.putKey'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/vault/state',
+    inSwagger: true,
+    tags: ['vault'],
+    summary: 'Get the caller\'s vault state and manifest',
+    description: 'Reads the caller\'s opaque authenticated manifest, its plaintext compare-and-swap counter, and every stored vault item in one snapshot transaction (#3617, #3703). Returns 404 when the account has no vault yet.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_State.json"],"format":"uri","readOnly":true,"type":"string"},"counter":{"format":"int64","type":"integer"},"items":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/vault_Item.json"],"format":"uri","readOnly":true,"type":"string"},"ciphertext":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"formatVersion":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"nonce":{"contentEncoding":"base64","type":"string"},"updatedAt":{"format":"date-time","type":"string"}},"required":["id","ciphertext","nonce","formatVersion","createdAt","updatedAt"],"type":"object"},"type":["array","null"]},"manifest":{"contentEncoding":"base64","type":"string"}},"required":["counter","manifest","items"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['VaultService.fetchState'],
   ),
   ApiEndpoint(
     method: 'GET',

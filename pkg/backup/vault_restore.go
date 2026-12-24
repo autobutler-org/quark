@@ -81,7 +81,10 @@ func importPostgresVault(ctx context.Context, liveDB *sql.DB, backupDir string) 
 	stageTables := []string{"users", "vault_keys", "vault_items"}
 	for _, table := range stageTables {
 		qTable := quotePGIdent(table)
-		stmt := fmt.Sprintf(`CREATE TABLE %s.%s (LIKE %s.%s)`, quotedStage, qTable, quotedLive, qTable)
+		// INCLUDING DEFAULTS ensures columns added by newer migrations (such as
+		// vault_keys.manifest_counter DEFAULT 0) populate cleanly when staging
+		// a pre-migration dump whose COPY column list omits them (#3703).
+		stmt := fmt.Sprintf(`CREATE TABLE %s.%s (LIKE %s.%s INCLUDING DEFAULTS)`, quotedStage, qTable, quotedLive, qTable)
 		if _, err := liveDB.ExecContext(ctx, stmt); err != nil {
 			return VaultImportResult{}, fmt.Errorf("create staging table %s: %w", table, err)
 		}
@@ -192,9 +195,11 @@ func applyStagedVaultRestore(ctx context.Context, liveDB *sql.DB, quotedLive, qu
 
 	keyRes, err := tx.ExecContext(ctx, fmt.Sprintf(`
 		INSERT INTO %s (user_id, wrapped_by_password, salt_pw,
-			wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at)
+			wrapped_by_phrase, salt_rp, kdf_params, manifest, manifest_counter,
+			created_at, updated_at)
 		SELECT u.id, k.wrapped_by_password, k.salt_pw,
-			k.wrapped_by_phrase, k.salt_rp, k.kdf_params, k.created_at, k.updated_at
+			k.wrapped_by_phrase, k.salt_rp, k.kdf_params, k.manifest,
+			k.manifest_counter, k.created_at, k.updated_at
 		FROM %s AS k
 		%s`,
 		liveKeys, stageKeys, joinLiveUserSQL("JOIN", "k", stageUsers, liveUsers)))
@@ -322,16 +327,36 @@ func invalidStagedVaultAccounts(ctx context.Context, tx *sql.Tx, stageKeys, stag
 	}
 
 	err := scan(fmt.Sprintf(`
-		SELECT %s, k.wrapped_by_password, k.salt_pw, k.wrapped_by_phrase, k.salt_rp, k.kdf_params
-		FROM %s AS k LEFT JOIN %s AS su ON su.id = k.user_id`, owner("k"), stageKeys, stageUsers),
+		SELECT %s, k.wrapped_by_password, k.salt_pw, k.wrapped_by_phrase, k.salt_rp, k.kdf_params,
+			octet_length(k.manifest) > %d,
+			CASE WHEN octet_length(k.manifest) > %d THEN NULL ELSE k.manifest END,
+			k.manifest_counter
+		FROM %s AS k LEFT JOIN %s AS su ON su.id = k.user_id`,
+		owner("k"), vault.MaxManifestBytes, vault.MaxManifestBytes, stageKeys, stageUsers),
 		func(rows *sql.Rows) (string, bool, error) {
 			var name, kdf string
 			var key vault.Key
-			if err := rows.Scan(&name, &key.WrappedByPassword, &key.SaltPw, &key.WrappedByPhrase, &key.SaltRp, &kdf); err != nil {
+			var manifestOversized sql.NullBool
+			var manifest []byte
+			var manifestCounter int64
+			if err := rows.Scan(
+				&name,
+				&key.WrappedByPassword,
+				&key.SaltPw,
+				&key.WrappedByPhrase,
+				&key.SaltRp,
+				&kdf,
+				&manifestOversized,
+				&manifest,
+				&manifestCounter,
+			); err != nil {
 				return "", false, err
 			}
 			key.KdfParams = json.RawMessage(kdf)
-			return name, vault.ValidateKey(key) != nil, nil
+			badManifest := manifestOversized.Bool ||
+				manifestCounter < 0 ||
+				(len(manifest) == 0) != (manifestCounter == 0)
+			return name, vault.ValidateKey(key) != nil || badManifest, nil
 		})
 	if err != nil {
 		return nil, fmt.Errorf("check backup vault keys: %w", err)

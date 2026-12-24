@@ -46,7 +46,9 @@ object VaultKeystoreChannel {
     private const val CHANNEL = "org.autobutler/vault_keystore"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val KEY_ALIAS = "quark_vault_autofill_v1"
+    private const val HEAD_KEY_ALIAS = "quark_vault_head_v1"
     private const val KEY_DIR = "vault-keystore"
+    private const val HEAD_DIR = "vault-head"
     private const val AUTOFILL_CACHE_DIR = "vault-autofill"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_TAG_BITS = 128
@@ -71,7 +73,8 @@ object VaultKeystoreChannel {
         if (activity == null || activity.isFinishing || activity.isDestroyed) {
             when (call.method) {
                 "isAvailable", "hasKey" -> result.success(false)
-                "readFingerprint", "deleteKey", "deleteAllKeys", "autofillCacheDirectory" -> result.success(null)
+                "readFingerprint", "deleteKey", "deleteAllKeys", "autofillCacheDirectory",
+                "readHead", "deleteHead", "deleteAllHeads" -> result.success(null)
                 else -> result.error("unavailable", "activity unavailable", null)
             }
             return
@@ -124,6 +127,39 @@ object VaultKeystoreChannel {
                     cacheDir.mkdirs()
                 }
                 result.success(cacheDir.absolutePath)
+            }
+            "readHead" -> {
+                val accountKey = call.argument<String>("accountKey")
+                result.success(accountKey?.let { readHeadPin(activity, it) })
+            }
+            "writeHead" -> {
+                val accountKey = call.argument<String>("accountKey")
+                val head = call.argument<ByteArray>("head")
+                if (accountKey == null ||
+                    !VaultKeyFile.isValidAccountKey(accountKey) ||
+                    head == null ||
+                    head.size != VaultIntegrityHeadFile.HEAD_BYTES
+                ) {
+                    result.error("failed", "invalid head pin", null)
+                    return
+                }
+                try {
+                    writeHeadPin(activity, accountKey, head)
+                    result.success(null)
+                } catch (_: Exception) {
+                    result.error("failed", "could not store head pin", null)
+                }
+            }
+            "deleteHead" -> {
+                val accountKey = call.argument<String>("accountKey")
+                if (accountKey != null) {
+                    VaultIntegrityHeadFile.delete(headDir(activity), accountKey)
+                }
+                result.success(null)
+            }
+            "deleteAllHeads" -> {
+                VaultIntegrityHeadFile.deleteAll(headDir(activity))
+                result.success(null)
             }
             else -> result.notImplemented()
         }
@@ -476,6 +512,66 @@ object VaultKeystoreChannel {
     }
 
     private fun keyDir(context: Context): File = File(context.noBackupFilesDir, KEY_DIR)
+
+    private fun headDir(context: Context): File = File(context.noBackupFilesDir, HEAD_DIR)
+
+    private fun loadOrCreateHeadKey(context: Context): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        (keyStore.getKey(HEAD_KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val hasStrongBox = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+        if (hasStrongBox) {
+            try {
+                return generateHeadKey(strongBox = true)
+            } catch (_: Exception) {
+                // Fall back to TEE/Keystore when StrongBox is unavailable.
+            }
+        }
+        return generateHeadKey(strongBox = false)
+    }
+
+    private fun generateHeadKey(strongBox: Boolean): SecretKey {
+        val builder = KeyGenParameterSpec.Builder(
+            HEAD_KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setUserAuthenticationRequired(false)
+        if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            builder.setIsStrongBoxBacked(true)
+        }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        generator.init(builder.build())
+        return generator.generateKey()
+    }
+
+    private fun writeHeadPin(context: Context, accountKey: String, head: ByteArray) {
+        val secretKey = loadOrCreateHeadKey(context)
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply {
+            init(Cipher.ENCRYPT_MODE, secretKey)
+            updateAAD(VaultIntegrityHeadFile.aad(accountKey))
+        }
+        val ciphertext = cipher.doFinal(head)
+        VaultIntegrityHeadFile.write(headDir(context), accountKey, cipher.iv, ciphertext)
+    }
+
+    private fun readHeadPin(context: Context, accountKey: String): ByteArray? {
+        val record = VaultIntegrityHeadFile.read(headDir(context), accountKey) ?: return null
+        return try {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            val secretKey = keyStore.getKey(HEAD_KEY_ALIAS, null) as? SecretKey ?: return null
+            val cipher = Cipher.getInstance(TRANSFORMATION).apply {
+                init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_BITS, record.iv))
+                updateAAD(VaultIntegrityHeadFile.aad(accountKey))
+            }
+            val plaintext = cipher.doFinal(record.ciphertext)
+            if (plaintext.size == VaultIntegrityHeadFile.HEAD_BYTES) plaintext else null
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun deleteKeystoreAlias() {
         try {

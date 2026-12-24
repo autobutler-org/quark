@@ -21,12 +21,14 @@ import Security
 enum VaultKeystoreChannel {
   private static let channelName = "org.autobutler/vault_keystore"
   private static let serviceName = "org.autobutler.quark.vault"
+  private static let headServiceName = "org.autobutler.quark.vault_head"
   private static let appGroupIdentifier = "group.org.autobutler.quark"
   private static let autofillCacheDirectoryName = "vault-autofill"
   private static let installMarkerKey = "org.autobutler.quark.vault_keystore.installed_v1"
   private static let domainStatePrefix = "org.autobutler.quark.vault_keystore.domain_state."
   private static let expectedKeyBytes = 32
   private static let expectedFingerprintBytes = 16
+  private static let expectedHeadBytes = 65
   private static let queue = DispatchQueue(
     label: "org.autobutler.quark.vault_keystore", qos: .userInitiated)
 
@@ -122,6 +124,49 @@ enum VaultKeystoreChannel {
           let path = resolveAutofillCacheDirectory(create: create)
           DispatchQueue.main.async { result(path) }
         }
+      case "readHead":
+        guard let accountKey = validAccountKey(args["accountKey"]) else {
+          result(nil)
+          return
+        }
+        queue.async {
+          let head = readHeadPin(accountKey: accountKey)
+          DispatchQueue.main.async {
+            result(head.map { FlutterStandardTypedData(bytes: $0) })
+          }
+        }
+      case "writeHead":
+        guard let accountKey = validAccountKey(args["accountKey"]),
+          let headTyped = args["head"] as? FlutterStandardTypedData,
+          headTyped.data.count == expectedHeadBytes
+        else {
+          result(FlutterError(code: "failed", message: "invalid head pin", details: nil))
+          return
+        }
+        queue.async {
+          let error = writeHeadPin(accountKey: accountKey, headData: headTyped.data)
+          DispatchQueue.main.async {
+            if let error = error {
+              result(error)
+            } else {
+              result(nil)
+            }
+          }
+        }
+      case "deleteHead":
+        guard let accountKey = validAccountKey(args["accountKey"]) else {
+          result(nil)
+          return
+        }
+        queue.async {
+          deleteHeadPin(accountKey: accountKey)
+          DispatchQueue.main.async { result(nil) }
+        }
+      case "deleteAllHeads":
+        queue.async {
+          deleteAllHeadPins()
+          DispatchQueue.main.async { result(nil) }
+        }
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -129,12 +174,13 @@ enum VaultKeystoreChannel {
   }
 
   /// Keychain items survive app uninstall; `UserDefaults` does not. Wipe any
-  /// leftover vault keys and autofill ciphertext cache on the first launch of
-  /// a new install.
+  /// leftover vault keys, head pins, and autofill ciphertext cache on the first
+  /// launch of a new install.
   private static func clearOnFreshInstall() {
     let defaults = UserDefaults.standard
     if !defaults.bool(forKey: installMarkerKey) {
       deleteAllItems()
+      deleteAllHeadPins()
       defaults.set(true, forKey: installMarkerKey)
     }
   }
@@ -429,6 +475,58 @@ enum VaultKeystoreChannel {
     if let dir = autofillCacheDirectoryURL() {
       try? FileManager.default.removeItem(at: dir)
     }
+  }
+
+  private static func readHeadPin(accountKey: String) -> Data? {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: headServiceName,
+      kSecAttrAccount as String: accountKey,
+      kSecReturnData as String: true,
+    ]
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    guard status == errSecSuccess,
+      let data = item as? Data,
+      data.count == expectedHeadBytes
+    else {
+      return nil
+    }
+    return data
+  }
+
+  private static func writeHeadPin(accountKey: String, headData: Data) -> FlutterError? {
+    deleteHeadPin(accountKey: accountKey)
+    let addQuery: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: headServiceName,
+      kSecAttrAccount as String: accountKey,
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+      kSecValueData as String: headData,
+    ]
+    let status = SecItemAdd(addQuery as CFDictionary, nil)
+    guard status == errSecSuccess else {
+      return FlutterError(
+        code: "failed", message: "head pin store status \(status)", details: nil)
+    }
+    return nil
+  }
+
+  private static func deleteHeadPin(accountKey: String) {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: headServiceName,
+      kSecAttrAccount as String: accountKey,
+    ]
+    SecItemDelete(query as CFDictionary)
+  }
+
+  private static func deleteAllHeadPins() {
+    let query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: headServiceName,
+    ]
+    SecItemDelete(query as CFDictionary)
   }
 
   private static func sha256Hex(_ data: Data) -> String {

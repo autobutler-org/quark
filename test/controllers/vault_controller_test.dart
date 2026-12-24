@@ -761,7 +761,10 @@ void main() {
         expect(server.key!.byPhrase!.wrapped, same(phraseBytes));
         expect(server.key!.byPhrase!.salt, same(phraseSalt));
         expect(listEquals(server.key!.byPassword.salt, newSalt), isTrue);
-        final body = jsonDecode(server.sent.last) as Map<String, dynamic>;
+        final rewrapRaw = server.sent.lastWhere(
+          (raw) => raw.contains('"newAuthKey"'),
+        );
+        final body = jsonDecode(rewrapRaw) as Map<String, dynamic>;
         expect(body['password'], login.authKey);
         expect(body['newAuthKey'], login.authKey);
         expect(body.containsKey('chatKeys'), isFalse);
@@ -771,12 +774,9 @@ void main() {
           wrongSecret: 'x',
         );
         addTearDown(opened.dispose);
-        expect(
-          server.sent.last,
-          isNot(contains(base64Encode(opened.extractBytes()))),
-        );
-        expect(server.sent.last, isNot(contains(oldPassword)));
-        expect(server.sent.last, isNot(contains(loginPassword)));
+        expect(rewrapRaw, isNot(contains(base64Encode(opened.extractBytes()))));
+        expect(rewrapRaw, isNot(contains(oldPassword)));
+        expect(rewrapRaw, isNot(contains(loginPassword)));
 
         c.lock();
         expect(c.opensWithBackupPassword, isFalse);
@@ -947,7 +947,15 @@ void main() {
     });
 
     test('sends cached ETag via If-Match and surfaces 412 conflicts', () async {
-      final c = await unlocked();
+      final c = server.controller(
+        crypto,
+        events: events.stream,
+        session: session,
+        useAtomicCommits: false,
+      );
+      addTearDown(c.dispose);
+      await c.load();
+      await c.setUp(_password);
       final id = await c.save(
         const VaultItemData(
           kind: VaultItemKind.entry,
@@ -1158,10 +1166,10 @@ void main() {
 
         // Unlinking removes the link and clears any matching pending record.
         fakeLinks.pending.add(
-          const VaultPendingAndroidAppLink(
+          VaultPendingAndroidAppLink(
             accountKey: accountKey,
-            itemId: 1,
-            app: VaultAndroidApp(
+            itemId: id,
+            app: const VaultAndroidApp(
               packageName: 'com.example.bank',
               sha256CertFingerprints: [bankDigestColon],
               label: 'Example Bank',

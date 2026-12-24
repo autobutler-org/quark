@@ -1721,11 +1721,145 @@ abstract final class Errors {
         : vaultAutofillQuickTypeClearFailed;
   }
 
+  /// Headline when the vault returned by the Quark looks older than what this
+  /// device last verified (#3617, #3703).
+  static const String vaultIntegrityRollbackHeadline =
+      'Your vault looks older than it was';
+
+  /// Plain-language detail for a vault that looks older than what this device
+  /// last saw (#3617, #3703). Never uses technical jargon.
+  static String vaultIntegrityRollbackDetail({
+    String? formattedDate,
+    bool manifestStripped = false,
+  }) {
+    if (manifestStripped) {
+      return 'Your vault looks older than it was. Only continue if you '
+          'restored it yourself. Your Quark sent a vault without its history '
+          'check, which is older than what this device last saw.';
+    }
+    if (formattedDate != null && formattedDate.isNotEmpty) {
+      return 'Your vault looks older than it was. Only continue if you '
+          'restored it yourself. The entries shown here are from '
+          '$formattedDate. If your Quark was restored from a backup, that '
+          'explains it.';
+    }
+    return 'Your vault looks older than it was. Only continue if you restored '
+        'it yourself. If your Quark was restored from a backup, that explains '
+        'it.';
+  }
+
+  /// Headline when items served by the Quark disagree with what was saved
+  /// (#3617, #3703).
+  static const String vaultIntegrityTamperedHeadline =
+      "Some entries in your vault don't match what was saved";
+
+  /// Plain-language detail naming concrete counts of missing or altered
+  /// entries (#3617, #3703).
+  static String vaultIntegrityTamperedDetail({
+    required int missingCount,
+    required int changedCount,
+    bool badManifest = false,
+  }) {
+    final parts = <String>[];
+    if (missingCount == 1) {
+      parts.add('1 saved entry is missing');
+    } else if (missingCount > 1) {
+      parts.add('$missingCount saved entries are missing');
+    }
+    if (changedCount == 1) {
+      parts.add('1 looks different from what was saved');
+    } else if (changedCount > 1) {
+      parts.add('$changedCount look different from what was saved');
+    }
+    if (parts.isNotEmpty) {
+      final joined = parts.join(' and ');
+      final sentence = joined[0].toUpperCase() + joined.substring(1);
+      return '$sentence. You can still view, copy, and export your entries, '
+          'while saving changes is paused.';
+    }
+    if (badManifest) {
+      return "Your Quark sent vault data that didn't pass its check. You can "
+          'still view, copy, and export your entries, while saving changes is '
+          'paused.';
+    }
+    return "Some entries in your vault don't match what was saved. You can "
+        'still view, copy, and export your entries, while saving changes is '
+        'paused.';
+  }
+
+  /// Headline when the Quark served a different set of entries for the exact
+  /// version this device last checked (#3617, #3703).
+  static const String vaultIntegrityForkHeadline =
+      "Your vault doesn't match what this device last saved";
+
+  /// Plain-language detail for a same-version vault mismatch (#3617, #3703).
+  static const String vaultIntegrityForkDetail =
+      'Your Quark sent a different set of entries for the same version this '
+      'device last checked. You can still view, copy, and export your entries, '
+      'while saving changes is paused.';
+
+  /// Headline when the Quark served a vault encrypted under a different vault
+  /// key than this device last trusted (#3617, #3703).
+  static const String vaultIntegrityReplacedHeadline =
+      'Your vault was replaced with a different one';
+
+  /// Plain-language detail when the vault was replaced (#3617, #3703).
+  static const String vaultIntegrityReplacedDetail =
+      'If you started your vault over on another device, that explains it. '
+      'You can still view, copy, and export your entries, while saving changes '
+      'is paused.';
+
+  /// Confirmation dialog title for accepting a restored or differing vault
+  /// version (#3617, #3703).
+  static const String vaultIntegrityKeepVersionTitle = 'Keep this version?';
+
+  /// Confirmation dialog body for accepting a restored or differing vault
+  /// version (#3617, #3703).
+  static const String vaultIntegrityKeepVersionBody =
+      'Only continue if you restored your vault yourself. This device will '
+      'treat the entries shown now as current and resume saving changes.';
+
+  /// Action label for confirming a restored or differing vault version.
+  static const String vaultIntegrityKeepVersionAction = 'Keep this version';
+
+  /// Confirmation dialog title for adopting a replacement vault (#3617, #3703).
+  static const String vaultIntegrityUseVaultTitle = 'Use this vault?';
+
+  /// Confirmation dialog body for adopting a replacement vault (#3617, #3703).
+  static const String vaultIntegrityUseVaultBody =
+      'Only continue if you started your vault over on another device. This '
+      'device will trust this vault and resume saving changes.';
+
+  /// Action label for adopting a replacement vault.
+  static const String vaultIntegrityUseVaultAction = 'Use this vault';
+
+  /// Error copy when a write is attempted while an integrity warning pauses
+  /// saving (#3617, #3703).
+  static const String vaultWritesPaused =
+      'Saving changes is paused until you review your vault.';
+
+  /// Calm inline headline when one or more vault items could not be decrypted
+  /// or use a newer layout (#3703).
+  static String vaultUnopenableItems(int count) => count == 1
+      ? "1 item couldn't be opened"
+      : "$count items couldn't be opened";
+
+  /// Supporting line for [vaultUnopenableItems].
+  static const String vaultUnopenableItemsDetail =
+      'Your other entries are still available to view, copy, and export.';
+
+  /// Returned when the Quark requires a newer client to write to a vault
+  /// (426, #3703).
+  static const String vaultUpdateRequired =
+      'Update the Quark app to save changes to your vault.';
+
   /// A vault request's failure: [vaultItemTooLarge] for a 413,
-  /// [vaultItemChanged] for a 412, else [message].
+  /// [vaultItemChanged] for a 412, [vaultUpdateRequired] for a 426, else
+  /// [message].
   static String vault(Object? error, String action) => switch (error) {
     ApiException(statusCode: 413) => vaultItemTooLarge,
     ApiException(statusCode: 412) => vaultItemChanged,
+    ApiException(statusCode: 426) => vaultUpdateRequired,
     _ => message(error, action),
   };
 

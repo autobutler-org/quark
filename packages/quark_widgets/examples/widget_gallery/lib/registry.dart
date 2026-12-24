@@ -11698,6 +11698,53 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'VaultIntegrityBanner',
+    group: 'Vault',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        VaultIntegrityBanner(
+          headline: 'Your vault looks older than it was',
+          message:
+              'Your vault looks older than it was. Only continue if you '
+              'restored it yourself. The entries shown here are from '
+              '2026-12-15.',
+          severity: VaultIntegrityBannerSeverity.warning,
+          primaryActionLabel: 'Keep this version',
+          onPrimaryAction: () =>
+              log('VaultIntegrityBanner(rollback).onPrimaryAction'),
+          secondaryActionLabel: 'Refresh',
+          onSecondaryAction: () =>
+              log('VaultIntegrityBanner(rollback).onSecondaryAction'),
+        ),
+        const SizedBox(height: 12),
+        VaultIntegrityBanner(
+          keyPrefix: 'vault_integrity_tampered_demo',
+          headline: "Some entries in your vault don't match what was saved",
+          message:
+              '2 saved entries are missing and 1 looks different from what '
+              'was saved.',
+          severity: VaultIntegrityBannerSeverity.destructive,
+          primaryActionLabel: 'Keep this version',
+          onPrimaryAction: () =>
+              log('VaultIntegrityBanner(tampered).onPrimaryAction'),
+          secondaryActionLabel: 'Refresh',
+          onSecondaryAction: () =>
+              log('VaultIntegrityBanner(tampered).onSecondaryAction'),
+        ),
+        const SizedBox(height: 12),
+        const VaultIntegrityBanner(
+          keyPrefix: 'vault_integrity_unopenable_demo',
+          headline: "2 items couldn't be opened",
+          message:
+              'Your other entries are still available to view, copy, and '
+              'export.',
+          severity: VaultIntegrityBannerSeverity.info,
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'VaultPasswordForm',
     group: 'Vault',
     build: (context, log) => SizedBox(

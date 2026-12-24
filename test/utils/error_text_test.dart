@@ -675,6 +675,68 @@ void main() {
     });
   });
 
+  group('vault integrity copy (#3617, #3703)', () {
+    test('uses plain words with zero crypto jargon', () {
+      final copy = [
+        Errors.vaultIntegrityRollbackHeadline,
+        Errors.vaultIntegrityRollbackDetail(formattedDate: '2026-12-15'),
+        Errors.vaultIntegrityRollbackDetail(manifestStripped: true),
+        Errors.vaultIntegrityRollbackDetail(),
+        Errors.vaultIntegrityTamperedHeadline,
+        Errors.vaultIntegrityTamperedDetail(missingCount: 2, changedCount: 1),
+        Errors.vaultIntegrityTamperedDetail(
+          missingCount: 0,
+          changedCount: 0,
+          badManifest: true,
+        ),
+        Errors.vaultIntegrityForkHeadline,
+        Errors.vaultIntegrityForkDetail,
+        Errors.vaultIntegrityReplacedHeadline,
+        Errors.vaultIntegrityReplacedDetail,
+        Errors.vaultIntegrityKeepVersionTitle,
+        Errors.vaultIntegrityKeepVersionBody,
+        Errors.vaultIntegrityKeepVersionAction,
+        Errors.vaultIntegrityUseVaultTitle,
+        Errors.vaultIntegrityUseVaultBody,
+        Errors.vaultIntegrityUseVaultAction,
+        Errors.vaultWritesPaused,
+        Errors.vaultUnopenableItems(1),
+        Errors.vaultUnopenableItems(3),
+        Errors.vaultUnopenableItemsDetail,
+        Errors.vaultUpdateRequired,
+      ];
+
+      for (final line in copy) {
+        final lower = line.toLowerCase();
+        for (final jargon in const [
+          'manifest',
+          'mac',
+          'blake2',
+          'digest',
+          'rollback',
+          'counter',
+        ]) {
+          expect(
+            RegExp(r'\b' + jargon + r'\b').hasMatch(lower),
+            isFalse,
+            reason: '"$line" must not contain jargon "$jargon"',
+          );
+        }
+      }
+      expect(
+        Errors.vaultIntegrityRollbackDetail(formattedDate: '2026-12-15'),
+        contains(
+          'Your vault looks older than it was. Only continue if you restored '
+          'it yourself.',
+        ),
+      );
+      expect(
+        Errors.vault(const ApiException(426), 'save the entry'),
+        Errors.vaultUpdateRequired,
+      );
+    });
+  });
+
   // The rule this file exists to keep: error copy comes from Errors, never
   // from a string literal at the call site (#1622). A single missed `$e` is
   // how the raw SocketException dump reached the settings page.

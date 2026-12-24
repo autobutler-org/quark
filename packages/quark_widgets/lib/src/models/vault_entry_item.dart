@@ -10,6 +10,7 @@ class VaultEntryItem {
     required this.name,
     this.subtitle = '',
     this.hasPasskey = false,
+    this.flagged = false,
   });
 
   /// Identifies the entry in callbacks and keys.
@@ -23,6 +24,10 @@ class VaultEntryItem {
 
   /// Whether this entry holds a WebAuthn passkey (#3206).
   final bool hasPasskey;
+
+  /// Whether an integrity check flagged this entry as changed or unexpected
+  /// (#3617, #3703).
+  final bool flagged;
 }
 
 /// Read-only display details for a WebAuthn passkey attached to a vault entry

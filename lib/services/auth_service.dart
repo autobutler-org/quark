@@ -21,6 +21,7 @@ import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_autofill_quicktype.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
+import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -1827,6 +1828,7 @@ class AuthService {
       throwApiError(response.statusCode, body, context);
     }
     await _forgetPhotos();
+    await _forgetVaultIntegrityPin();
     await _forgetLocalSession();
     await _forgetDevice();
     return DeleteAccountResult(
@@ -1882,6 +1884,14 @@ class AuthService {
   /// has not run yet.
   static Future<void> _forgetVaultAutofillQuickType() =>
       forgetVaultAutofillQuickType();
+
+  /// Deletes the vault integrity head pin for the deleted account (#3617,
+  /// #3703). Called only on account deletion or Quark reset — never on
+  /// sign-out or `401 Unauthorized`.
+  static Future<void> _forgetVaultIntegrityPin() => forgetVaultIntegrityPin(
+    host: AppSettings.instance.activeHost,
+    username: AppSettings.instance.username,
+  );
 
   /// Deletes the photos this device keeps for the account signed in on the
   /// current Quark (#4221), so they leave the phone with the account. Called
