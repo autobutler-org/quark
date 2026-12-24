@@ -1050,12 +1050,14 @@ void main() {
     }
   });
 
-  // #3283: Music's tabs each have a URL, and an album or artist deep-links.
+  // #3283, #2995: Music's tabs each have a URL, and detail pages deep-link.
   group('music routes', () {
     const details = [
       '/music/albums/:albumKey',
       '/music/artists/:name',
       '/music/playlists/:name',
+      '/music/composers/:name',
+      '/music/works/:workKey',
     ];
 
     test('the app declares the tabs and detail pages', () {
@@ -1069,11 +1071,18 @@ void main() {
         '/music/artists',
         '/music/genres',
         '/music/playlists',
+        '/music/composers',
+        '/music/works',
       ]);
       expect(
         AppRoutes.musicPlaylist('Road Trip'),
         '/music/playlists/Road%20Trip',
       );
+      expect(
+        AppRoutes.musicComposer('Ludwig van Beethoven'),
+        '/music/composers/Ludwig%20van%20Beethoven',
+      );
+      expect(AppRoutes.musicWork('mb:1234'), '/music/works/mb%3A1234');
     });
 
     /// The app's music route paths, each building a stand-in naming its
