@@ -214,6 +214,12 @@ class JobsController extends ChangeNotifier {
         'trim $name',
         TrimResult.fromJob(job)?.savedMessage ?? 'Trimmed $name',
       ),
+      JobKinds.videoEdit when name != null => (
+        'save edits to $name',
+        job.params['mode'] == 'copy'
+            ? 'Saved edited copy of $name'
+            : 'Saved edits to $name',
+      ),
       _ => (null, null),
     };
 

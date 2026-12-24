@@ -529,6 +529,14 @@ abstract final class Errors {
   static const String trimPathUnknown =
       "This video can't be trimmed because its location is unknown.";
 
+  /// Edit video was chosen, but the player has no loaded picture to edit.
+  static const String videoEditUnavailable =
+      "This video can't be edited right now.";
+
+  /// The media URL names no file, so video edits have nowhere to be saved.
+  static const String videoEditPathUnknown =
+      "This video can't be edited because its location is unknown.";
+
   /// The media URL names no file, so a frame has nowhere to be saved.
   static const String saveFramePathUnknown =
       "This frame can't be saved because the video's location is unknown.";
@@ -1147,6 +1155,22 @@ abstract final class Errors {
         ApiException(statusCode: 422) => cantTrimVideo,
         _ => message(error, 'trim the video'),
       };
+
+  /// Saving edits to a video failed (#4210).
+  static String videoEdit(Object? error) =>
+      _videoRefusal(error) ??
+      switch (error) {
+        ApiException(statusCode: 403) => cantSaveInFolder,
+        ApiException(statusCode: 422) => unreadableVideo,
+        _ => message(error, 'save edits to the video'),
+      };
+
+  /// Reverting a video to its original failed (#4210).
+  static String revertVideoEdit(Object? error) => switch (error) {
+    ApiException(statusCode: 403) => cantSaveInFolder,
+    ApiException(statusCode: 409) => 'This video is already at its original.',
+    _ => message(error, 'revert the video to its original'),
+  };
 
   /// A trim of a recording (#4930) the Quark refused with a 422: whatever
   /// cause it named, the file is not one the device can cut.

@@ -435,6 +435,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		[]string{authutil.AppFiles, authutil.AppPhotos},
 		videos.NewRouter(videos.Deps{
 			Database:              deps.Database,
+			Edits:                 deps.VideoEdits,
 			EventBus:              deps.EventBus,
 			JobQueue:              deps.JobQueue,
 			PhotoUnlocks:          deps.PhotoUnlocks,

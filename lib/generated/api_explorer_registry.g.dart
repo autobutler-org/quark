@@ -20804,6 +20804,159 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/videos/edit',
+    inSwagger: true,
+    tags: ['videos'],
+    summary: 'Get saved edit state for a video',
+    description: 'Returns whether the video has a kept original in .quark-originals, whether its container supports lossless quarter-turn rotation via its ISOBMFF track header matrix, its current baked rotation, and any saved playback edit instructions (crop, flip, color adjustments, or playback-only rotation for non-ISOBMFF containers) (#4210).',
+    parameters: [
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial',
+      ),
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Relative path to the video file',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/videos_VideoEditStateJSON.json"],"format":"uri","readOnly":true,"type":"string"},"canBakeRotation":{"type":"boolean"},"edits":{"additionalProperties":false,"properties":{"color":{"additionalProperties":false,"properties":{"contrast":{"format":"double","type":"number"},"exposure":{"format":"double","type":"number"},"saturation":{"format":"double","type":"number"},"warmth":{"format":"double","type":"number"}},"type":"object"},"crop":{"additionalProperties":false,"properties":{"bottom":{"format":"double","type":"number"},"left":{"format":"double","type":"number"},"right":{"format":"double","type":"number"},"top":{"format":"double","type":"number"}},"required":["left","top","right","bottom"],"type":"object"},"flipHorizontal":{"type":"boolean"},"flipVertical":{"type":"boolean"},"rotation":{"format":"int64","type":"integer"}},"type":"object"},"hasEdits":{"type":"boolean"},"hasOriginal":{"type":"boolean"},"rotation":{"format":"int64","type":"integer"}},"required":["hasOriginal","hasEdits","canBakeRotation","rotation","edits"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.getVideoEdit'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/videos/edit',
+    inSwagger: true,
+    tags: ['videos'],
+    summary: 'Queue a video edit (rotate, flip, crop, color)',
+    description: 'Queues a background job (#4210) that applies rotate, flip, crop, and color adjustments to a video clip without decoding or re-encoding (#2378). For MP4/MOV/M4V/3GP/3G2 clips, clockwise quarter-turn rotation (rotateDelta) is baked into the video track\'s header display matrix during a bounded-memory streaming copy so every player shows it. Crop, flip, and color adjustments (and rotation for non-ISOBMFF containers such as MKV or WebM) are saved as playback instructions in .quark-originals/<name>.json. With mode=replace (default), the untouched original file is preserved in .quark-originals/<name> before the first file modification so POST /videos/edit/revert restores byte-identical bytes; with mode=copy, a new \'<name> (edited).<ext>\' file is written without modifying the original. Follow progress with GET /jobs/{id} or job_* events and cancel with DELETE /jobs/{id}.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Video edit request',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/videos_EditVideoRequest.json"],"format":"uri","readOnly":true,"type":"string"},"destDir":{"type":"string"},"edits":{"additionalProperties":false,"properties":{"color":{"additionalProperties":false,"properties":{"contrast":{"format":"double","type":"number"},"exposure":{"format":"double","type":"number"},"saturation":{"format":"double","type":"number"},"warmth":{"format":"double","type":"number"}},"type":"object"},"crop":{"additionalProperties":false,"properties":{"bottom":{"format":"double","type":"number"},"left":{"format":"double","type":"number"},"right":{"format":"double","type":"number"},"top":{"format":"double","type":"number"}},"required":["left","top","right","bottom"],"type":"object"},"flipHorizontal":{"type":"boolean"},"flipVertical":{"type":"boolean"},"rotation":{"format":"int64","type":"integer"}},"type":"object"},"mode":{"enum":["replace","copy"],"type":"string"},"relPath":{"type":"string"},"rotateDelta":{"enum":[0,90,180,270],"format":"int64","type":"integer"},"serial":{"type":"string"}},"required":["relPath"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '202',
+        description: 'Accepted',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/videos_EditVideoResponse.json"],"format":"uri","readOnly":true,"type":"string"},"jobId":{"format":"int64","type":"integer"}},"required":["jobId"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.editVideo'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/videos/edit/revert',
+    inSwagger: true,
+    tags: ['videos'],
+    summary: 'Revert a video clip to its original',
+    description: 'Restores a video\'s kept original from .quark-originals/<name> byte-for-byte (when rotation was baked into the file) and removes any saved playback edit instructions (#4210). Publishes an upload event so open clients refresh. Returns 409 when the video has no saved edits to revert.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Revert video edit request',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/videos_RevertVideoEditRequest.json"],"format":"uri","readOnly":true,"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"}},"required":["relPath"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/videos_RevertResult.json"],"format":"uri","readOnly":true,"type":"string"},"revertedFile":{"type":"boolean"}},"required":["revertedFile"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.revertVideoEdit'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/videos/metadata',
     inSwagger: true,
     tags: ['videos'],

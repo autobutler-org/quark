@@ -190,6 +190,16 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		}),
 	})
 	jobs.Register(jobutil.RegisterParams{
+		Kind: videos.EditKind,
+		Handler: videos.NewEditHandler(videos.NewEditHandlerParams{
+			Storage:  deps.StorageService,
+			Registry: deps.VFSRegistry,
+			Database: deps.Database,
+			EventBus: deps.EventBus,
+			Edits:    deps.VideoEdits,
+		}),
+	})
+	jobs.Register(jobutil.RegisterParams{
 		Kind: backup.Kind,
 		Handler: backup.NewHandler(backup.NewHandlerParams{
 			Database:    deps.Database,

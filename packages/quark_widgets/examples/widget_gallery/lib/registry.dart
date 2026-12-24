@@ -10967,6 +10967,129 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'VideoEditedFrame',
+    group: 'Video',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 16,
+      children: [
+        SizedBox(
+          height: 160,
+          child: VideoEditedFrame(
+            aspectRatio: 16 / 9,
+            edits: const VideoPlaybackEdits(
+              crop: VideoCropRect(left: 0.1, top: 0.1, right: 0.9, bottom: 0.9),
+              color: VideoColorValues(exposure: 0.2, warmth: 0.25),
+            ),
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF1D4ED8), Color(0xFFF59E0B)],
+                ),
+              ),
+              child: Center(
+                child: Text('Video', style: TextStyle(color: Colors.white)),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(
+          height: 160,
+          child: VideoEditedFrame(
+            aspectRatio: 16 / 9,
+            showOriginal: true,
+            edits: const VideoPlaybackEdits(
+              rotation: 90,
+              flipHorizontal: true,
+              color: VideoColorValues(saturation: -1),
+            ),
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [Color(0xFF1D4ED8), Color(0xFFF59E0B)],
+                ),
+              ),
+              child: Center(
+                child: Text('Original', style: TextStyle(color: Colors.white)),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'VideoCropOverlay',
+    group: 'Video',
+    build: (context, log) => SizedBox(
+      width: 320,
+      height: 180,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [Color(0xFF0F766E), Color(0xFF334155)],
+              ),
+            ),
+          ),
+          VideoCropOverlay(
+            crop: const VideoCropRect(
+              left: 0.15,
+              top: 0.1,
+              right: 0.85,
+              bottom: 0.9,
+            ),
+            sourceAspectRatio: 16 / 9,
+            aspect: VideoCropAspect.free,
+            onChanged: (next) =>
+                log('VideoCropOverlay.onChanged(${next.toJson()})'),
+          ),
+        ],
+      ),
+    ),
+  ),
+
+  GalleryEntry(
+    name: 'VideoEditControls',
+    group: 'Video',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 16,
+      children: [
+        for (final tool in VideoEditTool.values)
+          VideoEditControls(
+            tool: tool,
+            turnDegrees: 90,
+            edits: const VideoPlaybackEdits(
+              flipHorizontal: true,
+              crop: VideoCropRect(left: 0.1, top: 0.1, right: 0.9, bottom: 0.9),
+              color: VideoColorValues(exposure: 0.25, warmth: -0.15),
+            ),
+            cropAspect: VideoCropAspect.sixteenNine,
+            canBakeRotation: true,
+            onToolChanged: (t) => log('VideoEditControls.onToolChanged($t)'),
+            onTurnLeft: () => log('VideoEditControls.onTurnLeft'),
+            onTurnRight: () => log('VideoEditControls.onTurnRight'),
+            onToggleFlipHorizontal: () =>
+                log('VideoEditControls.onToggleFlipHorizontal'),
+            onToggleFlipVertical: () =>
+                log('VideoEditControls.onToggleFlipVertical'),
+            onResetRotate: () => log('VideoEditControls.onResetRotate'),
+            onCropAspectChanged: (a) =>
+                log('VideoEditControls.onCropAspectChanged($a)'),
+            onResetCrop: () => log('VideoEditControls.onResetCrop'),
+            onColorChanged: (c) =>
+                log('VideoEditControls.onColorChanged(${c.toJson()})'),
+            onResetColor: () => log('VideoEditControls.onResetColor'),
+          ),
+      ],
+    ),
+  ),
+
+  GalleryEntry(
     name: 'SubtitleOverlay',
     group: 'Video',
     build: (context, log) => Column(

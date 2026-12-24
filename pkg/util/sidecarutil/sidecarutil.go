@@ -233,41 +233,61 @@ func (m *Manager) Follow(params FollowParams) (bool, error) {
 
 	ctx, fsys := params.Ctx, params.FS
 	oldSidecar, newSidecar := m.Path(oldPath), m.Path(newPath)
-	info, err := fsys.Stat(ctx, oldSidecar)
-	if err != nil || (m.cfg.SidecarIsFile && info.IsDir) || Exists(ctx, fsys, oldPath) {
+	if Exists(ctx, fsys, oldPath) {
 		return false, nil
 	}
 	if newInfo, err := fsys.Stat(ctx, newPath); err != nil || newInfo.IsDir {
 		return false, nil
 	}
-	if m.cfg.OnConflict != nil && Exists(ctx, fsys, newSidecar) {
-		err = m.cfg.OnConflict(ctx, fsys, oldSidecar, newSidecar)
-	} else {
-		if m.cfg.OnConflict == nil {
-			if delErr := fsys.Delete(ctx, newSidecar, vfs.DeleteOptions{}); delErr != nil && !errors.Is(delErr, vfs.ErrNotFound) {
-				return false, delErr
+	info, err := fsys.Stat(ctx, oldSidecar)
+	hasSidecar := err == nil && (!m.cfg.SidecarIsFile || !info.IsDir)
+	hasCompanion := slices.ContainsFunc(m.cfg.Companions, func(suffix string) bool {
+		return Exists(ctx, fsys, oldSidecar+suffix)
+	})
+	if !hasSidecar && !hasCompanion {
+		return false, nil
+	}
+	if hasSidecar {
+		if m.cfg.OnConflict != nil && Exists(ctx, fsys, newSidecar) {
+			err = m.cfg.OnConflict(ctx, fsys, oldSidecar, newSidecar)
+		} else {
+			if m.cfg.OnConflict == nil {
+				if delErr := fsys.Delete(ctx, newSidecar, vfs.DeleteOptions{}); delErr != nil && !errors.Is(delErr, vfs.ErrNotFound) {
+					return false, delErr
+				}
 			}
+			err = fsys.Move(ctx, oldSidecar, newSidecar)
 		}
-		err = fsys.Move(ctx, oldSidecar, newSidecar)
+		if err != nil {
+			return false, err
+		}
+	} else if m.cfg.OnConflict == nil {
+		// Moving a file that carries only a companion over one that had a
+		// sidecar replaces that file, so drop the stale destination sidecar.
+		if delErr := fsys.Delete(ctx, newSidecar, vfs.DeleteOptions{}); delErr != nil && !errors.Is(delErr, vfs.ErrNotFound) {
+			return false, delErr
+		}
 	}
-	if err != nil {
-		return false, err
-	}
+	moved := hasSidecar
 	for _, suffix := range m.cfg.Companions {
 		from, into := oldSidecar+suffix, newSidecar+suffix
 		// What sat at into belonged to the file the move replaced.
 		if err := fsys.Delete(ctx, into, vfs.DeleteOptions{}); err != nil && !errors.Is(err, vfs.ErrNotFound) {
-			return true, err
+			return moved, err
 		}
 		if !Exists(ctx, fsys, from) {
 			continue
 		}
-		if err := fsys.Move(ctx, from, into); err != nil {
-			return true, err
+		if err := fsys.MkdirAll(ctx, path.Dir(into)); err != nil {
+			return moved, err
 		}
+		if err := fsys.Move(ctx, from, into); err != nil {
+			return moved, err
+		}
+		moved = true
 	}
 	RemoveIfEmpty(ctx, fsys, path.Dir(oldSidecar))
-	return true, nil
+	return moved, nil
 }
 
 // fileOf names the file a sidecar folder entry belongs to: the entry itself,

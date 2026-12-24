@@ -8,6 +8,9 @@ abstract final class JobKinds {
   /// Cutting a clip out of a video into a new file beside it (#3426).
   static const String videoTrim = 'video-trim';
 
+  /// Rotating, flipping, cropping, or color-adjusting a video clip (#4210).
+  static const String videoEdit = 'video-edit';
+
   /// Copying every managed drive onto the snapshot drive.
   static const String snapshotBackup = 'snapshot-backup';
 
@@ -50,6 +53,7 @@ abstract final class JobKinds {
   static const List<String> all = [
     videoTranscode,
     videoTrim,
+    videoEdit,
     snapshotBackup,
     snapshotRestore,
     photoExport,

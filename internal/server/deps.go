@@ -21,6 +21,7 @@ import (
 	"github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/internal/versions"
+	"github.com/autobutler-org/quark/internal/videos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/doctorutil"
 	"github.com/autobutler-org/quark/pkg/util/downloadutil"
@@ -109,6 +110,7 @@ type Deps struct {
 	StorageService *storageutil.StorageService
 	UploadSessions *files.SessionStore
 	VFSRegistry    vfs.Registry
+	VideoEdits     *videos.EditStore
 	ZipSlots       *downloadutil.ZipSlots
 }
 
@@ -125,6 +127,7 @@ func NewDeps() *Deps {
 		GDrive:                gdrive.NewService(gdrive.Config{}),
 		PhotoEdits:            photos.NewEditStore(),
 		PhotoPresets:          photos.NewPresetStore(),
+		VideoEdits:            videos.NewEditStore(),
 		AuthRateLimiter:       ratelimitutil.New(),
 		LoginGuard:            ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{}),
 		AccessCache:           accessutil.NewCache(accessutil.CacheParams{}),

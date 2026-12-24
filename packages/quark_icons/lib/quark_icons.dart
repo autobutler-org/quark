@@ -652,6 +652,16 @@ class QuarkIcons {
   static const IconData arrow_upward_rounded = Icons.arrow_upward_rounded;
   static const IconData rotate_90_degrees_cw_outlined =
       Icons.rotate_90_degrees_cw_outlined;
+
+  /// Turn a photo or video 90 degrees counterclockwise (#4210). Outlined.
+  static const IconData rotate_90_degrees_ccw_outlined =
+      Icons.rotate_90_degrees_ccw_outlined;
+
+  /// Crop a photo or video frame (#4210).
+  static const IconData crop = Icons.crop;
+
+  /// Mirror a photo or video sideways or upside down (#4210).
+  static const IconData flip = Icons.flip;
   static const IconData crop_square_outlined = Icons.crop_square_outlined;
   static const IconData straighten_outlined = Icons.straighten_outlined;
 

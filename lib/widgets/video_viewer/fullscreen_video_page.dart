@@ -5,6 +5,7 @@ import 'package:quark/controllers/up_next_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/widgets/video_viewer/video_surface_with_controls.dart';
 import 'package:quark_icons/quark_icons.dart';
+import 'package:quark_widgets/quark_widgets.dart' show VideoPlaybackEdits;
 import 'package:video_player/video_player.dart';
 
 /// The video surface on a route of its own, landscape and immersive.
@@ -25,6 +26,9 @@ class FullscreenVideoPage extends StatefulWidget {
   /// Plays [upNext]'s episode now, from the card's Play now.
   final VoidCallback? onPlayNext;
 
+  /// Playback edits applied over the video picture in full screen (#4210).
+  final VideoPlaybackEdits edits;
+
   const FullscreenVideoPage({
     super.key,
     required this.controller,
@@ -32,6 +36,7 @@ class FullscreenVideoPage extends StatefulWidget {
     this.chapters,
     this.upNext,
     this.onPlayNext,
+    this.edits = VideoPlaybackEdits.none,
   });
 
   @override
@@ -82,6 +87,7 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
         chapters: widget.chapters,
         upNext: widget.upNext,
         onPlayNext: widget.onPlayNext,
+        edits: widget.edits,
         topOverlay: Padding(
           padding: EdgeInsets.only(top: topInset + 8, left: 8),
           child: Align(
