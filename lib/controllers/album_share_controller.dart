@@ -51,7 +51,7 @@ class AlbumShareController extends ChangeNotifier with SafeNotifier {
   final Future<SharePrincipals> Function() _listPrincipals;
 
   List<AlbumShare>? _shares;
-  List<ShareUser> _users = const [];
+  List<({int id, String username})> _users = const [];
   Object? _error;
   final Set<int> _busyUserIds = {};
   int _generation = 0;

@@ -22,11 +22,11 @@ void main() {
       listShares: (_) async => AlbumShares(albumId: 10, shares: currentShares),
       listPrincipals: () async => const SharePrincipals(
         users: [
-          ShareUser(id: 1, username: 'alice'),
-          ShareUser(id: 2, username: 'bob'),
-          ShareUser(id: 3, username: 'carol'),
+          (id: 1, username: 'alice'),
+          (id: 2, username: 'bob'),
+          (id: 3, username: 'carol'),
         ],
-        groups: [ShareGroup(id: 1, name: 'everyone', builtin: true)],
+        groups: [(id: 1, name: 'everyone', builtin: true)],
       ),
       setShare: (albumId, {required userId, String role = 'viewer'}) async {
         final username = userId == 3 ? 'carol' : 'bob';

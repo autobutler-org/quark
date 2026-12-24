@@ -45,24 +45,12 @@ class AlbumShareRow extends StatelessWidget {
           ),
           SizedBox(width: tokens.spacingSm),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  entry.username,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w500,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  entry.role.label,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.mutedForeground,
-                  ),
-                ),
-              ],
+            child: Text(
+              entry.username,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w500,
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           if (isBusy)
@@ -104,22 +92,37 @@ class AlbumShareRow extends StatelessWidget {
                     ),
                   ),
               ],
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: tokens.spacingXs,
-                  vertical: tokens.spacingXs,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: kMinInteractiveDimension,
+                  minHeight: kMinInteractiveDimension,
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(entry.role.label, style: theme.textTheme.labelMedium),
-                    const Icon(QuarkIcons.arrow_drop_down, size: 18),
-                  ],
+                child: Center(
+                  widthFactor: 1,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: tokens.spacingXs),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          entry.role.label,
+                          style: theme.textTheme.labelMedium,
+                        ),
+                        const Icon(QuarkIcons.arrow_drop_down, size: 18),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
             TextButton(
               key: ValueKey('album_share_revoke_${entry.userId}'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(
+                  kMinInteractiveDimension,
+                  kMinInteractiveDimension,
+                ),
+              ),
               onPressed: onRevoke,
               child: const Text('Stop sharing'),
             ),

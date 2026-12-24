@@ -78,17 +78,20 @@ class _AlbumShareAddFormState extends State<AlbumShareAddForm> {
         ),
         SizedBox(height: tokens.spacingXs),
         InputDecorator(
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'Person',
-            border: OutlineInputBorder(),
-            isDense: true,
+            border: const OutlineInputBorder(),
+            contentPadding: EdgeInsets.symmetric(
+              horizontal: tokens.spacingSm + tokens.spacingXs,
+            ),
           ),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<int>(
               key: const ValueKey('album_share_person_picker'),
               value: selected.id,
-              isDense: true,
               isExpanded: true,
+              dropdownColor: tokens.card,
+              borderRadius: BorderRadius.circular(tokens.radiusLg),
               items: [
                 for (final person in widget.people)
                   DropdownMenuItem<int>(
