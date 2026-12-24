@@ -140,7 +140,7 @@ func SnapshotBackup(
 	params.save()
 
 	if params.Queries != nil {
-		if _, err := RefreshRunCache(ctx, params.Queries, params.TargetDeviceSerial, target); err != nil {
+		if _, err := refreshRunCache(ctx, runner, params.Queries, params.TargetDeviceSerial, target); err != nil {
 			log.Printf("snapshot backup: %v", err)
 		}
 	}

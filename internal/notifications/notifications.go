@@ -36,6 +36,13 @@ const (
 	// TypeOneAdmin asks the Quark's only active admin to name a second one
 	// (#5223).
 	TypeOneAdmin = usersettingsutil.NotificationTypeOneAdmin
+	// TypeOffsiteBackupFailed means the copy to the off-site bucket needs
+	// someone: it failed twice in a row, or once in a way trying again
+	// cannot fix (#4448).
+	TypeOffsiteBackupFailed = usersettingsutil.NotificationTypeOffsiteBackupFailed
+	// TypeOffsiteBackupStale means the newest whole off-site copy is out of
+	// date (#4448).
+	TypeOffsiteBackupStale = usersettingsutil.NotificationTypeOffsiteBackupStale
 )
 
 // BackupStaleAfter is how old the last snapshot backup gets before it is
@@ -75,17 +82,22 @@ type Notification struct {
 	Type Type `json:"type"`
 	// Link is the app route to open when the notification is tapped.
 	Link string `json:"link"`
-	// LastBackupAt is when the last snapshot backup completed. Only
-	// TypeBackupStale carries it.
+	// LastBackupAt is when the last snapshot backup completed, for
+	// TypeBackupStale, and when the newest whole off-site copy finished, for
+	// TypeOffsiteBackupStale. No other type carries it.
 	LastBackupAt *time.Time `json:"lastBackupAt,omitempty"`
+	// Failure is why the off-site copy failed: sign-in, bucket, full,
+	// unreachable, key or other. Only TypeOffsiteBackupFailed carries it,
+	// with CheckedAt as when the copy failed. It never names the bucket.
+	Failure string `json:"failure,omitempty"`
 	// DeviceSerial is the card's serial for TypeCameraCard, which also
 	// carries the Photos and Videos the card holds, and the backup drive's
 	// for TypeBackupCheckFailed.
 	DeviceSerial string `json:"deviceSerial,omitempty"`
 	Photos       int    `json:"photos,omitempty"`
 	Videos       int    `json:"videos,omitempty"`
-	// CheckedAt is when the failed check ran. Only TypeBackupCheckFailed
-	// carries it.
+	// CheckedAt is when the failed check ran, for TypeBackupCheckFailed, and
+	// when the off-site copy failed, for TypeOffsiteBackupFailed.
 	CheckedAt *time.Time `json:"checkedAt,omitempty"`
 	// EntryCount, FeedCount, FeedID, FeedName, and Digest are set for
 	// TypeFeedNewEntries (#3717). Article titles and feed URLs are never
@@ -153,6 +165,10 @@ type ListResult struct {
 // TypeBackupCheckFailed is one per backup drive whose last check failed, gone
 // once a later check passes.
 //
+// TypeOffsiteBackupFailed and TypeOffsiteBackupStale are what
+// [backup.OffsiteAlertFor] reports about the off-site copy, at most one of
+// them, gone once a copy succeeds.
+//
 // TypeOneAdmin goes to an admin while the Quark has exactly one active admin
 // and another active account at least OneAdminAfter old, so a household of one
 // never gets it. A second active admin clears it, and losing that admin brings
@@ -195,6 +211,22 @@ func List(ctx context.Context, params ListParams) (ListResult, error) {
 					DeviceSerial: serial,
 					CheckedAt:    &checkedAt,
 				})
+			}
+		}
+		offsite, err := backup.OffsiteAlertFor(ctx, params.Queries, params.Now)
+		if err != nil {
+			return ListResult{}, fmt.Errorf("list notifications: %w", err)
+		}
+		if offsite != nil {
+			at := offsite.At
+			offsiteNotification := Notification{Type: TypeOffsiteBackupStale, Link: BackupLink, LastBackupAt: &at}
+			if offsite.State == backup.OffsiteFailed {
+				offsiteNotification = Notification{
+					Type: TypeOffsiteBackupFailed, Link: BackupLink, Failure: string(offsite.Failure), CheckedAt: &at,
+				}
+			}
+			if !slices.Contains(params.Disabled, offsiteNotification.Type) {
+				result.Notifications = append(result.Notifications, offsiteNotification)
 			}
 		}
 		if !slices.Contains(params.Disabled, TypeOneAdmin) {

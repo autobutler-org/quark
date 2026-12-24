@@ -432,3 +432,65 @@ func TestListNotifications_PrivateEventRemindsOnlyOwner(t *testing.T) {
 		t.Errorf("admin reminders = %v, want none for member's private event", got)
 	}
 }
+
+// offsite writes the off-site copy's settings rows as pkg/backup stores them.
+func (h harness) offsite(t *testing.T, state string) {
+	t.Helper()
+	for key, value := range map[string]string{
+		"offsiteTarget:cloud": `{"provider":"s3","endpoint":"https://s3.example.com","bucket":"family","schedule":"overnight","speed":"faster","timeZone":"UTC"}`,
+		"offsiteState:cloud":  state,
+	} {
+		if err := h.queries.SetSetting(context.Background(), db.SetSettingParams{Key: key, Value: value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// An admin is told when the off-site copy needs someone or is out of date,
+// with why and since when and never the bucket; a member is not, and the
+// type can be turned off.
+func TestListNotifications_OffsiteBackup(t *testing.T) {
+	h := newHarness(t)
+	h.backedUp(t, time.Now())
+	stamp := func(at time.Time) string { return at.UTC().Format(time.RFC3339) }
+
+	h.offsite(t, `{"lastSuccessAt":"`+stamp(time.Now().Add(-time.Hour))+`"}`)
+	if got := h.list(t, "admin"); len(got) != 0 {
+		t.Fatalf("with a fresh off-site copy = %+v, want none", got)
+	}
+
+	failedAt := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
+	h.offsite(t, `{"failures":1,"failure":"sign-in","lastFailureAt":"`+stamp(failedAt)+`"}`)
+	got := h.list(t, "admin")
+	if len(got) != 1 || got[0].Type != notifications.TypeOffsiteBackupFailed || got[0].Failure != "sign-in" ||
+		got[0].CheckedAt == nil || !got[0].CheckedAt.Equal(failedAt) || got[0].Link != notifications.BackupLink {
+		t.Fatalf("with refused keys = %+v, want one offsite_backup_failed", got)
+	}
+	if raw, _ := json.Marshal(got[0]); strings.Contains(string(raw), "family") || strings.Contains(string(raw), "s3.example.com") {
+		t.Errorf("the notification names the bucket: %s", raw)
+	}
+	if got := h.list(t, "member"); len(got) != 0 {
+		t.Errorf("a member got %+v, want none", got)
+	}
+
+	h.offsite(t, `{"failures":1,"failure":"unreachable","lastFailureAt":"`+stamp(failedAt)+`"}`)
+	if got := h.list(t, "admin"); len(got) != 0 {
+		t.Errorf("after one unreachable night = %+v, want none yet", got)
+	}
+
+	last := time.Now().Add(-15 * 24 * time.Hour).Truncate(time.Second)
+	h.offsite(t, `{"lastSuccessAt":"`+stamp(last)+`"}`)
+	got = h.list(t, "admin")
+	if len(got) != 1 || got[0].Type != notifications.TypeOffsiteBackupStale || got[0].LastBackupAt == nil || !got[0].LastBackupAt.Equal(last) {
+		t.Fatalf("with a 15-day-old off-site copy = %+v, want one offsite_backup_stale", got)
+	}
+	if _, err := usersettingsutil.Save(context.Background(), usersettingsutil.SaveParams{
+		Queries: h.queries, UserID: h.adminID,
+		Settings: usersettingsutil.Settings{DisabledNotifications: []notifications.Type{notifications.TypeOffsiteBackupStale}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.list(t, "admin"); len(got) != 0 {
+		t.Errorf("with the type turned off = %+v, want none", got)
+	}
+}

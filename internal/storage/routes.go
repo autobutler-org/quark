@@ -28,6 +28,9 @@ type Deps struct {
 	Storage       *storageutil.StorageService
 	VFSRegistry   vfs.Registry
 	MultiInstance bool
+	// Offsite reaches the off-site backup's bucket; nil is restic's own S3
+	// backend ([backup.OpenOffsiteRepository]). Tests set a fake.
+	Offsite backup.OffsiteOpener
 }
 
 // NewRouter returns the read-only router for /api/v0/storage.
@@ -204,6 +207,37 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: map[string]any{},
 		Errors:   []int{400, 404, 409, 500},
 	},
+	"GET /storage/offsite": {
+		Summary:     "Read the off-site backup",
+		Description: "Reports the Quark's off-site copy: an encrypted restic repository in an S3-compatible bucket the household chose and pays its provider for directly. configured is false, and state not-set-up, until an admin sets one up. state is waiting (set up, first copy not started), copying (a copy is pending or running, and jobId names its job for GET /storage/devices/snapshot-backup/status/{jobId}), paused (the overnight window closed on a copy before it was whole; it continues in the next window), current, behind (the newest whole copy is older than 14 days, or 35 on the weekly schedule), retrying (the last copy failed once and the Quark will try again), or failed (two copies failed in a row, or one failed in a way trying again cannot fix). failure says why, while state is retrying or failed: sign-in (the provider refused the access keys), bucket (no such bucket, or the keys may not use it), full, unreachable, key (the bucket holds another Quark's backup) or other. lastCopyAt is when the newest whole copy finished, null before any. nextCopyAt is when the schedule next starts one. needsAccessKeys is true when the stored access keys cannot be opened on this Quark, as after a restore onto new hardware. The answer never carries the access keys or the Backup Recovery Key. Refetch on backup_started, backup_completed, backup_failed, and on backup_schedule_changed whose deviceSerial is offsite-cloud.",
+		Tags:        []string{"storage"},
+		Response:    backup.OffsiteStatus{},
+		Errors:      []int{500},
+	},
+	"PUT /storage/offsite": {
+		Summary:         "Set up or change the off-site backup",
+		Description:     "Re-confirms the caller with password, which carries the auth key of the admin's login password, exactly as POST /storage/devices/snapshot-backup/restore-vault takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is changed. Shares the sign-in rate limit, and the body is at most 4 KiB. provider is backblaze-b2, cloudflare-r2 or s3. endpoint is the provider's S3 address; a bare host gets https://, and anything but https, or with a path, is a 400. accessKeyId and secretAccessKey sign in to the bucket and should be a key restricted to that one bucket; both empty keeps the stored pair when endpoint and bucket are unchanged. schedule is overnight (every night between 01:00 and 06:00 in timeZone, stopping when the window closes and continuing the next night), daily (once every 24 hours) or weekly (one night a week). speed is gentle (4 Mbps), faster (25 Mbps) or unlimited; empty is faster overnight and weekly, gentle daily. timeZone is the admin's IANA zone. recoveryKey is the household's Backup Recovery Key: 16 words of the recovery phrase word list, made on the admin's device. It is required the first time a bucket is set up, is added to the repository as a second key beside this Quark's own, and is never stored on the Quark; when sent again for the same bucket it is added as another key. The Quark opens the bucket before saving anything, making the encrypted repository when the bucket is empty. A provider that refuses the keys, a missing bucket, an unreachable provider, a full bucket, or a bucket holding another Quark's backup is a 422 whose error is a sentence for the person, and nothing is saved. Everything is encrypted on the Quark before it is uploaded: the provider holds ciphertext only. The access keys are stored sealed under a machine key that is in no backup, and are never returned or logged. Publishes backup_schedule_changed with deviceSerial offsite-cloud, and starts a copy at once when one is due. Every attempt past the password check is written to the server log, without the keys.",
+		Tags:            []string{"storage"},
+		Request:         setOffsiteBody{},
+		RequestRequired: true,
+		RequestDesc:     "The bucket, its access keys, the schedule, the Backup Recovery Key, and the admin's auth key",
+		Response:        backup.OffsiteStatus{},
+		Errors:          []int{400, 401, 403, 413, 422, 426, 429, 500},
+	},
+	"DELETE /storage/offsite": {
+		Summary:     "Turn the off-site backup off",
+		Description: "Forgets the bucket, its sealed access keys and the copy's history, so no copy runs again. What is already in the bucket stays there, encrypted, for the household to keep or delete at their provider. 404 when no off-site backup is set up, and 409 while a copy is pending or running. Publishes backup_schedule_changed with deviceSerial offsite-cloud.",
+		Tags:        []string{"storage"},
+		Response:    backup.OffsiteStatus{},
+		Errors:      []int{404, 409, 500},
+	},
+	"POST /storage/offsite/backup": {
+		Summary:     "Start an off-site copy now",
+		Description: "Queues a copy to the off-site bucket whatever its schedule says, as a snapshot-backup job named Off-site backup: the same snapshot a backup drive gets, every data drive's files and a full database dump, encrypted by restic before upload and streamed without being staged whole. jobId is what GET /storage/devices/snapshot-backup/status/{jobId} takes. 404 when no off-site backup is set up, and 409 while a copy is already pending or running. A copy started inside the overnight window of an overnight or weekly schedule still stops when the window closes.",
+		Tags:        []string{"storage"},
+		Response:    startOffsiteBackupResult{},
+		Errors:      []int{404, 409, 500},
+	},
 	"GET /storage/protection": {
 		Summary:     "Get data protection status",
 		Description: "Reports how protected the files are, per drive. A data drive is every connected drive that is not a snapshot-backup drive: built-in storage, the default-storage drive, and unassigned drives. A backup drive is every snapshot-backup drive, connected or not. A backup drive's copy of a data drive is its newest restic snapshot that holds that data drive, dated when the backup completed. An attached backup drive's snapshots are read on every request, and a backup drive that is away answers from the scan cached when it was last attached; one never scanned has no copies. A copy counts when the backup drive's health verdict is not replace-soon, the Quark's last check of the backup drive did not fail after the copy was made, the copy is inside 30 days, and the backup drive is on a different physical disk from the data drive; two partitions of one backup disk count once per data drive. A data drive with no counting copy is unprotected, one is basic, and two or more is protected. level is the weakest data drive's. sentence is one plain sentence. nextStep is start-backup when a backup drive could give the weakest data drive another counting copy, assign-backup-role when none can, and keep-one-elsewhere when every data drive is protected. dataDrives lists each data drive's copies with whether each counts and why not. backupDrives lists each backup drive's state (retired, receiving, away, no-copies, current, or behind, first match wins), the data drives it holds, and lastCheck, the Quark's last check of it (checkedAt and passed), null when never checked. The Quark checks the newest run of each attached backup drive on its own, as POST /storage/devices/snapshot-backup/verify does without full, after a backup onto it completes and at most once a week otherwise; a drive that is away keeps its last result. copies is how many copies of the weakest data drive count, and lastCheckedAt the oldest last check of the drives holding them, null when there are none or one was never checked. Every account may read this. Refetch when a backup completes or fails (backup_completed, backup_failed) and when a check finishes (backup_checked, which reaches every account).",
@@ -247,6 +281,10 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("DELETE", "/storage/devices/snapshot-backup/runs", r.deleteBackupRun),
 		serverutil.ApiRoute("GET", "/storage/devices/snapshot-backup/schedule", r.getBackupSchedule),
 		serverutil.ApiRoute("PUT", "/storage/devices/snapshot-backup/schedule", r.setBackupSchedule),
+		serverutil.ApiRoute("GET", "/storage/offsite", r.getOffsite),
+		serverutil.ApiRoute("PUT", "/storage/offsite", r.setOffsite, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("DELETE", "/storage/offsite", r.removeOffsite),
+		serverutil.ApiRoute("POST", "/storage/offsite/backup", r.startOffsiteBackup),
 	}, routeOps)
 }
 
@@ -468,30 +506,46 @@ func deviceSerial(device storageutil.Device) string {
 // a session alone cannot restore. A wrong or empty key is a 403 and a raw
 // password a 426; a nil response means it matched.
 func (r *adminRouter) confirmRestore(c *gin.Context) (restoreSnapshotBody, *serverutil.Response) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRestoreRequestBytes)
 	var req restoreSnapshotBody
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if failed := bindLimited(c, maxRestoreRequestBytes, &req); failed != nil {
+		return req, failed
+	}
+	return req, r.confirmPassword(c, req.Password)
+}
+
+// bindLimited reads a JSON body of at most limit bytes into req. A larger one
+// is a 413 and one that does not parse a 400; nil means it was read.
+func bindLimited(c *gin.Context, limit int64, req any) *serverutil.Response {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
+	if err := c.ShouldBindJSON(req); err != nil {
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-			return req, serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).
+			return serverutil.NewResponse().WithStatusCode(http.StatusRequestEntityTooLarge).
 				WithError(errors.New("request body too large"))
 		}
-		return req, serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
+		return serverutil.BadRequest(fmt.Errorf("invalid request: %w", err))
 	}
+	return nil
+}
+
+// confirmPassword checks that password is the auth key of the caller's login
+// password. A wrong or empty key is a 403 and a raw password a 426; nil means
+// it matched.
+func (r *adminRouter) confirmPassword(c *gin.Context, password string) *serverutil.Response {
 	username, _ := ctxutil.Get[string](c, "username")
 	_, err := authutil.VerifyPassword(c.Request.Context(), authutil.VerifyPasswordParams{
 		Queries:  r.deps.Database.Queries,
 		Username: username,
-		Password: req.Password,
+		Password: password,
 	})
 	switch {
 	case err == nil:
-		return req, nil
+		return nil
 	case errors.Is(err, authutil.ErrIncorrectPassword):
-		return req, serverutil.NewResponse().WithStatusCode(http.StatusForbidden).WithError(err)
+		return serverutil.NewResponse().WithStatusCode(http.StatusForbidden).WithError(err)
 	case errors.Is(err, authutil.ErrUserNotFound):
-		return req, serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
+		return serverutil.Unauthorized(apiutil.ErrNotAuthenticated)
 	default:
 		// ErrAppTooOld is a 426 HttpError, whatever status this names.
-		return req, serverutil.InternalServerError(err)
+		return serverutil.InternalServerError(err)
 	}
 }

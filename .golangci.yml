@@ -89,6 +89,8 @@ linters:
             - "!**/pkg/backup/postgres_backup.go"
             - "!**/pkg/backup/restic.go"
             - "!**/pkg/backup/restic_fake.go"
+            # The machine key sealing the off-site bucket's access keys, under <DataDir>/secrets (#4448).
+            - "!**/pkg/backup/offsite_credentials.go"
             # Explicitly allowlisted domain files that own data outside user files (staging, caches, host helpers, data-dir ciphertext).
             - "!**/internal/admin/requestlog.go"
             - "!**/internal/admin/restart.go"

@@ -44,7 +44,14 @@ func DriveCopies(ctx context.Context, queries db.Querier, registry vfs.Registry,
 // them every time, empty when the drive holds no run, so the row never
 // outlives a run that was deleted.
 func RefreshRunCache(ctx context.Context, queries db.Querier, serial string, fsys vfs.VFS) ([]RunCopy, error) {
-	runs, err := ListRuns(ctx, fsys)
+	return refreshRunCache(ctx, currentResticRunner(), queries, serial, fsys)
+}
+
+// refreshRunCache is [RefreshRunCache] reading the runs through runner: the
+// one a backup wrote them with, which for the off-site copy is not the
+// drives' ([OpenOffsiteRepository]).
+func refreshRunCache(ctx context.Context, runner ResticRunner, queries db.Querier, serial string, fsys vfs.VFS) ([]RunCopy, error) {
+	runs, err := runner.Snapshots(ctx, fsys)
 	if err != nil {
 		return nil, err
 	}

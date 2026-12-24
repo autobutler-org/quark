@@ -704,3 +704,52 @@ outside it ([The run lifecycle](#the-run-lifecycle)).
 
 Any later format or erase of a drive has to use this same acknowledgment. A `replace-soon` drive must not be
 wiped, or chosen as the only remaining copy, without the caller passing it.
+
+## The off-site copy
+
+One encrypted copy can also live outside the house, in an S3-compatible bucket the household chooses and pays its
+provider for directly: Backblaze B2, Cloudflare R2, or any other S3-compatible service
+([Off-site backup](../design/offsite-backup.md), phase 2). It is off until an admin sets it up, and Autobutler
+hosts nothing.
+
+It is the same snapshot a backup drive gets, written by the same `snapshot-backup` job. The job's target is
+`offsite-cloud` (`backup.OffsiteSerial`) instead of a drive's serial, and its restic runner is an
+`ExecResticRunner` whose `Repository` is `s3:<endpoint>/<bucket>` (`pkg/backup/offsite_restic.go`). restic reads
+the files and the database dump from disk and uploads encrypted packs as it goes; nothing is staged whole. The
+job has a lane of its own, so a first upload that takes many nights never holds up a backup drive.
+
+**Keys.** The repository has two restic keys:
+
+- the Quark's device key, `<data dir>/restic.key`, which lets scheduled copies run unattended; and
+- the household's **Backup Recovery Key**, 16 words of the recovery phrase word list, made on the admin's device
+  during setup and added with `restic key add`. It reaches restic on standard input and is never written to the
+  Quark's disk, a log, or the database. `restic -r s3:<endpoint>/<bucket> snapshots` with those 16 words, one
+  space apart, opens the copy on any computer.
+
+The provider holds ciphertext only. A bucket that already holds a repository the device key does not open is
+another Quark's, and setup refuses it.
+
+**Access keys.** The bucket's key ID and key are sealed with AES-256-GCM under a key derived from
+`<data dir>/secrets/offsite-creds.key` (0600) and stored in the `offsiteTarget:cloud` settings row. The machine
+key is in no snapshot, so the database dump inside a copy carries sealed keys that open nothing: a copy never
+holds working credentials to itself. After a restore onto new hardware `GET /storage/offsite` answers
+`needsAccessKeys`, and the admin enters them again. They reach restic in its environment, never on its command
+line, and are scrubbed from anything logged.
+
+**Schedule and speed.** `overnight` copies every night between 01:00 and 06:00 in the admin's time zone and stops
+when the window closes; restic skips what is already uploaded the next night, so a long first upload continues
+where it left off. `weekly` does the same one night a week, and `daily` copies once every 24 hours at any time.
+`restic --limit-upload` holds the upload to 4 Mbps (`gentle`), 25 Mbps (`faster`), or nothing (`unlimited`).
+`StartDueBackups` starts the copy when it is due. Old copies are removed by the same retention as a backup
+drive's, at most once a week.
+
+**Status and alerts.** `offsiteState:cloud` records the last whole copy, the last failure and why (`sign-in`,
+`bucket`, `full`, `unreachable`, `key`, `other`, read from restic's output and never shown as restic wrote it),
+and a pause at the window's end. `GET /storage/offsite` derives `waiting`, `copying`, `paused`, `current`,
+`behind`, `retrying` or `failed` from it. An admin gets `offsite_backup_failed` after two failures in a row, or
+one that trying again cannot fix, and `offsite_backup_stale` once the newest whole copy is 14 days old (35 on the
+weekly schedule). Either clears when a copy succeeds.
+
+Not built yet: the off-site copy does not count toward [How protected the files are](#how-protected-the-files-are),
+has no scheduled `restic check`, cannot be restored from in the app, and the Backup Recovery Key is not yet added
+to backup drives.

@@ -13944,12 +13944,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['notifications'],
     summary: 'List your notifications',
-    description: 'Returns the caller\'s current notifications. Backup and camera notifications are derived on each request for admins only: an admin gets backup_due while no snapshot-backup drive holds a complete backup run, backup_stale (with lastBackupAt) once the newest run is 30 days old, one camera_card per plugged-in USB drive with new DCIM photos or videos (#4186), and one backup_check_failed per backup drive whose last check found damaged data (#4447). An admin also gets one_admin, linking to Settings > People, while this Quark has exactly one active admin and at least one other active account created 7 or more days ago (#5223); a second active admin clears it. Any signed-in account with opted-in feeds also receives batched feed_new_entries notifications (at most one immediate and one digest summary carrying entryCount, feedCount, optional feedId/feedName, and digest, never article titles or feed URLs) unless disabled or suppressed during notificationQuietHours (#3717). Any signed-in account also gets one calendar_reminder per calendar reminder due now, for the events it is reminded of (#4857): those it is for (the household\'s, those naming it, and those naming nobody that it added), those naming nobody that nobody added, and with its calendarRemindEveryone setting every non-private event (private events remind only their owner, admins included, #4840); followed calendars listed in its hiddenCalendars setting are left out (#4843): from the reminder\'s time until a timed occurrence starts or an all-day one\'s last date ends. It carries eventId, eventTitle, startsAt (an all-day occurrence\'s is midnight UTC on its first date) and allDay, and its link opens the calendar on the occurrence\'s date. refreshAt, set while calendar reminders are on, is when the list next changes with no event published: refetch then. A type listed in the caller\'s disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. Refetch on backup_completed, backup_deleted, backup_checked, job_completed, devices_changed, feed_synced, feed_state_changed and calendar_changed, after changing your own settings, and when the app comes back to the foreground.',
+    description: 'Returns the caller\'s current notifications. Backup and camera notifications are derived on each request for admins only: an admin gets backup_due while no snapshot-backup drive holds a complete backup run, backup_stale (with lastBackupAt) once the newest run is 30 days old, one camera_card per plugged-in USB drive with new DCIM photos or videos (#4186), and one backup_check_failed per backup drive whose last check found damaged data (#4447). An admin also gets offsite_backup_failed (with failure, one of sign-in, bucket, full, unreachable, key or other, and checkedAt as when it failed) once the copy to the off-site bucket has failed twice in a row or once in a way trying again cannot fix, or offsite_backup_stale (with lastBackupAt) once the newest whole off-site copy is 14 days old, 35 on a weekly schedule (#4448); a copy that succeeds clears either. An admin also gets one_admin, linking to Settings > People, while this Quark has exactly one active admin and at least one other active account created 7 or more days ago (#5223); a second active admin clears it. Any signed-in account with opted-in feeds also receives batched feed_new_entries notifications (at most one immediate and one digest summary carrying entryCount, feedCount, optional feedId/feedName, and digest, never article titles or feed URLs) unless disabled or suppressed during notificationQuietHours (#3717). Any signed-in account also gets one calendar_reminder per calendar reminder due now, for the events it is reminded of (#4857): those it is for (the household\'s, those naming it, and those naming nobody that it added), those naming nobody that nobody added, and with its calendarRemindEveryone setting every non-private event (private events remind only their owner, admins included, #4840); followed calendars listed in its hiddenCalendars setting are left out (#4843): from the reminder\'s time until a timed occurrence starts or an all-day one\'s last date ends. It carries eventId, eventTitle, startsAt (an all-day occurrence\'s is midnight UTC on its first date) and allDay, and its link opens the calendar on the occurrence\'s date. refreshAt, set while calendar reminders are on, is when the list next changes with no event published: refetch then. A type listed in the caller\'s disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. Refetch on backup_completed, backup_deleted, backup_checked, job_completed, devices_changed, feed_synced, feed_state_changed and calendar_changed, after changing your own settings, and when the app comes back to the foreground.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/notifications_ListResult.json"],"format":"uri","readOnly":true,"type":"string"},"notifications":{"items":{"additionalProperties":false,"properties":{"allDay":{"type":"boolean"},"checkedAt":{"format":"date-time","type":"string"},"deviceSerial":{"type":"string"},"digest":{"type":"boolean"},"entryCount":{"format":"int64","type":"integer"},"eventId":{"format":"int64","type":"integer"},"eventTitle":{"type":"string"},"feedCount":{"format":"int64","type":"integer"},"feedId":{"format":"int64","type":"integer"},"feedName":{"type":"string"},"lastBackupAt":{"format":"date-time","type":"string"},"link":{"type":"string"},"photos":{"format":"int64","type":"integer"},"startsAt":{"format":"date-time","type":"string"},"type":{"type":"string"},"videos":{"format":"int64","type":"integer"}},"required":["type","link"],"type":"object"},"type":["array","null"]},"refreshAt":{"format":"date-time","type":"string"}},"required":["notifications"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/notifications_ListResult.json"],"format":"uri","readOnly":true,"type":"string"},"notifications":{"items":{"additionalProperties":false,"properties":{"allDay":{"type":"boolean"},"checkedAt":{"format":"date-time","type":"string"},"deviceSerial":{"type":"string"},"digest":{"type":"boolean"},"entryCount":{"format":"int64","type":"integer"},"eventId":{"format":"int64","type":"integer"},"eventTitle":{"type":"string"},"failure":{"type":"string"},"feedCount":{"format":"int64","type":"integer"},"feedId":{"format":"int64","type":"integer"},"feedName":{"type":"string"},"lastBackupAt":{"format":"date-time","type":"string"},"link":{"type":"string"},"photos":{"format":"int64","type":"integer"},"startsAt":{"format":"date-time","type":"string"},"type":{"type":"string"},"videos":{"format":"int64","type":"integer"}},"required":["type","link"],"type":"object"},"type":["array","null"]},"refreshAt":{"format":"date-time","type":"string"}},"required":["notifications"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -19339,7 +19339,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Replace your own settings',
-    description: 'Replaces the settings of the caller\'s own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale, camera_card, backup_check_failed, feed_new_entries, calendar_reminder, one_admin) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. notificationQuietHours holds enabled, startMinute (0 through 1439), endMinute (0 through 1439), and utcOffsetMinutes (-720 through 840); startMinute and endMinute must differ when enabled, and overnight windows (startMinute > endMinute) as well as same-day windows (startMinute < endMinute) are supported. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. photoMapEnabled is a boolean, photoMapTiles is quark, openStreetMap or custom, and photoMapCustomTileUrl is empty or an http or https URL template of at most 2048 bytes containing {z}, {x} and {y}; leaving any of them out stores it as never chosen, and the Quark\'s defaults then apply. tripHome needs lat within ±90, lon within ±180 and radiusKm above 0 and at most 2000; tripOverrides holds at most 500 trips, each keyed by the YYYY-MM-DD day it started, with a name of at most 100 bytes and no control characters. subtitles.language is empty (off), und (a track with no language in its name) or a lowercase language tag of at most 35 bytes as GET /playback/subtitles names it; subtitles.size is small, medium or large, subtitles.color white or yellow, and subtitles.edge outline or box, each empty for the player\'s default. hiddenCalendars holds at most 200 distinct positive calendar ids; leaving it out shows every calendar. hideHolidays is a boolean hiding the household\'s public holiday layer for this account (#4887); leaving it out shows holidays when the household turned them on. calendarRemindEveryone true reminds the caller of every calendar event\'s reminder in the notifications bell and on its phone, not only of the events it is for; leaving it out turns it off (#4857). calendarColor is 0 to 5; leaving it out stores it as never chosen, and the account takes a color from the order accounts were made (PUT /calendar/people/{username}/color also sets it, and lets an admin set anyone\'s). newEventReminders.timed is null, 0, 15, 60 or 1440 and newEventReminders.allDay is null or -540 (9 AM on the day); leaving newEventReminders out stores it as never chosen. readingHistoryEnabled is a boolean; false stops POST /reading/time from storing daily reading time, and leaving it out stores it as never chosen (on by default, #4917). readerStyles holds at most 20 saved book reading styles (#4863), each with a unique id (1 to 64 letters, digits, hyphens or underscores), a unique non-empty name of at most 100 bytes with no control characters, and valid font, textSize, weight, lineHeight, sideMargin, paragraphStyle, textAlign, letterSpacing, wordSpacing, pageColor (empty to match the app, a built-in palette id, or custom with lowercase #rrggbb customPage and customText), and optional dimPictures; leaving it out clears saved styles. readingDailyGoalMinutes is 1 through 1440 and readingYearlyGoalBooks is 1 through 1000; leaving either out or sending null clears that goal back to off (#4919). chatDoNotDisturb is a boolean and mutedChatChannels holds at most 500 distinct positive chat channel ids; leaving them out turns chat alerts back on (#2427). A field the settings do not have, an unknown photo map tile source, a malformed tile URL, an unknown notification type, a repeated one, invalid quiet hours, an unknown theme mode, an unknown photo download format, a new event reminder not on those lists, an invalid reading style, a reading goal out of range and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.',
+    description: 'Replaces the settings of the caller\'s own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale, camera_card, backup_check_failed, feed_new_entries, calendar_reminder, one_admin, offsite_backup_failed, offsite_backup_stale) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. notificationQuietHours holds enabled, startMinute (0 through 1439), endMinute (0 through 1439), and utcOffsetMinutes (-720 through 840); startMinute and endMinute must differ when enabled, and overnight windows (startMinute > endMinute) as well as same-day windows (startMinute < endMinute) are supported. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. photoMapEnabled is a boolean, photoMapTiles is quark, openStreetMap or custom, and photoMapCustomTileUrl is empty or an http or https URL template of at most 2048 bytes containing {z}, {x} and {y}; leaving any of them out stores it as never chosen, and the Quark\'s defaults then apply. tripHome needs lat within ±90, lon within ±180 and radiusKm above 0 and at most 2000; tripOverrides holds at most 500 trips, each keyed by the YYYY-MM-DD day it started, with a name of at most 100 bytes and no control characters. subtitles.language is empty (off), und (a track with no language in its name) or a lowercase language tag of at most 35 bytes as GET /playback/subtitles names it; subtitles.size is small, medium or large, subtitles.color white or yellow, and subtitles.edge outline or box, each empty for the player\'s default. hiddenCalendars holds at most 200 distinct positive calendar ids; leaving it out shows every calendar. hideHolidays is a boolean hiding the household\'s public holiday layer for this account (#4887); leaving it out shows holidays when the household turned them on. calendarRemindEveryone true reminds the caller of every calendar event\'s reminder in the notifications bell and on its phone, not only of the events it is for; leaving it out turns it off (#4857). calendarColor is 0 to 5; leaving it out stores it as never chosen, and the account takes a color from the order accounts were made (PUT /calendar/people/{username}/color also sets it, and lets an admin set anyone\'s). newEventReminders.timed is null, 0, 15, 60 or 1440 and newEventReminders.allDay is null or -540 (9 AM on the day); leaving newEventReminders out stores it as never chosen. readingHistoryEnabled is a boolean; false stops POST /reading/time from storing daily reading time, and leaving it out stores it as never chosen (on by default, #4917). readerStyles holds at most 20 saved book reading styles (#4863), each with a unique id (1 to 64 letters, digits, hyphens or underscores), a unique non-empty name of at most 100 bytes with no control characters, and valid font, textSize, weight, lineHeight, sideMargin, paragraphStyle, textAlign, letterSpacing, wordSpacing, pageColor (empty to match the app, a built-in palette id, or custom with lowercase #rrggbb customPage and customText), and optional dimPictures; leaving it out clears saved styles. readingDailyGoalMinutes is 1 through 1440 and readingYearlyGoalBooks is 1 through 1000; leaving either out or sending null clears that goal back to off (#4919). chatDoNotDisturb is a boolean and mutedChatChannels holds at most 500 distinct positive chat channel ids; leaving them out turns chat alerts back on (#2427). A field the settings do not have, an unknown photo map tile source, a malformed tile URL, an unknown notification type, a repeated one, invalid quiet hours, an unknown theme mode, an unknown photo download format, a new event reminder not on those lists, an invalid reading style, a reading goal out of range and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -21269,6 +21269,151 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['StorageService.unmountDevice'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/storage/offsite',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Read the off-site backup',
+    description: 'Reports the Quark\'s off-site copy: an encrypted restic repository in an S3-compatible bucket the household chose and pays its provider for directly. configured is false, and state not-set-up, until an admin sets one up. state is waiting (set up, first copy not started), copying (a copy is pending or running, and jobId names its job for GET /storage/devices/snapshot-backup/status/{jobId}), paused (the overnight window closed on a copy before it was whole; it continues in the next window), current, behind (the newest whole copy is older than 14 days, or 35 on the weekly schedule), retrying (the last copy failed once and the Quark will try again), or failed (two copies failed in a row, or one failed in a way trying again cannot fix). failure says why, while state is retrying or failed: sign-in (the provider refused the access keys), bucket (no such bucket, or the keys may not use it), full, unreachable, key (the bucket holds another Quark\'s backup) or other. lastCopyAt is when the newest whole copy finished, null before any. nextCopyAt is when the schedule next starts one. needsAccessKeys is true when the stored access keys cannot be opened on this Quark, as after a restore onto new hardware. The answer never carries the access keys or the Backup Recovery Key. Refetch on backup_started, backup_completed, backup_failed, and on backup_schedule_changed whose deviceSerial is offsite-cloud.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_OffsiteStatus.json"],"format":"uri","readOnly":true,"type":"string"},"bucket":{"type":"string"},"configured":{"type":"boolean"},"endpoint":{"type":"string"},"failedAt":{"format":"date-time","type":"string"},"failure":{"type":"string"},"hasRecoveryKey":{"type":"boolean"},"jobId":{"type":"string"},"lastCopyAt":{"format":"date-time","type":["string","null"]},"needsAccessKeys":{"type":"boolean"},"nextCopyAt":{"format":"date-time","type":"string"},"provider":{"type":"string"},"region":{"type":"string"},"schedule":{"type":"string"},"speed":{"type":"string"},"state":{"type":"string"},"timeZone":{"type":"string"}},"required":["configured","hasRecoveryKey","state","lastCopyAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/storage/offsite',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Set up or change the off-site backup',
+    description: 'Re-confirms the caller with password, which carries the auth key of the admin\'s login password, exactly as POST /storage/devices/snapshot-backup/restore-vault takes it; a wrong or missing key is a 403, a raw password is a 426, and nothing is changed. Shares the sign-in rate limit, and the body is at most 4 KiB. provider is backblaze-b2, cloudflare-r2 or s3. endpoint is the provider\'s S3 address; a bare host gets https://, and anything but https, or with a path, is a 400. accessKeyId and secretAccessKey sign in to the bucket and should be a key restricted to that one bucket; both empty keeps the stored pair when endpoint and bucket are unchanged. schedule is overnight (every night between 01:00 and 06:00 in timeZone, stopping when the window closes and continuing the next night), daily (once every 24 hours) or weekly (one night a week). speed is gentle (4 Mbps), faster (25 Mbps) or unlimited; empty is faster overnight and weekly, gentle daily. timeZone is the admin\'s IANA zone. recoveryKey is the household\'s Backup Recovery Key: 16 words of the recovery phrase word list, made on the admin\'s device. It is required the first time a bucket is set up, is added to the repository as a second key beside this Quark\'s own, and is never stored on the Quark; when sent again for the same bucket it is added as another key. The Quark opens the bucket before saving anything, making the encrypted repository when the bucket is empty. A provider that refuses the keys, a missing bucket, an unreachable provider, a full bucket, or a bucket holding another Quark\'s backup is a 422 whose error is a sentence for the person, and nothing is saved. Everything is encrypted on the Quark before it is uploaded: the provider holds ciphertext only. The access keys are stored sealed under a machine key that is in no backup, and are never returned or logged. Publishes backup_schedule_changed with deviceSerial offsite-cloud, and starts a copy at once when one is due. Every attempt past the password check is written to the server log, without the keys.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The bucket, its access keys, the schedule, the Backup Recovery Key, and the admin\'s auth key',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_SetOffsiteBody.json"],"format":"uri","readOnly":true,"type":"string"},"accessKeyId":{"type":"string"},"bucket":{"type":"string"},"endpoint":{"type":"string"},"password":{"type":"string"},"provider":{"type":"string"},"recoveryKey":{"type":"string"},"region":{"type":"string"},"schedule":{"type":"string"},"secretAccessKey":{"type":"string"},"speed":{"type":"string"},"timeZone":{"type":"string"}},"required":["provider","endpoint","bucket","schedule","timeZone","password"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_OffsiteStatus.json"],"format":"uri","readOnly":true,"type":"string"},"bucket":{"type":"string"},"configured":{"type":"boolean"},"endpoint":{"type":"string"},"failedAt":{"format":"date-time","type":"string"},"failure":{"type":"string"},"hasRecoveryKey":{"type":"boolean"},"jobId":{"type":"string"},"lastCopyAt":{"format":"date-time","type":["string","null"]},"needsAccessKeys":{"type":"boolean"},"nextCopyAt":{"format":"date-time","type":"string"},"provider":{"type":"string"},"region":{"type":"string"},"schedule":{"type":"string"},"speed":{"type":"string"},"state":{"type":"string"},"timeZone":{"type":"string"}},"required":["configured","hasRecoveryKey","state","lastCopyAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '422',
+        description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '426',
+        description: 'Upgrade Required',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/storage/offsite',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Turn the off-site backup off',
+    description: 'Forgets the bucket, its sealed access keys and the copy\'s history, so no copy runs again. What is already in the bucket stays there, encrypted, for the household to keep or delete at their provider. 404 when no off-site backup is set up, and 409 while a copy is pending or running. Publishes backup_schedule_changed with deviceSerial offsite-cloud.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/backup_OffsiteStatus.json"],"format":"uri","readOnly":true,"type":"string"},"bucket":{"type":"string"},"configured":{"type":"boolean"},"endpoint":{"type":"string"},"failedAt":{"format":"date-time","type":"string"},"failure":{"type":"string"},"hasRecoveryKey":{"type":"boolean"},"jobId":{"type":"string"},"lastCopyAt":{"format":"date-time","type":["string","null"]},"needsAccessKeys":{"type":"boolean"},"nextCopyAt":{"format":"date-time","type":"string"},"provider":{"type":"string"},"region":{"type":"string"},"schedule":{"type":"string"},"speed":{"type":"string"},"state":{"type":"string"},"timeZone":{"type":"string"}},"required":["configured","hasRecoveryKey","state","lastCopyAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/storage/offsite/backup',
+    inSwagger: true,
+    tags: ['storage'],
+    summary: 'Start an off-site copy now',
+    description: 'Queues a copy to the off-site bucket whatever its schedule says, as a snapshot-backup job named Off-site backup: the same snapshot a backup drive gets, every data drive\'s files and a full database dump, encrypted by restic before upload and streamed without being staged whole. jobId is what GET /storage/devices/snapshot-backup/status/{jobId} takes. 404 when no off-site backup is set up, and 409 while a copy is already pending or running. A copy started inside the overnight window of an overnight or weekly schedule still stops when the window closes.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/storage_StartOffsiteBackupResult.json"],"format":"uri","readOnly":true,"type":"string"},"jobId":{"type":"string"}},"required":["jobId"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
   ApiEndpoint(
     method: 'GET',
