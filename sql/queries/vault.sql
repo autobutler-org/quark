@@ -44,6 +44,41 @@ SET
 WHERE
     user_id = sqlc.arg(user_id);
 
+-- GetVaultKeyForUpdate locks an account's vault key row for the enclosing
+-- transaction so a manifest compare-and-swap commit serializes cleanly against
+-- concurrent writers (#3617, #3703).
+-- name: GetVaultKeyForUpdate :one
+SELECT
+    *
+FROM
+    vault_keys
+WHERE
+    user_id = sqlc.arg(user_id)
+FOR UPDATE;
+
+-- UpdateVaultKeyManifest stores an account's authenticated binary manifest and
+-- its monotonic compare-and-swap counter inside a commit transaction (#3617).
+-- name: UpdateVaultKeyManifest :execrows
+UPDATE vault_keys
+SET
+    manifest = sqlc.arg(manifest),
+    manifest_counter = sqlc.arg(manifest_counter),
+    updated_at = CURRENT_TIMESTAMP
+WHERE
+    user_id = sqlc.arg(user_id);
+
+-- ClearVaultKeyManifest resets manifest metadata when a pre-enforcement legacy
+-- item write lands on a vault that already carries a manifest (#3703).
+-- name: ClearVaultKeyManifest :exec
+UPDATE vault_keys
+SET
+    manifest = NULL,
+    manifest_counter = 0,
+    updated_at = CURRENT_TIMESTAMP
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND manifest_counter > 0;
+
 -- DeleteVaultKey removes an account's vault key, which leaves its items
 -- unreadable; DeleteVaultItems goes with it.
 -- name: DeleteVaultKey :exec
@@ -60,6 +95,7 @@ FROM
 WHERE
     user_id = sqlc.arg(user_id)
 ORDER BY
+    created_at,
     id;
 
 -- GetVaultItem returns one of an account's items. Another account's id finds
@@ -95,6 +131,42 @@ INSERT INTO vault_items (
 ) VALUES (
     sqlc.arg(user_id), sqlc.arg(ciphertext), sqlc.arg(nonce), sqlc.arg(format_version)
 )
+RETURNING
+    *;
+
+-- CreateVaultItemWithID stores a new item with an explicit per-account random
+-- safe-integer ID (#3617, #3703).
+-- name: CreateVaultItemWithID :one
+INSERT INTO vault_items (
+    id,
+    user_id,
+    ciphertext,
+    nonce,
+    format_version
+) VALUES (
+    sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(ciphertext), sqlc.arg(nonce), sqlc.arg(format_version)
+)
+RETURNING
+    *;
+
+-- UpsertVaultItem inserts or replaces one item inside an atomic manifest
+-- commit transaction (#3617, #3703).
+-- name: UpsertVaultItem :one
+INSERT INTO vault_items (
+    id,
+    user_id,
+    ciphertext,
+    nonce,
+    format_version
+) VALUES (
+    sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(ciphertext), sqlc.arg(nonce), sqlc.arg(format_version)
+)
+ON CONFLICT (user_id, id) DO UPDATE
+SET
+    ciphertext = EXCLUDED.ciphertext,
+    nonce = EXCLUDED.nonce,
+    format_version = EXCLUDED.format_version,
+    updated_at = CURRENT_TIMESTAMP
 RETURNING
     *;
 

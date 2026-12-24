@@ -376,11 +376,14 @@ func GetItem(params GetItemParams) (Item,
 	return itemFromRow(row), nil
 }
 
-// CreateItemParams adds an item to an account's vault.
+// CreateItemParams adds an item to an account's vault. When ID is nil, a
+// cryptographically random safe-integer ID in [1, MaxSafeItemID] is generated
+// for this account (#3617, #3703).
 type CreateItemParams struct {
 	Ctx      context.Context
 	Database *db.DatabaseSqlc
 	UserID   int64
+	ID       *int64
 	Fields   ItemFields
 }
 
@@ -396,34 +399,57 @@ func CreateItem(params CreateItemParams) (Item,
 
 			err
 	}
-	var row db.VaultItem
-	// One transaction, so a vault deleted alongside cannot leave this item
-	// behind with no key. The insert comes first: on SQLite it takes the write
-	// lock before anything is read, so a concurrent write waits under
-	// busy_timeout, where a transaction that read first fails with
-	// SQLITE_BUSY as soon as it tries to write. No key rolls the insert back.
-	err := db.InTx(params.Ctx, params.Database.Db, func(q db.Querier) error {
-		var err error
-		row, err = q.CreateVaultItem(params.Ctx, db.CreateVaultItemParams{
-			UserID:        params.UserID,
-			Ciphertext:    params.Fields.Ciphertext,
-			Nonce:         params.Fields.Nonce,
-			FormatVersion: params.Fields.FormatVersion,
-		})
-		if err != nil {
-			return err
-		}
-		if _, err := q.GetVaultKey(params.Ctx, params.UserID); err != nil {
-			return notFound(err, ErrKeyNotFound)
-		}
-		return nil
-	})
-	if err != nil {
-		return Item{},
-
-			err
+	if params.ID != nil && !ValidItemID(*params.ID) {
+		return Item{}, ErrInvalidItemID
 	}
-	return itemFromRow(row), nil
+
+	const maxAttempts = 5
+	attempts := 1
+	if params.ID == nil {
+		attempts = maxAttempts
+	}
+
+	var row db.VaultItem
+	for range attempts {
+		var id int64
+		if params.ID != nil {
+			id = *params.ID
+		} else {
+			var err error
+			id, err = RandomItemID()
+			if err != nil {
+				return Item{}, err
+			}
+		}
+		err := db.InTx(params.Ctx, params.Database.Db, func(q db.Querier) error {
+			if _, err := q.GetVaultKeyForUpdate(params.Ctx, params.UserID); err != nil {
+				return notFound(err, ErrKeyNotFound)
+			}
+			var err error
+			row, err = q.CreateVaultItemWithID(params.Ctx, db.CreateVaultItemWithIDParams{
+				ID:            id,
+				UserID:        params.UserID,
+				Ciphertext:    params.Fields.Ciphertext,
+				Nonce:         params.Fields.Nonce,
+				FormatVersion: params.Fields.FormatVersion,
+			})
+			if err != nil {
+				return err
+			}
+			return q.ClearVaultKeyManifest(params.Ctx, params.UserID)
+		})
+		if err == nil {
+			return itemFromRow(row), nil
+		}
+		if sqlutil.IsUniqueConstraintErr(err) {
+			if params.ID != nil {
+				return Item{}, ErrItemIDExists
+			}
+			continue
+		}
+		return Item{}, err
+	}
+	return Item{}, ErrItemIDExists
 }
 
 // UpdateItemParams replaces one of an account's items. When IfMatch is
@@ -448,31 +474,21 @@ func UpdateItem(params UpdateItemParams) (Item, error) {
 		return Item{}, err
 	}
 	ifMatch := strings.TrimSpace(params.IfMatch)
-	if ifMatch == "" {
-		row, err := params.Database.Queries.UpdateVaultItem(params.Ctx, db.UpdateVaultItemParams{
-			ID:            params.ID,
-			UserID:        params.UserID,
-			Ciphertext:    params.Fields.Ciphertext,
-			Nonce:         params.Fields.Nonce,
-			FormatVersion: params.Fields.FormatVersion,
-		})
-		if err != nil {
-			return Item{}, notFound(err, ErrItemNotFound)
-		}
-		return itemFromRow(row), nil
-	}
 	var updated db.VaultItem
 	err := db.InTx(params.Ctx, params.Database.Db, func(q db.Querier) error {
-		current, err := q.GetVaultItemForUpdate(params.Ctx, db.GetVaultItemForUpdateParams{
-			ID:     params.ID,
-			UserID: params.UserID,
-		})
-		if err != nil {
-			return notFound(err, ErrItemNotFound)
+		if ifMatch != "" {
+			current, err := q.GetVaultItemForUpdate(params.Ctx, db.GetVaultItemForUpdateParams{
+				ID:     params.ID,
+				UserID: params.UserID,
+			})
+			if err != nil {
+				return notFound(err, ErrItemNotFound)
+			}
+			if !ETagMatches(ifMatch, ItemETag(itemFromRow(current))) {
+				return ErrPreconditionFailed
+			}
 		}
-		if !ETagMatches(ifMatch, ItemETag(itemFromRow(current))) {
-			return ErrPreconditionFailed
-		}
+		var err error
 		updated, err = q.UpdateVaultItem(params.Ctx, db.UpdateVaultItemParams{
 			ID:            params.ID,
 			UserID:        params.UserID,
@@ -480,7 +496,10 @@ func UpdateItem(params UpdateItemParams) (Item, error) {
 			Nonce:         params.Fields.Nonce,
 			FormatVersion: params.Fields.FormatVersion,
 		})
-		return notFound(err, ErrItemNotFound)
+		if err != nil {
+			return notFound(err, ErrItemNotFound)
+		}
+		return q.ClearVaultKeyManifest(params.Ctx, params.UserID)
 	})
 	if err != nil {
 		return Item{}, err
@@ -501,10 +520,13 @@ type DeleteItemParams struct {
 // DeleteItem removes one of an account's items, or returns ErrItemNotFound.
 func DeleteItem(params DeleteItemParams) error {
 	deleted, err := params.Queries.DeleteVaultItem(params.Ctx, db.DeleteVaultItemParams{ID: params.ID, UserID: params.UserID})
-	if err == nil && deleted == 0 {
-		err = ErrItemNotFound
+	if err != nil {
+		return err
 	}
-	return err
+	if deleted == 0 {
+		return ErrItemNotFound
+	}
+	return params.Queries.ClearVaultKeyManifest(params.Ctx, params.UserID)
 }
 
 // PublishChangedParams names whose vault changed, and which item.

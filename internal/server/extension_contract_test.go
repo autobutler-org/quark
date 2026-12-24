@@ -224,6 +224,30 @@ func TestExtensionContract(t *testing.T) {
 	code, _ = doObject(http.MethodGet, itemPath, token, nil)
 	expectStatus(t, "get a deleted item", code, http.StatusNotFound)
 
+	// Additive vault integrity contract (#3617, #3703): GET /vault/state and
+	// POST /vault/commit round-trip without altering any existing vault route.
+	code, body = doObject(http.MethodGet, "/api/v0/vault/state", token, nil)
+	expectStatus(t, "vault state", code, http.StatusOK)
+	expectNumber(t, "vault state counter", body, "counter")
+	if body["manifest"] != nil {
+		t.Errorf("vault state manifest = %v, want null before first commit", body["manifest"])
+	}
+	code, body = doObject(http.MethodPost, "/api/v0/vault/commit", token, map[string]any{
+		"expectedCounter": 0,
+		"manifest":        b64(9, 132),
+		"put": []map[string]any{
+			{"id": 1234567890123, "ciphertext": b64(4, 48), "nonce": b64(4, 24), "formatVersion": 1},
+		},
+	})
+	expectStatus(t, "vault commit", code, http.StatusOK)
+	expectNumber(t, "vault commit counter", body, "counter")
+	code, body = doObject(http.MethodGet, "/api/v0/vault/key", token, nil)
+	expectStatus(t, "vault key shape unchanged after commit", code, http.StatusOK)
+	expectKey(t, "vault key after commit", body, key)
+	if _, leaked := body["manifest"]; leaked {
+		t.Errorf("GET /vault/key leaked manifest field into legacy key response")
+	}
+
 	preflight := httptest.NewRequest(http.MethodOptions, "/api/v0/vault/items", nil)
 	preflight.Header.Set("Origin", "chrome-extension://abcdefghijklmnop")
 	preflight.Header.Set("Access-Control-Request-Method", http.MethodGet)

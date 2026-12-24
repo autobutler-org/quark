@@ -919,4 +919,6 @@ type VaultKey struct {
 	KdfParams         string
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	Manifest          []byte
+	ManifestCounter   int64
 }

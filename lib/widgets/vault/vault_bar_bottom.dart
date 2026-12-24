@@ -29,11 +29,12 @@ class VaultBarBottom extends StatelessWidget implements PreferredSizeWidget {
     super.key,
   });
 
-  /// Opens a blank entry.
-  final VoidCallback onNewEntry;
+  /// Opens a blank entry. Null disables New entry while writes are paused.
+  final VoidCallback? onNewEntry;
 
-  /// Asks for a folder's name and makes it.
-  final VoidCallback onNewFolder;
+  /// Asks for a folder's name and makes it. Null disables New folder while
+  /// writes are paused.
+  final VoidCallback? onNewFolder;
 
   /// Picks a file to import. Null disables Import while one is running.
   final VoidCallback? onImport;

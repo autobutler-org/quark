@@ -24,6 +24,7 @@ import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_autofill_quicktype.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
+import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/chat_outbox_storage.dart';
 import 'package:quark/utils/chat_search_storage.dart';
@@ -2170,6 +2171,10 @@ class AppSettings {
         username: hostUsername,
       );
       await forgetVaultAutofillCache(
+        host: _hosts[idx].hostAddress,
+        username: hostUsername,
+      );
+      await forgetVaultIntegrityPin(
         host: _hosts[idx].hostAddress,
         username: hostUsername,
       );

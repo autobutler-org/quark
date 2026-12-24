@@ -64,7 +64,7 @@ class VaultEntryTile extends StatelessWidget {
         ),
         child: Icon(QuarkIcons.key, size: 18, color: tokens.foreground),
       ),
-      title: entry.hasPasskey
+      title: entry.hasPasskey || entry.flagged
           ? Row(
               children: [
                 Flexible(
@@ -74,13 +74,25 @@ class VaultEntryTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                SizedBox(width: tokens.spacingSm),
-                QuarkTintBadge(
-                  key: ValueKey('vault_entry_passkey_${entry.id}'),
-                  label: 'Passkey',
-                  dense: true,
-                  semanticLabel: 'Passkey',
-                ),
+                if (entry.hasPasskey) ...[
+                  SizedBox(width: tokens.spacingSm),
+                  QuarkTintBadge(
+                    key: ValueKey('vault_entry_passkey_${entry.id}'),
+                    label: 'Passkey',
+                    dense: true,
+                    semanticLabel: 'Passkey',
+                  ),
+                ],
+                if (entry.flagged) ...[
+                  SizedBox(width: tokens.spacingSm),
+                  QuarkTintBadge(
+                    key: ValueKey('vault_entry_flagged_${entry.id}'),
+                    label: 'Changed',
+                    color: tokens.warning,
+                    dense: true,
+                    semanticLabel: 'Changed entry',
+                  ),
+                ],
               ],
             )
           : Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),

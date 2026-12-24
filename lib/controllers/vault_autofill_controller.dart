@@ -167,6 +167,11 @@ class VaultAutofillController extends ChangeNotifier {
   }
 
   Future<void> _sync(int generation) async {
+    if (_vault?.writesPaused == true) {
+      await _wipe();
+      return;
+    }
+
     final account = await _account();
     if (generation != _generation || _disposed) return;
     if (account == null) {
@@ -293,7 +298,7 @@ class VaultAutofillController extends ChangeNotifier {
     _vaultBiometricEnabled = biometricEnabled;
     _vaultRevision = revision;
 
-    if (turnedOff) {
+    if (turnedOff || vault.writesPaused) {
       _generation++;
       _syncScheduled = false;
       unawaited(_enqueue(_wipe));

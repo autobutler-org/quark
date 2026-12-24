@@ -19,11 +19,17 @@ func (r *router) createVaultItem(c *gin.Context) *serverutil.Response {
 	if failed != nil {
 		return failed
 	}
-	var body ItemFields
+	var body createVaultItemBody
 	if failed := bindBody(c, MaxItemRequestBytes, &body, ErrInvalidItem); failed != nil {
 		return failed
 	}
-	result, err := CreateItem(CreateItemParams{Ctx: c.Request.Context(), Database: r.deps.Database, UserID: principal.UserID, Fields: body})
+	result, err := CreateItem(CreateItemParams{
+		Ctx:      c.Request.Context(),
+		Database: r.deps.Database,
+		UserID:   principal.UserID,
+		ID:       body.ID,
+		Fields:   body.ItemFields,
+	})
 	if errors.Is(err, ErrKeyNotFound) {
 		return serverutil.Conflict(err)
 	}
@@ -207,5 +213,51 @@ func (r *router) updateVaultItem(c *gin.Context) *serverutil.Response {
 	}
 	PublishChanged(PublishChangedParams{EventBus: r.deps.EventBus, UserID: principal.UserID, ItemID: id})
 	c.Header("ETag", ItemETag(result))
+	return serverutil.Ok().WithData(result)
+}
+
+func (r *router) getVaultState(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	state, err := GetState(c.Request.Context(), r.deps.Database, principal.UserID)
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	return serverutil.Ok().WithData(state)
+}
+
+func (r *router) commitVault(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	principal, failed := apiutil.Principal(c)
+	if failed != nil {
+		return failed
+	}
+	var body CommitRequest
+	if failed := bindBody(c, MaxCommitRequestBytes, &body, ErrInvalidManifest); failed != nil {
+		return failed
+	}
+	result, itemID, err := Commit(c.Request.Context(), r.deps.Database, principal.UserID, body)
+	if conflict, ok := isConflictError(err); ok {
+		return serverutil.NewResponse().
+			WithStatusCode(http.StatusConflict).
+			WithData(map[string]any{
+				"error":   ErrCommitConflict.Error(),
+				"counter": conflict.Counter,
+			})
+	}
+	if errors.Is(err, ErrKeyNotFound) {
+		return serverutil.Conflict(err)
+	}
+	if err != nil {
+		return serverutil.ErrorResponse(err)
+	}
+	PublishChanged(PublishChangedParams{EventBus: r.deps.EventBus, UserID: principal.UserID, ItemID: itemID})
 	return serverutil.Ok().WithData(result)
 }

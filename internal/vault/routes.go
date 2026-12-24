@@ -44,13 +44,30 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /vault/items": {
 		Summary:         "Add an item to the caller's vault",
-		Description:     "Stores a new item, an entry (password, passkey, or combined login+passkey) or a folder, encrypted on the client under the caller's vault key: a non-empty ciphertext, a nonce of at most 64 bytes, both base64, and formatVersion, the client's plaintext layout version, at least 1. The body is at most 1 MiB. The caller must have set its vault up with PUT /vault/key first, or gets 409. Returns the stored item with a strong ETag response header representing its revision for optimistic concurrency on PUT /vault/items/{id}. Publishes vault_changed with the new item's id to the caller's sessions.",
+		Description:     "Stores a new item, an entry (password, passkey, or combined login+passkey) or a folder, encrypted on the client under the caller's vault key: a non-empty ciphertext, a nonce of at most 64 bytes, both base64, and formatVersion, the client's plaintext layout version, at least 1. An optional positive id below 2^53 may be supplied; otherwise the Quark assigns a random per-account safe integer id (#3617). The body is at most 1 MiB. The caller must have set its vault up with PUT /vault/key first, or gets 409. Returns the stored item with a strong ETag response header representing its revision for optimistic concurrency on PUT /vault/items/{id}. Publishes vault_changed with the new item's id to the caller's sessions.",
 		Tags:            []string{"vault"},
-		Request:         ItemFields{},
+		Request:         createVaultItemBody{},
 		RequestRequired: true,
 		RequestDesc:     "The encrypted item",
 		ResponseStatus:  201,
 		Response:        Item{},
+		Errors:          []int{400, 401, 409, 413, 500},
+	},
+	"GET /vault/state": {
+		Summary:     "Get the caller's vault state and manifest",
+		Description: "Reads the caller's opaque authenticated manifest, its plaintext compare-and-swap counter, and every stored vault item in one snapshot transaction (#3617, #3703). Returns 404 when the account has no vault yet.",
+		Tags:        []string{"vault"},
+		Response:    State{},
+		Errors:      []int{401, 404, 500},
+	},
+	"POST /vault/commit": {
+		Summary:         "Atomically commit vault item changes and a new manifest",
+		Description:     "Applies item puts and deletes together with a new authenticated manifest in one transaction guarded by expectedCounter compare-and-swap (#3617, #3703). Returns 409 with the current counter when another device committed first, or 409 when the account has no vault yet. Publishes one vault_changed event to the caller's sessions.",
+		Tags:            []string{"vault"},
+		Request:         CommitRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The expected counter, new manifest, and item puts/deletes",
+		Response:        CommitResult{},
 		Errors:          []int{400, 401, 409, 413, 500},
 	},
 	"DELETE /vault/items/{id}": {
@@ -116,12 +133,21 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/vault/key", r.getVaultKey),
 		serverutil.ApiRoute("PUT", "/vault/key", r.createVaultKey, serverutil.WithAuthRateLimit()),
 		serverutil.ApiRoute("DELETE", "/vault", r.deleteVault, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("GET", "/vault/state", r.getVaultState),
+		serverutil.ApiRoute("POST", "/vault/commit", r.commitVault),
 		serverutil.ApiRoute("GET", "/vault/items", r.listVaultItems),
 		serverutil.ApiRoute("POST", "/vault/items", r.createVaultItem),
 		serverutil.ApiRoute("GET", "/vault/items/:id", r.getVaultItem),
 		serverutil.ApiRoute("PUT", "/vault/items/:id", r.updateVaultItem),
 		serverutil.ApiRoute("DELETE", "/vault/items/:id", r.deleteVaultItem),
 	}, routeOps)
+}
+
+// createVaultItemBody is what POST /vault/items reads: encrypted item fields
+// plus an optional positive safe-integer id (#3617, #3703).
+type createVaultItemBody struct {
+	ID *int64 `json:"id,omitempty"`
+	ItemFields
 }
 
 // createVaultKeyBody is what PUT /vault/key reads: the wrapped vault key and

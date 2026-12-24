@@ -13,6 +13,8 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/services/vault_autofill_app_links.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
+import 'package:quark/services/vault_integrity.dart';
+import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/vault_config.dart';
@@ -89,6 +91,11 @@ class VaultController extends ChangeNotifier {
     })?
     updateItem,
     Future<void> Function(int id)? deleteItem,
+    Future<VaultIntegrityState?> Function()? fetchState,
+    Future<int> Function(VaultIntegrityCommit commit)? commit,
+    VaultIntegrityPinStore? integrityPinStore,
+    DateTime Function()? now,
+    bool useAtomicCommits = true,
     Future<Uint8List> Function()? authSalt,
     VaultBiometricKeystore? biometricKeystore,
     VaultAutofillCacheStore? autofillCacheStore,
@@ -108,6 +115,11 @@ class VaultController extends ChangeNotifier {
        _createItem = createItem ?? VaultService.createItem,
        _updateItem = updateItem ?? VaultService.updateItem,
        _deleteItem = deleteItem ?? VaultService.deleteItem,
+       _fetchState = fetchState ?? VaultService.fetchState,
+       _commit = commit ?? VaultService.commit,
+       _integrityPinStore = integrityPinStore ?? vaultIntegrityPinStore,
+       _now = now ?? DateTime.now,
+       _useAtomicCommits = useAtomicCommits,
        _authSalt = authSalt ?? _accountAuthSalt,
        _biometricKeystore = biometricKeystore ?? vaultBiometricKeystore,
        _autofillCacheStore = autofillCacheStore ?? vaultAutofillCacheStore,
@@ -153,6 +165,11 @@ class VaultController extends ChangeNotifier {
   })
   _updateItem;
   final Future<void> Function(int id) _deleteItem;
+  final Future<VaultIntegrityState?> Function() _fetchState;
+  final Future<int> Function(VaultIntegrityCommit commit) _commit;
+  final VaultIntegrityPinStore _integrityPinStore;
+  final DateTime Function() _now;
+  final bool _useAtomicCommits;
   final Future<Uint8List> Function() _authSalt;
   final VaultBiometricKeystore _biometricKeystore;
   final VaultAutofillCacheStore _autofillCacheStore;
@@ -192,11 +209,42 @@ class VaultController extends ChangeNotifier {
   bool _shouldAutoPromptBiometric = false;
   bool _lockedManually = false;
   int _autofillRevision = 0;
+  VaultIntegrityAlert? _integrityAlert;
+  bool _integrityBusy = false;
+  int _unopenableCount = 0;
+  int _manifestCounter = 0;
+  Map<int, VaultCiphertext> _rawItemsById = const {};
+
+  static const int _maxCommitRetries = 3;
+  static const int _maxBatchCommitOps = 250;
 
   /// Monotonic counter incremented when the vault's stored items or biometric
   /// key state changes, so `VaultAutofillController` refreshes or wipes its
   /// ciphertext cache without reacting to UI-only filter edits (#3596).
   int get autofillRevision => _autofillRevision;
+
+  /// Active vault integrity warning (rollback, tampering, same-version fork,
+  /// or vault replacement), or null when the vault verified cleanly (#3617,
+  /// #3703).
+  VaultIntegrityAlert? get integrityAlert => _integrityAlert;
+
+  /// Whether saving changes and native autofill refresh are currently paused
+  /// while [integrityAlert] awaits explicit user confirmation (#3617, #3703).
+  bool get writesPaused => _integrityAlert != null;
+
+  /// Whether [acceptIntegrityAlert] is currently committing or updating the
+  /// device's local head pin.
+  bool get isIntegrityBusy => _integrityBusy;
+
+  /// Number of stored vault items that could not be decrypted or use a newer
+  /// layout on the last load (#3703).
+  int get unopenableCount => _unopenableCount;
+
+  /// Current verified (or observed) manifest counter on the Quark.
+  int get manifestCounter => _manifestCounter;
+
+  /// Entry IDs flagged by [integrityAlert] as changed, swapped, or unexpected.
+  Set<int> get affectedEntryIds => _integrityAlert?.affectedItemIds ?? const {};
 
   /// Where the vault stands.
   VaultStatus get status {
@@ -334,6 +382,7 @@ class VaultController extends ChangeNotifier {
               : (item.data.passkey?.userName ?? ''),
         ].where((part) => part.isNotEmpty).join(' · '),
         hasPasskey: item.data.hasPasskey,
+        flagged: affectedEntryIds.contains(item.id),
       ),
   ];
 
@@ -503,7 +552,7 @@ class VaultController extends ChangeNotifier {
   Future<int> syncPendingAndroidAppLinks() async {
     final key = _key;
     final accountKey = _accountKey();
-    if (key == null || accountKey == null) return 0;
+    if (key == null || accountKey == null || writesPaused) return 0;
     final List<VaultPendingAndroidAppLink> pending;
     try {
       pending = await _autofillAppLinksStore.listPending(accountKey);
@@ -687,12 +736,17 @@ class VaultController extends ChangeNotifier {
         if (accountKey != null) {
           _lastAccountKey = accountKey;
           await _clearBiometricKey(accountKey);
+          await _clearIntegrityPin(accountKey);
         }
         _biometricEnabled = false;
         _biometricOfferDismissed = false;
         _biometricNotice = null;
         _lockedManually = false;
         _shouldAutoPromptBiometric = false;
+        _integrityAlert = null;
+        _unopenableCount = 0;
+        _manifestCounter = 0;
+        _rawItemsById = const {};
         _autofillRevision++;
         _adopt(key, const []);
       });
@@ -976,16 +1030,78 @@ class VaultController extends ChangeNotifier {
     final accountKey = _accountKey() ?? _lastAccountKey;
     if (accountKey != null) {
       await _clearBiometricKey(accountKey);
+      await _clearIntegrityPin(accountKey);
     }
     _biometricEnabled = false;
     _biometricOfferDismissed = false;
     _biometricNotice = null;
     _shouldAutoPromptBiometric = false;
     _lockedManually = false;
+    _integrityAlert = null;
+    _integrityBusy = false;
+    _unopenableCount = 0;
+    _manifestCounter = 0;
+    _rawItemsById = const {};
     _stored = null;
     _formError = null;
     _autofillRevision++;
     notifyListeners();
+  }
+
+  /// Explicitly accepts the currently shown vault version after the user
+  /// confirmed **Keep this version** or **Use this vault** (#3617, #3703).
+  ///
+  /// When the server sent a valid manifest (a backup restore, a replacement
+  /// vault, or a same-counter fork), adopts that manifest's head pin into the
+  /// platform keystore. When the manifest was missing (pre-manifest restore)
+  /// or failed verification (escape hatch), commits a fresh authenticated
+  /// manifest over the currently shown items and pins the new head.
+  Future<void> acceptIntegrityAlert() async {
+    final alert = _integrityAlert;
+    final key = _key;
+    final crypto = _crypto;
+    if (_integrityBusy || alert == null || key == null || crypto == null) {
+      return;
+    }
+    final accountKey = _accountKey() ?? _lastAccountKey;
+    _integrityBusy = true;
+    notifyListeners();
+    try {
+      final candidate = alert.candidatePin;
+      if (candidate != null) {
+        if (accountKey != null) {
+          await _integrityPinStore.write(accountKey, candidate);
+        }
+        if (alert.kind == VaultIntegrityProblemKind.replaced) {
+          await _pruneMismatchedBiometricKey(accountKey);
+        }
+      } else {
+        final hasher = AccountCryptoVaultIntegrityHasher(crypto, key);
+        final nextCounter = _manifestCounter + 1;
+        final manifest = VaultIntegrityCodec.buildManifest(
+          hasher: hasher,
+          counter: nextCounter,
+          writtenAtMillis: _now().toUtc().millisecondsSinceEpoch,
+          items: _rawItemsById.values.toList(),
+        );
+        final committedCounter = await _commit(
+          VaultIntegrityCommit(
+            expectedCounter: _manifestCounter,
+            manifest: manifest.rawBytes,
+          ),
+        );
+        _manifestCounter = committedCounter;
+        if (accountKey != null) {
+          await _integrityPinStore.write(accountKey, manifest.toPin());
+        }
+      }
+      _integrityAlert = null;
+      _autofillRevision++;
+      touch();
+    } finally {
+      _integrityBusy = false;
+      notifyListeners();
+    }
   }
 
   /// Restarts the idle timer: the user is still at the vault.
@@ -1009,24 +1125,43 @@ class VaultController extends ChangeNotifier {
   }
 
   /// Encrypts [data] and stores it: as a new item, or over item [id]. When
-  /// updating an existing item, sends [ifMatch] (or the item's last known
-  /// `ETag`, if any) so concurrent edits fail with 412 rather than silently
-  /// overwriting (#3206). Returns the item's id.
+  /// updating an existing item through atomic commits, detects concurrent edits
+  /// via `expectedCounter` compare-and-swap and retries unrelated changes; when
+  /// using legacy item routes, sends [ifMatch] (`ETag`, #3206). Returns the
+  /// item's id.
   Future<int> save(VaultItemData data, {int? id, String? ifMatch}) async {
-    final sealed = _seal(data);
-    final saved = id == null
-        ? await _createItem(sealed)
-        : await _updateItem(id, sealed, ifMatch: ifMatch ?? itemById(id)?.etag);
-    final savedId = id ?? saved.id;
-    _items = [
-      for (final item in _items)
-        if (item.id != savedId) item,
-      VaultItem(id: savedId, data: data, etag: saved.etag),
-    ];
-    _autofillRevision++;
-    touch();
-    notifyListeners();
-    return savedId;
+    _requireWritable();
+    if (!_useAtomicCommits) {
+      final sealed = _seal(data);
+      final saved = id == null
+          ? await _createItem(sealed)
+          : await _updateItem(
+              id,
+              sealed,
+              ifMatch: ifMatch ?? itemById(id)?.etag,
+            );
+      final savedId = id ?? saved.id;
+      _items = [
+        for (final item in _items)
+          if (item.id != savedId) item,
+        VaultItem(id: savedId, data: data, etag: saved.etag),
+      ];
+      _autofillRevision++;
+      touch();
+      notifyListeners();
+      return savedId;
+    }
+
+    final crypto = _crypto!;
+    final targetId =
+        id ?? _nextRandomItemId(crypto, _rawItemsById.keys.toSet());
+    final sealed = _seal(data, id: targetId);
+    await _commitMutation(
+      puts: [(item: VaultItem(id: targetId, data: data), wire: sealed)],
+      deletes: const [],
+      conflictIds: id == null ? const {} : {id},
+    );
+    return targetId;
   }
 
   /// Makes a folder named [name], trimmed, and returns its id. A blank name
@@ -1041,16 +1176,25 @@ class VaultController extends ChangeNotifier {
 
   /// Deletes item [id]. Entries filed in a deleted folder read as in none.
   Future<void> delete(int id) async {
-    _requireKey();
-    await _deleteItem(id);
-    _items = [
-      for (final item in _items)
-        if (item.id != id) item,
-    ];
-    if (_folderId == id) _folderId = null;
-    _autofillRevision++;
-    touch();
-    notifyListeners();
+    _requireWritable();
+    if (!_useAtomicCommits) {
+      await _deleteItem(id);
+      _items = [
+        for (final item in _items)
+          if (item.id != id) item,
+      ];
+      if (_folderId == id) _folderId = null;
+      _autofillRevision++;
+      touch();
+      notifyListeners();
+      return;
+    }
+
+    await _commitMutation(puts: const [], deletes: [id], conflictIds: {id});
+    if (_folderId == id) {
+      _folderId = null;
+      notifyListeners();
+    }
   }
 
   /// A new random password, from libsodium's secure random generator.
@@ -1074,7 +1218,7 @@ class VaultController extends ChangeNotifier {
   /// and host, ignoring case, are already in the vault is skipped, and
   /// folders it names are made on demand.
   Future<VaultImportResult> import(String text) async {
-    _requireKey();
+    _requireWritable();
     final parsed = parseVaultImport(text);
     String dedupKey(String name, String host) =>
         '${name.toLowerCase()}\u0000${host.toLowerCase()}';
@@ -1091,6 +1235,102 @@ class VaultController extends ChangeNotifier {
     final errors = [...parsed.errors];
     var imported = 0;
     var skipped = 0;
+
+    if (_useAtomicCommits) {
+      final crypto = _crypto!;
+      final takenIds = _rawItemsById.keys.toSet();
+      final pendingBatch = <({VaultItem item, VaultCiphertext wire})>[];
+      var batchEntryCount = 0;
+
+      Future<void> flushBatch() async {
+        if (pendingBatch.isEmpty) return;
+        final toCommit = List<({VaultItem item, VaultCiphertext wire})>.of(
+          pendingBatch,
+        );
+        final count = batchEntryCount;
+        pendingBatch.clear();
+        batchEntryCount = 0;
+        await _commitMutation(
+          puts: toCommit,
+          deletes: const [],
+          conflictIds: const {},
+        );
+        imported += count;
+      }
+
+      for (final e in parsed.entries) {
+        final host = VaultItemData.hostOf(e.url);
+        final key = dedupKey(
+          e.name,
+          host.isNotEmpty ? host : (e.passkey?.rpId ?? ''),
+        );
+        if (!seen.add(key)) {
+          skipped++;
+          continue;
+        }
+        try {
+          int? folderId;
+          if (e.folder.isNotEmpty) {
+            folderId = folderIds[e.folder];
+            if (folderId == null) {
+              if (pendingBatch.length >= _maxBatchCommitOps) {
+                await flushBatch();
+              }
+              final newFolderId = _nextRandomItemId(crypto, takenIds);
+              takenIds.add(newFolderId);
+              final folderData = VaultItemData.folder(e.folder);
+              folderIds[e.folder] = newFolderId;
+              folderId = newFolderId;
+              pendingBatch.add((
+                item: VaultItem(id: newFolderId, data: folderData),
+                wire: _seal(folderData, id: newFolderId),
+              ));
+            }
+          }
+          if (pendingBatch.length >= _maxBatchCommitOps) {
+            await flushBatch();
+          }
+          final entryId = _nextRandomItemId(crypto, takenIds);
+          takenIds.add(entryId);
+          final entryData = VaultItemData(
+            kind: VaultItemKind.entry,
+            name: e.name,
+            url: e.url,
+            username: e.username,
+            password: e.password,
+            notes: e.notes,
+            totpSecret: e.totpSecret,
+            folderId: folderId,
+            passkey: e.passkey,
+          );
+          pendingBatch.add((
+            item: VaultItem(id: entryId, data: entryData),
+            wire: _seal(entryData, id: entryId),
+          ));
+          batchEntryCount++;
+        } catch (err) {
+          debugPrint('[vault_controller.dart] import of an entry failed: $err');
+          errors.add('Could not import "${e.name}"');
+        }
+      }
+      if (pendingBatch.isNotEmpty) {
+        try {
+          await flushBatch();
+        } catch (err) {
+          debugPrint(
+            '[vault_controller.dart] import batch commit failed: $err',
+          );
+          errors.add('Could not save imported entries');
+        }
+      }
+      return (
+        imported: imported,
+        skipped: skipped,
+        ignored: parsed.ignored,
+        errors: errors,
+      );
+    }
+
     for (final e in parsed.entries) {
       final host = VaultItemData.hostOf(e.url);
       final key = dedupKey(
@@ -1143,37 +1383,298 @@ class VaultController extends ChangeNotifier {
   }
 
   /// [data] encrypted under the open vault key.
-  VaultCiphertext _seal(VaultItemData data) {
+  VaultCiphertext _seal(VaultItemData data, {int id = 0}) {
     final key = _requireKey();
     final sealed = _crypto!.encryptVaultItem(
       data.encode(),
       key,
       formatVersion: VaultItemData.formatVersion,
     );
-    return VaultCiphertext(ciphertext: sealed.ciphertext, nonce: sealed.nonce);
+    return VaultCiphertext(
+      id: id,
+      ciphertext: sealed.ciphertext,
+      nonce: sealed.nonce,
+    );
   }
 
   SecureKey _requireKey() =>
       _key ?? (throw const MessageException(Errors.vaultLocked));
 
-  /// Lists and decrypts every item. An item that does not open, or is in a
-  /// layout newer than this app's, is left out rather than failing the rest.
-  /// Returns how many items used this app's layout and how many opened.
+  SecureKey _requireWritable() {
+    final key = _requireKey();
+    if (_integrityAlert != null) {
+      throw const MessageException(Errors.vaultWritesPaused);
+    }
+    return key;
+  }
+
+  static int _nextRandomItemId(AccountCrypto crypto, Set<int> taken) {
+    while (true) {
+      final bytes = crypto.sodium.randombytes.buf(7);
+      final high21 = ((bytes[0] & 0x1F) << 16) | (bytes[1] << 8) | bytes[2];
+      final low32 =
+          (bytes[3] * 0x1000000) +
+          (bytes[4] * 0x10000) +
+          (bytes[5] * 0x100) +
+          bytes[6];
+      final id = high21 * 0x100000000 + low32;
+      if (id >= 1 && id <= vaultIntegrityMaxSafeInt && !taken.contains(id)) {
+        return id;
+      }
+    }
+  }
+
+  Future<void> _commitMutation({
+    required List<({VaultItem item, VaultCiphertext wire})> puts,
+    required List<int> deletes,
+    required Set<int> conflictIds,
+  }) async {
+    final key = _requireWritable();
+    final crypto = _crypto!;
+    final hasher = AccountCryptoVaultIntegrityHasher(crypto, key);
+    final accountKey = _accountKey() ?? _lastAccountKey;
+
+    // Record digests of any items being modified/deleted before our edit so
+    // a 409 retry knows whether another device changed the same item.
+    final baselineDigests = <int, Uint8List?>{
+      for (final id in conflictIds)
+        id: _rawItemsById[id] == null
+            ? null
+            : VaultIntegrityCodec.itemDigest(hasher, _rawItemsById[id]!),
+    };
+
+    for (var attempt = 0; attempt <= _maxCommitRetries; attempt++) {
+      final nextRaw = Map<int, VaultCiphertext>.of(_rawItemsById);
+      for (final p in puts) {
+        nextRaw[p.wire.id] = p.wire;
+      }
+      for (final id in deletes) {
+        nextRaw.remove(id);
+      }
+
+      final nextCounter = _manifestCounter + 1;
+      final manifest = VaultIntegrityCodec.buildManifest(
+        hasher: hasher,
+        counter: nextCounter,
+        writtenAtMillis: _now().toUtc().millisecondsSinceEpoch,
+        items: nextRaw.values.toList(),
+      );
+
+      try {
+        final committedCounter = await _commit(
+          VaultIntegrityCommit(
+            expectedCounter: _manifestCounter,
+            manifest: manifest.rawBytes,
+            put: [for (final p in puts) p.wire],
+            delete: deletes,
+          ),
+        );
+        if (!identical(key, _key)) return;
+        final putById = {for (final p in puts) p.item.id: p.item};
+        final deleteSet = deletes.toSet();
+        _items = [
+          for (final item in _items)
+            if (!deleteSet.contains(item.id) && !putById.containsKey(item.id))
+              item,
+          for (final p in puts) p.item,
+        ];
+        _rawItemsById = nextRaw;
+        _manifestCounter = committedCounter;
+        _integrityAlert = null;
+        if (accountKey != null) {
+          await _integrityPinStore.write(accountKey, manifest.toPin());
+        }
+        _autofillRevision++;
+        touch();
+        notifyListeners();
+        return;
+      } on VaultCommitConflictException {
+        if (!identical(key, _key)) return;
+        if (attempt >= _maxCommitRetries) {
+          throw const MessageException(Errors.vaultItemChanged);
+        }
+        final refreshed = await _fetchState();
+        if (!identical(key, _key)) return;
+        if (refreshed == null) {
+          throw const ApiException(409, 'commit vault changes');
+        }
+        final pin = accountKey == null
+            ? null
+            : await _integrityPinStore.read(accountKey);
+        final check = verifyVaultIntegrity(
+          hasher: hasher,
+          state: refreshed,
+          pin: pin,
+        );
+        switch (check) {
+          case VaultIntegrityAlert():
+            _integrityAlert = check;
+            _manifestCounter = refreshed.counter;
+            _applyDecryptedItems(crypto, key, refreshed.items);
+            notifyListeners();
+            throw const MessageException(Errors.vaultWritesPaused);
+          case VaultIntegrityNeedsBootstrap():
+            _manifestCounter = 0;
+            _applyDecryptedItems(crypto, key, refreshed.items);
+          case VaultIntegrityVerified(
+            manifest: final m,
+            nextPin: final nextPin,
+          ):
+            _integrityAlert = null;
+            _manifestCounter = m.counter;
+            if (accountKey != null) {
+              await _integrityPinStore.write(accountKey, nextPin);
+            }
+            _applyDecryptedItems(crypto, key, refreshed.items);
+        }
+
+        // Check whether any item we are editing or deleting also changed on
+        // the other device; if so, surface the conflict instead of overwriting.
+        for (final entry in baselineDigests.entries) {
+          final currentRaw = _rawItemsById[entry.key];
+          final currentDigest = currentRaw == null
+              ? null
+              : VaultIntegrityCodec.itemDigest(hasher, currentRaw);
+          final same =
+              (entry.value == null && currentDigest == null) ||
+              (entry.value != null &&
+                  currentDigest != null &&
+                  VaultIntegrityCodec.constantTimeEquals(
+                    entry.value!,
+                    currentDigest,
+                  ));
+          if (!same) {
+            notifyListeners();
+            throw const MessageException(Errors.vaultItemChanged);
+          }
+        }
+      }
+    }
+  }
+
+  /// Lists and decrypts every item, verifying the vault manifest and local
+  /// head pin when atomic commits are enabled (#3617, #3703). Items that fail
+  /// to decrypt or use a newer layout are counted in [unopenableCount] instead
+  /// of being silently hidden. Returns how many items used this app's layout
+  /// and how many opened.
   Future<({int supportedCount, int decryptedCount})> _fetchItems() async {
     final key = _key;
-    final stored = await _listItems();
-    // Locked, or opened again, while the list was on its way.
+    final crypto = _crypto!;
+    if (!_useAtomicCommits) {
+      final stored = await _listItems();
+      if (key == null || !identical(key, _key)) {
+        return (supportedCount: 0, decryptedCount: 0);
+      }
+      return _applyDecryptedItems(crypto, key, stored);
+    }
+
+    final state = await _fetchState();
     if (key == null || !identical(key, _key)) {
       return (supportedCount: 0, decryptedCount: 0);
     }
-    final crypto = _crypto!;
+    if (state == null) {
+      _stored = null;
+      _forget();
+      return (supportedCount: 0, decryptedCount: 0);
+    }
+
+    final accountKey = _accountKey() ?? _lastAccountKey;
+    final hasher = AccountCryptoVaultIntegrityHasher(crypto, key);
+    final pin = accountKey == null
+        ? null
+        : await _integrityPinStore.read(accountKey);
+    if (!identical(key, _key)) {
+      return (supportedCount: 0, decryptedCount: 0);
+    }
+
+    final verifiedState = await _verifyAndBootstrapState(
+      hasher: hasher,
+      state: state,
+      pin: pin,
+      accountKey: accountKey,
+      key: key,
+    );
+    if (!identical(key, _key)) {
+      return (supportedCount: 0, decryptedCount: 0);
+    }
+    return _applyDecryptedItems(crypto, key, verifiedState.items);
+  }
+
+  Future<VaultIntegrityState> _verifyAndBootstrapState({
+    required VaultIntegrityHasher hasher,
+    required VaultIntegrityState state,
+    required VaultIntegrityPin? pin,
+    required String? accountKey,
+    required SecureKey key,
+    bool allowRetry = true,
+  }) async {
+    final check = verifyVaultIntegrity(hasher: hasher, state: state, pin: pin);
+    switch (check) {
+      case VaultIntegrityVerified(manifest: final m, nextPin: final nextPin):
+        _integrityAlert = null;
+        _manifestCounter = m.counter;
+        if (accountKey != null) {
+          await _integrityPinStore.write(accountKey, nextPin);
+        }
+        return state;
+      case VaultIntegrityNeedsBootstrap():
+        final manifest = VaultIntegrityCodec.buildManifest(
+          hasher: hasher,
+          counter: 1,
+          writtenAtMillis: _now().toUtc().millisecondsSinceEpoch,
+          items: state.items,
+        );
+        try {
+          final committedCounter = await _commit(
+            VaultIntegrityCommit(
+              expectedCounter: 0,
+              manifest: manifest.rawBytes,
+            ),
+          );
+          if (!identical(key, _key)) return state;
+          _integrityAlert = null;
+          _manifestCounter = committedCounter;
+          if (accountKey != null) {
+            await _integrityPinStore.write(accountKey, manifest.toPin());
+          }
+          return state;
+        } on VaultCommitConflictException {
+          if (!allowRetry || !identical(key, _key)) rethrow;
+          final refreshed = await _fetchState();
+          if (refreshed == null || !identical(key, _key)) return state;
+          return _verifyAndBootstrapState(
+            hasher: hasher,
+            state: refreshed,
+            pin: pin,
+            accountKey: accountKey,
+            key: key,
+            allowRetry: false,
+          );
+        }
+      case VaultIntegrityAlert():
+        _integrityAlert = check;
+        _manifestCounter = state.counter;
+        // Never overwrite or lower the local pin on a failed check.
+        return state;
+    }
+  }
+
+  ({int supportedCount, int decryptedCount}) _applyDecryptedItems(
+    AccountCrypto crypto,
+    SecureKey key,
+    List<VaultCiphertext> stored,
+  ) {
     final items = <VaultItem>[];
+    final rawById = <int, VaultCiphertext>{};
     var supportedCount = 0;
+    var unopenable = 0;
     for (final item in stored) {
+      rawById[item.id] = item;
       try {
-        // ponytail: a newer layout is hidden and never rewritten; read it
-        // here once a second format version exists.
-        if (item.formatVersion != VaultItemData.formatVersion) continue;
+        if (item.formatVersion != VaultItemData.formatVersion) {
+          unopenable++;
+          continue;
+        }
         supportedCount++;
         final plaintext = crypto.decryptVaultItem(
           item.ciphertext,
@@ -1190,10 +1691,15 @@ class VaultController extends ChangeNotifier {
           ),
         );
       } catch (e) {
-        debugPrint('[vault_controller.dart] item ${item.id} skipped: $e');
+        unopenable++;
+        debugPrint(
+          '[vault_controller.dart] item ${item.id} could not open: $e',
+        );
       }
     }
     _items = items;
+    _rawItemsById = rawById;
+    _unopenableCount = unopenable;
     _autofillRevision++;
     return (supportedCount: supportedCount, decryptedCount: items.length);
   }
@@ -1226,6 +1732,11 @@ class VaultController extends ChangeNotifier {
     _key?.dispose();
     _key = null;
     _items = const [];
+    _rawItemsById = const {};
+    _integrityAlert = null;
+    _integrityBusy = false;
+    _unopenableCount = 0;
+    _manifestCounter = 0;
     _query = '';
     _folderId = null;
   }
@@ -1287,6 +1798,15 @@ class VaultController extends ChangeNotifier {
       await _autofillAppLinksStore.clearPendingForAccount(accountKey);
     } catch (_) {
       // Best-effort cleanup; never block locking or session changes.
+    }
+  }
+
+  Future<void> _clearIntegrityPin(String accountKey) async {
+    try {
+      await _integrityPinStore.delete(accountKey);
+    } catch (_) {
+      // Best-effort cleanup; never block setup or start-over on a keystore
+      // error.
     }
   }
 

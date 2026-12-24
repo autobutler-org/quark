@@ -386,9 +386,9 @@ void main() {
     final remoteId = await other.save(_github);
     events.add(const FileEvent(kind: 'vault_changed', path: ''));
     await settle();
+    final expectedIds = [ghId, remoteId]..sort();
     expect(store.identities.map((e) => e.recordIdentifier), [
-      '${currentAccountKey()!}:$ghId',
-      '${currentAccountKey()!}:$remoteId',
+      for (final id in expectedIds) '${currentAccountKey()!}:$id',
     ]);
 
     // Deleting entries updates store down to empty.

@@ -5,7 +5,19 @@ import 'package:quark/models/vault_item.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/vault_integrity.dart';
 import 'package:quark/utils/error_text.dart';
+
+/// Raised when `POST /api/v0/vault/commit` rejects a stale `expectedCounter`
+/// with `409 Conflict` because another device committed first (#3617, #3703).
+class VaultCommitConflictException extends ApiException {
+  /// Creates a commit conflict carrying the server's [serverCounter] if sent.
+  const VaultCommitConflictException({this.serverCounter})
+    : super(409, 'commit vault changes');
+
+  /// The counter currently stored on the Quark, when reported in the 409 body.
+  final int? serverCounter;
+}
 
 /// The signed-in account's own vault under `/api/v0/vault` (#3459): its
 /// wrapped vault key and its items.
@@ -157,6 +169,50 @@ class VaultService with AuthenticatedService {
   static Future<void> deleteItem(int id) async {
     final response = await instance.authenticatedDelete(_uri('/items/$id'));
     _check(response, 'delete vault item $id');
+  }
+
+  /// Reads the account's opaque authenticated manifest, compare-and-swap
+  /// counter, and every encrypted item in one snapshot, or returns null when
+  /// the account has no vault yet (#3617, #3703).
+  ///
+  /// api: GET /api/v0/vault/state
+  static Future<VaultIntegrityState?> fetchState() async {
+    final response = await instance.authenticatedGet(_uri('/state'));
+    if (response.statusCode == 404) return null;
+    _check(response, 'load your vault');
+    return VaultIntegrityState.fromJson(
+      jsonDecode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Atomically commits item puts and deletes together with an updated
+  /// authenticated manifest guarded by `expectedCounter` (#3617, #3703).
+  ///
+  /// Returns the newly committed counter, or throws
+  /// [VaultCommitConflictException] on a `409` compare-and-swap conflict.
+  ///
+  /// api: POST /api/v0/vault/commit
+  static Future<int> commit(VaultIntegrityCommit commit) async {
+    final response = await instance.authenticatedPost(
+      _uri('/commit'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode(commit.toJson()),
+    );
+    if (response.statusCode == 409) {
+      int? counter;
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['counter'] is num) {
+          counter = (decoded['counter'] as num).toInt();
+        }
+      } on FormatException {
+        counter = null;
+      }
+      throw VaultCommitConflictException(serverCounter: counter);
+    }
+    _check(response, 'save changes to your vault');
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    return (decoded['counter'] as num).toInt();
   }
 
   static Map<String, String> _bearer(String? token) =>

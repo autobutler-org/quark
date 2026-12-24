@@ -8,6 +8,7 @@ import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/file_save.dart';
+import 'package:quark/services/vault_integrity.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/connection_error.dart';
@@ -28,6 +29,7 @@ import 'package:quark/widgets/vault/vault_create_sheet.dart';
 import 'package:quark/widgets/vault/vault_entry_page.dart';
 import 'package:quark/widgets/vault/vault_error_view.dart';
 import 'package:quark/widgets/vault/vault_export_menu.dart';
+import 'package:quark/widgets/vault/vault_integrity_section.dart';
 import 'package:quark/widgets/vault/vault_start_over_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -140,8 +142,16 @@ class _VaultPageState extends State<VaultPage>
           message: 'Username copied',
         );
       case VaultEntryAction.edit:
+        if (_vault.writesPaused) {
+          showMessage(context, Errors.vaultWritesPaused);
+          return;
+        }
         _openEntry(id, true);
       case VaultEntryAction.delete:
+        if (_vault.writesPaused) {
+          showMessage(context, Errors.vaultWritesPaused);
+          return;
+        }
         final confirmed = await confirmDestructive(
           context,
           title: 'Delete ${entry.name}?',
@@ -191,6 +201,37 @@ class _VaultPageState extends State<VaultPage>
       await _vault.startOver(password);
     } catch (e) {
       if (mounted) showMessage(context, Errors.message(e, 'delete your vault'));
+    }
+  }
+
+  /// Confirms adopting the currently shown vault version (after a restore,
+  /// replacement, or mismatch) before updating the device's keystore head pin
+  /// (#3617, #3703).
+  Future<void> _confirmIntegrityAlert() async {
+    final alert = _vault.integrityAlert;
+    if (alert == null) return;
+    final replaced = alert.kind == VaultIntegrityProblemKind.replaced;
+    final confirmed = await confirmDestructive(
+      context,
+      title: replaced
+          ? Errors.vaultIntegrityUseVaultTitle
+          : Errors.vaultIntegrityKeepVersionTitle,
+      body: replaced
+          ? Errors.vaultIntegrityUseVaultBody
+          : Errors.vaultIntegrityKeepVersionBody,
+      confirmLabel: replaced
+          ? Errors.vaultIntegrityUseVaultAction
+          : Errors.vaultIntegrityKeepVersionAction,
+      destructive: false,
+      keyPrefix: 'vault_integrity_confirm',
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      await _vault.acceptIntegrityAlert();
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.vault(e, 'update your vault check'));
+      }
     }
   }
 
@@ -314,6 +355,7 @@ class _VaultPageState extends State<VaultPage>
         }
         final showBiometricSetting =
             _vault.biometricAvailable || _vault.biometricEnabled;
+        final writesPaused = _vault.writesPaused;
         // A phone's bar holds two actions, so the create actions move to a
         // + button and Export to More (#4234).
         final phone = QuarkAppBar.isCompact(context);
@@ -346,9 +388,9 @@ class _VaultPageState extends State<VaultPage>
             ],
             bottom: unlocked && !phone
                 ? VaultBarBottom(
-                    onNewEntry: _openEntry,
-                    onNewFolder: _newFolder,
-                    onImport: _importing ? null : _import,
+                    onNewEntry: writesPaused ? null : _openEntry,
+                    onNewFolder: writesPaused ? null : _newFolder,
+                    onImport: (_importing || writesPaused) ? null : _import,
                     onExport: _export,
                     biometricEnabled: _vault.biometricEnabled,
                     onToggleBiometric: showBiometricSetting
@@ -358,7 +400,7 @@ class _VaultPageState extends State<VaultPage>
                 : null,
           ),
           drawer: const AppDrawer(activeSection: QuarkDrawerSection.vault),
-          floatingActionButton: unlocked && phone
+          floatingActionButton: unlocked && phone && !writesPaused
               ? QuarkCreateFab(
                   key: const ValueKey('vault_create_fab'),
                   tooltip: 'Add',
@@ -463,20 +505,34 @@ class _VaultPageState extends State<VaultPage>
             ),
             // A phone's bar has no refresh slot, so the list pulls to
             // refresh (#4150).
-            VaultStatus.unlocked => RefreshIndicator(
-              onRefresh: manualRefresh,
-              child: VaultEntryList(
-                entries: _vault.visibleRows,
-                folders: _vault.folderOptions,
-                selectedFolderId: _vault.folderId,
-                initialQuery: _vault.query,
-                vaultIsEmpty: _vault.entries.isEmpty,
-                onSearchChanged: _vault.search,
-                onFolderSelected: _vault.filterFolder,
-                onDeleteFolder: _deleteFolder,
-                onTapEntry: _openEntry,
-                onEntryAction: _entryAction,
-              ),
+            VaultStatus.unlocked => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                VaultIntegritySection(
+                  alert: _vault.integrityAlert,
+                  unopenableCount: _vault.unopenableCount,
+                  isBusy: _vault.isIntegrityBusy,
+                  onConfirmAlert: _confirmIntegrityAlert,
+                  onRefresh: manualRefresh,
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: manualRefresh,
+                    child: VaultEntryList(
+                      entries: _vault.visibleRows,
+                      folders: _vault.folderOptions,
+                      selectedFolderId: _vault.folderId,
+                      initialQuery: _vault.query,
+                      vaultIsEmpty: _vault.entries.isEmpty,
+                      onSearchChanged: _vault.search,
+                      onFolderSelected: _vault.filterFolder,
+                      onDeleteFolder: writesPaused ? null : _deleteFolder,
+                      onTapEntry: _openEntry,
+                      onEntryAction: _entryAction,
+                    ),
+                  ),
+                ),
+              ],
             ),
           },
         );

@@ -9,6 +9,24 @@ import (
 	"context"
 )
 
+const clearVaultKeyManifest = `-- name: ClearVaultKeyManifest :exec
+UPDATE vault_keys
+SET
+    manifest = NULL,
+    manifest_counter = 0,
+    updated_at = CURRENT_TIMESTAMP
+WHERE
+    user_id = $1
+    AND manifest_counter > 0
+`
+
+// ClearVaultKeyManifest resets manifest metadata when a pre-enforcement legacy
+// item write lands on a vault that already carries a manifest (#3703).
+func (q *Queries) ClearVaultKeyManifest(ctx context.Context, userID int64) error {
+	_, err := q.db.ExecContext(ctx, clearVaultKeyManifest, userID)
+	return err
+}
+
 const createVaultItem = `-- name: CreateVaultItem :one
 INSERT INTO vault_items (
     user_id,
@@ -49,6 +67,51 @@ func (q *Queries) CreateVaultItem(ctx context.Context, arg CreateVaultItemParams
 	return i, err
 }
 
+const createVaultItemWithID = `-- name: CreateVaultItemWithID :one
+INSERT INTO vault_items (
+    id,
+    user_id,
+    ciphertext,
+    nonce,
+    format_version
+) VALUES (
+    $1, $2, $3, $4, $5
+)
+RETURNING
+    id, user_id, ciphertext, nonce, format_version, created_at, updated_at
+`
+
+type CreateVaultItemWithIDParams struct {
+	ID            int64
+	UserID        int64
+	Ciphertext    []byte
+	Nonce         []byte
+	FormatVersion int64
+}
+
+// CreateVaultItemWithID stores a new item with an explicit per-account random
+// safe-integer ID (#3617, #3703).
+func (q *Queries) CreateVaultItemWithID(ctx context.Context, arg CreateVaultItemWithIDParams) (VaultItem, error) {
+	row := q.db.QueryRowContext(ctx, createVaultItemWithID,
+		arg.ID,
+		arg.UserID,
+		arg.Ciphertext,
+		arg.Nonce,
+		arg.FormatVersion,
+	)
+	var i VaultItem
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Ciphertext,
+		&i.Nonce,
+		&i.FormatVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createVaultKey = `-- name: CreateVaultKey :one
 INSERT INTO vault_keys (
     user_id,
@@ -61,7 +124,7 @@ INSERT INTO vault_keys (
     $1, $2, $3, $4, $5, $6
 )
 RETURNING
-    user_id, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at
+    user_id, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at, manifest, manifest_counter
 `
 
 type CreateVaultKeyParams struct {
@@ -95,6 +158,8 @@ func (q *Queries) CreateVaultKey(ctx context.Context, arg CreateVaultKeyParams) 
 		&i.KdfParams,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Manifest,
+		&i.ManifestCounter,
 	)
 	return i, err
 }
@@ -215,7 +280,7 @@ func (q *Queries) GetVaultItemForUpdate(ctx context.Context, arg GetVaultItemFor
 const getVaultKey = `-- name: GetVaultKey :one
 
 SELECT
-    user_id, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at
+    user_id, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at, manifest, manifest_counter
 FROM
     vault_keys
 WHERE
@@ -238,6 +303,39 @@ func (q *Queries) GetVaultKey(ctx context.Context, userID int64) (VaultKey, erro
 		&i.KdfParams,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Manifest,
+		&i.ManifestCounter,
+	)
+	return i, err
+}
+
+const getVaultKeyForUpdate = `-- name: GetVaultKeyForUpdate :one
+SELECT
+    user_id, wrapped_by_password, salt_pw, wrapped_by_phrase, salt_rp, kdf_params, created_at, updated_at, manifest, manifest_counter
+FROM
+    vault_keys
+WHERE
+    user_id = $1
+FOR UPDATE
+`
+
+// GetVaultKeyForUpdate locks an account's vault key row for the enclosing
+// transaction so a manifest compare-and-swap commit serializes cleanly against
+// concurrent writers (#3617, #3703).
+func (q *Queries) GetVaultKeyForUpdate(ctx context.Context, userID int64) (VaultKey, error) {
+	row := q.db.QueryRowContext(ctx, getVaultKeyForUpdate, userID)
+	var i VaultKey
+	err := row.Scan(
+		&i.UserID,
+		&i.WrappedByPassword,
+		&i.SaltPw,
+		&i.WrappedByPhrase,
+		&i.SaltRp,
+		&i.KdfParams,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Manifest,
+		&i.ManifestCounter,
 	)
 	return i, err
 }
@@ -250,6 +348,7 @@ FROM
 WHERE
     user_id = $1
 ORDER BY
+    created_at,
     id
 `
 
@@ -369,4 +468,81 @@ func (q *Queries) UpdateVaultKey(ctx context.Context, arg UpdateVaultKeyParams) 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const updateVaultKeyManifest = `-- name: UpdateVaultKeyManifest :execrows
+UPDATE vault_keys
+SET
+    manifest = $1,
+    manifest_counter = $2,
+    updated_at = CURRENT_TIMESTAMP
+WHERE
+    user_id = $3
+`
+
+type UpdateVaultKeyManifestParams struct {
+	Manifest        []byte
+	ManifestCounter int64
+	UserID          int64
+}
+
+// UpdateVaultKeyManifest stores an account's authenticated binary manifest and
+// its monotonic compare-and-swap counter inside a commit transaction (#3617).
+func (q *Queries) UpdateVaultKeyManifest(ctx context.Context, arg UpdateVaultKeyManifestParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateVaultKeyManifest, arg.Manifest, arg.ManifestCounter, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const upsertVaultItem = `-- name: UpsertVaultItem :one
+INSERT INTO vault_items (
+    id,
+    user_id,
+    ciphertext,
+    nonce,
+    format_version
+) VALUES (
+    $1, $2, $3, $4, $5
+)
+ON CONFLICT (user_id, id) DO UPDATE
+SET
+    ciphertext = EXCLUDED.ciphertext,
+    nonce = EXCLUDED.nonce,
+    format_version = EXCLUDED.format_version,
+    updated_at = CURRENT_TIMESTAMP
+RETURNING
+    id, user_id, ciphertext, nonce, format_version, created_at, updated_at
+`
+
+type UpsertVaultItemParams struct {
+	ID            int64
+	UserID        int64
+	Ciphertext    []byte
+	Nonce         []byte
+	FormatVersion int64
+}
+
+// UpsertVaultItem inserts or replaces one item inside an atomic manifest
+// commit transaction (#3617, #3703).
+func (q *Queries) UpsertVaultItem(ctx context.Context, arg UpsertVaultItemParams) (VaultItem, error) {
+	row := q.db.QueryRowContext(ctx, upsertVaultItem,
+		arg.ID,
+		arg.UserID,
+		arg.Ciphertext,
+		arg.Nonce,
+		arg.FormatVersion,
+	)
+	var i VaultItem
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Ciphertext,
+		&i.Nonce,
+		&i.FormatVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
