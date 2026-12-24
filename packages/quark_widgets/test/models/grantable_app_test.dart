@@ -3,10 +3,12 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// Every grantable app id, label, and canonical order (#4118).
 void main() {
-  test('lists all nine grantable apps in canonical order', () {
+  test('lists all grantable apps in canonical order', () {
     expect(GrantableApp.values.map((app) => app.id).toList(), [
       'files',
       'photos',
+      'music',
+      'videos',
       'calendar',
       'docs',
       'sheets',
@@ -14,6 +16,7 @@ void main() {
       'books',
       'chat',
       'vault',
+      'feeds',
     ]);
     expect(GrantableApp.allIds, [
       for (final app in GrantableApp.values) app.id,

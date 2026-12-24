@@ -280,6 +280,29 @@ void main() {
     });
   });
 
+  // An app added to the drawer without a grant of its own has no switch in
+  // Settings > People (#5325).
+  test('every drawer app has its own grant, route and switch', () {
+    for (final section in AppDrawer.apps) {
+      final id = AppDrawer.appIdForSection(section);
+      expect(id, isNotNull, reason: '${section.name} has no app id');
+      expect(AppDrawer.sectionForAppId(id!), section);
+      expect(AppDrawer.isSectionAllowed(section, {id}), isTrue);
+      expect(
+        AppDrawer.isSectionAllowed(section, AppId.all.toSet()..remove(id)),
+        isFalse,
+        reason: '${section.name} shows without its own grant',
+      );
+      expect(requiredAppsForRoute(AppDrawer.routeFor(section)), {id});
+      expect(landingRouteFor([id]), AppDrawer.routeFor(section));
+      final grantable = GrantableApp.byId(id);
+      expect(grantable?.label, section.label);
+      expect(grantable?.icon, section.icon);
+    }
+    expect(AppId.all, GrantableApp.allIds);
+    expect(AppId.all, hasLength(AppDrawer.apps.length));
+  });
+
   group('app grant filtering (#4114)', () {
     testWidgets('hides disallowed apps and keeps Settings under Manage', (
       tester,
@@ -289,9 +312,6 @@ void main() {
 
       expect(find.byKey(const ValueKey('drawer_group_apps')), findsOneWidget);
       expect(find.byKey(const ValueKey('drawer_chat')), findsOneWidget);
-      // Feeds requires an authenticated session without a separate AppId grant,
-      // so any account with at least one granted app keeps access (#3716).
-      expect(find.byKey(const ValueKey('drawer_feeds')), findsOneWidget);
       expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
 
       for (final hidden in [
@@ -304,6 +324,7 @@ void main() {
         QuarkDrawerSection.sheets,
         QuarkDrawerSection.slides,
         QuarkDrawerSection.books,
+        QuarkDrawerSection.feeds,
         QuarkDrawerSection.vault,
       ]) {
         expect(
@@ -328,17 +349,18 @@ void main() {
       expect(find.byKey(const ValueKey('drawer_settings')), findsOneWidget);
     });
 
-    testWidgets('photos grant shows Photos and Videos without Files or Music', (
-      tester,
-    ) async {
-      settings.setApps([AppId.photos]);
-      await pumpDrawer(tester);
+    testWidgets(
+      'photos grant shows Photos alone, without Videos, Files or Music',
+      (tester) async {
+        settings.setApps([AppId.photos]);
+        await pumpDrawer(tester);
 
-      expect(find.byKey(const ValueKey('drawer_photos')), findsOneWidget);
-      expect(find.byKey(const ValueKey('drawer_videos')), findsOneWidget);
-      expect(find.byKey(const ValueKey('drawer_files')), findsNothing);
-      expect(find.byKey(const ValueKey('drawer_music')), findsNothing);
-    });
+        expect(find.byKey(const ValueKey('drawer_photos')), findsOneWidget);
+        expect(find.byKey(const ValueKey('drawer_videos')), findsNothing);
+        expect(find.byKey(const ValueKey('drawer_files')), findsNothing);
+        expect(find.byKey(const ValueKey('drawer_music')), findsNothing);
+      },
+    );
 
     testWidgets('live app grant changes update the drawer without sign-out', (
       tester,
@@ -451,11 +473,7 @@ void main() {
           QuarkDrawerSection.photos,
           QuarkDrawerSection.vault,
         ]);
-        expect(partial.moreApps, const [
-          QuarkDrawerSection.videos,
-          QuarkDrawerSection.feeds,
-          QuarkDrawerSection.chat,
-        ]);
+        expect(partial.moreApps, const [QuarkDrawerSection.chat]);
 
         final allRevoked = AppDrawer.splitApps(
           grantedApps: const {AppId.photos, AppId.chat},
@@ -464,8 +482,6 @@ void main() {
         );
         expect(allRevoked.apps, const [
           QuarkDrawerSection.photos,
-          QuarkDrawerSection.videos,
-          QuarkDrawerSection.feeds,
           QuarkDrawerSection.chat,
         ]);
         expect(allRevoked.moreApps, isEmpty);

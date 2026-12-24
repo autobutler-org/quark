@@ -65,6 +65,9 @@ class AuthStatus {
   /// omitted (before sign-in, or from a Quark older than #4116).
   final Set<String>? apps;
 
+  /// Every app id the Quark can grant (#5325), or null before sign-in.
+  final Set<String>? grantableApps;
+
   /// Chosen opening app id (#4120), or null for automatic (or unauthenticated).
   final String? landingApp;
 
@@ -91,6 +94,7 @@ class AuthStatus {
     this.accessRequestsEnabled = false,
     this.shortRecoveryPhrase = false,
     this.apps,
+    this.grantableApps,
     this.landingApp,
     this.landingAppProvided = false,
     this.pinnedApps = const [],
@@ -639,15 +643,40 @@ class AuthService {
     }
   }
 
+  /// What [apps] opens on a Quark from before Music, Videos and Feeds were
+  /// grantable (#5325), when other apps' grants showed them.
+  static Set<String> _withFormerlyImpliedApps(Set<String> apps) =>
+      Set.unmodifiable({
+        ...apps,
+        if (apps.contains(AppId.files)) AppId.music,
+        if (apps.contains(AppId.files) || apps.contains(AppId.photos))
+          AppId.videos,
+        if (apps.isNotEmpty) AppId.feeds,
+      });
+
+  /// The app ids such a Quark can grant.
+  static final Set<String> _firstGrantableApps = Set.unmodifiable(
+    AppId.all.toSet()..removeAll({AppId.music, AppId.videos, AppId.feeds}),
+  );
+
   static AuthStatus _readStatus(http.Response response) {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, 'Failed to check auth status');
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     final rawApps = body['apps'];
-    final Set<String>? apps = rawApps is List
+    final Set<String>? granted = rawApps is List
         ? Set<String>.unmodifiable(rawApps.whereType<String>())
         : null;
+    final rawGrantable = body['grantableApps'];
+    final Set<String>? grantable = rawGrantable is List
+        ? Set<String>.unmodifiable(rawGrantable.whereType<String>())
+        : body['username'] == null
+        ? null
+        : _firstGrantableApps;
+    final apps = granted == null || rawGrantable is List
+        ? granted
+        : _withFormerlyImpliedApps(granted);
     final landingAppProvided = body.containsKey('landingApp');
     final rawLandingApp = body['landingApp'];
     final String? landingApp =
@@ -668,6 +697,7 @@ class AuthService {
       accessRequestsEnabled: body['accessRequestsEnabled'] as bool? ?? false,
       shortRecoveryPhrase: body['shortRecoveryPhrase'] as bool? ?? false,
       apps: apps,
+      grantableApps: grantable,
       landingApp: landingApp,
       landingAppProvided: landingAppProvided,
       pinnedApps: pinnedApps,
@@ -770,7 +800,7 @@ class AuthService {
       if (status.pinnedAppsProvided) {
         await settings.setPinnedApps(status.pinnedApps);
       }
-      settings.setApps(status.effectiveApps);
+      settings.setApps(status.effectiveApps, grantable: status.grantableApps);
       _accountRefreshError = null;
     } catch (e) {
       _accountRefreshError = e;

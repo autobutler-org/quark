@@ -84,29 +84,19 @@ class AppDrawer extends StatefulWidget {
     QuarkDrawerSection section,
     Set<String> grantedApps,
   ) => switch (section) {
-    QuarkDrawerSection.files ||
-    QuarkDrawerSection.trash ||
-    QuarkDrawerSection.music => grantedApps.contains(AppId.files),
-    QuarkDrawerSection.photos => grantedApps.contains(AppId.photos),
-    QuarkDrawerSection.videos =>
-      grantedApps.contains(AppId.files) || grantedApps.contains(AppId.photos),
-    QuarkDrawerSection.calendar => grantedApps.contains(AppId.calendar),
-    QuarkDrawerSection.docs => grantedApps.contains(AppId.docs),
-    QuarkDrawerSection.sheets => grantedApps.contains(AppId.sheets),
-    QuarkDrawerSection.slides => grantedApps.contains(AppId.slides),
-    QuarkDrawerSection.books => grantedApps.contains(AppId.books),
-    QuarkDrawerSection.feeds => grantedApps.isNotEmpty,
-    QuarkDrawerSection.chat => grantedApps.contains(AppId.chat),
-    QuarkDrawerSection.vault => grantedApps.contains(AppId.vault),
     QuarkDrawerSection.settings => true,
+    QuarkDrawerSection.trash => grantedApps.contains(AppId.files),
+    _ => grantedApps.contains(appIdForSection(section)),
   };
 
-  /// The grantable app id governing pinning for [section], or null when
-  /// [section] cannot be pinned on its own.
+  /// The grantable app id of [section], or null for Trash and Settings, which
+  /// are not apps. Every section in [apps] has one (#5325).
   static String? appIdForSection(QuarkDrawerSection section) =>
       switch (section) {
         QuarkDrawerSection.files => AppId.files,
         QuarkDrawerSection.photos => AppId.photos,
+        QuarkDrawerSection.music => AppId.music,
+        QuarkDrawerSection.videos => AppId.videos,
         QuarkDrawerSection.calendar => AppId.calendar,
         QuarkDrawerSection.docs => AppId.docs,
         QuarkDrawerSection.sheets => AppId.sheets,
@@ -114,17 +104,16 @@ class AppDrawer extends StatefulWidget {
         QuarkDrawerSection.books => AppId.books,
         QuarkDrawerSection.chat => AppId.chat,
         QuarkDrawerSection.vault => AppId.vault,
-        QuarkDrawerSection.music ||
-        QuarkDrawerSection.videos ||
-        QuarkDrawerSection.feeds ||
-        QuarkDrawerSection.trash ||
-        QuarkDrawerSection.settings => null,
+        QuarkDrawerSection.feeds => AppId.feeds,
+        QuarkDrawerSection.trash || QuarkDrawerSection.settings => null,
       };
 
   /// The primary drawer section for grantable [appId], or null when unknown.
   static QuarkDrawerSection? sectionForAppId(String appId) => switch (appId) {
     AppId.files => QuarkDrawerSection.files,
     AppId.photos => QuarkDrawerSection.photos,
+    AppId.music => QuarkDrawerSection.music,
+    AppId.videos => QuarkDrawerSection.videos,
     AppId.calendar => QuarkDrawerSection.calendar,
     AppId.docs => QuarkDrawerSection.docs,
     AppId.sheets => QuarkDrawerSection.sheets,
@@ -132,6 +121,7 @@ class AppDrawer extends StatefulWidget {
     AppId.books => QuarkDrawerSection.books,
     AppId.chat => QuarkDrawerSection.chat,
     AppId.vault => QuarkDrawerSection.vault,
+    AppId.feeds => QuarkDrawerSection.feeds,
     _ => null,
   };
 
@@ -393,7 +383,9 @@ class _AppDrawerState extends State<AppDrawer> {
             : AppDrawer.sectionForAppId(effectiveLandingId);
         final pinnableSections = <QuarkDrawerSection>{
           for (final section in [...split.apps, ...split.moreApps])
-            if (AppDrawer.appIdForSection(section) != null &&
+            if (settings.grantableApps.contains(
+                  AppDrawer.appIdForSection(section),
+                ) &&
                 (pinnedSections.isEmpty ||
                     section != landingSection ||
                     pinnedSections.contains(section)))

@@ -507,6 +507,9 @@ changes there apply to the whole household (#5166). Folder access is still set f
 
 - A fresh Quark defaults to every app. Upgrading changes nobody's access: an account that held every app follows
   the default, and any other keeps the apps it had as its own.
+- Every app in the drawer has a switch, **Music**, **Videos** and **Feeds** included (#5325). Without Files, Music
+  and Videos still play what they list from folders the account can open. Upgrading gave Music to every account
+  with Files, Videos to every account with Files or Photos, and Feeds to every account with any app.
 - An account whose opening app or pinned apps leave the default keeps opening: it falls back to the first app it
   can still open, and the pin is left out of its drawer.
 - **Add user** and **Approve** start from the default apps. Leaving them as they are makes an account that follows

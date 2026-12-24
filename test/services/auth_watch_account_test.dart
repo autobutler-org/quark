@@ -156,6 +156,7 @@ void main() {
             'setup': true,
             'username': 'ada',
             'apps': granted,
+            'grantableApps': AppId.all,
             'landingApp': landing,
             'pinnedApps': pinned,
           }),

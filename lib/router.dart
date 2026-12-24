@@ -1812,6 +1812,8 @@ final adminRoutes = {
 const _landingOrder = [
   (AppId.files, AppRoutes.files),
   (AppId.photos, AppRoutes.photos),
+  (AppId.music, AppRoutes.music),
+  (AppId.videos, AppRoutes.videos),
   (AppId.calendar, AppRoutes.calendar),
   (AppId.docs, AppRoutes.docs),
   (AppId.sheets, AppRoutes.sheets),
@@ -1819,6 +1821,7 @@ const _landingOrder = [
   (AppId.books, AppRoutes.books),
   (AppId.chat, AppRoutes.chat),
   (AppId.vault, AppRoutes.vault),
+  (AppId.feeds, AppRoutes.feeds),
 ];
 
 const _routeAppRules = <(Set<String>, Set<String>)>[
@@ -1827,7 +1830,6 @@ const _routeAppRules = <(Set<String>, Set<String>)>[
       AppRoutes.files,
       AppRoutes.legacyCirrus,
       AppRoutes.trash,
-      AppRoutes.music,
       AppRoutes.plaintextEditor,
       AppRoutes.codeViewer,
       AppRoutes.markdownViewer,
@@ -1840,7 +1842,8 @@ const _routeAppRules = <(Set<String>, Set<String>)>[
     {AppId.files},
   ),
   ({AppRoutes.photos}, {AppId.photos}),
-  ({AppRoutes.videos}, {AppId.files, AppId.photos}),
+  ({AppRoutes.music}, {AppId.music}),
+  ({AppRoutes.videos}, {AppId.videos}),
   ({AppRoutes.calendar}, {AppId.calendar}),
   ({AppRoutes.docs}, {AppId.docs}),
   ({AppRoutes.sheets}, {AppId.sheets}),
@@ -1850,6 +1853,7 @@ const _routeAppRules = <(Set<String>, Set<String>)>[
   ({AppRoutes.bookReader, AppRoutes.audiobook}, {AppId.files, AppId.books}),
   ({AppRoutes.chat}, {AppId.chat}),
   ({AppRoutes.vault}, {AppId.vault}),
+  ({AppRoutes.feeds}, {AppId.feeds}),
 ];
 
 /// Returns the landing route for [apps]: [landingApp] when non-empty and in
@@ -1895,9 +1899,8 @@ Set<String>? requiredAppsForRoute(String location) {
       FileKind.pdf ||
       FileKind.epub ||
       FileKind.cbz => const {AppId.files, AppId.books},
-      FileKind.image ||
-      FileKind.video ||
-      FileKind.svg => const {AppId.files, AppId.photos},
+      FileKind.video => const {AppId.files, AppId.photos, AppId.videos},
+      FileKind.image || FileKind.svg => const {AppId.files, AppId.photos},
       FileKind.qdoc => const {AppId.files, AppId.docs},
       FileKind.qsheet => const {AppId.files, AppId.sheets},
       FileKind.qslide => const {AppId.files, AppId.slides},

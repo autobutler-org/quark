@@ -66,7 +66,7 @@ void main() {
     // Missing reads as false; the Quark sets it for a short phrase (#3183).
     expect(users.first.shortRecoveryPhrase, isFalse);
     expect(users.last.shortRecoveryPhrase, isTrue);
-    // Omitted apps defaults to all nine grantable apps (#4118).
+    // Omitted apps defaults to all grantable apps (#4118).
     expect(users.first.apps, GrantableApp.allIds);
     expect(GrantableApp.allIds, AppId.all);
   });

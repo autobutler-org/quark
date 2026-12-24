@@ -131,6 +131,10 @@ class _PeopleTabState extends State<PeopleTab>
     return error;
   }
 
+  /// The apps this Quark can grant; an older one knows fewer (#5325).
+  Set<GrantableApp> get _availableApps =>
+      GrantableApp.fromIds(AppSettings.instance.grantableApps);
+
   /// Shows [AccountAppsDialog] and submits through [onConfirm]. Keeps the
   /// dialog open on failure with `Errors.message`, returning whether it saved.
   Future<bool> _openAppsDialog({
@@ -156,6 +160,7 @@ class _PeopleTabState extends State<PeopleTab>
             title: title,
             submitLabel: submitLabel,
             initialApps: initialApps,
+            availableApps: _availableApps,
             initialLandingApp: initialLandingApp,
             showLandingApp: showLandingApp,
             keyPrefix: keyPrefix,
@@ -191,7 +196,7 @@ class _PeopleTabState extends State<PeopleTab>
     final approved = await _openAppsDialog(
       title: 'Approve $username',
       submitLabel: 'Approve',
-      initialApps: _controller.defaultApps ?? GrantableApp.all,
+      initialApps: _controller.defaultApps ?? _availableApps,
       failureAction: "approve $username's request",
       onConfirm: (selection) => _decide(
         _controller.approve(
@@ -277,7 +282,8 @@ class _PeopleTabState extends State<PeopleTab>
         builder: (dialogContext, _) {
           final error = _invitations.createError;
           return InviteUserDialog(
-            initialApps: _controller.defaultApps ?? GrantableApp.all,
+            initialApps: _controller.defaultApps ?? _availableApps,
+            availableApps: _availableApps,
             isSubmitting: _invitations.isCreating,
             error: error == null
                 ? null
@@ -333,7 +339,8 @@ class _PeopleTabState extends State<PeopleTab>
         builder: (dialogContext, _) {
           final error = _controller.createError;
           return CreateUserDialog(
-            initialApps: _controller.defaultApps ?? GrantableApp.all,
+            initialApps: _controller.defaultApps ?? _availableApps,
+            availableApps: _availableApps,
             isSubmitting: _controller.isCreating,
             error: error == null ? null : Errors.message(error, 'add the user'),
             onCancel: () => Navigator.of(dialogContext).pop(),

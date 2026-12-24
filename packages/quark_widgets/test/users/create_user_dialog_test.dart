@@ -206,44 +206,43 @@ void main() {
     expect(find.text('Very strong'), findsOneWidget);
   });
 
-  testWidgets(
-    'lists all nine apps on by default and lets admin turn them off',
-    (tester) async {
-      final submitted = <CreateUserInput>[];
-      await pumpAt(
-        tester,
-        CreateUserDialog(onSubmit: submitted.add, onCancel: () {}),
+  testWidgets('lists every app on by default and lets admin turn them off', (
+    tester,
+  ) async {
+    final submitted = <CreateUserInput>[];
+    await pumpAt(
+      tester,
+      CreateUserDialog(onSubmit: submitted.add, onCancel: () {}),
+    );
+
+    expect(find.text(AccountAppsPicker.explanation), findsOneWidget);
+    for (final app in GrantableApp.values) {
+      final tile = tester.widget<SwitchListTile>(
+        find.byKey(ValueKey('create_user_app_${app.id}')),
       );
+      expect(tile.value, isTrue);
+    }
 
-      expect(find.text(AccountAppsPicker.explanation), findsOneWidget);
-      for (final app in GrantableApp.values) {
-        final tile = tester.widget<SwitchListTile>(
-          find.byKey(ValueKey('create_user_app_${app.id}')),
-        );
-        expect(tile.value, isTrue);
-      }
+    await fill(tester, username: 'dee');
+    await tester.pumpAndSettle();
+    for (final app in GrantableApp.values) {
+      if (app == GrantableApp.chat) continue;
+      final tile = find.byKey(ValueKey('create_user_app_${app.id}'));
+      await tester.ensureVisible(tile);
+      await tester.pump();
+      await tester.tap(tile);
+      await tester.pump();
+    }
+    await submit(tester);
 
-      await fill(tester, username: 'dee');
-      await tester.pumpAndSettle();
-      for (final app in GrantableApp.values) {
-        if (app == GrantableApp.chat) continue;
-        final tile = find.byKey(ValueKey('create_user_app_${app.id}'));
-        await tester.ensureVisible(tile);
-        await tester.pump();
-        await tester.tap(tile);
-        await tester.pump();
-      }
-      await submit(tester);
-
-      expect(submitted, const [
-        CreateUserInput(
-          username: 'dee',
-          password: 'correct horse',
-          apps: {GrantableApp.chat},
-        ),
-      ]);
-    },
-  );
+    expect(submitted, const [
+      CreateUserInput(
+        username: 'dee',
+        password: 'correct horse',
+        apps: {GrantableApp.chat},
+      ),
+    ]);
+  });
 
   testWidgets('starts from initialApps, the default apps (#5132)', (
     tester,

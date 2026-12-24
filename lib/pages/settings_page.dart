@@ -771,7 +771,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               AppSettings.instance.landingApp.value;
                           return LandingAppSetting(
                             availableApps: GrantableApp.fromIds(
-                              AppSettings.instance.effectiveApps,
+                              AppSettings.instance.selectableApps,
                             ),
                             selected: selectedId == null
                                 ? null
@@ -792,7 +792,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ]),
                         builder: (context, _) {
                           final available = GrantableApp.fromIds(
-                            AppSettings.instance.effectiveApps,
+                            AppSettings.instance.selectableApps,
                           );
                           final landingId =
                               AppSettings.instance.landingApp.value;
