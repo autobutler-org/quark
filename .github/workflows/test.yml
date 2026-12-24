@@ -273,15 +273,28 @@ jobs:
       # errand: remove on errand-x64-medium-quark-backend; ci-backend carries swag.
       - name: Setup swag
         uses: ./.github/actions/setup-swag
-      # The rolling upgrade starts on the latest release and moves to this build. x86_64
-      # because the runner is; the checksum is the release's own.
+      # The rolling upgrade starts on the newest release that has its files and moves to this
+      # build. A release is published minutes before GoReleaser uploads to it, so the one GitHub
+      # calls latest can be empty. x86_64 because the runner is; the checksum is the release's own.
       - name: Download the previous release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/previous"
           cd "$RUNNER_TEMP/previous"
-          gh release download --repo "$GITHUB_REPOSITORY" \
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '
+            [.[]
+              | select((.draft or .prerelease) | not)
+              | select([.assets[] | select(.state == "uploaded") | .name]
+                  | any(. == "quark_Linux_x86_64.tar.gz")
+                    and any(test("^quark_.*_checksums\\.txt$")))]
+            | max_by(.published_at).tag_name // empty')"
+          if [ -z "$tag" ]; then
+            echo "::error::None of the newest 30 releases has quark_Linux_x86_64.tar.gz and its checksums file. Check that the release workflow uploaded them."
+            exit 1
+          fi
+          echo "Upgrading from $tag"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
             --pattern 'quark_Linux_x86_64.tar.gz' --pattern 'quark_*_checksums.txt'
           sha256sum --ignore-missing -c quark_*_checksums.txt
           tar xzf quark_Linux_x86_64.tar.gz quark
