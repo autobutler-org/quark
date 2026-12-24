@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/app_notification.dart';
+import 'package:quark/models/offsite_backup.dart';
+import 'package:quark/utils/offsite_backup_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The words for each [NotificationType], in the one place the notification
@@ -15,6 +17,10 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.feedNewEntries => 'New feed articles',
     NotificationType.calendarReminder => 'Calendar reminder',
     NotificationType.oneAdmin => 'Name a second adult',
+    NotificationType.offsiteBackupFailed =>
+      'The copy away from home has stopped',
+    NotificationType.offsiteBackupStale =>
+      'The copy away from home is out of date',
   };
 
   /// The name of the type's switch in Settings.
@@ -26,6 +32,8 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.feedNewEntries => 'New feed articles',
     NotificationType.calendarReminder => 'Calendar reminders',
     NotificationType.oneAdmin => 'Only one admin',
+    NotificationType.offsiteBackupFailed => 'Copy away from home stopped',
+    NotificationType.offsiteBackupStale => 'Copy away from home out of date',
   };
 
   /// What the type's switch in Settings turns on.
@@ -44,6 +52,10 @@ extension NotificationTypeCopy on NotificationType {
       'Remind me of my calendar events when their reminders are due.',
     NotificationType.oneAdmin =>
       "Remind me while I'm the only person who can look after this Quark.",
+    NotificationType.offsiteBackupFailed =>
+      'Tell me when the copy away from home stops working.',
+    NotificationType.offsiteBackupStale =>
+      'Remind me when the copy away from home is getting old.',
   };
 }
 
@@ -102,6 +114,16 @@ extension AppNotificationCopy on AppNotification {
       NotificationType.oneAdmin =>
         "You're the only person who can look after this Quark. Choose "
             'someone who could take over.',
+      NotificationType.offsiteBackupFailed =>
+        '${OffsiteBackupText.failureAdvice(OffsiteFailure.tryParse(failure))} '
+            'Open Storage to see it.',
+      NotificationType.offsiteBackupStale when lastBackupAt != null =>
+        'The last copy finished on '
+            '${localizations.formatShortDate(lastBackupAt.toLocal())}. '
+            'Leave your Quark on and connected, or open Storage to copy now.',
+      NotificationType.offsiteBackupStale =>
+        'No copy has finished for a long time. Leave your Quark on and '
+            'connected, or open Storage to copy now.',
     };
   }
 }

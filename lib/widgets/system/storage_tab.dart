@@ -28,6 +28,7 @@ import 'package:quark/widgets/storage_devices/camera_import_dialog.dart';
 import 'package:quark/widgets/storage_devices/credentials_dialog.dart';
 import 'package:quark/widgets/storage_devices/delete_backup_run_dialog.dart';
 import 'package:quark/widgets/storage_devices/eject_drive_dialog.dart';
+import 'package:quark/widgets/storage_devices/offsite_backup_section.dart';
 import 'package:quark/widgets/storage_devices/restore_chat_dialog.dart';
 import 'package:quark/widgets/storage_devices/restore_library_dialog.dart';
 import 'package:quark/widgets/storage_devices/restore_vault_dialog.dart';
@@ -823,6 +824,10 @@ class _StorageTabState extends State<StorageTab>
                             ? null
                             : Errors.message(error, 'check the backup'),
                       ),
+                    if (canManageHardware) ...[
+                      SizedBox(height: tokens.spacingMd),
+                      OffsiteBackupSection(events: widget.events),
+                    ],
                   ],
                 )
               : null,

@@ -153,4 +153,26 @@ void main() {
     expect(notification?.link, '/settings/people');
     expect(NotificationType.oneAdmin.adminOnly, isTrue);
   });
+
+  test('reads the off-site copy entries, which are for admins (#5387)', () {
+    final failed = AppNotification.tryFromJson({
+      'type': 'offsite_backup_failed',
+      'link': '/admin/storage',
+      'failure': 'sign-in',
+      'checkedAt': '2026-12-03T02:00:00Z',
+    });
+    expect(failed?.type, NotificationType.offsiteBackupFailed);
+    expect(failed?.failure, 'sign-in');
+    expect(failed?.checkedAt, DateTime.utc(2026, 12, 3, 2));
+
+    final stale = AppNotification.tryFromJson({
+      'type': 'offsite_backup_stale',
+      'link': '/admin/storage',
+      'lastBackupAt': '2026-11-01T03:00:00Z',
+    });
+    expect(stale?.type, NotificationType.offsiteBackupStale);
+    expect(stale?.lastBackupAt, DateTime.utc(2026, 11, 1, 3));
+    expect(NotificationType.offsiteBackupFailed.adminOnly, isTrue);
+    expect(NotificationType.offsiteBackupStale.adminOnly, isTrue);
+  });
 }

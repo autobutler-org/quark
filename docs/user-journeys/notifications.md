@@ -2,7 +2,8 @@
 
 Covers the notifications a Quark has for an account: the bell in every main page's top bar, the list it opens, and
 the Settings switch that turns a type off. The types today are the admin-only backup and camera reminders
-(`backup_due`, `backup_stale`, `backup_check_failed`, `camera_card`), the admin-only reminder to name a second admin
+(`backup_due`, `backup_stale`, `backup_check_failed`, `camera_card`), the admin-only reminders about the copy kept
+away from home (`offsite_backup_failed`, `offsite_backup_stale`), the admin-only reminder to name a second admin
 (`one_admin`), plus per-account batched feed notifications (`feed_new_entries`) and due calendar reminders
 (`calendar_reminder`).
 
@@ -265,3 +266,39 @@ created 7 or more days ago.
   (JN-NT-004); that hides it for that account only.
 - The entry is `type` `one_admin` with `link` `/settings/people`.
 - Keys: `notification_tile_one_admin`, `notification_toggle_one_admin`.
+
+---
+
+### JN-NT-010: An admin is told the copy away from home has stopped
+
+**Preconditions:** User is signed in as an admin. The off-site copy is set up (JN-SD-024), and its copies keep
+failing or it has not finished one for two weeks.
+
+**Steps:**
+
+1. Tap the bell in the top bar.
+2. Tap **The copy away from home has stopped**.
+3. Fix what the card says, then tap **Back up now** and let the copy finish.
+
+**Expected result:**
+
+- After step 1, the sheet has a row **The copy away from home has stopped** saying why and what to do, such as
+  "Your storage provider did not accept the keys. Choose Change and enter them again. Open Storage to see it."
+- A copy that has only gone quiet reads **The copy away from home is out of date**: "The last copy finished on
+  12/1/2026. Leave your Quark on and connected, or open Storage to copy now."
+- After step 2, Settings opens on its Storage section, where the **A copy away from home** card says the same.
+- After step 3, once a copy finishes, the row is gone.
+
+**Notes:**
+
+- A failure the Quark cannot retry past (keys refused, bucket gone, storage full) raises the row at once; one it can
+  (the provider was unreachable) raises it after two failures in a row. One slow night raises nothing.
+- The entry is `type` `offsite_backup_failed` with `failure` (`sign-in`, `bucket`, `full`, `unreachable`, `key` or
+  `other`) and `checkedAt` when it failed, or `offsite_backup_stale` with `lastBackupAt`. Both link to
+  `/admin/storage`.
+- Out of date means no finished copy for 14 days, or 35 on a weekly schedule.
+- Each can be turned off in Settings under **Copy away from home stopped** and **Copy away from home out of date**
+  (JN-NT-004).
+- Keys: `notification_tile_offsite_backup_failed`, `notification_tile_offsite_backup_stale`,
+  `notification_toggle_offsite_backup_failed`, `notification_toggle_offsite_backup_stale`.
+
