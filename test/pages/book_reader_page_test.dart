@@ -612,6 +612,8 @@ void main() {
 
       await tester.tap(aa);
       await tester.pump();
+      await tester.ensureVisible(up);
+      await tester.pump();
       for (var i = 0; i < 6; i++) {
         await tester.tap(up);
         await tester.pump();

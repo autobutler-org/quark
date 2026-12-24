@@ -17,10 +17,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [darkAtNight] on, [paletteAt] swaps in [nightColor] between [nightStart]
 /// and [nightEnd] by the device's clock.
 ///
-/// How pages turn (#4864) is kept here too: [readingMode], [pageAnimation],
-/// [tapLayout], [volumeKeysTurnPages], [keepScreenOn] and [rotationLock].
-/// These describe the device in hand, so saved reading styles leave them
-/// alone.
+/// How pages turn (#4864) and page warmth (#4861) are kept here too:
+/// [warmth], [readingMode], [pageAnimation], [tapLayout],
+/// [volumeKeysTurnPages], [keepScreenOn] and [rotationLock]. These describe
+/// the device in hand, so saved reading styles leave them alone.
 ///
 /// To add a setting: give [ReaderConfig] its default (and steps, if it has
 /// them), add a field here with that default, a line in [fromJson], [toJson],
@@ -36,6 +36,7 @@ class ReaderSettings {
   const ReaderSettings({
     this.textSize = ReaderConfig.defaultTextSize,
     this.weight = ReaderConfig.defaultWeight,
+    this.warmth = ReaderConfig.defaultWarmth,
     this.pageColor,
     this.customPage = QuarkReaderPalette.defaultCustomPage,
     this.customText = QuarkReaderPalette.defaultCustomText,
@@ -116,6 +117,11 @@ class ReaderSettings {
               (json['weight']! as num).toDouble(),
             )]
           : ReaderConfig.defaultWeight,
+      warmth: _snap(
+        json['warmth'],
+        ReaderConfig.warmthSteps,
+        ReaderConfig.defaultWarmth,
+      ),
       pageColor: page,
       customPage: color('customPage', QuarkReaderPalette.defaultCustomPage),
       customText: color('customText', QuarkReaderPalette.defaultCustomText),
@@ -245,6 +251,10 @@ class ReaderSettings {
   /// The body text weight, one of [ReaderConfig.weights].
   final FontWeight weight;
 
+  /// Warm-light color-temperature filter strength, from 0.0 (off) to 1.0
+  /// (#4861).
+  final double warmth;
+
   /// The chosen page color's palette id, [QuarkReaderPalette.customId], or
   /// null to match the app's light or dark theme.
   final String? pageColor;
@@ -331,6 +341,9 @@ class ReaderSettings {
   /// The index in [ReaderConfig.weights] nearest [weight].
   int get weightStep => nearestStep(_weightValues, weight.value.toDouble());
 
+  /// The index in [ReaderConfig.warmthSteps] nearest [warmth].
+  int get warmthStep => nearestStep(ReaderConfig.warmthSteps, warmth);
+
   /// [nightStart] as a time of day.
   TimeOfDay get nightStartTime =>
       TimeOfDay(hour: nightStart ~/ 60, minute: nightStart % 60);
@@ -394,6 +407,7 @@ class ReaderSettings {
   Map<String, Object> toJson() => {
     'textSize': textSize,
     'weight': weight.value,
+    'warmth': warmth,
     'pageColor': ?pageColor,
     'customPage': customPage.toARGB32(),
     'customText': customText.toARGB32(),
@@ -430,6 +444,7 @@ class ReaderSettings {
   ReaderSettings copyWith({
     double? textSize,
     FontWeight? weight,
+    double? warmth,
     ValueGetter<String?>? pageColor,
     Color? customPage,
     Color? customText,
@@ -458,6 +473,7 @@ class ReaderSettings {
   }) => ReaderSettings(
     textSize: textSize ?? this.textSize,
     weight: weight ?? this.weight,
+    warmth: warmth ?? this.warmth,
     pageColor: pageColor == null ? this.pageColor : pageColor(),
     customPage: customPage ?? this.customPage,
     customText: customText ?? this.customText,
@@ -490,6 +506,7 @@ class ReaderSettings {
       other is ReaderSettings &&
       other.textSize == textSize &&
       other.weight == weight &&
+      other.warmth == warmth &&
       other.pageColor == pageColor &&
       other.customPage == customPage &&
       other.customText == customText &&
@@ -520,6 +537,7 @@ class ReaderSettings {
   int get hashCode => Object.hashAll([
     textSize,
     weight,
+    warmth,
     pageColor,
     customPage,
     customText,

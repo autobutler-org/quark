@@ -1134,6 +1134,15 @@ class BookReaderController extends ChangeNotifier
     ),
   );
 
+  /// Sets the warm-light filter to step [step] of [ReaderConfig.warmthSteps]
+  /// (#4861).
+  void setWarmthStep(int step) => _choose(
+    readerSettings.copyWith(
+      warmth: ReaderConfig
+          .warmthSteps[step.clamp(0, ReaderConfig.warmthSteps.length - 1)],
+    ),
+  );
+
   /// Sets the page color to the palette [id], [QuarkReaderPalette.customId],
   /// or null to match the app. Dark or Black also becomes the night color.
   void setPageColor(String? id) => _choose(
