@@ -289,7 +289,7 @@ func RenderPhoto(params RenderPhotoParams) (RenderPhotoResult, error) {
 	if err := params.Options.Validate(); err != nil {
 		return RenderPhotoResult{}, errors.Join(ErrRenderNotStarted, err)
 	}
-	if !params.Access.Check(params.Photo.Serial, params.Photo.RelPath, accessutil.Read).Readable {
+	if !params.Access.CanReadPhoto(params.Photo.Serial, params.Photo.RelPath) {
 		return RenderPhotoResult{}, errors.Join(ErrRenderNotStarted, ErrPhotoNotFound)
 	}
 	render, closeSrc, err := openRender(params.Ctx, params.Queries, params.Registry, params.Photo, params.Options)

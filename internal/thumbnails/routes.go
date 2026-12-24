@@ -112,7 +112,10 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 			return resp
 		}
 	} else if !access.Check(serial, relPath, accessutil.Read).Readable {
-		return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+		if (fileType != storageutil.FileTypeImage && fileType != storageutil.FileTypeVideo) ||
+			!access.CanReadSharedAlbumPhoto(serial, relPath) {
+			return serverutil.NotFound(fmt.Errorf("thumbnail not found: %s", filePath))
+		}
 	}
 	// The caller's own private photo is not there for them while their
 	// private collection is locked (#3499), and reads the same as a missing

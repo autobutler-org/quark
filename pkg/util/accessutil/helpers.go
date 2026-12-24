@@ -34,6 +34,28 @@ func levelsFromRows(rows []db.ListPathAccessForUserRow) map[string]map[string]Le
 	return levels
 }
 
+// albumReadsFromRows indexes the exact canonical photo paths reachable via
+// shared photo albums (#1952).
+func albumReadsFromRows(rows []db.ListSharedAlbumPhotoPathsForUserRow) map[string]map[string]struct{} {
+	if len(rows) == 0 {
+		return nil
+	}
+	reads := make(map[string]map[string]struct{})
+	for _, row := range rows {
+		rel := Canonical(row.RelPath)
+		if rel == "" {
+			continue
+		}
+		paths, ok := reads[row.DeviceSerial]
+		if !ok {
+			paths = make(map[string]struct{})
+			reads[row.DeviceSerial] = paths
+		}
+		paths[rel] = struct{}{}
+	}
+	return reads
+}
+
 // filesDirsBySerial maps each attached device's serial to its files
 // directory. The internal device answers to the empty serial; the first one
 // wins, matching StorageService.FindManagedDeviceBySerial.

@@ -860,4 +860,60 @@ void main() {
     expect(find.byKey(const ValueKey('picture_1')), findsNothing);
     expect(find.byIcon(QuarkIcons.star), findsOneWidget);
   });
+
+  testBothViewports(
+    'shows Shared with me section with owner label and no owner menu',
+    (tester, size) async {
+      final selected = <int>[];
+      await pumpAt(
+        tester,
+        SizedBox(
+          height: 400,
+          child: AlbumSidebar(
+            albums: const [
+              AlbumItem(
+                id: 2,
+                name: 'My Album',
+                itemCount: 3,
+                isSharedByMe: true,
+              ),
+            ],
+            sharedAlbums: const [
+              AlbumItem(
+                id: 99,
+                name: 'Family Trip',
+                itemCount: 5,
+                sharedBy: 'alice',
+                canAddPhotos: false,
+              ),
+            ],
+            expandedIds: const {},
+            onAlbumSelected: (a) => selected.add(a.id),
+            onToggleExpanded: (_) {},
+            onCreateAlbum: () {},
+            onAlbumMenu: (_, _) {},
+          ),
+        ),
+        size: size,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('album_sidebar_shared_heading')),
+        findsOneWidget,
+      );
+      expect(find.text('Shared with me'), findsOneWidget);
+      expect(find.text('Shared by alice'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('album_shared_badge_2')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('album_menu_2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('album_menu_99')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('album_tile_99')));
+      await tester.pump();
+      expect(selected, [99]);
+    },
+  );
 }

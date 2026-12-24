@@ -817,7 +817,8 @@ over its disk cache),
 `photos_empty_state.dart`, `photos_search_bar.dart` (the strip the page opens
 to search by file name, #2059),
 the album dialogs and menu (`album_name_dialog.dart`,
-`delete_album_dialog.dart`, `keep_album_dialog.dart`, `album_actions_menu.dart`), the dialogs that make
+`delete_album_dialog.dart`, `keep_album_dialog.dart`, `album_actions_menu.dart`,
+`album_share_sheet_host.dart`), the dialogs that make
 or edit a rule-based collection and convert one to an album (`collection_dialog.dart`, which browses the
 Quark for a folder rule, and `convert_collection_dialog.dart`, #3570), the dialog that sets an album's
 auto-add rule and shows its log (`auto_add_dialog.dart`, #3568), the menu and

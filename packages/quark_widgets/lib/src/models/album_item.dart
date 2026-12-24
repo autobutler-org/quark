@@ -17,6 +17,9 @@ class AlbumItem {
     this.isFavorites = false,
     this.isCollection = false,
     this.isInbox = false,
+    this.sharedBy,
+    this.isSharedByMe = false,
+    this.canAddPhotos = true,
     this.coverId,
     this.children = const [],
   });
@@ -48,6 +51,21 @@ class AlbumItem {
   /// own and are waiting to be looked at: it leads the list beside the
   /// system albums with an inbox glyph, and keeps a menu of its own.
   final bool isInbox;
+
+  /// The username of the person who shared this album with the caller, or null
+  /// for the caller's own albums (#1952).
+  final String? sharedBy;
+
+  /// Whether the caller owns this album and has shared it with at least one
+  /// household member (#1952).
+  final bool isSharedByMe;
+
+  /// Whether the caller may add or remove photos in this album. False for
+  /// view-only shared albums, system albums, and collections.
+  final bool canAddPhotos;
+
+  /// Whether another household member shared this album with the caller.
+  bool get isSharedWithMe => sharedBy != null;
 
   /// The photo the album shows as its cover, as the caller identifies it,
   /// or null for none: the widget draws the album's glyph instead. A widget
@@ -93,6 +111,9 @@ class AlbumItem {
           other.isFavorites == isFavorites &&
           other.isCollection == isCollection &&
           other.isInbox == isInbox &&
+          other.sharedBy == sharedBy &&
+          other.isSharedByMe == isSharedByMe &&
+          other.canAddPhotos == canAddPhotos &&
           other.coverId == coverId &&
           listEquals(other.children, children);
 
@@ -106,6 +127,9 @@ class AlbumItem {
     isFavorites,
     isCollection,
     isInbox,
+    sharedBy,
+    isSharedByMe,
+    canAddPhotos,
     coverId,
     Object.hashAll(children),
   );

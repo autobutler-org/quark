@@ -170,20 +170,44 @@ class AlbumTreeTile extends StatelessWidget {
                   ),
                   SizedBox(width: tokens.spacingSm),
                   Expanded(
-                    child: Text(
-                      album.name,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                        color: isSelected
-                            ? colorScheme.primary
-                            : colorScheme.onSurface,
-                      ),
-                      overflow: TextOverflow.ellipsis,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          album.name,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: isSelected
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                            color: isSelected
+                                ? colorScheme.primary
+                                : colorScheme.onSurface,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (album.sharedBy case final sharedBy?)
+                          Text(
+                            'Shared by $sharedBy',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: tokens.mutedForeground,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
                     ),
                   ),
+                  if (album.isSharedByMe) ...[
+                    Icon(
+                      QuarkIcons.group_outlined,
+                      key: ValueKey('album_shared_badge_${album.id}'),
+                      size: 14,
+                      color: tokens.mutedForeground,
+                    ),
+                    SizedBox(width: tokens.spacingXs),
+                  ],
                   if (album.itemCount > 0)
                     Text(
                       '${album.itemCount}',

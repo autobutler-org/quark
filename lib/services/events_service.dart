@@ -54,6 +54,7 @@ class FileEvent {
     'move',
     'new_folder',
     'access_changed',
+    'albums_changed',
     'resync',
     'photos_changed',
   }.contains(kind);

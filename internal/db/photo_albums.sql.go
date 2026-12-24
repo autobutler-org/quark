@@ -186,6 +186,68 @@ func (q *Queries) CountAlbumItems(ctx context.Context, albumID int64) (int64, er
 	return count, err
 }
 
+const countAlbumShares = `-- name: CountAlbumShares :one
+SELECT
+    COUNT(*)
+FROM
+    photo_album_shares
+WHERE
+    album_id = $1
+`
+
+// CountAlbumShares counts how many accounts one album is shared with (#1952).
+func (q *Queries) CountAlbumShares(ctx context.Context, albumID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countAlbumShares, albumID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countAlbumSharesForOwner = `-- name: CountAlbumSharesForOwner :many
+SELECT
+    pa.id AS album_id,
+    COUNT(s.id) AS share_count
+FROM
+    photo_albums pa
+    JOIN photo_album_shares s ON s.album_id = pa.id
+WHERE
+    pa.user_id = CAST($1 AS BIGINT)
+GROUP BY
+    pa.id
+ORDER BY
+    pa.id
+`
+
+type CountAlbumSharesForOwnerRow struct {
+	AlbumID    int64
+	ShareCount int64
+}
+
+// CountAlbumSharesForOwner counts how many accounts each of an owner's albums
+// is shared with (#1952).
+func (q *Queries) CountAlbumSharesForOwner(ctx context.Context, userID int64) ([]CountAlbumSharesForOwnerRow, error) {
+	rows, err := q.db.QueryContext(ctx, countAlbumSharesForOwner, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountAlbumSharesForOwnerRow
+	for rows.Next() {
+		var i CountAlbumSharesForOwnerRow
+		if err := rows.Scan(&i.AlbumID, &i.ShareCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createAlbum = `-- name: CreateAlbum :one
 INSERT INTO
     photo_albums (name, parent_id, user_id)
@@ -325,6 +387,27 @@ func (q *Queries) DeleteAlbumExclusionsUnder(ctx context.Context, arg DeleteAlbu
 	return err
 }
 
+const deleteAlbumShare = `-- name: DeleteAlbumShare :execrows
+DELETE FROM photo_album_shares
+WHERE
+    album_id = $1
+    AND user_id = $2
+`
+
+type DeleteAlbumShareParams struct {
+	AlbumID int64
+	UserID  int64
+}
+
+// DeleteAlbumShare stops sharing an album with one account (#1952).
+func (q *Queries) DeleteAlbumShare(ctx context.Context, arg DeleteAlbumShareParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAlbumShare, arg.AlbumID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deletePhotoFromAllAlbums = `-- name: DeletePhotoFromAllAlbums :exec
 DELETE FROM photo_album_items
 WHERE
@@ -383,6 +466,59 @@ func (q *Queries) GetAlbum(ctx context.Context, arg GetAlbumParams) (PhotoAlbum,
 		&i.AutoAdd,
 		&i.AutoAddPaused,
 		&i.CoverItemID,
+	)
+	return i, err
+}
+
+const getAlbumByID = `-- name: GetAlbumByID :one
+SELECT
+    pa.id, pa.name, pa.parent_id, pa.created_at, pa.updated_at, pa.smart_type, pa.user_id, pa.rules, pa.auto_add, pa.auto_add_paused, pa.cover_item_id,
+    CAST(COALESCE(u.username, '') AS TEXT) AS owner_username,
+    CAST(COALESCE(u.status, '') AS TEXT) AS owner_status
+FROM
+    photo_albums pa
+    LEFT JOIN users u ON u.id = pa.user_id
+WHERE
+    pa.id = $1
+LIMIT
+    1
+`
+
+type GetAlbumByIDRow struct {
+	ID            int64
+	Name          string
+	ParentID      sql.NullInt64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	SmartType     sql.NullString
+	UserID        sql.NullInt64
+	Rules         sql.NullString
+	AutoAdd       sql.NullString
+	AutoAddPaused bool
+	CoverItemID   sql.NullInt64
+	OwnerUsername string
+	OwnerStatus   string
+}
+
+// GetAlbumByID loads one album and its owner's account info so handlers can
+// check ownership or an explicit share in photo_album_shares (#1952).
+func (q *Queries) GetAlbumByID(ctx context.Context, id int64) (GetAlbumByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getAlbumByID, id)
+	var i GetAlbumByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ParentID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.SmartType,
+		&i.UserID,
+		&i.Rules,
+		&i.AutoAdd,
+		&i.AutoAddPaused,
+		&i.CoverItemID,
+		&i.OwnerUsername,
+		&i.OwnerStatus,
 	)
 	return i, err
 }
@@ -500,6 +636,170 @@ func (q *Queries) GetAlbumItem(ctx context.Context, arg GetAlbumItemParams) (Pho
 		&i.SortPosition,
 	)
 	return i, err
+}
+
+const getAlbumShare = `-- name: GetAlbumShare :one
+SELECT
+    id, album_id, user_id, role, shared_by, created_at, updated_at
+FROM
+    photo_album_shares
+WHERE
+    album_id = $1
+    AND user_id = $2
+LIMIT
+    1
+`
+
+type GetAlbumShareParams struct {
+	AlbumID int64
+	UserID  int64
+}
+
+// GetAlbumShare reads one account's share row on an album (#1952).
+func (q *Queries) GetAlbumShare(ctx context.Context, arg GetAlbumShareParams) (PhotoAlbumShare, error) {
+	row := q.db.QueryRowContext(ctx, getAlbumShare, arg.AlbumID, arg.UserID)
+	var i PhotoAlbumShare
+	err := row.Scan(
+		&i.ID,
+		&i.AlbumID,
+		&i.UserID,
+		&i.Role,
+		&i.SharedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listAccessibleAlbumsContainingPhoto = `-- name: ListAccessibleAlbumsContainingPhoto :many
+SELECT
+    pa.id, pa.name, pa.parent_id, pa.created_at, pa.updated_at, pa.smart_type, pa.user_id, pa.rules, pa.auto_add, pa.auto_add_paused, pa.cover_item_id
+FROM
+    photo_albums pa
+    JOIN photo_album_items pai ON pa.id = pai.album_id
+WHERE
+    pai.device_serial = $1
+    AND pai.rel_path = $2
+    AND (
+        pa.user_id = CAST($3 AS BIGINT)
+        OR EXISTS (
+            SELECT
+                1
+            FROM
+                photo_album_shares s
+                JOIN users owner_u ON owner_u.id = pa.user_id
+            WHERE
+                s.album_id = pa.id
+                AND s.user_id = $3
+                AND owner_u.status = 'active'
+                AND NOT EXISTS (
+                    SELECT
+                        1
+                    FROM
+                        photo_visibility pv
+                    WHERE
+                        pv.user_id = pa.user_id
+                        AND pv.state = 'private'
+                        AND pv.device_serial = pai.device_serial
+                        AND pv.rel_path = pai.rel_path
+                )
+        )
+    )
+ORDER BY
+    pa.name,
+    pa.id
+`
+
+type ListAccessibleAlbumsContainingPhotoParams struct {
+	DeviceSerial string
+	RelPath      string
+	UserID       int64
+}
+
+// ListAccessibleAlbumsContainingPhoto lists both the caller's own albums and
+// active shared albums that hold a photo, for photo and video metadata (#1952).
+func (q *Queries) ListAccessibleAlbumsContainingPhoto(ctx context.Context, arg ListAccessibleAlbumsContainingPhotoParams) ([]PhotoAlbum, error) {
+	rows, err := q.db.QueryContext(ctx, listAccessibleAlbumsContainingPhoto, arg.DeviceSerial, arg.RelPath, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PhotoAlbum
+	for rows.Next() {
+		var i PhotoAlbum
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ParentID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SmartType,
+			&i.UserID,
+			&i.Rules,
+			&i.AutoAdd,
+			&i.AutoAddPaused,
+			&i.CoverItemID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAlbumAudience = `-- name: ListAlbumAudience :many
+SELECT
+    user_id
+FROM
+    (
+        SELECT
+            pa.user_id AS user_id
+        FROM
+            photo_albums pa
+        WHERE
+            pa.id = $1
+            AND pa.user_id IS NOT NULL
+        UNION
+        SELECT
+            s.user_id AS user_id
+        FROM
+            photo_album_shares s
+        WHERE
+            s.album_id = $1
+    ) AS audience
+ORDER BY
+    user_id
+`
+
+// ListAlbumAudience returns the album owner and every account the album is
+// shared with, for scoping real-time album events (#1952).
+func (q *Queries) ListAlbumAudience(ctx context.Context, albumID int64) ([]sql.NullInt64, error) {
+	rows, err := q.db.QueryContext(ctx, listAlbumAudience, albumID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []sql.NullInt64
+	for rows.Next() {
+		var user_id sql.NullInt64
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAlbumExclusions = `-- name: ListAlbumExclusions :many
@@ -624,6 +924,71 @@ func (q *Queries) ListAlbumItemsAt(ctx context.Context, arg ListAlbumItemsAtPara
 	for rows.Next() {
 		var i ListAlbumItemsAtRow
 		if err := rows.Scan(&i.AlbumID, &i.AddedAt, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAlbumShares = `-- name: ListAlbumShares :many
+SELECT
+    s.id,
+    s.album_id,
+    s.user_id,
+    s.role,
+    s.shared_by,
+    s.created_at,
+    s.updated_at,
+    u.username
+FROM
+    photo_album_shares s
+    JOIN users u ON u.id = s.user_id
+WHERE
+    s.album_id = $1
+ORDER BY
+    LOWER(u.username),
+    s.user_id
+`
+
+type ListAlbumSharesRow struct {
+	ID        int64
+	AlbumID   int64
+	UserID    int64
+	Role      string
+	SharedBy  sql.NullInt64
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Username  string
+}
+
+// ListAlbumShares lists every account an album is shared with, ordered by
+// username ignoring case (#1952).
+func (q *Queries) ListAlbumShares(ctx context.Context, albumID int64) ([]ListAlbumSharesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAlbumShares, albumID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAlbumSharesRow
+	for rows.Next() {
+		var i ListAlbumSharesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AlbumID,
+			&i.UserID,
+			&i.Role,
+			&i.SharedBy,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Username,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -835,6 +1200,51 @@ func (q *Queries) ListChildAlbums(ctx context.Context, parentID sql.NullInt64) (
 	return items, nil
 }
 
+const listPrivatePhotoPathsForUser = `-- name: ListPrivatePhotoPathsForUser :many
+SELECT
+    device_serial,
+    rel_path
+FROM
+    photo_visibility
+WHERE
+    user_id = $1
+    AND state = 'private'
+ORDER BY
+    device_serial,
+    rel_path
+`
+
+type ListPrivatePhotoPathsForUserRow struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// ListPrivatePhotoPathsForUser returns the paths one account keeps in its
+// private collection, used when hiding an album owner's private photos from
+// recipients (#1952).
+func (q *Queries) ListPrivatePhotoPathsForUser(ctx context.Context, userID int64) ([]ListPrivatePhotoPathsForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPrivatePhotoPathsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPrivatePhotoPathsForUserRow
+	for rows.Next() {
+		var i ListPrivatePhotoPathsForUserRow
+		if err := rows.Scan(&i.DeviceSerial, &i.RelPath); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRootAlbums = `-- name: ListRootAlbums :many
 SELECT
     id, name, parent_id, created_at, updated_at, smart_type, user_id, rules, auto_add, auto_add_paused, cover_item_id
@@ -868,6 +1278,162 @@ func (q *Queries) ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbu
 			&i.AutoAdd,
 			&i.AutoAddPaused,
 			&i.CoverItemID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSharedAlbumPhotoPathsForUser = `-- name: ListSharedAlbumPhotoPathsForUser :many
+SELECT DISTINCT
+    pai.device_serial,
+    pai.rel_path
+FROM
+    photo_album_items pai
+    JOIN photo_albums pa ON pa.id = pai.album_id
+    JOIN users owner_u ON owner_u.id = pa.user_id
+WHERE
+    owner_u.status = 'active'
+    AND pa.rules IS NULL
+    AND pa.smart_type IS NULL
+    AND (
+        EXISTS (
+            SELECT
+                1
+            FROM
+                photo_album_shares s
+            WHERE
+                s.album_id = pa.id
+                AND s.user_id = $1
+        )
+        OR (
+            pa.user_id = CAST($1 AS BIGINT)
+            AND EXISTS (
+                SELECT
+                    1
+                FROM
+                    photo_album_shares s
+                WHERE
+                    s.album_id = pa.id
+            )
+        )
+    )
+    AND NOT EXISTS (
+        SELECT
+            1
+        FROM
+            photo_visibility pv
+        WHERE
+            pv.user_id = pa.user_id
+            AND pv.state = 'private'
+            AND pv.device_serial = pai.device_serial
+            AND pv.rel_path = pai.rel_path
+    )
+ORDER BY
+    pai.device_serial,
+    pai.rel_path
+`
+
+type ListSharedAlbumPhotoPathsForUserRow struct {
+	DeviceSerial string
+	RelPath      string
+}
+
+// ListSharedAlbumPhotoPathsForUser returns every photo path currently in an
+// ordinary album that grants user_id view access through album sharing (#1952):
+// either an album another active account shared with user_id, or an album
+// owned by user_id that is shared (so the owner can also view photos a
+// contributor added from their own folder). Photos marked private by the
+// album's owner are excluded so sharing never leaks a private photo.
+func (q *Queries) ListSharedAlbumPhotoPathsForUser(ctx context.Context, userID int64) ([]ListSharedAlbumPhotoPathsForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSharedAlbumPhotoPathsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSharedAlbumPhotoPathsForUserRow
+	for rows.Next() {
+		var i ListSharedAlbumPhotoPathsForUserRow
+		if err := rows.Scan(&i.DeviceSerial, &i.RelPath); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSharedAlbumsForUser = `-- name: ListSharedAlbumsForUser :many
+SELECT
+    pa.id, pa.name, pa.parent_id, pa.created_at, pa.updated_at, pa.smart_type, pa.user_id, pa.rules, pa.auto_add, pa.auto_add_paused, pa.cover_item_id,
+    s.role AS share_role,
+    u.username AS owner_username
+FROM
+    photo_album_shares s
+    JOIN photo_albums pa ON pa.id = s.album_id
+    JOIN users u ON u.id = pa.user_id
+WHERE
+    s.user_id = $1
+    AND u.status = 'active'
+ORDER BY
+    LOWER(pa.name),
+    pa.id
+`
+
+type ListSharedAlbumsForUserRow struct {
+	ID            int64
+	Name          string
+	ParentID      sql.NullInt64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	SmartType     sql.NullString
+	UserID        sql.NullInt64
+	Rules         sql.NullString
+	AutoAdd       sql.NullString
+	AutoAddPaused bool
+	CoverItemID   sql.NullInt64
+	ShareRole     string
+	OwnerUsername string
+}
+
+// ListSharedAlbumsForUser lists every album another active account has shared
+// with the caller, along with the owner's username and the caller's role (#1952).
+func (q *Queries) ListSharedAlbumsForUser(ctx context.Context, userID int64) ([]ListSharedAlbumsForUserRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSharedAlbumsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSharedAlbumsForUserRow
+	for rows.Next() {
+		var i ListSharedAlbumsForUserRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ParentID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SmartType,
+			&i.UserID,
+			&i.Rules,
+			&i.AutoAdd,
+			&i.AutoAddPaused,
+			&i.CoverItemID,
+			&i.ShareRole,
+			&i.OwnerUsername,
 		); err != nil {
 			return nil, err
 		}
@@ -1220,6 +1786,52 @@ func (q *Queries) SetAlbumRules(ctx context.Context, arg SetAlbumRulesParams) (P
 		&i.AutoAdd,
 		&i.AutoAddPaused,
 		&i.CoverItemID,
+	)
+	return i, err
+}
+
+const upsertAlbumShare = `-- name: UpsertAlbumShare :one
+INSERT INTO
+    photo_album_shares (album_id, user_id, role, shared_by)
+VALUES
+    (
+        $1,
+        $2,
+        $3,
+        $4
+    )
+ON CONFLICT (album_id, user_id) DO UPDATE
+SET
+    role = EXCLUDED.role,
+    shared_by = EXCLUDED.shared_by,
+    updated_at = CURRENT_TIMESTAMP
+RETURNING id, album_id, user_id, role, shared_by, created_at, updated_at
+`
+
+type UpsertAlbumShareParams struct {
+	AlbumID  int64
+	UserID   int64
+	Role     string
+	SharedBy sql.NullInt64
+}
+
+// UpsertAlbumShare shares an album with an account or updates its role (#1952).
+func (q *Queries) UpsertAlbumShare(ctx context.Context, arg UpsertAlbumShareParams) (PhotoAlbumShare, error) {
+	row := q.db.QueryRowContext(ctx, upsertAlbumShare,
+		arg.AlbumID,
+		arg.UserID,
+		arg.Role,
+		arg.SharedBy,
+	)
+	var i PhotoAlbumShare
+	err := row.Scan(
+		&i.ID,
+		&i.AlbumID,
+		&i.UserID,
+		&i.Role,
+		&i.SharedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }

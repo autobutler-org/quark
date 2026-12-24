@@ -53,6 +53,7 @@ import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/photos/add_to_album_sheet.dart';
 import 'package:quark/widgets/photos/album_actions_menu.dart';
+import 'package:quark/widgets/photos/album_share_sheet_host.dart';
 import 'package:quark/widgets/photos/export/export_photos_dialog.dart';
 import 'package:quark/widgets/photos/show_photo_location_dialog.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -740,7 +741,7 @@ class PhotosPageState extends State<PhotosPage>
       // collections and Favorites are filled by the Quark or by starring, so
       // those stay a plain library upload.
       final showing = _controller.selectedAlbum;
-      final album = showing == null || showing.fillsItself ? null : showing;
+      final album = showing == null || !showing.canAddPhotos ? null : showing;
 
       try {
         final serial = await _uploadSerial(chooseDevice: chooseDevice);
@@ -1365,9 +1366,9 @@ class PhotosPageState extends State<PhotosPage>
       onRemoveFromFavorites: album.isFavorites
           ? () => _toggleFavorite(id)
           : null,
-      onRemoveFromAlbum: album.isSystemAlbum
-          ? null
-          : () => _removeFromAlbum(id),
+      onRemoveFromAlbum: album.canAddPhotos || album.isCollection
+          ? () => _removeFromAlbum(id)
+          : null,
     ).showAt(context, position);
   }
 
@@ -1788,6 +1789,9 @@ class PhotosPageState extends State<PhotosPage>
     final collection = album.isCollection && !_demo;
     final toDo = album.isInbox;
     AlbumActionsMenu(
+      onShare: !_demo && !album.isCollection && !toDo && !album.isSharedWithMe
+          ? () => _shareAlbum(album)
+          : null,
       onRename: toDo ? null : () => _renameAlbum(album),
       onReviewWindow: toDo && !_demo ? () => _editReviewWindow(album) : null,
       onCreateSubAlbum: album.isCollection
@@ -1810,13 +1814,26 @@ class PhotosPageState extends State<PhotosPage>
     ).showAt(context, position);
   }
 
+  /// Shares an owned ordinary album with other household accounts (#1952).
+  Future<void> _shareAlbum(AlbumItem album) async {
+    final changed = await showAlbumShareSheet(
+      context,
+      albumId: album.id,
+      albumName: album.name,
+    );
+    if (changed && mounted) {
+      unawaited(manualRefresh());
+    }
+  }
+
   /// Copies albums or the library out as plain files (#3501). [albumId]
   /// starts on that album; without one, the user album showing, else the
   /// whole library.
   Future<void> _exportPhotos({int? albumId}) {
     final showing = _controller.selectedAlbum;
     final start =
-        albumId ?? (showing == null || showing.fillsItself ? null : showing.id);
+        albumId ??
+        (showing == null || !showing.isShareable ? null : showing.id);
     return ExportPhotosDialog.show(
       context,
       albums: _controller.albums,
@@ -1945,12 +1962,21 @@ class PhotosPageState extends State<PhotosPage>
             // page never shows two.
             final selectOrAdd = album == null
                 ? select
-                : !album.fillsItself && photos.isNotEmpty
+                : album.canAddPhotos && photos.isNotEmpty
                 ? QuarkBarChip(
                     key: const ValueKey('photos_add_to_album'),
                     icon: QuarkIcons.add,
                     label: 'Add photos',
                     onPressed: () => _addPhotosTo(album.toAlbumItem()),
+                  )
+                : null;
+            final shareAlbumButton =
+                !_demo && !phone && album != null && album.isShareable
+                ? QuarkBarIconButton(
+                    key: const ValueKey('photos_share_album'),
+                    icon: QuarkIcons.share_outlined,
+                    tooltip: 'Share album',
+                    onPressed: () => _shareAlbum(album.toAlbumItem()),
                   )
                 : null;
             // Any grid with photos plays as a slideshow (#4179, #4358): the
@@ -2028,6 +2054,7 @@ class PhotosPageState extends State<PhotosPage>
                     ?zoom,
                     ?slideshow,
                     ?cast,
+                    ?shareAlbumButton,
                     ?albumSelect,
                     ?selectOrAdd,
                     filterButton,
@@ -2082,8 +2109,9 @@ class PhotosPageState extends State<PhotosPage>
                         context.go(AppRoutes.settingsTab(SettingsTab.device)),
                     onUploadPhotos: c.isUploading ? null : _uploadPhotos,
                     // Same action as the app bar's Add Photos, and
-                    // absent for the same albums (#992).
-                    onAddPhotosToAlbum: album != null && !album.fillsItself
+                    // absent for system albums, collections, and view-only
+                    // shared albums (#992, #1952).
+                    onAddPhotosToAlbum: album != null && album.canAddPhotos
                         ? () => _addPhotosTo(album.toAlbumItem())
                         : null,
                   );
@@ -2435,6 +2463,13 @@ class PhotosPageState extends State<PhotosPage>
                                   ),
                                 ]
                               : [
+                                  if (album != null && album.isSharedWithMe)
+                                    SliverToBoxAdapter(
+                                      child: SharedAlbumBanner(
+                                        sharedBy: album.ownerUsername ?? '',
+                                        canAddPhotos: album.isContributor,
+                                      ),
+                                    ),
                                   SubAlbumStrip(
                                     albums: c.subAlbums,
                                     onSelected: (item) => _showAlbum(item.id),

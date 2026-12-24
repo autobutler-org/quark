@@ -242,6 +242,11 @@ const (
 	// ShareLinksChanged; Path is empty. It reaches the link's creator and
 	// admins, and never carries a share token or password.
 	EventShareLinksChanged EventKind = "share_links_changed"
+
+	// EventAlbumsChanged fires when a shared album's membership, name, items,
+	// or existence changes (#1952). Data is an AlbumsChanged; Path is empty.
+	// It reaches only the accounts in its Audience (never admins outside it).
+	EventAlbumsChanged EventKind = "albums_changed"
 )
 
 // HostnameChanged is the data of a hostname_changed event.
@@ -634,6 +639,16 @@ type ShareLinksChanged struct {
 	// UserID is the account that created the link, or 0 when multiple accounts
 	// may be affected. Admins always hear it. It is never sent.
 	UserID int64 `json:"-"`
+}
+
+// AlbumsChanged is the data of an albums_changed event (#1952). It reaches
+// only the accounts in Audience (the album owner and current recipients, plus a
+// recipient just removed), never non-members or admins outside the album.
+type AlbumsChanged struct {
+	// AlbumID is the album that changed, or 0 for a broad change.
+	AlbumID int64 `json:"albumId,omitempty"`
+	// Audience is every account that should hear this event. It is never sent.
+	Audience []int64 `json:"-"`
 }
 
 type Event struct {

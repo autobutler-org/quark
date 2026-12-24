@@ -1205,6 +1205,17 @@ type entryNames struct {
 const skippedHeader = "These items could not be added to this zip. They may have been moved or deleted, " +
 	"or you may not have access to them. Folders are not included.\n\n"
 
+// isPhotoOrVideoPath reports whether filePath is a non-trash image or video
+// path that may be served read-only through a shared photo album (#1952).
+func isPhotoOrVideoPath(filePath string) bool {
+	rel := accessutil.Canonical(filePath)
+	if rel == "" || storageutil.IsTrashPath(rel) {
+		return false
+	}
+	fileType := storageutil.DetermineFileTypeFromPath(rel)
+	return fileType == storageutil.FileTypeImage || fileType == storageutil.FileTypeVideo
+}
+
 // add zips one selected file, or records it as skipped.
 func (z *selectionZip) add(p Path) error {
 	if err := z.ctx.Err(); err != nil {
@@ -1216,7 +1227,9 @@ func (z *selectionZip) add(p Path) error {
 	}
 	z.seen[key] = true
 
-	if !z.access.Check(p.Serial, p.FilePath, accessutil.Read).Readable || !z.view.Servable(p.Serial, p.FilePath) {
+	readable := z.access.Check(p.Serial, p.FilePath, accessutil.Read).Readable ||
+		(isPhotoOrVideoPath(p.FilePath) && z.access.CanReadSharedAlbumPhoto(p.Serial, p.FilePath))
+	if !readable || !z.view.Servable(p.Serial, p.FilePath) {
 		z.skip(p)
 		return nil
 	}

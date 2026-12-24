@@ -123,6 +123,11 @@ type Access struct {
 	// levels maps a device serial to the level granted exactly at each
 	// canonical path on it.
 	levels map[string]map[string]Level
+	// albumReads maps a device serial to canonical photo paths the principal
+	// may view solely because they belong to a shared photo album (#1952).
+	// Kept separate from levels so shared-album photos never leak into Files
+	// folder listings, Shared with me in Files, or write permissions.
+	albumReads map[string]map[string]struct{}
 	// filesDirs maps the serial of every attached device to its files
 	// directory. A serial missing here is a device that is not attached.
 	filesDirs map[string]string
@@ -160,12 +165,17 @@ func Load(params LoadParams) (LoadResult, error) {
 	if err != nil {
 		return LoadResult{}, err
 	}
+	albumRows, err := params.Database.Queries.ListSharedAlbumPhotoPathsForUser(params.Ctx, params.Principal.UserID)
+	if err != nil {
+		return LoadResult{}, err
+	}
 	devices, err := params.Storage.GetManagedRoots()
 	if err != nil {
 		return LoadResult{}, err
 	}
 
 	access.levels = levelsFromRows(rows)
+	access.albumReads = albumReadsFromRows(albumRows)
 	access.filesDirs = filesDirsBySerial(devices)
 	return LoadResult{Access: access}, nil
 }
@@ -285,6 +295,45 @@ func (a Access) Check(serial, p string, required Level) CheckResult {
 		level = min(level, a.Level(serial, resolved))
 	}
 	return CheckResult{Level: level, Readable: level >= Read, Allowed: level >= required}
+}
+
+// CanReadSharedAlbumPhoto reports whether the principal has view-only access to
+// the exact photo path at (serial, p) through membership in a shared photo
+// album (#1952). It enforces device attachment and symlink confinement, and
+// never grants access to enclosing folders or write permissions.
+func (a Access) CanReadSharedAlbumPhoto(serial, p string) bool {
+	if a.principal.IsAdmin {
+		return true
+	}
+	filesDir, attached := a.filesDirs[serial]
+	if !attached {
+		return false
+	}
+	rel := Canonical(p)
+	if rel == "" {
+		return false
+	}
+	if _, ok := a.albumReads[serial][rel]; !ok {
+		return false
+	}
+	resolved, ok := resolveRel(filesDir, rel)
+	if !ok {
+		return false
+	}
+	if resolved != rel {
+		if a.Level(serial, resolved) >= Read {
+			return true
+		}
+		_, ok = a.albumReads[serial][resolved]
+		return ok
+	}
+	return true
+}
+
+// CanReadPhoto reports whether the principal may view the photo at (serial, p),
+// either via path access or via membership in a shared photo album (#1952).
+func (a Access) CanReadPhoto(serial, p string) bool {
+	return a.Check(serial, p, Read).Readable || a.CanReadSharedAlbumPhoto(serial, p)
 }
 
 // VisibleOnAny reports whether a folder listing merged across devices may be
@@ -736,6 +785,10 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		changed, ok := evt.Data.(eventbus.PhotoTagsChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
 	}
+	if evt.Kind == eventbus.EventAlbumsChanged {
+		changed, ok := evt.Data.(eventbus.AlbumsChanged)
+		return FilterEventResult{Event: evt, Deliver: ok && access.principal.UserID != 0 && slices.Contains(changed.Audience, access.principal.UserID)}
+	}
 	if evt.Kind == eventbus.EventMusicCommand {
 		command, ok := evt.Data.(eventbus.MusicCommand)
 		return FilterEventResult{Event: evt, Deliver: ok && command.UserID != 0 && command.UserID == access.principal.UserID}
@@ -761,7 +814,7 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		}
 		var visible []eventbus.PhotoRef
 		for _, photo := range changed.Photos {
-			if access.Check(photo.Serial, photo.RelPath, Read).Readable {
+			if access.CanReadPhoto(photo.Serial, photo.RelPath) {
 				visible = append(visible, photo)
 			}
 		}

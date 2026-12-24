@@ -663,3 +663,43 @@ func TestFilterEvent_PublishedFeeds(t *testing.T) {
 		t.Errorf("feed_synced JSON carries its audience: %s %v", body, err)
 	}
 }
+
+// TestFilterEvent_AlbumsChanged delivers albums_changed only to its audience
+// (never to non-members or admins outside the album) and never leaks Audience
+// on the wire (#1952, #3437).
+func TestFilterEvent_AlbumsChanged(t *testing.T) {
+	f := newFixture(t)
+	carolID := createUser(t, f.database, "carol")
+	daveID := createUser(t, f.database, "dave")
+	owner := f.load(t, accessutil.Principal{UserID: f.userID})
+	member := f.load(t, accessutil.Principal{UserID: carolID})
+	stranger := f.load(t, accessutil.Principal{UserID: daveID})
+	admin := f.load(t, accessutil.Principal{UserID: 99, IsAdmin: true})
+	system := f.load(t, accessutil.System)
+
+	evt := eventbus.Event{
+		Kind: eventbus.EventAlbumsChanged,
+		Data: eventbus.AlbumsChanged{AlbumID: 12, Audience: []int64{f.userID, carolID}},
+	}
+	for name, want := range map[string]bool{
+		"owner":    true,
+		"member":   true,
+		"stranger": false,
+		"admin":    false,
+		"system":   false,
+	} {
+		access := map[string]accessutil.Access{
+			"owner":    owner,
+			"member":   member,
+			"stranger": stranger,
+			"admin":    admin,
+			"system":   system,
+		}[name]
+		if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: access, Event: evt}).Deliver; got != want {
+			t.Errorf("albums_changed to %s = %v, want %v", name, got, want)
+		}
+	}
+	if body, err := json.Marshal(evt); err != nil || string(body) != `{"kind":"albums_changed","data":{"albumId":12}}` {
+		t.Errorf("albums_changed JSON = %s %v", body, err)
+	}
+}

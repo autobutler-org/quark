@@ -15,8 +15,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The menu closes before an entry fires, so the next dialog opens over the
 /// page rather than over the menu.
 ///
-/// Key prefixes: `album_action_rename`, `album_action_review_window`,
-/// `album_action_new_sub_album`,
+/// Key prefixes: `album_action_share`, `album_action_rename`,
+/// `album_action_review_window`, `album_action_new_sub_album`,
 /// `album_action_edit_rules`, `album_action_convert`, `album_action_auto_add`, `album_action_export`, `album_action_restore_to_phone`,
 /// `album_action_keep_on_phone` and
 /// `album_action_delete` on the entries.
@@ -24,6 +24,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 class AlbumActionsMenu {
   /// Creates the menu.
   const AlbumActionsMenu({
+    this.onShare,
     this.onRename,
     this.onDelete,
     this.onReviewWindow,
@@ -36,6 +37,10 @@ class AlbumActionsMenu {
     this.onKeepOnPhone,
     this.isKeptOnPhone = false,
   });
+
+  /// Opens the share dialog for this album (#1952). Null leaves the entry out
+  /// for system albums, collections, and shared-with-me albums.
+  final VoidCallback? onShare;
 
   /// Renames the album. Null leaves the entry out, as for To-Do.
   final VoidCallback? onRename;
@@ -78,6 +83,7 @@ class AlbumActionsMenu {
 
   /// Opens the menu at [globalPosition].
   Future<void> showAt(BuildContext context, Offset globalPosition) {
+    final onShare = this.onShare;
     final onRename = this.onRename;
     final onReviewWindow = this.onReviewWindow;
     final onDelete = this.onDelete;
@@ -92,6 +98,13 @@ class AlbumActionsMenu {
       context,
       position: globalPosition,
       entries: [
+        if (onShare != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_share'),
+            label: 'Share…',
+            icon: QuarkIcons.share_outlined,
+            onSelected: onShare,
+          ),
         if (onRename != null)
           QuarkMenuEntry(
             key: const ValueKey('album_action_rename'),

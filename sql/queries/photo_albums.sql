@@ -432,3 +432,255 @@ SET
 WHERE
     id = sqlc.arg(id)
     AND album_id = sqlc.arg(album_id);
+
+-- GetAlbumByID loads one album and its owner's account info so handlers can
+-- check ownership or an explicit share in photo_album_shares (#1952).
+-- name: GetAlbumByID :one
+SELECT
+    pa.*,
+    CAST(COALESCE(u.username, '') AS TEXT) AS owner_username,
+    CAST(COALESCE(u.status, '') AS TEXT) AS owner_status
+FROM
+    photo_albums pa
+    LEFT JOIN users u ON u.id = pa.user_id
+WHERE
+    pa.id = sqlc.arg(id)
+LIMIT
+    1;
+
+-- UpsertAlbumShare shares an album with an account or updates its role (#1952).
+-- name: UpsertAlbumShare :one
+INSERT INTO
+    photo_album_shares (album_id, user_id, role, shared_by)
+VALUES
+    (
+        sqlc.arg(album_id),
+        sqlc.arg(user_id),
+        sqlc.arg(role),
+        sqlc.arg(shared_by)
+    )
+ON CONFLICT (album_id, user_id) DO UPDATE
+SET
+    role = EXCLUDED.role,
+    shared_by = EXCLUDED.shared_by,
+    updated_at = CURRENT_TIMESTAMP
+RETURNING *;
+
+-- DeleteAlbumShare stops sharing an album with one account (#1952).
+-- name: DeleteAlbumShare :execrows
+DELETE FROM photo_album_shares
+WHERE
+    album_id = sqlc.arg(album_id)
+    AND user_id = sqlc.arg(user_id);
+
+-- GetAlbumShare reads one account's share row on an album (#1952).
+-- name: GetAlbumShare :one
+SELECT
+    *
+FROM
+    photo_album_shares
+WHERE
+    album_id = sqlc.arg(album_id)
+    AND user_id = sqlc.arg(user_id)
+LIMIT
+    1;
+
+-- ListAlbumShares lists every account an album is shared with, ordered by
+-- username ignoring case (#1952).
+-- name: ListAlbumShares :many
+SELECT
+    s.id,
+    s.album_id,
+    s.user_id,
+    s.role,
+    s.shared_by,
+    s.created_at,
+    s.updated_at,
+    u.username
+FROM
+    photo_album_shares s
+    JOIN users u ON u.id = s.user_id
+WHERE
+    s.album_id = sqlc.arg(album_id)
+ORDER BY
+    LOWER(u.username),
+    s.user_id;
+
+-- ListSharedAlbumsForUser lists every album another active account has shared
+-- with the caller, along with the owner's username and the caller's role (#1952).
+-- name: ListSharedAlbumsForUser :many
+SELECT
+    pa.*,
+    s.role AS share_role,
+    u.username AS owner_username
+FROM
+    photo_album_shares s
+    JOIN photo_albums pa ON pa.id = s.album_id
+    JOIN users u ON u.id = pa.user_id
+WHERE
+    s.user_id = sqlc.arg(user_id)
+    AND u.status = 'active'
+ORDER BY
+    LOWER(pa.name),
+    pa.id;
+
+-- CountAlbumSharesForOwner counts how many accounts each of an owner's albums
+-- is shared with (#1952).
+-- name: CountAlbumSharesForOwner :many
+SELECT
+    pa.id AS album_id,
+    COUNT(s.id) AS share_count
+FROM
+    photo_albums pa
+    JOIN photo_album_shares s ON s.album_id = pa.id
+WHERE
+    pa.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+GROUP BY
+    pa.id
+ORDER BY
+    pa.id;
+
+-- CountAlbumShares counts how many accounts one album is shared with (#1952).
+-- name: CountAlbumShares :one
+SELECT
+    COUNT(*)
+FROM
+    photo_album_shares
+WHERE
+    album_id = sqlc.arg(album_id);
+
+-- ListAlbumAudience returns the album owner and every account the album is
+-- shared with, for scoping real-time album events (#1952).
+-- name: ListAlbumAudience :many
+SELECT
+    user_id
+FROM
+    (
+        SELECT
+            pa.user_id AS user_id
+        FROM
+            photo_albums pa
+        WHERE
+            pa.id = sqlc.arg(album_id)
+            AND pa.user_id IS NOT NULL
+        UNION
+        SELECT
+            s.user_id AS user_id
+        FROM
+            photo_album_shares s
+        WHERE
+            s.album_id = sqlc.arg(album_id)
+    ) AS audience
+ORDER BY
+    user_id;
+
+-- ListSharedAlbumPhotoPathsForUser returns every photo path currently in an
+-- ordinary album that grants user_id view access through album sharing (#1952):
+-- either an album another active account shared with user_id, or an album
+-- owned by user_id that is shared (so the owner can also view photos a
+-- contributor added from their own folder). Photos marked private by the
+-- album's owner are excluded so sharing never leaks a private photo.
+-- name: ListSharedAlbumPhotoPathsForUser :many
+SELECT DISTINCT
+    pai.device_serial,
+    pai.rel_path
+FROM
+    photo_album_items pai
+    JOIN photo_albums pa ON pa.id = pai.album_id
+    JOIN users owner_u ON owner_u.id = pa.user_id
+WHERE
+    owner_u.status = 'active'
+    AND pa.rules IS NULL
+    AND pa.smart_type IS NULL
+    AND (
+        EXISTS (
+            SELECT
+                1
+            FROM
+                photo_album_shares s
+            WHERE
+                s.album_id = pa.id
+                AND s.user_id = sqlc.arg(user_id)
+        )
+        OR (
+            pa.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+            AND EXISTS (
+                SELECT
+                    1
+                FROM
+                    photo_album_shares s
+                WHERE
+                    s.album_id = pa.id
+            )
+        )
+    )
+    AND NOT EXISTS (
+        SELECT
+            1
+        FROM
+            photo_visibility pv
+        WHERE
+            pv.user_id = pa.user_id
+            AND pv.state = 'private'
+            AND pv.device_serial = pai.device_serial
+            AND pv.rel_path = pai.rel_path
+    )
+ORDER BY
+    pai.device_serial,
+    pai.rel_path;
+
+-- ListAccessibleAlbumsContainingPhoto lists both the caller's own albums and
+-- active shared albums that hold a photo, for photo and video metadata (#1952).
+-- name: ListAccessibleAlbumsContainingPhoto :many
+SELECT
+    pa.*
+FROM
+    photo_albums pa
+    JOIN photo_album_items pai ON pa.id = pai.album_id
+WHERE
+    pai.device_serial = sqlc.arg(device_serial)
+    AND pai.rel_path = sqlc.arg(rel_path)
+    AND (
+        pa.user_id = CAST(sqlc.arg(user_id) AS BIGINT)
+        OR EXISTS (
+            SELECT
+                1
+            FROM
+                photo_album_shares s
+                JOIN users owner_u ON owner_u.id = pa.user_id
+            WHERE
+                s.album_id = pa.id
+                AND s.user_id = sqlc.arg(user_id)
+                AND owner_u.status = 'active'
+                AND NOT EXISTS (
+                    SELECT
+                        1
+                    FROM
+                        photo_visibility pv
+                    WHERE
+                        pv.user_id = pa.user_id
+                        AND pv.state = 'private'
+                        AND pv.device_serial = pai.device_serial
+                        AND pv.rel_path = pai.rel_path
+                )
+        )
+    )
+ORDER BY
+    pa.name,
+    pa.id;
+
+-- ListPrivatePhotoPathsForUser returns the paths one account keeps in its
+-- private collection, used when hiding an album owner's private photos from
+-- recipients (#1952).
+-- name: ListPrivatePhotoPathsForUser :many
+SELECT
+    device_serial,
+    rel_path
+FROM
+    photo_visibility
+WHERE
+    user_id = sqlc.arg(user_id)
+    AND state = 'private'
+ORDER BY
+    device_serial,
+    rel_path;

@@ -93,6 +93,11 @@ type CountItemsParams struct {
 	// Visibility leaves out the caller's private photos (#3499). The zero
 	// View leaves out nothing.
 	Visibility visibilityutil.View
+	// Shared enables view-only photo access derived from album sharing (#1952).
+	Shared bool
+	// Exclude, when set, hides items it returns true for (such as photos marked
+	// private by the album's owner when viewed by a recipient).
+	Exclude func(serial, relPath string) bool
 }
 
 // CountItems counts an album's items the caller can read, so an album they can
@@ -103,7 +108,7 @@ type CountItemsParams struct {
 // read. An admin with no private photo of their own is counted with one COUNT
 // query and one cover query.
 func CountItems(ctx context.Context, params CountItemsParams) (int64, *db.PhotoAlbumItem, error) {
-	if params.Access.Principal().IsAdmin && !params.Visibility.HasPrivate() {
+	if params.Access.Principal().IsAdmin && !params.Visibility.HasPrivate() && params.Exclude == nil {
 		count, err := params.Queries.CountAlbumItems(ctx, params.AlbumID)
 		if err != nil || count == 0 {
 			return count, nil, err
@@ -118,8 +123,13 @@ func CountItems(ctx context.Context, params CountItemsParams) (int64, *db.PhotoA
 	var count int64
 	var cover *db.PhotoAlbumItem
 	for _, item := range items {
-		if !params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable ||
-			!params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) {
+		readable := params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable
+		if !readable && params.Shared {
+			readable = params.Access.CanReadSharedAlbumPhoto(item.DeviceSerial, item.RelPath)
+		}
+		if !readable ||
+			!params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) ||
+			(params.Exclude != nil && params.Exclude(item.DeviceSerial, item.RelPath)) {
 			continue
 		}
 		count++
@@ -245,6 +255,11 @@ type ListItemsParams struct {
 	// Keep, when set, leaves out every readable item it answers false for,
 	// before sorting: the caller's tag and favorite filters (#4551).
 	Keep func(serial, relPath string) bool
+	// Shared enables view-only photo access derived from album sharing (#1952).
+	Shared bool
+	// Exclude, when set, hides items it returns true for (such as photos marked
+	// private by the album's owner when viewed by a recipient).
+	Exclude func(serial, relPath string) bool
 }
 
 // ListItemsResult carries the items the caller can read, in the requested
@@ -280,8 +295,13 @@ func ListItems(ctx context.Context, params ListItemsParams) (ListItemsResult, er
 	}
 	visible := make([]db.PhotoAlbumItem, 0, len(items))
 	for _, item := range items {
-		if params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable &&
+		readable := params.Access.Check(item.DeviceSerial, item.RelPath, accessutil.Read).Readable
+		if !readable && params.Shared {
+			readable = params.Access.CanReadSharedAlbumPhoto(item.DeviceSerial, item.RelPath)
+		}
+		if readable &&
 			params.Visibility.InAlbums(item.DeviceSerial, item.RelPath) &&
+			(params.Exclude == nil || !params.Exclude(item.DeviceSerial, item.RelPath)) &&
 			search.Matches(item.DeviceSerial, item.RelPath) &&
 			(params.Keep == nil || params.Keep(item.DeviceSerial, item.RelPath)) {
 			visible = append(visible, item)

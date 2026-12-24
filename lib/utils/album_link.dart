@@ -15,7 +15,7 @@ import 'package:quark/models/photo_album.dart';
 /// that name, and nothing better can be written.
 String albumLink(List<PhotoAlbum> tree, int id) {
   final path = _pathTo(tree, id);
-  if (path != null) {
+  if (path != null && !path.last.isSharedWithMe) {
     final names = path.map((album) => album.name).join('/');
     if (resolveAlbumLink(tree, names)?.id == id) return names;
   }
@@ -24,18 +24,23 @@ String albumLink(List<PhotoAlbum> tree, int id) {
 
 /// The album an `?album=` [value] names in [tree], or null for none.
 ///
-/// [value] is read first as a name path (see [albumLink]): an exact match,
-/// or, when nothing matches exactly, a case-insensitive one. A path that
-/// matches more than one album matches none. Only then, and only when
-/// [value] is a whole number, is it read as an album id — so an album named
+/// [value] is read first as a name path among the account's own albums (see
+/// [albumLink]): an exact match, or, when nothing matches exactly, a
+/// case-insensitive one. A path that matches more than one album matches none.
+/// Only then, and only when [value] is a whole number, is it read as an album
+/// id (covering both own and shared-with-me albums) — so an owned album named
 /// `2024` wins over the album whose id is 2024.
 PhotoAlbum? resolveAlbumLink(List<PhotoAlbum> tree, String value) {
   if (value.isEmpty) return null;
+  final owned = [
+    for (final album in tree)
+      if (!album.isSharedWithMe) album,
+  ];
   final names = value.split('/');
-  var matches = _matching(tree, names, (a, b) => a == b);
+  var matches = _matching(owned, names, (a, b) => a == b);
   if (matches.isEmpty) {
     matches = _matching(
-      tree,
+      owned,
       names,
       (a, b) => a.toLowerCase() == b.toLowerCase(),
     );

@@ -164,6 +164,7 @@ class PhotoLibraryNav extends StatelessWidget {
             ),
       albums: AlbumSidebar(
         albums: c.albums,
+        sharedAlbums: c.sharedAlbums,
         isLoading: c.albumsLoading,
         expandedIds: c.expandedAlbumIds,
         shrinkWrap: QuarkSplitView.isCollapsed(context),

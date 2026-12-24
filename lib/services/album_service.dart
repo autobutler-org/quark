@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/albums_cache.dart';
 import 'package:quark/models/album_export.dart';
+import 'package:quark/models/album_share.dart';
 import 'package:quark/models/auto_add_rule.dart';
 import 'package:quark/models/collection_rules.dart';
 import 'package:quark/models/photo_album.dart';
@@ -505,6 +506,59 @@ class AlbumService with AuthenticatedService {
       throw ApiException(response.statusCode, 'Failed to load photo export');
     }
     return AlbumExportSummary.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Lists every household account [albumId] is shared with (#1952).
+  ///
+  /// api: GET /api/v0/albums/{id}/shares
+  static Future<AlbumShares> listAlbumShares(int albumId) async {
+    final response = await instance.authenticatedGet(
+      _apiUri('/albums/$albumId/shares'),
+    );
+    throwUnlessOk(response, 'load album sharing');
+    return AlbumShares.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Shares [albumId] with the household account [userId] at [role] (`viewer`
+  /// or `contributor`), or updates their role (#1952).
+  ///
+  /// api: PUT /api/v0/albums/{id}/shares
+  static Future<AlbumShares> setAlbumShare(
+    int albumId, {
+    required int userId,
+    String role = 'viewer',
+  }) async {
+    final response = await instance.authenticatedPut(
+      _apiUri('/albums/$albumId/shares'),
+      headers: {'Content-Type': 'application/json'},
+      body: json.encode({'userId': userId, 'role': role}),
+    );
+    throwUnlessOk(response, 'share the album');
+    AlbumsCache.instance.dropAlbums();
+    _changes.add(albumId);
+    return AlbumShares.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Stops sharing [albumId] with the household account [userId] (#1952).
+  ///
+  /// api: DELETE /api/v0/albums/{id}/shares/{userId}
+  static Future<AlbumShares> revokeAlbumShare(
+    int albumId, {
+    required int userId,
+  }) async {
+    final response = await instance.authenticatedDelete(
+      _apiUri('/albums/$albumId/shares/$userId'),
+    );
+    throwUnlessOk(response, 'stop sharing the album');
+    AlbumsCache.instance.dropAlbums();
+    _changes.add(albumId);
+    return AlbumShares.fromJson(
       json.decode(response.body) as Map<String, dynamic>,
     );
   }

@@ -6236,6 +6236,45 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'AlbumShareSheet',
+    group: 'Albums',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: AlbumShareSheet(
+        shares: const [
+          AlbumShareEntry(
+            userId: 2,
+            username: 'bob',
+            role: AlbumShareRole.viewer,
+          ),
+          AlbumShareEntry(
+            userId: 3,
+            username: 'carol',
+            role: AlbumShareRole.contributor,
+          ),
+        ],
+        people: const [
+          AlbumSharePerson(id: 4, username: 'dave'),
+          AlbumSharePerson(id: 5, username: 'ellen'),
+        ],
+        onShare: (person, role) =>
+            log('AlbumShareSheet.onShare(${person.username}, ${role.label})'),
+        onRevoke: (entry) => log('AlbumShareSheet.onRevoke(${entry.username})'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'SharedAlbumBanner',
+    group: 'Albums',
+    build: (context, log) => const Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SharedAlbumBanner(sharedBy: 'alice'),
+        SharedAlbumBanner(sharedBy: 'bob', canAddPhotos: true),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'AlbumCover',
     group: 'Albums',
     build: (context, log) => Wrap(

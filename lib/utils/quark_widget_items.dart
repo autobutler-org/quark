@@ -28,10 +28,13 @@ extension PhotoAlbumToItem on PhotoAlbum {
     isFavorites: isFavorites,
     isCollection: isCollection,
     isInbox: isToDo,
-    // Only an album the account arranges shows a cover; Favorites, the inbox
-    // and a collection keep their glyphs (#4194).
+    sharedBy: ownerUsername,
+    isSharedByMe: isSharedByMe,
+    canAddPhotos: canAddPhotos,
+    // Ordinary owned and shared albums show a cover; Favorites, the inbox
+    // and collections keep their glyphs (#4194, #1952).
     coverId: switch (cover) {
-      (:final deviceSerial, :final relPath) when isArrangeable =>
+      (:final deviceSerial, :final relPath) when !fillsItself =>
         '$deviceSerial:$relPath',
       _ => null,
     },
@@ -46,13 +49,14 @@ extension PhotoAlbumToItem on PhotoAlbum {
 
 /// The albums a photo can be put into, for an add-to-album picker.
 extension PhotoAlbumsToPickerItems on Iterable<PhotoAlbum> {
-  /// Every user album as the package's [AlbumItem]. System albums and
-  /// collections are left out at every level: the Quark picks their photos
-  /// itself (#992, #3570).
+  /// Every album the account can add photos to as the package's [AlbumItem]:
+  /// owned ordinary albums and shared albums where the account is a
+  /// contributor. System albums, collections, and view-only shared albums are
+  /// left out (#992, #3570, #1952).
   List<AlbumItem> toUserAlbumItems() => [
     for (final album in this)
-      if (!album.fillsItself)
-        album.toAlbumItem(includeChild: (child) => !child.fillsItself),
+      if (album.canAddPhotos)
+        album.toAlbumItem(includeChild: (child) => child.canAddPhotos),
   ];
 }
 
