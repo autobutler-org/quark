@@ -82,12 +82,10 @@ package. #3175 settled it, and the shipped code is the record:
   does not draw within `MarkdownViewerConfig.diagramTimeout` shows its source with a sentence saying so. The
   desktop builds have no web view and show the source.
 
-Two known gaps remain, and both are small follow-ups that need no new dependency:
+Two gaps this record first listed have since shipped (ticket 19, #3275):
 
-- An SVG image shows its alt text, though `flutter_svg` is already an app dependency.
-- GitHub `> [!NOTE]` alerts render as plain block quotes.
-
-Both are in ticket 19.
+- **SVG images** draw through `flutter_svg`, in the app's `MarkdownViewerImage`.
+- **GitHub `> [!NOTE]` alerts** draw as callouts, in `QuarkMarkdownView`'s `MarkdownAlert`.
 
 ## Decision 1: where office formats are parsed
 
@@ -289,8 +287,8 @@ address an image.
 
 ### Markdown
 
-Shipped (Decision 0), at `/markdown/<path>`. The remaining work for #2987 is the two small gaps (ticket 19) and a
-word count in the properties sheet (ticket 18), which the client computes from the text it already holds.
+Shipped (Decision 0), at `/markdown/<path>`. SVG images, GitHub alerts (ticket 19) and a word count in the
+properties sheet (ticket 18), which the client computes from the text it already holds, followed in #3275.
 
 ### Presentations: PPTX (and PPTM), ODP
 
@@ -677,7 +675,7 @@ Each ticket lands on its own.
     `lib/pages/generic_file_viewer_page.dart`, `lib/services/previews_service.dart`, `lib/utils/file_kind.dart`,
     `lib/utils/presentation_viewer_files.dart`, `pkg/util/storageutil/storageutil.go`,
     `test/pages/*_viewer_page_test.dart`, `test/pages/generic_file_viewer_page_test.dart` (new).
-19. **Markdown gaps.** SVG images through `flutter_svg` in `MarkdownViewerImage`, and GitHub alerts
+19. **Markdown gaps.** Shipped (#3275). SVG images through `flutter_svg` in `MarkdownViewerImage`, and GitHub alerts
     (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) as styled callouts in `QuarkMarkdownView`.
     Can run at any time.
     **Difficulty: standard.**
