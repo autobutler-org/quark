@@ -52,6 +52,9 @@ func TestFeeds_ReadStarredSyncRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateUser member: %v", err)
 	}
+	if err := database.Queries.InsertUserAppGrant(ctx, db.InsertUserAppGrantParams{UserID: memberUser.ID, AppID: authutil.AppFeeds}); err != nil {
+		t.Fatalf("grant member Feeds: %v", err)
+	}
 	member, err := authutil.Login(ctx, database.Queries, authutil.LoginParams{
 		Username: "member",
 		AuthKey:  dbtest.AuthKey("member-password"),

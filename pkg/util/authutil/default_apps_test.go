@@ -154,12 +154,12 @@ func TestSetDefaultApps_SkipsPendingRequests(t *testing.T) {
 	}
 }
 
-// TestAllApps_PinnedForTheDefault holds the grantable apps to the nine every
+// TestAllApps_PinnedForTheDefault holds the grantable apps to those every
 // following account holds a copy of (#5132). With no default_apps row stored
 // the default is AllApps(), so a new app would join the default while no
 // follower holds it.
 func TestAllApps_PinnedForTheDefault(t *testing.T) {
-	pinned := []string{"files", "photos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault"}
+	pinned := []string{"files", "photos", "music", "videos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault", "feeds"}
 	if got := authutil.AllApps(); !slices.Equal(got, pinned) {
 		t.Fatalf("AllApps() = %v, pinned %v. Adding a grantable app needs, in the same change: "+
 			"a migration that, when no 'default_apps' settings row exists, grants the new app to every "+

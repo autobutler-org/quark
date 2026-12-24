@@ -49,7 +49,7 @@ func TestSetLandingApp_BadJSON_And_UnknownApp(t *testing.T) {
 		t.Errorf("bad JSON = %d, want 400", w.Code)
 	}
 
-	if w := putLandingApp(t, do, map[string]any{"landingApp": "music"}); w.Code != http.StatusBadRequest {
+	if w := putLandingApp(t, do, map[string]any{"landingApp": "radio"}); w.Code != http.StatusBadRequest {
 		t.Errorf("unknown app = %d, want 400: %s", w.Code, w.Body.String())
 	}
 }
@@ -201,7 +201,7 @@ func TestSetPinnedApps_ValidationAndPersistence(t *testing.T) {
 
 	// Unknown or ungranted pin -> 400, leaves DB untouched, emits no event.
 	for _, bad := range []any{
-		[]string{"music"},
+		[]string{"radio"},
 		[]string{"settings"},
 		[]string{"files", "vault"},
 		"files",

@@ -99,7 +99,7 @@ func TestSetUserLandingAppTx(t *testing.T) {
 
 	t.Run("unknown app refuses before lookup", func(t *testing.T) {
 		q := &stubLandingAppQuerier{userErr: errors.New("should not query")}
-		_, err := setUserLandingAppTx(ctx, q, 7, strPtr("music"))
+		_, err := setUserLandingAppTx(ctx, q, 7, strPtr("radio"))
 		if !errors.Is(err, ErrInvalidApp) {
 			t.Fatalf("err = %v, want ErrInvalidApp", err)
 		}
@@ -214,7 +214,7 @@ func TestSetUserAppPrefsTx(t *testing.T) {
 
 	t.Run("unknown pin app refuses before lookup", func(t *testing.T) {
 		q := &stubLandingAppQuerier{userErr: errors.New("should not query")}
-		_, err := setUserAppPrefsTx(ctx, q, 7, false, nil, true, []string{"music"})
+		_, err := setUserAppPrefsTx(ctx, q, 7, false, nil, true, []string{"radio"})
 		if !errors.Is(err, ErrInvalidApp) {
 			t.Fatalf("err = %v, want ErrInvalidApp", err)
 		}

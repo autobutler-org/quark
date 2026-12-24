@@ -71,10 +71,10 @@ type MovedTable struct {
 	Upgraded []string
 }
 
-// AppsGrantedOnUpgrade are the app ids migration 080_user_app_grants grants
-// every account that exists when it runs. internal/db cannot import authutil,
+// AppsGrantedOnUpgrade are the app ids migrations 080_user_app_grants and
+// 126_grant_music_videos_feeds leave an account holding every app with. internal/db cannot import authutil,
 // which imports it, so authutil's tests hold its list equal to this one.
-var AppsGrantedOnUpgrade = []string{"files", "photos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault"}
+var AppsGrantedOnUpgrade = []string{"files", "photos", "music", "videos", "calendar", "docs", "sheets", "slides", "books", "chat", "vault", "feeds"}
 
 // DefaultAppsSettingKey is the settings row holding the Quark-wide default
 // apps as a JSON array (#5132). Without it the default is every app, which is
@@ -169,6 +169,15 @@ var copiedRowUpdates = []struct {
 		query: `UPDATE users SET apps_customized = TRUE
 			WHERE (SELECT COUNT(*) FROM user_app_grants AS g WHERE g.user_id = users.id
 				AND g.app_id IN ('files', 'photos', 'calendar', 'docs', 'sheets', 'slides', 'books', 'chat', 'vault')) < 9`},
+	// Music, Videos and Feeds follow the apps that used to show them (#5325).
+	// No SQLite database has the migration, so like the one above it names a
+	// column user_app_grants never has, and always runs.
+	{table: "user_app_grants", migration: "126_grant_music_videos_feeds", column: "apps_customized",
+		query: `INSERT INTO user_app_grants (user_id, app_id)
+			SELECT user_id, 'music' FROM user_app_grants WHERE app_id = 'files'
+			UNION SELECT user_id, 'videos' FROM user_app_grants WHERE app_id IN ('files', 'photos')
+			UNION SELECT user_id, 'feeds' FROM user_app_grants
+			ON CONFLICT DO NOTHING`},
 }
 
 // tableBackfill is one of missingTableBackfills.

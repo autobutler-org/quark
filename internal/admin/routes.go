@@ -223,7 +223,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /admin/users/{username}/apps": {
 		Summary:     "Set an account's granted apps",
-		Description: "Replaces the set of grantable apps the named account can open (files, photos, calendar, docs, sheets, slides, books, chat, vault) without changing its admin role. The account is then customized: it stops following the default apps until DELETE /admin/users/{username}/apps. Optionally updates landingApp and/or pinnedApps when explicitly present (leaving omitted fields untouched). With apps omitted, only landingApp and/or pinnedApps change, checked against the apps the account can open now, and an account that follows the default apps keeps following them; at least one of the three is required. Publishes account_changed. Admin-only.",
+		Description: "Replaces the set of grantable apps the named account can open (files, photos, music, videos, calendar, docs, sheets, slides, books, chat, vault, feeds) without changing its admin role. The account is then customized: it stops following the default apps until DELETE /admin/users/{username}/apps. Optionally updates landingApp and/or pinnedApps when explicitly present (leaving omitted fields untouched). With apps omitted, only landingApp and/or pinnedApps change, checked against the apps the account can open now, and an account that follows the default apps keeps following them; at least one of the three is required. Publishes account_changed. Admin-only.",
 		Tags:        []string{"admin"},
 		Params: []serverutil.ParamSpec{
 			{Name: "username", In: "path", Required: true, Description: "Username to update"},

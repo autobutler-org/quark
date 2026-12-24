@@ -63,6 +63,9 @@ func (r *router) getAuthStatus(c *gin.Context) *serverutil.Response {
 		body["isAdmin"] = status.IsAdmin
 		body["shortRecoveryPhrase"] = status.ShortRecoveryPhrase
 		body["apps"] = status.Apps
+		// Lets a newer client tell an app this Quark cannot grant from one
+		// the account was denied (#5325).
+		body["grantableApps"] = authutil.AllApps()
 		body["appsCustomized"] = status.AppsCustomized
 		body["landingApp"] = status.LandingApp
 		body["pinnedApps"] = status.PinnedApps
