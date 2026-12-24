@@ -9418,6 +9418,102 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'OpdsSetupSectionCard',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: OpdsSetupSectionCard(
+        devices: const [
+          OpdsDeviceItem(
+            id: '1',
+            label: 'Kindle Paperwhite',
+            prefix: 'K7M9',
+            createdLabel: '2 days ago',
+            lastUsedLabel: 'Last used 5m ago',
+          ),
+          OpdsDeviceItem(
+            id: '2',
+            label: 'Kobo Clara',
+            prefix: 'R3WT',
+            createdLabel: '1 week ago',
+            lastUsedLabel: 'Never used',
+          ),
+        ],
+        onAddDevice: () => log('OpdsSetupSectionCard.onAddDevice'),
+        onRemoveDevice: (id) => log('OpdsSetupSectionCard.onRemoveDevice($id)'),
+        onShowGuides: () => log('OpdsSetupSectionCard.onShowGuides'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'OpdsSetupCreateDialog',
+    group: 'Settings',
+    build: (context, log) => OpdsSetupCreateDialog(
+      onSubmit: (label, _) => log('OpdsSetupCreateDialog.onSubmit($label)'),
+      onCancel: () => log('OpdsSetupCreateDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'OpdsSetupRevealDialog',
+    group: 'Settings',
+    build: (context, log) => OpdsSetupRevealDialog(
+      credential: const OpdsCreatedCredential(
+        label: 'Kindle Paperwhite',
+        password: 'K7M9-P2XQ-4VN8-R3WT-6BHY',
+        username: 'alice',
+        addresses: [
+          OpdsAddressItem(
+            kind: 'local',
+            label: 'Home Wi-Fi',
+            url: 'https://quark.local/opds',
+          ),
+          OpdsAddressItem(
+            kind: 'lan',
+            label: 'Home Wi-Fi (IP address)',
+            url: 'https://192.168.1.42/opds',
+          ),
+          OpdsAddressItem(
+            kind: 'remote',
+            label: 'Remote access',
+            url: 'https://quark.tailnet.ts.net/opds',
+          ),
+        ],
+        guides: [
+          OpdsGuideItem(
+            client: 'KOReader',
+            steps:
+                'Open the top menu, choose Search, then OPDS catalog, tap +, '
+                'and enter Quark with the catalog address, username, and '
+                'reading app password.',
+          ),
+          OpdsGuideItem(
+            client: 'Moon+ Reader',
+            steps:
+                'Open Net Library, tap Add new catalog, enter the catalog '
+                'address, username, and password, and turn on Trust '
+                'self-signed SSL on home Wi-Fi.',
+          ),
+          OpdsGuideItem(
+            client: 'Kobo',
+            steps:
+                'Install KOReader on your Kobo, then add Quark under Search '
+                '-> OPDS catalog.',
+          ),
+        ],
+        tlsNote:
+            'KOReader and Moon+ Reader work with Quark\'s home certificate '
+            'right away.',
+      ),
+      onCopyAddress: (value) async =>
+          log('OpdsSetupRevealDialog.onCopyAddress($value)'),
+      onCopyUsername: (value) async =>
+          log('OpdsSetupRevealDialog.onCopyUsername($value)'),
+      onCopyPassword: (value) async =>
+          log('OpdsSetupRevealDialog.onCopyPassword($value)'),
+      onDone: () => log('OpdsSetupRevealDialog.onDone'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkTotpSetupDialog',
     group: 'Settings',
     build: (context, log) => QuarkTotpSetupDialog(

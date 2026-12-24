@@ -51,6 +51,7 @@ class SettingsAccountTab extends StatelessWidget {
     this.pinnedApps,
     this.twoFactor,
     this.sessions,
+    this.readingApps,
     this.shareLinks,
     this.onConnectPhone,
     super.key,
@@ -108,6 +109,10 @@ class SettingsAccountTab extends StatelessWidget {
 
   /// The Sessions card, shown under Sign out; null shows nothing.
   final Widget? sessions;
+
+  /// The Reading apps & e-readers (OPDS) card, shown beside [sessions] for
+  /// accounts with the Books app grant (#4921); null shows nothing.
+  final Widget? readingApps;
 
   /// The Share links card, shown under [sessions]; null shows nothing (#1338).
   final Widget? shareLinks;
@@ -209,6 +214,7 @@ class SettingsAccountTab extends StatelessWidget {
             onTap: onSignOut,
           ),
           if (sessions != null) ...[sectionGap, sessions!],
+          if (readingApps != null) ...[sectionGap, readingApps!],
           if (shareLinks != null) ...[sectionGap, shareLinks!],
           sectionGap,
           if (isAdmin)

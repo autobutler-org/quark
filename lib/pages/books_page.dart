@@ -661,6 +661,14 @@ class _BooksPageState extends State<BooksPage>
                   tooltip: 'Select',
                   onPressed: _controller.startSelecting,
                 ),
+              if (!phone)
+                QuarkBarIconButton(
+                  key: const ValueKey('books_read_on_device'),
+                  icon: QuarkIcons.devices,
+                  tooltip: 'Read on another device',
+                  onPressed: () =>
+                      context.go(AppRoutes.settingsTab(SettingsTab.account)),
+                ),
               BooksViewToggle(
                 view: _controller.view,
                 onView: _controller.setView,

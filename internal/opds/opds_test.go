@@ -781,8 +781,178 @@ func TestOPDS_CatalogFeedsVisibilityCoversAndStreamingDownloads(t *testing.T) {
 	if info.CatalogPath != "/opds" || info.Scope != authutil.ScopeBooksOPDS || info.Username != "alice" {
 		t.Fatalf("setup info = %+v", info)
 	}
-	if len(info.Addresses) != 3 || len(info.Guides) < 2 || info.TLSNote == "" {
+	if len(info.Addresses) != 3 || len(info.Guides) < 4 || info.TLSNote == "" {
 		t.Fatalf("setup info addresses/guides incomplete: %+v", info)
+	}
+	var guideClients []string
+	for _, g := range info.Guides {
+		guideClients = append(guideClients, g.Client)
+	}
+	for _, want := range []string{"KOReader", "Moon+ Reader", "Kobo"} {
+		if !contains(guideClients, want) {
+			t.Errorf("setup info guides %v missing %q", guideClients, want)
+		}
+	}
+}
+
+func findLinkHref(links []parsedLink, rel string) string {
+	for _, l := range links {
+		if l.Rel == rel {
+			return l.Href
+		}
+	}
+	return ""
+}
+
+// Verify bounded 50-entry pagination across acquisition, search, author,
+// series, and collection feeds without leaking another account's books.
+func TestOPDS_PaginationForLargeLibraries(t *testing.T) {
+	f := newOPDSFixture(t)
+	ctx := context.Background()
+
+	// Seed 52 additional Alice books (distinct authors & series) plus 3 private
+	// Bob books directly in book_library so Alice has >50 readable books, >50
+	// authors, >50 series, and >50 books in a collection.
+	const extraAlice = 52
+	now := time.Now().UTC()
+	var collectionRefs []books.BookRef
+	for i := 1; i <= extraAlice; i++ {
+		relPath := fmt.Sprintf("users/alice/Books/paged-%03d.epub", i)
+		full := filepath.Join(f.storage.FilesPath, filepath.FromSlash(relPath))
+		if err := os.WriteFile(full, []byte("epub-placeholder"), 0o644); err != nil {
+			t.Fatalf("write %s: %v", relPath, err)
+		}
+		title := fmt.Sprintf("Paged Volume %03d", i)
+		author := fmt.Sprintf("Paged Author %03d", i)
+		series := fmt.Sprintf("Paged Series %03d", i)
+		if err := f.database.Queries.UpsertBook(ctx, db.UpsertBookParams{
+			DeviceSerial:   "",
+			RelPath:        relPath,
+			Format:         string(books.FormatEPUB),
+			Title:          title,
+			SortTitle:      strings.ToLower(title),
+			Authors:        fmt.Sprintf("[%q]", author),
+			AuthorSort:     strings.ToLower(author),
+			Series:         series,
+			SeriesIndex:    1,
+			Language:       "en",
+			Identifiers:    "[]",
+			CoverKind:      "none",
+			Size:           16,
+			Mtime:          now.Add(time.Duration(i) * time.Second).Unix(),
+			ScannerVersion: 2,
+		}); err != nil {
+			t.Fatalf("upsert paged book %d: %v", i, err)
+		}
+		collectionRefs = append(collectionRefs, books.BookRef{RelPath: relPath})
+	}
+	for i := 1; i <= 3; i++ {
+		relPath := fmt.Sprintf("users/bob/Books/bob-paged-%03d.epub", i)
+		title := fmt.Sprintf("Paged Secret Bob %03d", i)
+		if err := f.database.Queries.UpsertBook(ctx, db.UpsertBookParams{
+			DeviceSerial:   "",
+			RelPath:        relPath,
+			Format:         string(books.FormatEPUB),
+			Title:          title,
+			SortTitle:      strings.ToLower(title),
+			Authors:        `["Bob Paged Author"]`,
+			AuthorSort:     "bob paged author",
+			Series:         "Bob Paged Series",
+			SeriesIndex:    1,
+			Language:       "en",
+			Identifiers:    "[]",
+			CoverKind:      "none",
+			Size:           16,
+			Mtime:          now.Add(time.Duration(i) * time.Second).Unix(),
+			ScannerVersion: 2,
+		}); err != nil {
+			t.Fatalf("upsert bob paged book %d: %v", i, err)
+		}
+	}
+
+	aliceLoaded, err := accessutil.Load(accessutil.LoadParams{
+		Ctx:       ctx,
+		Database:  f.database,
+		Storage:   f.storage.Service,
+		Principal: accessutil.Principal{UserID: f.alice.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := books.AddCollectionBooks(ctx, books.AddCollectionBooksParams{
+		DB:       f.database.Db,
+		Access:   aliceLoaded.Access,
+		Registry: f.storage.Registry,
+		ID:       f.aliceColID,
+		Books:    collectionRefs,
+	}); err != nil {
+		t.Fatalf("AddCollectionBooks: %v", err)
+	}
+
+	walkFeed := func(startPath string, wantTotal int) []parsedEntry {
+		t.Helper()
+		var all []parsedEntry
+		seenIDs := make(map[string]bool)
+		next := startPath
+		pages := 0
+		for next != "" {
+			pages++
+			if pages > 5 {
+				t.Fatalf("pagination loop on %s exceeded 5 pages", startPath)
+			}
+			w := f.doOPDS(http.MethodGet, next, "", "alice", f.aliceOPDSPass, nil)
+			if w.Code != http.StatusOK {
+				t.Fatalf("GET %s status = %d, want 200", next, w.Code)
+			}
+			feed := decodeFeed(t, w)
+			if len(feed.Entries) > 50 {
+				t.Fatalf("%s page %d returned %d entries, want <= 50", startPath, pages, len(feed.Entries))
+			}
+			for _, e := range feed.Entries {
+				if strings.Contains(e.Title, "Bob") {
+					t.Fatalf("%s leaked Bob's private entry: %q", startPath, e.Title)
+				}
+				if seenIDs[e.ID] {
+					t.Fatalf("%s duplicated entry %s across pages", startPath, e.ID)
+				}
+				seenIDs[e.ID] = true
+				all = append(all, e)
+			}
+			next = findLinkHref(feed.Links, "next")
+		}
+		if pages < 2 {
+			t.Fatalf("%s walked %d pages, want >= 2", startPath, pages)
+		}
+		if len(all) != wantTotal {
+			t.Fatalf("%s collected %d entries across %d pages, want %d", startPath, len(all), pages, wantTotal)
+		}
+		return all
+	}
+
+	// 4 original non-audiobook Alice books + 52 extra = 56 total.
+	walkFeed("/opds/all", 56)
+	walkFeed("/opds/recent", 56)
+	// Search pagination must preserve the q parameter in rel="next".
+	walkFeed("/opds/search?q=Paged", extraAlice)
+	// Authors navigation feed: 2 original (Le Guin, Butler) + 52 extra = 54 authors.
+	walkFeed("/opds/authors", 54)
+	// Series navigation feed: 1 original (Earthsea) + 52 extra = 53 series.
+	walkFeed("/opds/series", 53)
+	// Collection acquisition feed: 1 original non-audiobook + 52 extra = 53 books.
+	walkFeed(fmt.Sprintf("/opds/collections/%d", f.aliceColID), 53)
+
+	// Invalid cursor returns 400 Bad Request on both acquisition and navigation feeds.
+	for _, p := range []string{
+		"/opds/all?cursor=not-valid!!!",
+		"/opds/authors?cursor=not-valid!!!",
+		"/opds/series?cursor=not-valid!!!",
+		"/opds/collections?cursor=not-valid!!!",
+		fmt.Sprintf("/opds/collections/%d?cursor=not-valid!!!", f.aliceColID),
+	} {
+		w := f.doOPDS(http.MethodGet, p, "", "alice", f.aliceOPDSPass, nil)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("GET %s status = %d, want 400", p, w.Code)
+		}
 	}
 }
 

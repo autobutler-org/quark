@@ -1,6 +1,6 @@
 package opds
 
-// cspell:ignore KOReader PocketBook
+// cspell:ignore KOReader PocketBook Kobo
 
 import (
 	"strings"
@@ -85,11 +85,19 @@ func (r *router) getSetupInfo(c *gin.Context) *serverutil.Response {
 		Addresses:   addresses,
 		Guides: []SetupGuide{
 			{
-				Client: "KOReader (Kindle / Kobo)",
-				Steps:  "Open the top menu, choose Search, then OPDS catalog, tap +, and enter Quark as the name along with the catalog address, your username, and your reading app password.",
+				Client: "KOReader",
+				Steps:  "Open the top menu, choose Search, then OPDS catalog, tap +, and enter Quark as the name along with the catalog address, your username, and your reading app password. You can type the password in lowercase without dashes.",
 			},
 			{
-				Client: "PocketBook, phone, and tablet apps",
+				Client: "Moon+ Reader",
+				Steps:  "Open Net Library, tap Add new catalog, enter the catalog address, your username, and your reading app password, and turn on Trust self-signed SSL if you are on home Wi-Fi.",
+			},
+			{
+				Client: "Kobo",
+				Steps:  "Kobo's built-in reader does not support OPDS catalogs on its own. Install KOReader on your Kobo, then open the top menu, choose Search, then OPDS catalog, tap +, and enter the catalog address, your username, and your reading app password.",
+			},
+			{
+				Client: "PocketBook, iPhone, and iPad apps",
 				Steps:  "Open your reading app, add an OPDS catalog or network library, and enter the catalog address, your username, and your reading app password. You can type the password in lowercase without dashes.",
 			},
 		},

@@ -2238,10 +2238,10 @@ Kindle, or FB2) in the library, and is on home Wi-Fi or Quark Remote Access.
 
 **Notes:** The OPDS 1.2 Atom catalog is mounted at `/opds` (and `/opds/*`: `/continue`, `/recent`, `/all`, `/authors`,
 `/series`, `/collections`, `/formats`, `/opensearch.xml`, `/search`, `/books/{id}/cover`, `/books/{id}/thumbnail`,
-`/books/{id}/download/{filename}`). Device passwords are managed at `/api/v0/auth/device-passwords` (interactive
+`/books/{id}/download/{filename}`). Every acquisition and navigation feed paginates at 50 entries per page via
+`?cursor=` and `<link rel="next">`. Device passwords are managed at `/api/v0/auth/device-passwords` (interactive
 session only, `authKey` re-confirmation on create, auto-revoked on account recovery or disable) and setup addresses
-and plain-language instructions come from `GET /api/v0/opds/info`. Settings UI and the Books overflow shortcut follow
-in separate frontend tickets (#4921).
+and plain-language instructions come from `GET /api/v0/opds/info`. See JN-BK-084 for the in-app setup flow (#4921).
 
 ---
 
@@ -2513,3 +2513,35 @@ local-only on Web), `audio_session` interruption handling, repaint-only `BookRea
 `book_read_aloud_next`, `book_read_aloud_speed`, `book_read_aloud_sleep`, `book_read_aloud_voice`,
 `book_read_aloud_stop`, `book_read_aloud_retry`), and `QuarkBookReadAloudVoiceSheet` (`book_read_aloud_voice_sheet`).
 Phase 2 (screen-off background playback and lock-screen controls via shared `MediaSession`) follows in its own ticket.
+
+---
+
+### JN-BK-084: Create and revoke a reading app password for OPDS in Settings
+
+<!-- cspell:ignore opds OPDS KOReader Kobo Paperwhite -->
+
+**Preconditions:** User is signed in to an account granted the Books app (JN-AUTH-002).
+
+**Steps:**
+
+1. Open **Books** on a wide window and tap **Read on another device** (`books_read_on_device`), or open
+   **Settings > Account** directly and scroll to **Reading apps & e-readers** (`opds_setup_card`).
+2. Tap **Add reading app** (`opds_setup_add`), enter a device name (for example `Kindle Paperwhite`) and the
+   account's current Quark password, and tap **Create password** (`opds_setup_create_submit`).
+3. In the one-time setup dialog, switch between available catalog addresses (Home Wi-Fi, LAN IP, Remote access),
+   toggle **Show address QR code** (`opds_setup_qr_toggle`), copy the catalog address, username, and reading app
+   password, switch between the **KOReader**, **Moon+ Reader**, and **Kobo** setup tabs, and tap **Done**.
+4. Tap the **Remove** button (`opds_setup_remove_<id>`) beside `Kindle Paperwhite` and confirm.
+
+**Expected result:**
+
+- **Reading apps & e-readers** is visible only when the account holds the Books app grant.
+- Submitting the wrong current Quark password shows an inline error without creating a credential.
+- The one-time setup dialog shows the grouped Crockford Base32 password once (with a note that lowercase without
+  dashes works and that it only opens Books), plain-words setup steps for KOReader, Moon+ Reader, Kobo, and other
+  apps, and a QR code that encodes only the catalog URL and never the password.
+- Closing the dialog lists `Kindle Paperwhite` with its 4-character prefix, creation time, and last-used status.
+- Confirming **Remove** revokes the credential immediately and removes it from the list.
+
+**Notes:** Backed by `OpdsSetupService`, `OpdsSetupController`, `OpdsSetupSection`, and the `quark_widgets`
+components `OpdsSetupSectionCard`, `OpdsSetupCreateDialog`, and `OpdsSetupRevealDialog` (#4921).

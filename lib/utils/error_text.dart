@@ -2125,6 +2125,22 @@ abstract final class Errors {
   static const String totpNotEnabled =
       'Two-factor authentication is not enabled on this account.';
 
+  /// Re-confirming the account's current password for a sensitive action (such
+  /// as creating a reading app password) failed with `incorrect password`.
+  static const String wrongPasswordToConfirm =
+      "Your current password isn't right.";
+
+  /// Creating a device password when the account already holds the maximum of
+  /// 20 active passwords (#4921).
+  static const String tooManyDevicePasswords =
+      'You already have the maximum of 20 reading app passwords. Remove one '
+      'before adding another.';
+
+  /// Submitting an empty or invalid device label for a reading app password
+  /// (#4921).
+  static const String invalidDevicePasswordLabel =
+      'Enter a device name up to 64 characters.';
+
   /// A 401 from a Quark the status probe said has no owner account yet.
   ///
   /// There is nothing to mistype a password for, so the credentials sentence
