@@ -158,6 +158,9 @@ type EventInput struct {
 	// (#4840). Nil defaults to false on a create and keeps the event's value
 	// on an update.
 	Private *bool
+	// ClientUID is an optional client-generated idempotency key for creates
+	// (#4890), at most MaxClientUIDLength characters. Ignored on updates.
+	ClientUID string
 }
 
 // People is who an event is for (#4833): nobody in particular, some
@@ -226,6 +229,8 @@ type Event struct {
 	Kind EventKind
 	// Private restricts the event so it exists only for OwnerID (#4840).
 	Private bool
+	// SyncVersion is a monotonic server revision bumped on every change (#4890).
+	SyncVersion int64
 }
 
 // VisibleTo reports whether account may see the event (#4840): public events
@@ -333,9 +338,11 @@ type CreateEventParams struct {
 	CreatedBy int64
 }
 
-// CreateEventResult carries the created event.
+// CreateEventResult carries the created event and whether it matched an
+// existing event by ClientUID (#4890).
 type CreateEventResult struct {
-	Event Event
+	Event        Event
+	Deduplicated bool
 }
 
 // CreateEvent validates Input and stores it on the default calendar.
@@ -356,9 +363,21 @@ func CreateEvent(ctx context.Context, params CreateEventParams) (CreateEventResu
 	if err != nil {
 		return CreateEventResult{}, err
 	}
+	if input.ClientUID != "" {
+		existing, found, err := findEventByClientUID(ctx, params.Queries, calendar.ID, params.CreatedBy, input.ClientUID)
+		if err != nil {
+			return CreateEventResult{}, err
+		}
+		if found {
+			return CreateEventResult{Event: existing, Deduplicated: true}, nil
+		}
+	}
 	insert := createParams(calendar.ID, input)
 	insert.ForHousehold = household
 	insert.Private = private
+	if input.ClientUID != "" {
+		insert.ExternalUid = clientExternalUID(params.CreatedBy, input.ClientUID)
+	}
 	if params.CreatedBy != 0 {
 		insert.CreatedBy = sql.NullInt64{Int64: params.CreatedBy, Valid: true}
 	}
@@ -372,7 +391,7 @@ func CreateEvent(ctx context.Context, params CreateEventParams) (CreateEventResu
 	// Read it back for the owner's and people's names, which the insert
 	// cannot return.
 	got, err := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: row.ID, ViewerID: params.CreatedBy})
-	return CreateEventResult(got), err
+	return CreateEventResult{Event: got.Event}, err
 }
 
 // GetEventParams reads one event visible to ViewerID (0 sees only public events).
@@ -449,10 +468,11 @@ func ListEvents(ctx context.Context, params ListEventsParams) (ListEventsResult,
 // keeps the event's people, and Input.Private nil keeps its privacy, so an app
 // that does not send them loses none.
 type UpdateEventParams struct {
-	Queries  db.Querier
-	ID       int64
-	CallerID int64
-	Input    EventInput
+	Queries             db.Querier
+	ID                  int64
+	CallerID            int64
+	Input               EventInput
+	ExpectedSyncVersion *int64
 }
 
 // UpdateEventResult carries the updated event and whether it was private before
@@ -464,8 +484,12 @@ type UpdateEventResult struct {
 
 // UpdateEvent validates Input and replaces the event's fields with it. A
 // missing event, or a private event owned by another account, is sql.ErrNoRows,
-// and one of a followed calendar ErrReadOnlyEvent.
+// one of a followed calendar ErrReadOnlyEvent, and a stale ExpectedSyncVersion
+// returns *SyncConflictError with the live event (#4890).
 func UpdateEvent(ctx context.Context, params UpdateEventParams) (UpdateEventResult, error) {
+	if params.ExpectedSyncVersion != nil && *params.ExpectedSyncVersion < 0 {
+		return UpdateEventResult{}, invalid("expectedSyncVersion must not be negative")
+	}
 	input, err := validate(params.Input)
 	if err != nil {
 		return UpdateEventResult{}, err
@@ -476,6 +500,9 @@ func UpdateEvent(ctx context.Context, params UpdateEventParams) (UpdateEventResu
 	}
 	if current.Event.ReadOnly {
 		return UpdateEventResult{}, ErrReadOnlyEvent
+	}
+	if params.ExpectedSyncVersion != nil && current.Event.SyncVersion != *params.ExpectedSyncVersion {
+		return UpdateEventResult{}, &SyncConflictError{Current: current.Event}
 	}
 	private := current.Event.Private
 	if input.Private != nil {
@@ -503,8 +530,32 @@ func UpdateEvent(ctx context.Context, params UpdateEventParams) (UpdateEventResu
 	update.ForHousehold = household
 	update.Private = private
 	update.ViewerID = params.CallerID
-	if _, err := params.Queries.UpdateCalendarEvent(ctx, update); err != nil {
+	if params.ExpectedSyncVersion != nil {
+		update.CheckSyncVersion = true
+		update.ExpectedSyncVersion = *params.ExpectedSyncVersion
+	}
+	updatedRow, err := params.Queries.UpdateCalendarEvent(ctx, update)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) && params.ExpectedSyncVersion != nil {
+			latest, getErr := GetEvent(ctx, GetEventParams{Queries: params.Queries, ID: params.ID, ViewerID: params.CallerID})
+			if getErr == nil {
+				return UpdateEventResult{}, &SyncConflictError{Current: latest.Event}
+			}
+			return UpdateEventResult{}, getErr
+		}
 		return UpdateEventResult{}, err
+	}
+	if !current.Event.Private && private {
+		// Record a tombstone so other accounts syncing incrementally remove
+		// this event from their phones without learning any private details (#4890).
+		if err := params.Queries.RecordCalendarSyncTombstone(ctx, db.RecordCalendarSyncTombstoneParams{
+			EventID:            updatedRow.ID,
+			SyncVersion:        updatedRow.SyncVersion,
+			HiddenFromNonOwner: true,
+			OwnerID:            sql.NullInt64{Int64: current.Event.OwnerID, Valid: current.Event.OwnerID != 0},
+		}); err != nil {
+			return UpdateEventResult{}, err
+		}
 	}
 	if err := setPeople(ctx, params.Queries, params.ID, people); err != nil {
 		return UpdateEventResult{}, err
@@ -645,6 +696,9 @@ func PurgeDeletedEvents(ctx context.Context, params PurgeDeletedEventsParams) (P
 	if err != nil {
 		return PurgeDeletedEventsResult{}, err
 	}
+	if _, err := params.Queries.PurgeCalendarSyncTombstones(ctx, cutoff); err != nil {
+		return PurgeDeletedEventsResult{}, err
+	}
 	return PurgeDeletedEventsResult{Purged: n}, nil
 }
 
@@ -682,12 +736,13 @@ type OccurrenceChangeResult struct {
 // occurrence and every one after it, or the whole series (#4816). Scope is
 // ScopeOne, ScopeFollowing, ScopeAll, or empty (treated as ScopeAll).
 type UpdateEventOccurrenceParams struct {
-	Database        *db.DatabaseSqlc
-	ID              int64
-	CallerID        int64
-	Scope           string
-	OccurrenceStart time.Time
-	Input           EventInput
+	Database            *db.DatabaseSqlc
+	ID                  int64
+	CallerID            int64
+	Scope               string
+	OccurrenceStart     time.Time
+	Input               EventInput
+	ExpectedSyncVersion *int64
 }
 
 // UpdateEventOccurrence applies Scope to update an event. The series and
@@ -966,6 +1021,11 @@ func invalid(rule string) error {
 // title trimmed, the times in UTC, and an empty repeat made RepeatNone.
 func validate(input EventInput) (EventInput, error) {
 	input.Title = strings.TrimSpace(input.Title)
+	clientUID, err := validateClientUID(input.ClientUID)
+	if err != nil {
+		return input, err
+	}
+	input.ClientUID = clientUID
 	input.Start = input.Start.UTC()
 	input.End = input.End.UTC()
 	if input.Repeat == "" {
@@ -1470,6 +1530,7 @@ func fromRow(row db.CalendarEvent, ownerName, people string) (Event, error) {
 		People:           named,
 		Kind:             EventKind(row.Kind),
 		Private:          row.Private,
+		SyncVersion:      row.SyncVersion,
 	}, nil
 }
 
@@ -2115,20 +2176,32 @@ func loadScopedTarget(ctx context.Context, q db.Querier, id, callerID int64, raw
 
 // updateEventOccurrence is UpdateEventOccurrence without the transaction.
 func updateEventOccurrence(ctx context.Context, q db.Querier, params UpdateEventOccurrenceParams) (OccurrenceChangeResult, error) {
+	if params.ExpectedSyncVersion != nil && *params.ExpectedSyncVersion < 0 {
+		return OccurrenceChangeResult{}, invalid("expectedSyncVersion must not be negative")
+	}
 	event, scope, err := loadScopedTarget(ctx, q, params.ID, params.CallerID, params.Scope, params.OccurrenceStart)
 	if err != nil {
 		return OccurrenceChangeResult{}, err
 	}
+	if params.ExpectedSyncVersion != nil && event.SyncVersion != *params.ExpectedSyncVersion {
+		return OccurrenceChangeResult{}, &SyncConflictError{Current: event}
+	}
 	switch scope {
 	case ScopeOne:
-		return updateOneOccurrence(ctx, q, event, params.CallerID, params.OccurrenceStart, params.Input)
+		return updateOneOccurrence(ctx, q, event, params.CallerID, params.OccurrenceStart, params.Input, params.ExpectedSyncVersion)
 	case ScopeFollowing:
 		if !sameInstant(params.OccurrenceStart, event.Start) {
-			return updateFollowingOccurrences(ctx, q, event, params.CallerID, params.OccurrenceStart, params.Input)
+			return updateFollowingOccurrences(ctx, q, event, params.CallerID, params.OccurrenceStart, params.Input, params.ExpectedSyncVersion)
 		}
 		fallthrough
 	default:
-		updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: params.CallerID, Input: params.Input})
+		updated, err := UpdateEvent(ctx, UpdateEventParams{
+			Queries:             q,
+			ID:                  event.ID,
+			CallerID:            params.CallerID,
+			Input:               params.Input,
+			ExpectedSyncVersion: params.ExpectedSyncVersion,
+		})
 		if err != nil {
 			return OccurrenceChangeResult{}, err
 		}
@@ -2138,10 +2211,16 @@ func updateEventOccurrence(ctx context.Context, q db.Querier, params UpdateEvent
 
 // updateOneOccurrence skips occurrenceStart on the series and stores the
 // changed fields as a one-off owned by the series' owner.
-func updateOneOccurrence(ctx context.Context, q db.Querier, event Event, callerID int64, occurrenceStart time.Time, input EventInput) (OccurrenceChangeResult, error) {
+func updateOneOccurrence(ctx context.Context, q db.Querier, event Event, callerID int64, occurrenceStart time.Time, input EventInput, expectedSyncVersion *int64) (OccurrenceChangeResult, error) {
 	seriesInput := inputFrom(event)
 	seriesInput.ExcludedStarts = append(append([]time.Time{}, event.ExcludedStarts...), occurrenceStart)
-	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: callerID, Input: seriesInput})
+	updated, err := UpdateEvent(ctx, UpdateEventParams{
+		Queries:             q,
+		ID:                  event.ID,
+		CallerID:            callerID,
+		Input:               seriesInput,
+		ExpectedSyncVersion: expectedSyncVersion,
+	})
 	if err != nil {
 		return OccurrenceChangeResult{}, err
 	}
@@ -2169,14 +2248,20 @@ func updateOneOccurrence(ctx context.Context, q db.Querier, event Event, callerI
 
 // updateFollowingOccurrences ends the series the day before occurrenceStart
 // and creates a new series owned by the series' owner with the changed fields.
-func updateFollowingOccurrences(ctx context.Context, q db.Querier, event Event, callerID int64, occurrenceStart time.Time, input EventInput) (OccurrenceChangeResult, error) {
+func updateFollowingOccurrences(ctx context.Context, q db.Querier, event Event, callerID int64, occurrenceStart time.Time, input EventInput, expectedSyncVersion *int64) (OccurrenceChangeResult, error) {
 	loc := occurrenceZone(event)
 	before, after := splitExclusions(event.ExcludedStarts, occurrenceStart)
 	until := dayBefore(occurrenceStart, loc)
 	seriesInput := inputFrom(event)
 	seriesInput.RepeatUntil = &until
 	seriesInput.ExcludedStarts = before
-	updated, err := UpdateEvent(ctx, UpdateEventParams{Queries: q, ID: event.ID, CallerID: callerID, Input: seriesInput})
+	updated, err := UpdateEvent(ctx, UpdateEventParams{
+		Queries:             q,
+		ID:                  event.ID,
+		CallerID:            callerID,
+		Input:               seriesInput,
+		ExpectedSyncVersion: expectedSyncVersion,
+	})
 	if err != nil {
 		return OccurrenceChangeResult{}, err
 	}

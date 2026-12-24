@@ -298,6 +298,7 @@ SET
     for_household = sqlc.arg(for_household),
     kind = sqlc.arg(kind),
     private = sqlc.arg(private),
+    sync_version = nextval('calendar_events_sync_version_seq'),
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = sqlc.arg(id)
@@ -308,6 +309,10 @@ WHERE
             CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
             AND created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
         )
+    )
+    AND (
+        NOT CAST(sqlc.arg(check_sync_version) AS BOOLEAN)
+        OR sync_version = CAST(sqlc.arg(expected_sync_version) AS BIGINT)
     )
 RETURNING *;
 
@@ -331,6 +336,7 @@ SET
     repeat_until = sqlc.arg(repeat_until),
     excluded_starts = sqlc.arg(excluded_starts),
     external_uid = sqlc.arg(external_uid),
+    sync_version = nextval('calendar_events_sync_version_seq'),
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = sqlc.arg(id)
@@ -363,7 +369,8 @@ WHERE
 UPDATE calendar_events
 SET
     deleted_at = CURRENT_TIMESTAMP,
-    deleted_by = sqlc.arg(deleted_by)
+    deleted_by = sqlc.arg(deleted_by),
+    sync_version = nextval('calendar_events_sync_version_seq')
 WHERE
     id = sqlc.arg(id)
     AND deleted_at IS NULL
@@ -383,6 +390,7 @@ UPDATE calendar_events AS target
 SET
     deleted_at = NULL,
     deleted_by = NULL,
+    sync_version = nextval('calendar_events_sync_version_seq'),
     external_uid = CASE
         WHEN target.external_uid <> ''
         AND EXISTS (
@@ -458,6 +466,212 @@ DELETE FROM calendar_events
 WHERE
     deleted_at IS NOT NULL
     AND deleted_at < CAST(sqlc.arg(cutoff) AS TIMESTAMPTZ);
+
+-- Looks up a live household event by its namespaced external_uid for
+-- idempotent client creates (#4890).
+-- name: GetCalendarEventByExternalUID :one
+SELECT
+    sqlc.embed(calendar_events),
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
+FROM
+    calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
+    LEFT JOIN users ON users.id = calendar_events.created_by
+WHERE
+    calendar_events.calendar_id = sqlc.arg(calendar_id)
+    AND calendar_events.external_uid = sqlc.arg(external_uid)
+    AND calendar_events.deleted_at IS NULL
+    AND (
+        NOT calendar_events.private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND calendar_events.created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    )
+LIMIT
+    1;
+
+-- Household calendar events visible to viewer_id whose sync_version moved past
+-- since_version, including soft-deleted rows when include_deleted is true
+-- (#4890). Never reads followed calendars (caller passes default calendar id).
+-- name: ListCalendarEventsSinceSyncVersion :many
+SELECT
+    sqlc.embed(calendar_events),
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people
+FROM
+    calendar_events
+    LEFT JOIN users ON users.id = calendar_events.created_by
+WHERE
+    calendar_events.calendar_id = sqlc.arg(calendar_id)
+    AND calendar_events.sync_version > sqlc.arg(since_version)
+    AND (
+        CAST(sqlc.arg(include_deleted) AS BOOLEAN)
+        OR calendar_events.deleted_at IS NULL
+    )
+    AND (
+        NOT calendar_events.private
+        OR (
+            CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+            AND calendar_events.created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+        )
+    )
+ORDER BY
+    calendar_events.sync_version,
+    calendar_events.id;
+
+-- Highest sync_version visible to viewer_id across the default calendar (live
+-- and soft-deleted) and visible tombstones, so an initial sync or empty delta
+-- tracks the right watermark without revealing another account's private
+-- activity (#4890).
+-- name: GetCalendarSyncWatermark :one
+SELECT
+    CAST(
+        GREATEST(
+            COALESCE(
+                (
+                    SELECT
+                        MAX(sync_version)
+                    FROM
+                        calendar_events
+                    WHERE
+                        calendar_id = sqlc.arg(calendar_id)
+                        AND (
+                            NOT private
+                            OR (
+                                CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+                                AND created_by = CAST(sqlc.arg(viewer_id) AS BIGINT)
+                            )
+                        )
+                ),
+                0
+            ),
+            COALESCE(
+                (
+                    SELECT
+                        MAX(sync_version)
+                    FROM
+                        calendar_sync_tombstones
+                    WHERE
+                        (
+                            hidden_from_non_owner
+                            AND (
+                                owner_id IS NULL
+                                OR owner_id != CAST(sqlc.arg(viewer_id) AS BIGINT)
+                            )
+                        )
+                        OR (
+                            NOT hidden_from_non_owner
+                            AND (
+                                owner_id IS NULL
+                                OR (
+                                    CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+                                    AND owner_id = CAST(sqlc.arg(viewer_id) AS BIGINT)
+                                )
+                            )
+                        )
+                ),
+                0
+            )
+        ) AS BIGINT
+    ) AS max_visible_version;
+
+-- Records a sync tombstone for a hard-deleted household event or an event that
+-- flipped from public to private (#4890). Passing sync_version = 0 allocates
+-- the next value from calendar_events_sync_version_seq.
+-- name: RecordCalendarSyncTombstone :exec
+INSERT INTO
+    calendar_sync_tombstones (
+        event_id,
+        sync_version,
+        hidden_from_non_owner,
+        owner_id
+    )
+VALUES
+    (
+        sqlc.arg(event_id),
+        COALESCE(
+            NULLIF(CAST(sqlc.arg(sync_version) AS BIGINT), 0),
+            nextval('calendar_events_sync_version_seq')
+        ),
+        sqlc.arg(hidden_from_non_owner),
+        sqlc.arg(owner_id)
+    );
+
+-- Sync tombstones visible to viewer_id after since_version (#4890).
+-- name: ListCalendarSyncTombstonesSince :many
+SELECT
+    event_id,
+    sync_version
+FROM
+    calendar_sync_tombstones
+WHERE
+    sync_version > sqlc.arg(since_version)
+    AND (
+        (
+            hidden_from_non_owner
+            AND (
+                owner_id IS NULL
+                OR owner_id != CAST(sqlc.arg(viewer_id) AS BIGINT)
+            )
+        )
+        OR (
+            NOT hidden_from_non_owner
+            AND (
+                owner_id IS NULL
+                OR (
+                    CAST(sqlc.arg(viewer_id) AS BIGINT) > 0
+                    AND owner_id = CAST(sqlc.arg(viewer_id) AS BIGINT)
+                )
+            )
+        )
+    )
+ORDER BY
+    sync_version,
+    event_id;
+
+-- Permanently removes calendar sync tombstones older than cutoff (30 days)
+-- alongside PurgeDeletedCalendarEvents (#4890).
+-- name: PurgeCalendarSyncTombstones :execrows
+DELETE FROM calendar_sync_tombstones
+WHERE
+    recorded_at < CAST(sqlc.arg(cutoff) AS TIMESTAMPTZ);
 
 -- Followed calendars (#4882). A followed calendar is a calendars row with a
 -- url; the household's own calendar has none.

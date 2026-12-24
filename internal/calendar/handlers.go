@@ -7,6 +7,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
+	"github.com/autobutler-org/quark/pkg/util/sqlutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 	"github.com/gin-gonic/gin"
@@ -38,15 +39,31 @@ func (r *router) createEvent(c *gin.Context) *serverutil.Response {
 		result, err = CreateEvent(c.Request.Context(), CreateEventParams{Queries: q, Input: input, CreatedBy: caller})
 		return err
 	})
+	if err != nil && input.ClientUID != "" && sqlutil.IsUniqueConstraintErr(err) {
+		// Concurrent duplicate retry won the unique index race; read back the
+		// committed event outside the aborted transaction (#4890).
+		if cal, calErr := r.deps.Database.Queries.GetDefaultCalendar(c.Request.Context()); calErr == nil {
+			if existing, found, findErr := findEventByClientUID(c.Request.Context(), r.deps.Database.Queries, cal.ID, caller, strings.TrimSpace(input.ClientUID)); findErr == nil && found {
+				result = CreateEventResult{Event: existing, Deduplicated: true}
+				err = nil
+			}
+		}
+	}
 	if err != nil {
 		return eventError(err)
 	}
-	r.publishEventChanged(result.Event.ID, result.Event.Private)
+	if !result.Deduplicated {
+		r.publishEventChanged(result.Event.ID, result.Event.Private)
+	}
 	colors, err := r.personColors(c)
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithStatusCode(http.StatusCreated).WithData(toEventJSON(result.Event, caller, colors))
+	status := http.StatusCreated
+	if result.Deduplicated {
+		status = http.StatusOK
+	}
+	return serverutil.Ok().WithStatusCode(status).WithData(toEventJSON(result.Event, caller, colors))
 }
 
 func (r *router) deleteEvent(c *gin.Context) *serverutil.Response {
@@ -577,10 +594,19 @@ func (r *router) updateEvent(c *gin.Context) *serverutil.Response {
 	var result UpdateEventResult
 	err = db.InTx(c.Request.Context(), r.deps.Database.Db, func(q db.Querier) error {
 		var err error
-		result, err = UpdateEvent(c.Request.Context(), UpdateEventParams{Queries: q, ID: id, CallerID: caller, Input: input})
+		result, err = UpdateEvent(c.Request.Context(), UpdateEventParams{
+			Queries:             q,
+			ID:                  id,
+			CallerID:            caller,
+			Input:               input,
+			ExpectedSyncVersion: req.ExpectedSyncVersion,
+		})
 		return err
 	})
 	if err != nil {
+		if conflict, ok := errors.AsType[*SyncConflictError](err); ok {
+			return r.syncConflictResponse(c, caller, conflict)
+		}
 		return eventError(err)
 	}
 	r.publishEventChanged(id, result.Event.Private || result.WasPrivate)
@@ -612,15 +638,20 @@ func (r *router) updateEventOccurrence(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 
+	caller := apiutil.OptionalCallerID(c)
 	result, err := UpdateEventOccurrence(c.Request.Context(), UpdateEventOccurrenceParams{
-		Database:        r.deps.Database,
-		ID:              id,
-		CallerID:        apiutil.OptionalCallerID(c),
-		Scope:           scope,
-		OccurrenceStart: occurrence,
-		Input:           input,
+		Database:            r.deps.Database,
+		ID:                  id,
+		CallerID:            caller,
+		Scope:               scope,
+		OccurrenceStart:     occurrence,
+		Input:               input,
+		ExpectedSyncVersion: req.ExpectedSyncVersion,
 	})
 	if err != nil {
+		if conflict, ok := errors.AsType[*SyncConflictError](err); ok {
+			return r.syncConflictResponse(c, caller, conflict)
+		}
 		return eventError(err)
 	}
 	return r.occurrenceChangeResponse(c, id, result)

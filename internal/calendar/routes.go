@@ -43,6 +43,18 @@ func NewRouter(deps Deps) serverutil.Router {
 }
 
 var routeOps = map[string]serverutil.OperationSpec{
+	"GET /calendar/sync": {
+		Summary:     "Sync household calendar events incrementally",
+		Description: "Returns household calendar events for two-way phone calendar sync (#4890), never followed calendars. Omit cursor for an initial full sync of current in-scope events and a cursor token. Pass cursor on later syncs to receive only events created or changed since cursor and removedIds for events soft-deleted, purged, flipped to private by another owner, or moved out of scope. Private events are returned only to their owner when includePrivate is true (admins included). includeEveryone defaults to false (syncing only events that are for the caller); includePrivate defaults to false. When cursor is older than the 30-day tombstone window, belongs to a different scope or account, or is ahead of the server watermark, reset is true and events carries the full current in-scope set.",
+		Tags:        []string{"calendar"},
+		Params: []serverutil.ParamSpec{
+			{Name: "cursor", In: "query", Description: "Opaque sync cursor from the previous response; omit for an initial full sync"},
+			{Name: "includeEveryone", In: "query", Type: "boolean", Description: "Include household events for other people (default false)"},
+			{Name: "includePrivate", In: "query", Type: "boolean", Description: "Include the caller's own private events (default false)"},
+		},
+		Response: SyncEventsJSON{},
+		Errors:   []int{400, 401, 500},
+	},
 	"GET /calendar/events": {
 		Summary:     "List calendar events in a range",
 		Description: "Lists the one-off events of the household calendar and of every followed calendar (#4882) that overlap [from, to) and every repeating event with an occurrence there, by start. Private events are returned only to their owner, with no exception for admins (#4840). A series whose repeatUntil date ends before the range is left out; one without repeatUntil repeats forever. A repeating event is listed once, as its first occurrence and preset; the client expands the occurrences. The range is widened by a day each way so all-day events are not missed at its edges, and can span at most 400 days. A photo frame's view-only display session may call it too (#4719): it gets only the events its own account created or is for (#4833), with notes left empty.",
@@ -121,7 +133,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /calendar/events": {
 		Summary:         "Create a calendar event",
-		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. kind is optional: birthday or anniversary for those all-day yearly events (using year 1604 when the birth or starting year is omitted), or empty for an ordinary event (#4820). repeat is none, daily, weekly, monthly or yearly, and a repeating event must end before it repeats and can last at most 365 days (#4814). repeatInterval repeats every N days, weeks, months or years (1 to 99; absent or null defaults to 1). repeatWeekdays is an optional list of mon..sun for weekly repeats (absent repeats on the start's weekday; weeks group Monday through Sunday). repeatMonthlyBy is optional for monthly repeats: date (or absent) keeps the day of the month and skips months without it, weekday keeps the start's ordinal weekday (1st to 5th), and last_weekday repeats on the last such weekday of each month. Yearly repeats on February 29 fall on February 28 in non-leap years. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5, or null or absent for Automatic (#4838): the event then takes the calendar color of the one person it is for, its creator's when it names nobody, and comes back with autoColor true and colorIndex that color, or null, the household's neutral color, when it is for several people or everyone. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400. people names the accounts the event is for by username, at most 100, each an account that is not pending, and household true makes it the whole household's, people joining later included, in place of any names (#4833). Naming someone is a label and a filter, not a permission. An event that names nobody counts as its creator's. private true restricts the event so it exists only for its owner (#4840); it is refused with 400 when the event has no owner or is for the household or anyone else.",
+		Description:     "Adds an event to the household calendar, owned by the caller, and tells every open client it changed. Times are RFC 3339; an all-day event starts and ends at midnight UTC, the end exclusive. kind is optional: birthday or anniversary for those all-day yearly events (using year 1604 when the birth or starting year is omitted), or empty for an ordinary event (#4820). repeat is none, daily, weekly, monthly or yearly, and a repeating event must end before it repeats and can last at most 365 days (#4814). repeatInterval repeats every N days, weeks, months or years (1 to 99; absent or null defaults to 1). repeatWeekdays is an optional list of mon..sun for weekly repeats (absent repeats on the start's weekday; weeks group Monday through Sunday). repeatMonthlyBy is optional for monthly repeats: date (or absent) keeps the day of the month and skips months without it, weekday keeps the start's ordinal weekday (1st to 5th), and last_weekday repeats on the last such weekday of each month. Yearly repeats on February 29 fall on February 28 in non-leap years. repeatUntil is a repeating event's last date, inclusive, sent as midnight UTC; it may not fall before the first occurrence's date, null or absent repeats forever, and a one-off event ignores it. reminderMinutes counts back from the start, 0 to a week; an all-day event's may be negative down to -1439 so it falls on its own day (-540 is 9 AM). colorIndex is 0 to 5, or null or absent for Automatic (#4838): the event then takes the calendar color of the one person it is for, its creator's when it names nobody, and comes back with autoColor true and colorIndex that color, or null, the household's neutral color, when it is for several people or everyone. timeZone is the IANA zone the event was made in, like America/New_York, or empty when the client does not know it; any other name is a 400. people names the accounts the event is for by username, at most 100, each an account that is not pending, and household true makes it the whole household's, people joining later included, in place of any names (#4833). Naming someone is a label and a filter, not a permission. An event that names nobody counts as its creator's. private true restricts the event so it exists only for its owner (#4840); it is refused with 400 when the event has no owner or is for the household or anyone else. clientUid is an optional client-generated idempotency key (at most 255 characters, namespaced per account) for offline mobile retries (#4890): retrying with an existing live clientUid returns 200 OK with the existing event instead of creating a duplicate.",
 		Tags:            []string{"calendar"},
 		Request:         eventRequest{},
 		RequestRequired: true,
@@ -181,7 +193,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /calendar/events/{id}": {
 		Summary:     "Update a calendar event",
-		Description: "Replaces every field of an event, under the same rules as a create, and tells every open client it changed. For a repeating event the change applies to the whole series. The event keeps its owner. A body with neither people nor household keeps who the event is for, so an app that does not know them loses none; a body with either replaces both (#4833). An absent private keeps its value; only the event's owner may turn private on or off (403 otherwise), and another account's private event answers 404, admins included (#4840). An event of a followed calendar is read-only and is a 403.",
+		Description: "Replaces every field of an event, under the same rules as a create, and tells every open client it changed. For a repeating event the change applies to the whole series. The event keeps its owner. A body with neither people nor household keeps who the event is for, so an app that does not know them loses none; a body with either replaces both (#4833). An absent private keeps its value; only the event's owner may turn private on or off (403 otherwise), and another account's private event answers 404, admins included (#4840). When expectedSyncVersion is set and does not match the event's current syncVersion, returns 409 Conflict with {error, event} carrying the current EventJSON for three-way merge (#4890). An event of a followed calendar is read-only and is a 403.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
@@ -190,11 +202,11 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestRequired: true,
 		RequestDesc:     "The event's new fields",
 		Response:        EventJSON{},
-		Errors:          []int{400, 403, 404, 500},
+		Errors:          []int{400, 403, 404, 409, 500},
 	},
 	"PUT /calendar/events/{id}/occurrence": {
 		Summary:     "Update a calendar event with a recurrence scope",
-		Description: "Changes one occurrence of a repeating event, that occurrence and every one after it, or the whole series, in one transaction, and tells every open client the calendar changed (#4816). scope is one, following or all (absent is all). occurrenceStart is the RFC 3339 start of the occurrence being edited, required for one and following on a repeating event and refused with 400 when it is not an occurrence of the series. one records occurrenceStart in the series' excludedStarts and stores the changed fields as a one-off owned by the series' owner. following ends the series the day before occurrenceStart and creates a new series owned by the series' owner with the changed fields, carrying later skipped starts when the repeat kind and all-day flag stay the same; on the first occurrence it updates the series in place. all updates the whole series. A one-off event ignores scope. A body with neither people nor household keeps who the event is for. Returns the series and any created event. An event of a followed calendar is read-only and is a 403.",
+		Description: "Changes one occurrence of a repeating event, that occurrence and every one after it, or the whole series, in one transaction, and tells every open client the calendar changed (#4816). scope is one, following or all (absent is all). occurrenceStart is the RFC 3339 start of the occurrence being edited, required for one and following on a repeating event and refused with 400 when it is not an occurrence of the series. one records occurrenceStart in the series' excludedStarts and stores the changed fields as a one-off owned by the series' owner. following ends the series the day before occurrenceStart and creates a new series owned by the series' owner with the changed fields, carrying later skipped starts when the repeat kind and all-day flag stay the same; on the first occurrence it updates the series in place. all updates the whole series. A one-off event ignores scope. A body with neither people nor household keeps who the event is for. When expectedSyncVersion is set and does not match the series' current syncVersion, returns 409 Conflict with {error, event} carrying the current EventJSON without modifying the series (#4890). Returns the series and any created event. An event of a followed calendar is read-only and is a 403.",
 		Tags:        []string{"calendar"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Event ID"},
@@ -205,7 +217,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		RequestRequired: true,
 		RequestDesc:     "The event's new fields",
 		Response:        OccurrenceChangeJSON{},
-		Errors:          []int{400, 403, 404, 500},
+		Errors:          []int{400, 403, 404, 409, 500},
 	},
 	"POST /calendar/events/{id}/move": {
 		Summary:     "Move a calendar event's occurrence",
@@ -342,9 +354,11 @@ type EventJSON struct {
 	// for an ordinary event (#4820).
 	Kind string `json:"kind,omitempty"`
 	// Private is true when only the event's owner can see or change it (#4840).
-	Private   bool   `json:"private"`
-	CreatedAt string `json:"createdAt"`
-	UpdatedAt string `json:"updatedAt"`
+	Private bool `json:"private"`
+	// SyncVersion is a monotonic server revision bumped on every change (#4890).
+	SyncVersion int64  `json:"syncVersion"`
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
 }
 
 // EventListJSON is the response to a list of events.
@@ -465,6 +479,12 @@ type eventRequest struct {
 	// Private restricts the event so only its owner can see or change it
 	// (#4840). Absent defaults to false on create and keeps the value on update.
 	Private *bool `json:"private,omitempty"`
+	// ClientUID is an optional client-generated idempotency key on create
+	// (at most 255 characters, namespaced per account) (#4890).
+	ClientUID string `json:"clientUid,omitempty"`
+	// ExpectedSyncVersion, when set on an update, requires the event's current
+	// syncVersion to match or fails with 409 Conflict (#4890).
+	ExpectedSyncVersion *int64 `json:"expectedSyncVersion,omitempty"`
 }
 
 // moveRequest is the body of a move of one occurrence, or of the series.
@@ -627,6 +647,7 @@ type router struct {
 
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("GET", "/calendar/sync", r.syncEvents),
 		serverutil.ApiRoute("GET", "/calendar/events", r.listEvents, serverutil.WithDisplayAccess()),
 		serverutil.ApiRoute("GET", "/calendar/events/search", r.searchEvents),
 		serverutil.ApiRoute("GET", "/calendar/events/deleted", r.listDeletedEvents),
@@ -779,6 +800,7 @@ func toInput(req eventRequest) (EventInput, error) {
 		ExcludedStarts:  excluded,
 		Kind:            EventKind(req.Kind),
 		Private:         req.Private,
+		ClientUID:       req.ClientUID,
 	}, nil
 }
 
@@ -829,6 +851,7 @@ func toEventJSON(e Event, caller int64, colors map[int64]int) EventJSON {
 		Mine:            e.OwnerID != 0 && e.OwnerID == caller,
 		ReadOnly:        e.ReadOnly,
 		Kind:            string(e.Kind),
+		SyncVersion:     e.SyncVersion,
 		CreatedAt:       e.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:       e.UpdatedAt.UTC().Format(time.RFC3339),
 	}

@@ -639,6 +639,9 @@ type Querier interface {
 	// and whether the event belongs to a followed calendar, which makes it
 	// read-only (#4882).
 	GetCalendarEvent(ctx context.Context, arg GetCalendarEventParams) (GetCalendarEventRow, error)
+	// Looks up a live household event by its namespaced external_uid for
+	// idempotent client creates (#4890).
+	GetCalendarEventByExternalUID(ctx context.Context, arg GetCalendarEventByExternalUIDParams) (GetCalendarEventByExternalUIDRow, error)
 	// The account's calendar link key, for Sync (#4872). No row means the account
 	// never had a link; a row with a NULL selector is one whose old link stopped
 	// working when keys arrived.
@@ -646,6 +649,11 @@ type Querier interface {
 	// The key a link names, and its account, when that account is active: a
 	// disabled account's link stops, and a deleted one's row is gone with it.
 	GetCalendarLinkKeyBySelector(ctx context.Context, selector string) (GetCalendarLinkKeyBySelectorRow, error)
+	// Highest sync_version visible to viewer_id across the default calendar (live
+	// and soft-deleted) and visible tombstones, so an initial sync or empty delta
+	// tracks the right watermark without revealing another account's private
+	// activity (#4890).
+	GetCalendarSyncWatermark(ctx context.Context, arg GetCalendarSyncWatermarkParams) (int64, error)
 	GetChatAttachment(ctx context.Context, id string) (ChatAttachment, error)
 	GetChatBranchReadMarker(ctx context.Context, arg GetChatBranchReadMarkerParams) (int64, error)
 	GetChatChannel(ctx context.Context, id int64) (ChatChannel, error)
@@ -942,11 +950,17 @@ type Querier interface {
 	// in the range; the app expands them. A series with no end never ends. Every
 	// calendar is listed: the household's own and each followed one (#4882).
 	ListCalendarEventsInRange(ctx context.Context, arg ListCalendarEventsInRangeParams) ([]ListCalendarEventsInRangeRow, error)
+	// Household calendar events visible to viewer_id whose sync_version moved past
+	// since_version, including soft-deleted rows when include_deleted is true
+	// (#4890). Never reads followed calendars (caller passes default calendar id).
+	ListCalendarEventsSinceSyncVersion(ctx context.Context, arg ListCalendarEventsSinceSyncVersionParams) ([]ListCalendarEventsSinceSyncVersionRow, error)
 	// Every account an event can name, with the calendar color it chose in its
 	// settings (#4838), or -1 when it never chose one, in the order the accounts
 	// were made: an account that never chose takes its color from its place in
 	// that order. A pending account is not one yet.
 	ListCalendarPersonColors(ctx context.Context) ([]ListCalendarPersonColorsRow, error)
+	// Sync tombstones visible to viewer_id after since_version (#4890).
+	ListCalendarSyncTombstonesSince(ctx context.Context, arg ListCalendarSyncTombstonesSinceParams) ([]ListCalendarSyncTombstonesSinceRow, error)
 	// ListChatAttachmentIDsByChannel is every attachment in one channel, so
 	// deleting the channel can remove the files after the rows are gone.
 	ListChatAttachmentIDsByChannel(ctx context.Context, channelID int64) ([]string, error)
@@ -1546,6 +1560,9 @@ type Querier interface {
 	// PublishedFeedHasURL reports whether a published feed other than id already
 	// has url, so an address is published once.
 	PublishedFeedHasURL(ctx context.Context, arg PublishedFeedHasURLParams) (bool, error)
+	// Permanently removes calendar sync tombstones older than cutoff (30 days)
+	// alongside PurgeDeletedCalendarEvents (#4890).
+	PurgeCalendarSyncTombstones(ctx context.Context, cutoff time.Time) (int64, error)
 	// Permanently removes events deleted before cutoff (30 days ago) (#4828).
 	PurgeDeletedCalendarEvents(ctx context.Context, cutoff time.Time) (int64, error)
 	PurgeRevokedDevicePasswords(ctx context.Context, cutoff sql.NullTime) error
@@ -1562,6 +1579,10 @@ type Querier interface {
 	// conflict rule (read wins over unread; starred wins over unstarred). Returns
 	// sql.ErrNoRows when the entry does not exist or is not visible to user_id.
 	ReconcileFeedEntryState(ctx context.Context, arg ReconcileFeedEntryStateParams) (FeedEntryState, error)
+	// Records a sync tombstone for a hard-deleted household event or an event that
+	// flipped from public to private (#4890). Passing sync_version = 0 allocates
+	// the next value from calendar_events_sync_version_seq.
+	RecordCalendarSyncTombstone(ctx context.Context, arg RecordCalendarSyncTombstoneParams) error
 	// RecordFeedSyncFailure records a sync error, increments failure count, marks
 	// failing once past threshold, and sets the next backoff attempt while keeping
 	// prior conditional-GET validators intact.
