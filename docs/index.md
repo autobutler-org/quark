@@ -20,6 +20,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 ## Features
 
 - [Accounts and sharing](./guides/accounts-and-sharing.md) — members vs admins, homes and groups, sharing, sessions, account requests
+- [Admin access to other accounts](./design/admin-access-to-accounts.md) — proposed: privacy by default for family accounts, consent-based help, audited break-glass, and keeping `#1912`
 - [Household handover](./design/household-handover.md) — proposed: how a family gets in when the admin cannot
 - [Two-way calendar phone sync](./design/calendar-phone-sync.md) — proposed: syncing Quark's calendar with the phone's own calendar app
 - [Correcting a book's details](./design/book-corrections.md) — fixing a title, author, series or cover without changing the file
