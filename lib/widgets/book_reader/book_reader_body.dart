@@ -348,13 +348,17 @@ class BookReaderBody extends StatelessWidget {
                     ],
                   ),
                 ),
-              if (reading && lookupController != null)
-                BookLookupOverlay(
-                  controller: lookupController!,
-                  style: controller.readerStyle,
-                  onSearchInBook: onLookupSearchInBook,
-                  onSearchWeb: onLookupSearchWeb,
-                  onOpenSettings: onLookupOpenSettings,
+              if (reading &&
+                  lookupController != null &&
+                  lookupController!.isOpen)
+                Positioned.fill(
+                  child: BookLookupOverlay(
+                    controller: lookupController!,
+                    style: controller.readerStyle,
+                    onSearchInBook: onLookupSearchInBook,
+                    onSearchWeb: onLookupSearchWeb,
+                    onOpenSettings: onLookupOpenSettings,
+                  ),
                 ),
               if (reading && autoAdvance)
                 Positioned(

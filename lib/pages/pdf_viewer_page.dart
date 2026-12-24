@@ -1110,16 +1110,19 @@ class _PdfViewerPageState extends State<PdfViewerPage>
                       ),
                     ),
                   ),
-                  BookLookupOverlay(
-                    controller: _lookupController,
-                    style: lookupStyle,
-                    onSearchInBook: reader.searchForSelection,
-                    onSearchWeb: (word) =>
-                        unawaited(searchBookTextOnWeb(context, word)),
-                    onOpenSettings: () => context.go(
-                      AppRoutes.settingsTab(SettingsTab.maintenance),
+                  if (_lookupController.isOpen)
+                    Positioned.fill(
+                      child: BookLookupOverlay(
+                        controller: _lookupController,
+                        style: lookupStyle,
+                        onSearchInBook: reader.searchForSelection,
+                        onSearchWeb: (word) =>
+                            unawaited(searchBookTextOnWeb(context, word)),
+                        onOpenSettings: () => context.go(
+                          AppRoutes.settingsTab(SettingsTab.maintenance),
+                        ),
+                      ),
                     ),
-                  ),
                   Positioned.fill(
                     child: QuarkReaderTips(
                       visible: !reader.isLoading && _tipsVisible,

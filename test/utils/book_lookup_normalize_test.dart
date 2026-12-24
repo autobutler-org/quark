@@ -1,7 +1,8 @@
 // cspell:ignore Moby whal
-import 'dart:io';
+import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/utils/book_lookup_normalize.dart';
 import 'package:quark/utils/error_text.dart';
@@ -85,12 +86,21 @@ void main() {
 
   group('Errors.bookLookup', () {
     test('uses offline wording when the Quark cannot be reached', () {
-      final msg = Errors.bookLookup(
-        const SocketException('Failed host lookup'),
+      final clientMsg = Errors.bookLookup(
+        http.ClientException('Failed host lookup'),
         word: 'whaling',
       );
       expect(
-        msg,
+        clientMsg,
+        "You're offline. Connect to your Quark to look up \"whaling\".",
+      );
+
+      final timeoutMsg = Errors.bookLookup(
+        TimeoutException('timed out'),
+        word: 'whaling',
+      );
+      expect(
+        timeoutMsg,
         "You're offline. Connect to your Quark to look up \"whaling\".",
       );
     });

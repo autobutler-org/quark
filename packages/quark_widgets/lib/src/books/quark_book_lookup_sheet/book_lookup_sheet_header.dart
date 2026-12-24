@@ -137,7 +137,7 @@ class BookLookupSheetHeader extends StatelessWidget {
                         backgroundColor: surfaceColor,
                         selectedColor: accentColor.withValues(alpha: 0.14),
                         materialTapTargetSize: MaterialTapTargetSize.padded,
-                        visualDensity: VisualDensity.compact,
+                        visualDensity: VisualDensity.standard,
                       ),
                   ],
                 ),

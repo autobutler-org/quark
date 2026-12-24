@@ -2846,7 +2846,7 @@ final List<GalleryEntry> registry = [
     name: 'QuarkBookLookupSheet',
     group: 'Books',
     build: (context, log) => SizedBox(
-      height: 460,
+      height: 520,
       child: Align(
         alignment: Alignment.bottomCenter,
         child: QuarkBookLookupSheet(
