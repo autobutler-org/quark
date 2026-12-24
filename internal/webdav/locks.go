@@ -1,10 +1,11 @@
 package webdav
 
-// cspell:ignore xwebdav
+// cspell:ignore xwebdav lockroot
 
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,6 +58,18 @@ func (m *LockManager) currentTime() time.Time {
 	return time.Now()
 }
 
+// ActiveLock describes an active WebDAV lock as visible to a specific viewer.
+// When OwnedByViewer is false, OwnerXML and Token are omitted so household
+// members cannot read another user's computer/account owner XML or lock token.
+type ActiveLock struct {
+	Root             string
+	ZeroDepth        bool
+	RemainingSeconds int64
+	OwnerXML         string
+	Token            string
+	OwnedByViewer    bool
+}
+
 // ForRequest returns a LockSystem view scoped to userID and drive serial.
 func (m *LockManager) ForRequest(userID int64, serial string) xwebdav.LockSystem {
 	return &userLockSystem{
@@ -66,31 +79,115 @@ func (m *LockManager) ForRequest(userID int64, serial string) xwebdav.LockSystem
 	}
 }
 
-// OwnerXMLFor returns the lock's owner XML for viewerUserID on (serial, rel).
-// When the lock belongs to a different user, the owner XML is stripped to avoid
-// leaking computer or account names across household members.
-func (m *LockManager) OwnerXMLFor(viewerUserID int64, serial, rel string) (ownerXML string, locked bool) {
+// ForPathRequest returns a LockSystem view scoped to userID, drive serial,
+// mount prefix, and request relative path. UNLOCK verifies the request path is
+// covered by the lock (RFC 4918 §9.11), and Refresh emits the full DAV URI in
+// lockroot.
+func (m *LockManager) ForPathRequest(userID int64, serial, prefix, reqRel string) xwebdav.LockSystem {
+	return &userLockSystem{
+		manager:    m,
+		userID:     userID,
+		serial:     serial,
+		prefix:     prefix,
+		reqRel:     accessutil.Canonical(reqRel),
+		hasReqPath: true,
+	}
+}
+
+// ActiveLocksFor returns active locks covering (serial, rel) visible to
+// viewerUserID, ordered deterministically by root path then token. For locks
+// owned by another user, OwnerXML and Token are stripped.
+func (m *LockManager) ActiveLocksFor(viewerUserID int64, serial, rel string) []ActiveLock {
 	if m == nil {
-		return "", false
+		return nil
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.currentTime()
 	m.pruneExpiredLocked(now)
+
 	target := lockPath(serial, rel)
-	for _, meta := range m.tokens {
+	var out []ActiveLock
+	for token, meta := range m.tokens {
 		if meta.serial != serial {
 			continue
 		}
-		metaPath := lockPath(meta.serial, meta.root)
-		if target == metaPath || (!meta.zeroDepth && (metaPath == lockPrefix(serial) || strings.HasPrefix(target, metaPath+"/"))) {
-			if meta.userID == viewerUserID {
-				return meta.ownerXML, true
-			}
-			return "", true
+		if !lockCoversTarget(meta, target) {
+			continue
+		}
+		rem := int64(meta.expiresAt.Sub(now) / time.Second)
+		if rem < 1 {
+			rem = 1
+		}
+		al := ActiveLock{
+			Root:             meta.root,
+			ZeroDepth:        meta.zeroDepth,
+			RemainingSeconds: rem,
+			OwnedByViewer:    meta.userID == viewerUserID,
+		}
+		if al.OwnedByViewer {
+			al.OwnerXML = meta.ownerXML
+			al.Token = token
+		}
+		out = append(out, al)
+	}
+	slices.SortFunc(out, func(a, b ActiveLock) int {
+		if c := strings.Compare(a.Root, b.Root); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Token, b.Token)
+	})
+	return out
+}
+
+// ReleaseSubtree removes all locks rooted at or beneath (serial, rel). Callers
+// must release any active ConfirmRequest hold first so underlying locks are
+// not held when unlocked (RFC 4918 §7.6 / §7.7 for DELETE and MOVE).
+func (m *LockManager) ReleaseSubtree(serial, rel string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.currentTime()
+	m.pruneExpiredLocked(now)
+	cleanRel := accessutil.Canonical(rel)
+	for token, meta := range m.tokens {
+		if meta.serial != serial {
+			continue
+		}
+		if cleanRel == "" || meta.root == cleanRel || strings.HasPrefix(meta.root, cleanRel+"/") {
+			_ = m.ls.Unlock(now, token)
+			delete(m.tokens, token)
 		}
 	}
-	return "", false
+}
+
+func lockCoversTarget(meta lockMeta, target string) bool {
+	metaPath := lockPath(meta.serial, meta.root)
+	if target == metaPath {
+		return true
+	}
+	if meta.zeroDepth {
+		return false
+	}
+	return metaPath == lockPrefix(meta.serial) || strings.HasPrefix(target, metaPath+"/")
+}
+
+// OwnerXMLFor returns the lock's owner XML for viewerUserID on (serial, rel).
+// When the lock belongs to a different user, the owner XML is stripped to avoid
+// leaking computer or account names across household members.
+func (m *LockManager) OwnerXMLFor(viewerUserID int64, serial, rel string) (ownerXML string, locked bool) {
+	locks := m.ActiveLocksFor(viewerUserID, serial, rel)
+	if len(locks) == 0 {
+		return "", false
+	}
+	for _, al := range locks {
+		if al.OwnedByViewer && al.OwnerXML != "" {
+			return al.OwnerXML, true
+		}
+	}
+	return "", true
 }
 
 // ConfirmRequest confirms locks for a Quark write handler (PUT, DELETE, MKCOL,
@@ -149,13 +246,16 @@ func (m *LockManager) ConfirmRequest(
 				return nil, http.StatusInternalServerError, err
 			}
 		}
+		var once sync.Once
 		return func() {
-			if dstTok != "" {
-				_ = m.ls.Unlock(m.currentTime(), dstTok)
-			}
-			if srcTok != "" {
-				_ = m.ls.Unlock(m.currentTime(), srcTok)
-			}
+			once.Do(func() {
+				if dstTok != "" {
+					_ = m.ls.Unlock(m.currentTime(), dstTok)
+				}
+				if srcTok != "" {
+					_ = m.ls.Unlock(m.currentTime(), srcTok)
+				}
+			})
 		}, 0, nil
 	}
 
@@ -170,7 +270,7 @@ func (m *LockManager) ConfirmRequest(
 			if err != nil {
 				continue
 			}
-			if u.Host != "" && u.Host != r.Host {
+			if u.Host != "" && !strings.EqualFold(u.Host, r.Host) {
 				continue
 			}
 			ser, rel, ok := resolveHref(u.Path)
@@ -181,15 +281,63 @@ func (m *LockManager) ConfirmRequest(
 		}
 		filtered := m.filterConditionsForUser(now, userID, list.conditions)
 		relFn, err := m.ls.Confirm(now, lockSrc, dstPath, filtered...)
-		if err == xwebdav.ErrConfirmationFailed {
-			continue
+		if err == nil {
+			var once sync.Once
+			return func() {
+				once.Do(relFn)
+			}, 0, nil
 		}
-		if err != nil {
+		if err != xwebdav.ErrConfirmationFailed {
 			return nil, http.StatusInternalServerError, err
 		}
-		return relFn, 0, nil
+		// RFC 4918 §10.4 MOVE with only one side locked: when a client sends
+		// If: (<srcToken>) for MOVE onto an unlocked destination (or vice
+		// versa), xwebdav.MemLS.Confirm fails because the unlocked side has no
+		// matching token. Confirm the locked side and take a temporary zero-depth
+		// lock on the other side so both remain atomically guarded.
+		if lockSrc != "" && dstPath != "" && lockSrc != dstPath {
+			if combined, ok, cerr := m.confirmOneLockedSide(now, lockSrc, dstPath, filtered); cerr != nil {
+				return nil, http.StatusInternalServerError, cerr
+			} else if ok {
+				return combined, 0, nil
+			}
+			if combined, ok, cerr := m.confirmOneLockedSide(now, dstPath, lockSrc, filtered); cerr != nil {
+				return nil, http.StatusInternalServerError, cerr
+			} else if ok {
+				return combined, 0, nil
+			}
+		}
 	}
 	return nil, http.StatusPreconditionFailed, xwebdav.ErrLocked
+}
+
+func (m *LockManager) confirmOneLockedSide(now time.Time, lockedPath, unlockedPath string, conditions []xwebdav.Condition) (func(), bool, error) {
+	relLocked, err := m.ls.Confirm(now, lockedPath, "", conditions...)
+	if err == xwebdav.ErrConfirmationFailed {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	tempTok, err := m.ls.Create(now, xwebdav.LockDetails{
+		Root:      unlockedPath,
+		Duration:  MaxLockDuration,
+		ZeroDepth: true,
+	})
+	if err != nil {
+		relLocked()
+		if err == xwebdav.ErrLocked {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = m.ls.Unlock(m.currentTime(), tempTok)
+			relLocked()
+		})
+	}, true, nil
 }
 
 func (m *LockManager) pruneExpiredLocked(now time.Time) {
@@ -250,9 +398,12 @@ func lockPath(serial, rel string) string {
 }
 
 type userLockSystem struct {
-	manager *LockManager
-	userID  int64
-	serial  string
+	manager    *LockManager
+	userID     int64
+	serial     string
+	prefix     string
+	reqRel     string
+	hasReqPath bool
 }
 
 func (u *userLockSystem) Confirm(now time.Time, name0, name1 string, conditions ...xwebdav.Condition) (func(), error) {
@@ -320,7 +471,11 @@ func (u *userLockSystem) Refresh(now time.Time, token string, duration time.Dura
 	}
 	meta.expiresAt = now.Add(duration)
 	u.manager.tokens[token] = meta
-	details.Root = "/" + meta.root
+	if u.prefix != "" {
+		details.Root = davResourceHref(u.prefix, meta.root, false)
+	} else {
+		details.Root = "/" + meta.root
+	}
 	return details, nil
 }
 
@@ -335,11 +490,31 @@ func (u *userLockSystem) Unlock(now time.Time, token string) error {
 	if !ok || meta.userID != u.userID || meta.serial != u.serial {
 		return xwebdav.ErrNoSuchLock
 	}
+	// RFC 4918 §9.11: the request-URI of UNLOCK must identify a resource
+	// covered by the lock token.
+	if u.hasReqPath && !lockCoversTarget(meta, lockPath(u.serial, u.reqRel)) {
+		return xwebdav.ErrNoSuchLock
+	}
 	err := u.manager.ls.Unlock(now, token)
 	if err == nil || err == xwebdav.ErrNoSuchLock {
 		delete(u.manager.tokens, token)
 	}
 	return err
+}
+
+// davResourceHref builds a percent-encoded WebDAV href for (prefix, rel).
+func davResourceHref(prefix, rel string, isDir bool) string {
+	clean := accessutil.Canonical(rel)
+	raw := prefix
+	if clean == "" {
+		raw += "/"
+	} else {
+		raw += "/" + clean
+		if isDir {
+			raw += "/"
+		}
+	}
+	return (&url.URL{Path: raw}).EscapedPath()
 }
 
 // RFC 4918 §10.4 If header parser producing xwebdav.Condition lists.

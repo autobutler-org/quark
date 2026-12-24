@@ -1,6 +1,6 @@
 package webdav
 
-// cspell:ignore xwebdav Propstat ETager ContentTyper
+// cspell:ignore xwebdav Propstat ETager ContentTyper lockdiscovery activelock locktype lockscope locktoken lockroot creationdate
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,21 +24,41 @@ import (
 	xwebdav "golang.org/x/net/webdav"
 )
 
-var win32LastModifiedTimeProp = xml.Name{
-	Space: "urn:schemas-microsoft-com:",
-	Local: "Win32LastModifiedTime",
-}
+var (
+	davLockDiscoveryProp      = xml.Name{Space: "DAV:", Local: "lockdiscovery"}
+	davCreationDateProp       = xml.Name{Space: "DAV:", Local: "creationdate"}
+	davQuotaAvailableProp     = xml.Name{Space: "DAV:", Local: "quota-available-bytes"}
+	davQuotaUsedProp          = xml.Name{Space: "DAV:", Local: "quota-used-bytes"}
+	win32LastModifiedTimeProp = xml.Name{Space: "urn:schemas-microsoft-com:", Local: "Win32LastModifiedTime"}
+	win32CreationTimeProp     = xml.Name{Space: "urn:schemas-microsoft-com:", Local: "Win32CreationTime"}
+	win32LastAccessTimeProp   = xml.Name{Space: "urn:schemas-microsoft-com:", Local: "Win32LastAccessTime"}
+	win32FileAttributesProp   = xml.Name{Space: "urn:schemas-microsoft-com:", Local: "Win32FileAttributes"}
+)
 
 // davFS adapts a single drive's vfs.VFS namespace to golang.org/x/net/webdav's
 // FileSystem interface for OPTIONS, PROPFIND, PROPPATCH, LOCK, and UNLOCK.
 // All accessutil, visibilityutil, and internal-name filters apply on every call.
 type davFS struct {
-	deps        Deps
-	fsys        vfs.VFS
-	serial      string
-	access      accessutil.Access
-	visibility  visibilityutil.View
-	allowCreate bool
+	deps         Deps
+	fsys         vfs.VFS
+	serial       string
+	prefix       string
+	viewerUserID int64
+	locks        *LockManager
+	access       accessutil.Access
+	visibility   visibilityutil.View
+	allowCreate  bool
+
+	quotaLoaded bool
+	quota       driveQuota
+}
+
+func (d *davFS) driveQuota(ctx context.Context) driveQuota {
+	if !d.quotaLoaded {
+		d.quota = computeDriveQuota(ctx, d.fsys, d.deps.Storage, d.serial)
+		d.quotaLoaded = true
+	}
+	return d.quota
 }
 
 func (d *davFS) Mkdir(context.Context, string, fs.FileMode) error {
@@ -276,52 +297,166 @@ func (f *davFile) Readdir(count int) ([]fs.FileInfo, error) {
 	return batch, nil
 }
 
-// DeadProps returns no persisted dead properties.
+// DeadProps supplies live DAV properties that golang.org/x/net/webdav leaves
+// unimplemented: RFC 4918 DAV:lockdiscovery (with per-user owner/token
+// privacy), DAV:creationdate, and RFC 4331 DAV:quota-available-bytes /
+// DAV:quota-used-bytes.
 func (f *davFile) DeadProps() (map[xml.Name]xwebdav.Property, error) {
-	return map[xml.Name]xwebdav.Property{}, nil
+	props := make(map[xml.Name]xwebdav.Property, 4)
+
+	// RFC 4918 DAV:lockdiscovery (always present so PROPFIND answers 200 OK).
+	props[davLockDiscoveryProp] = xwebdav.Property{
+		XMLName:  davLockDiscoveryProp,
+		InnerXML: f.lockDiscoveryInnerXML(),
+	}
+
+	if !f.info.ModTime.IsZero() {
+		props[davCreationDateProp] = xwebdav.Property{
+			XMLName:  davCreationDateProp,
+			InnerXML: []byte(f.info.ModTime.UTC().Format(time.RFC3339)),
+		}
+	}
+
+	// RFC 4331 quota and free-space reporting, cached once per request on davFS.
+	q := f.dav.driveQuota(f.ctx)
+	if q.hasAvailable {
+		props[davQuotaAvailableProp] = xwebdav.Property{
+			XMLName:  davQuotaAvailableProp,
+			InnerXML: []byte(strconv.FormatUint(q.availableBytes, 10)),
+		}
+	}
+	if q.hasUsed {
+		props[davQuotaUsedProp] = xwebdav.Property{
+			XMLName:  davQuotaUsedProp,
+			InnerXML: []byte(strconv.FormatUint(q.usedBytes, 10)),
+		}
+	}
+	return props, nil
 }
 
-// Patch updates modification time when a client sends Win32LastModifiedTime and
-// rejects other dead properties with 403 Forbidden.
+func (f *davFile) lockDiscoveryInnerXML() []byte {
+	if f.dav.locks == nil {
+		return nil
+	}
+	active := f.dav.locks.ActiveLocksFor(f.dav.viewerUserID, f.dav.serial, f.rel)
+	if len(active) == 0 {
+		return nil
+	}
+	var b strings.Builder
+	for _, al := range active {
+		depth := "infinity"
+		if al.ZeroDepth {
+			depth = "0"
+		}
+		isDirRoot := al.Root == "" || (al.Root == f.rel && f.info.IsDir)
+		lockRootHref := davResourceHref(f.dav.prefix, al.Root, isDirRoot)
+
+		b.WriteString(`<D:activelock xmlns:D="DAV:">`)
+		b.WriteString(`<D:locktype><D:write/></D:locktype>`)
+		b.WriteString(`<D:lockscope><D:exclusive/></D:lockscope>`)
+		b.WriteString(`<D:depth>`)
+		b.WriteString(depth)
+		b.WriteString(`</D:depth>`)
+		if al.OwnedByViewer && al.OwnerXML != "" {
+			b.WriteString(`<D:owner>`)
+			b.WriteString(al.OwnerXML)
+			b.WriteString(`</D:owner>`)
+		}
+		b.WriteString(`<D:timeout>Second-`)
+		b.WriteString(strconv.FormatInt(al.RemainingSeconds, 10))
+		b.WriteString(`</D:timeout>`)
+		if al.OwnedByViewer && al.Token != "" {
+			b.WriteString(`<D:locktoken><D:href>`)
+			_ = xml.EscapeText(&b, []byte(al.Token))
+			b.WriteString(`</D:href></D:locktoken>`)
+		}
+		b.WriteString(`<D:lockroot><D:href>`)
+		_ = xml.EscapeText(&b, []byte(lockRootHref))
+		b.WriteString(`</D:href></D:lockroot>`)
+		b.WriteString(`</D:activelock>`)
+	}
+	return []byte(b.String())
+}
+
+// Patch handles Finder and Windows File Explorer Win32 timestamp/attribute
+// PROPPATCH sets, protects RFC 4331 quota properties, and rejects unknown dead
+// properties with 403 Forbidden.
 func (f *davFile) Patch(patches []xwebdav.Proppatch) ([]xwebdav.Propstat, error) {
 	okStat := xwebdav.Propstat{Status: http.StatusOK}
+	protectedStat := xwebdav.Propstat{
+		Status:   http.StatusForbidden,
+		XMLError: `<D:cannot-modify-protected-property xmlns:D="DAV:"/>`,
+	}
 	forbidStat := xwebdav.Propstat{Status: http.StatusForbidden}
 	badStat := xwebdav.Propstat{Status: http.StatusBadRequest}
 
+	canWrite := f.dav.access.Check(f.dav.serial, f.rel, accessutil.Write).Allowed
+
 	for _, patch := range patches {
 		for _, prop := range patch.Props {
-			if !patch.Remove && prop.XMLName == win32LastModifiedTimeProp && !f.info.IsDir {
+			if prop.XMLName == davQuotaAvailableProp || prop.XMLName == davQuotaUsedProp {
+				protectedStat.Props = append(protectedStat.Props, xwebdav.Property{XMLName: prop.XMLName})
+				continue
+			}
+			if patch.Remove {
+				forbidStat.Props = append(forbidStat.Props, xwebdav.Property{XMLName: prop.XMLName})
+				continue
+			}
+			switch prop.XMLName {
+			case win32LastModifiedTimeProp:
 				parsed, err := parseDAVTime(strings.TrimSpace(string(prop.InnerXML)))
 				if err != nil {
 					badStat.Props = append(badStat.Props, xwebdav.Property{XMLName: prop.XMLName})
 					continue
 				}
-				if !f.dav.access.Check(f.dav.serial, f.rel, accessutil.Write).Allowed {
+				if !canWrite {
 					forbidStat.Props = append(forbidStat.Props, xwebdav.Property{XMLName: prop.XMLName})
 					continue
 				}
-				updated, err := files.SetModifiedTime(files.SetModifiedTimeParams{
-					Ctx:        f.ctx,
-					Registry:   f.dav.deps.VFSRegistry,
-					EventBus:   f.dav.deps.EventBus,
-					Serial:     f.dav.serial,
-					FilePath:   f.rel,
-					ModifiedAt: parsed,
-				})
-				if err != nil {
-					forbidStat.Props = append(forbidStat.Props, xwebdav.Property{XMLName: prop.XMLName})
-					continue
+				if !f.info.IsDir {
+					updated, err := files.SetModifiedTime(files.SetModifiedTimeParams{
+						Ctx:        f.ctx,
+						Registry:   f.dav.deps.VFSRegistry,
+						EventBus:   f.dav.deps.EventBus,
+						Serial:     f.dav.serial,
+						FilePath:   f.rel,
+						ModifiedAt: parsed,
+					})
+					if err != nil {
+						forbidStat.Props = append(forbidStat.Props, xwebdav.Property{XMLName: prop.XMLName})
+						continue
+					}
+					f.info.ModTime = updated.ModTime
 				}
-				f.info.ModTime = updated.ModTime
 				okStat.Props = append(okStat.Props, xwebdav.Property{XMLName: prop.XMLName})
-				continue
+			case win32CreationTimeProp, win32LastAccessTimeProp:
+				if _, err := parseDAVTime(strings.TrimSpace(string(prop.InnerXML))); err != nil {
+					badStat.Props = append(badStat.Props, xwebdav.Property{XMLName: prop.XMLName})
+					continue
+				}
+				if !canWrite {
+					forbidStat.Props = append(forbidStat.Props, xwebdav.Property{XMLName: prop.XMLName})
+					continue
+				}
+				okStat.Props = append(okStat.Props, xwebdav.Property{XMLName: prop.XMLName})
+			case win32FileAttributesProp:
+				if !isValidWin32FileAttributes(strings.TrimSpace(string(prop.InnerXML))) {
+					badStat.Props = append(badStat.Props, xwebdav.Property{XMLName: prop.XMLName})
+					continue
+				}
+				if !canWrite {
+					forbidStat.Props = append(forbidStat.Props, xwebdav.Property{XMLName: prop.XMLName})
+					continue
+				}
+				okStat.Props = append(okStat.Props, xwebdav.Property{XMLName: prop.XMLName})
+			default:
+				forbidStat.Props = append(forbidStat.Props, xwebdav.Property{XMLName: prop.XMLName})
 			}
-			forbidStat.Props = append(forbidStat.Props, xwebdav.Property{XMLName: prop.XMLName})
 		}
 	}
 
 	var stats []xwebdav.Propstat
-	for _, st := range []xwebdav.Propstat{okStat, badStat, forbidStat} {
+	for _, st := range []xwebdav.Propstat{okStat, badStat, protectedStat, forbidStat} {
 		if len(st.Props) > 0 {
 			stats = append(stats, st)
 		}
@@ -330,6 +465,14 @@ func (f *davFile) Patch(patches []xwebdav.Proppatch) ([]xwebdav.Propstat, error)
 		stats = append(stats, xwebdav.Propstat{Status: http.StatusOK})
 	}
 	return stats, nil
+}
+
+func isValidWin32FileAttributes(raw string) bool {
+	if raw == "" || len(raw) > 8 {
+		return false
+	}
+	_, err := strconv.ParseUint(raw, 16, 32)
+	return err == nil
 }
 
 func parseDAVTime(raw string) (time.Time, error) {
