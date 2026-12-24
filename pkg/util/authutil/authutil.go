@@ -1589,6 +1589,13 @@ func Recover(ctx context.Context, database *db.DatabaseSqlc, params RecoverParam
 		if _, err := q.DeleteUserTotp(ctx, userID); err != nil {
 			return fmt.Errorf("failed to clear two-factor authentication: %w", err)
 		}
+		// Revoke all per-device passwords on recovery (#4921).
+		if _, err := q.RevokeUserDevicePasswords(ctx, db.RevokeUserDevicePasswordsParams{
+			RevokedAt: sql.NullTime{Time: time.Now().UTC(), Valid: true},
+			UserID:    userID,
+		}); err != nil {
+			return fmt.Errorf("failed to revoke device passwords: %w", err)
+		}
 		if params.AfterReset != nil {
 			if err := params.AfterReset(q, userID); err != nil {
 				return err
@@ -1718,6 +1725,12 @@ func DisableUser(ctx context.Context, params DisableUserParams) (DisableUserResu
 		}
 		if err := q.DeleteUserSessions(ctx, target.ID); err != nil {
 			return fmt.Errorf("end sessions of %q: %w", params.Username, err)
+		}
+		if _, err := q.RevokeUserDevicePasswords(ctx, db.RevokeUserDevicePasswordsParams{
+			RevokedAt: sql.NullTime{Time: time.Now().UTC(), Valid: true},
+			UserID:    target.ID,
+		}); err != nil {
+			return fmt.Errorf("revoke device passwords of %q: %w", params.Username, err)
 		}
 		return nil
 	})

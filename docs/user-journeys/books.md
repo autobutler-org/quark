@@ -2200,3 +2200,43 @@ Both change only the books the caller can write to, in one transaction, and open
 one of them. A book added later with the old spelling shows as a second author again. The button is
 `book_group_rename`; the dialog's parts are `name_dialog_field`, `name_dialog_notice`, `name_dialog_cancel` and
 `name_dialog_submit`.
+
+---
+
+### JN-BK-077: Browse and download books from an e-reader or reading app (OPDS)
+
+<!-- cspell:ignore opds OPDS KOReader PocketBook Paperwhite opensearch -->
+
+**Preconditions:** User is signed in to an account with the Books app grant, has readable books (EPUB, PDF, comic,
+Kindle, or FB2) in the library, and is on home Wi-Fi or Quark Remote Access.
+
+**Steps:**
+
+1. Create a **Reading app password** (scope `books:opds`) with a device label such as `Paperwhite`, confirming the
+   account's current password (`POST /api/v0/auth/device-passwords`), and read the catalog addresses and setup steps
+   (`GET /api/v0/opds/info`).
+2. In an OPDS 1.2 reading app (such as KOReader on Kindle or Kobo, PocketBook, or Moon+ Reader), add a catalog at
+   `https://<quark>/opds` using the Quark username and the one-time reading app password (hyphens and letter case are
+   optional).
+3. Browse **Continue reading**, **Recently added**, **All books**, **By author**, **By series**, **My collections**,
+   and **By format**, search for a book by title, author, or series, view a book's cover, and download the book file.
+4. Revoke the `Paperwhite` reading app password (`DELETE /api/v0/auth/device-passwords/{id}`), then try to browse
+   `/opds` again from that device.
+
+**Expected result:**
+
+- The catalog shows only the books that account can read, excluding audiobooks and excluding other household members'
+  private books and collections.
+- Covers load as server-re-encoded JPEGs, and book downloads stream with byte-range resume support.
+- Requests using the account's main password, `authKey`, or session cookie are refused on `/opds/*`, and the reading
+  app password is never accepted on `/api/v0/*`.
+- Requests from public internet IP addresses are refused with `403 Forbidden`.
+- After step 4, the revoked reading app loses access immediately (`401 Unauthorized`) without locking the owner out
+  of Quark's main sign-in.
+
+**Notes:** The OPDS 1.2 Atom catalog is mounted at `/opds` (and `/opds/*`: `/continue`, `/recent`, `/all`, `/authors`,
+`/series`, `/collections`, `/formats`, `/opensearch.xml`, `/search`, `/books/{id}/cover`, `/books/{id}/thumbnail`,
+`/books/{id}/download/{filename}`). Device passwords are managed at `/api/v0/auth/device-passwords` (interactive
+session only, `authKey` re-confirmation on create, auto-revoked on account recovery or disable) and setup addresses
+and plain-language instructions come from `GET /api/v0/opds/info`. Settings UI and the Books overflow shortcut follow
+in separate frontend tickets (#4921).

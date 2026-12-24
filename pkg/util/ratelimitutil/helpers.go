@@ -68,9 +68,9 @@ func guardDigest(key string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// knownPairHash returns the digest keying an account's known sign-in address.
-func knownPairHash(account, ip string) string {
-	return guardDigest("known\x00" + account + "\x00" + ip)
+// knownPairKey returns the raw key for an account's known sign-in address.
+func knownPairKey(account, ip string) string {
+	return "known\x00" + account + "\x00" + ip
 }
 
 // evict makes room in a full failure table by dropping a tenth of it, so the

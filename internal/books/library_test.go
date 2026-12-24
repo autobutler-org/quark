@@ -320,7 +320,7 @@ func TestLibraryQueries(t *testing.T) {
 	}
 
 	serials := db.MarshalStringList(testSerials)
-	authors, err := q.ListBookAuthors(ctx, serials)
+	authors, err := q.ListBookAuthors(ctx, db.ListBookAuthorsParams{Serials: serials})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,14 +328,14 @@ func TestLibraryQueries(t *testing.T) {
 		authors[1].Name != "Octavia E. Butler" || authors[1].BookCount != 2 || authors[1].CoverRelPath != "" {
 		t.Errorf("authors = %+v", authors)
 	}
-	series, err := q.ListBookSeries(ctx, serials)
+	series, err := q.ListBookSeries(ctx, db.ListBookSeriesParams{Serials: serials})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(series) != 1 || series[0].BookCount != 2 || series[0].Name != "Standalone" {
 		t.Errorf("series = %+v", series)
 	}
-	if none, err := q.ListBookSeries(ctx, db.MarshalStringList([]string{"OTHER"})); err != nil || len(none) != 0 {
+	if none, err := q.ListBookSeries(ctx, db.ListBookSeriesParams{Serials: db.MarshalStringList([]string{"OTHER"})}); err != nil || len(none) != 0 {
 		t.Errorf("series on another drive = %+v, %v", none, err)
 	}
 }

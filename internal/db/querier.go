@@ -119,6 +119,7 @@ type Querier interface {
 	CopyPhotoTagItem(ctx context.Context, arg CopyPhotoTagItemParams) error
 	// A disabled admin cannot sign in, so only active admins count (#1908).
 	CountActiveAdmins(ctx context.Context) (int64, error)
+	CountActiveDevicePasswords(ctx context.Context, userID int64) (int64, error)
 	// CountActiveJobsByKind counts pending and running jobs of one kind, so
 	// automatic update checks do not queue duplicate runs (#3113).
 	CountActiveJobsByKind(ctx context.Context, kind string) (int64, error)
@@ -253,6 +254,9 @@ type Querier interface {
 	// ('screenshots', 'documents'), NULL for one the account wrote itself; the
 	// (user_id, smart_type) index keeps one of each preset per account.
 	CreateCollection(ctx context.Context, arg CreateCollectionParams) (PhotoAlbum, error)
+	// Per-device scoped app passwords (#4921). Shared across third-party protocols
+	// (books:opds, and later WebDAV and OpenSubsonic).
+	CreateDevicePassword(ctx context.Context, arg CreateDevicePasswordParams) (CreateDevicePasswordRow, error)
 	// photo_albums.user_id is nullable; the CAST keeps the parameter a plain id.
 	CreateFavoritesAlbum(ctx context.Context, userID int64) (PhotoAlbum, error)
 	// CreateFeed stores a feed for user_id: their subscription, or, once
@@ -602,6 +606,10 @@ type Querier interface {
 	// GetBookAnnotationOwner reads who holds an id and on which book, whatever
 	// the account, so an upsert can tell a new id from one already in use.
 	GetBookAnnotationOwner(ctx context.Context, id string) (GetBookAnnotationOwnerRow, error)
+	// GetBookByID returns one indexed book by its stable primary key. Used by
+	// OPDS (#4921) so catalog URLs never leak internal folder paths or drive
+	// serials. The caller enforces accessutil.Access on (device_serial, rel_path).
+	GetBookByID(ctx context.Context, id int64) (BookLibrary, error)
 	GetBookCollection(ctx context.Context, arg GetBookCollectionParams) (BookCollection, error)
 	// GetBookCover is where the index found a book's cover (#4888): cover_kind
 	// is empty for none, 'package' for a part inside an EPUB, 'sidecar' for Calibre's
@@ -827,6 +835,7 @@ type Querier interface {
 	// The path is spelled the way authutil.homeRelPath spells it, on the internal
 	// device, whose serial is ''.
 	ListAccountsMissingHome(ctx context.Context) ([]ListAccountsMissingHomeRow, error)
+	ListActiveDevicePasswords(ctx context.Context, arg ListActiveDevicePasswordsParams) ([]ListActiveDevicePasswordsRow, error)
 	// ListActiveFeedNotificationBatches lists active feed notification
 	// batches for user_id newest-first (#3717).
 	ListActiveFeedNotificationBatches(ctx context.Context, userID int64) ([]FeedNotificationBatch, error)
@@ -891,7 +900,7 @@ type Querier interface {
 	// when none has one, and cover_version names the picture when it
 	// is a chosen one (#5229). serials is a JSON array of the device serials to
 	// count.
-	ListBookAuthors(ctx context.Context, serials string) ([]ListBookAuthorsRow, error)
+	ListBookAuthors(ctx context.Context, arg ListBookAuthorsParams) ([]ListBookAuthorsRow, error)
 	// ListBookCollectionBooks is a collection's books that are in the library,
 	// oldest added first, each with the account's reading_state, as ListBooks
 	// answers them. An item whose book is not indexed is left out.
@@ -903,23 +912,26 @@ type Querier interface {
 	ListBookCollectionEntries(ctx context.Context, userID int64) ([]ListBookCollectionEntriesRow, error)
 	ListBookCollections(ctx context.Context, userID int64) ([]BookCollection, error)
 	ListBookScanStates(ctx context.Context, deviceSerial string) ([]ListBookScanStatesRow, error)
-	ListBookSeries(ctx context.Context, serials string) ([]ListBookSeriesRow, error)
+	ListBookSeries(ctx context.Context, arg ListBookSeriesParams) ([]ListBookSeriesRow, error)
 	// ListBooks is a page of the library for one account, sorted, filtered and
 	// joined with that account's reading_state (#4847). sort is 'title',
-	// 'author', 'added' (newest first) or 'recent' (last read first, then newest
-	// added; unread books after every read one). Each row carries its sort key as
-	// (key_author, key_first, key_second, key_title, id), and a page starts after
-	// the key named by the after_ arguments, so a page boundary holds while
-	// books are added and the order never repeats a book. Empty text, the minimum
-	// bigint and zeros sort before every row: the first page.
+	// 'author', 'added' (newest first), 'recent' (last read first, then newest
+	// added; unread books after every read one), or 'series' (series_index
+	// ascending with unnumbered books last, then sort_title). Each row carries its
+	// sort key as (key_author, key_first, key_second, key_title, id), and a page
+	// starts after the key named by the after_ arguments, so a page boundary holds
+	// while books are added and the order never repeats a book. Empty text, the
+	// minimum bigint and zeros sort before every row: the first page.
 	//
 	// pattern is a lowercased LIKE pattern with '\' escaping (books.LikePattern),
 	// matched against the title, the authors and the series; '%' matches every
-	// book. format is '' for every format. status is '' for every book, or
-	// 'unread' (no reading_state row), 'reading' (a row, not finished) or
-	// 'finished'. serials is a JSON array of the device serials to list. Access
-	// is the caller's to check: a non-admin pages through this in batches and
-	// keeps the books it can read.
+	// book. format is '' for every format, 'comic' for cbz/cbr/cb7/cbt, or
+	// 'kindle' for mobi/azw3. author and series, when non-empty, match exact names
+	// without case. exclude_audiobooks drops format = 'audiobook'. status is ''
+	// for every book, or 'unread' (no reading_state row), 'reading' (a row, not
+	// finished) or 'finished'. serials is a JSON array of the device serials to
+	// list. Access is the caller's to check: a non-admin pages through this in
+	// batches and keeps the books it can read.
 	ListBooks(ctx context.Context, arg ListBooksParams) ([]ListBooksRow, error)
 	// Every event of a calendar visible to viewer_id, for the iCalendar export
 	// and import (#1151, #4840).
@@ -1043,6 +1055,11 @@ type Querier interface {
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
 	// Soft-deleted events, newest deleted first, with who deleted each (#4828).
 	ListDeletedCalendarEvents(ctx context.Context, viewerID int64) ([]ListDeletedCalendarEventsRow, error)
+	// ListDevicePasswordsForAuth returns active rows and recently-revoked rows
+	// (within the revoked grace window) for username and scope so authentication
+	// can verify in constant time and recognize a recently-revoked credential
+	// without tripping lockout guards.
+	ListDevicePasswordsForAuth(ctx context.Context, arg ListDevicePasswordsForAuthParams) ([]ListDevicePasswordsForAuthRow, error)
 	// ListDueFeeds returns subscriptions that have never been scheduled or whose
 	// next_fetch_at is at or before now, oldest due first.
 	ListDueFeeds(ctx context.Context, now time.Time) ([]Feed, error)
@@ -1531,6 +1548,7 @@ type Querier interface {
 	PublishedFeedHasURL(ctx context.Context, arg PublishedFeedHasURLParams) (bool, error)
 	// Permanently removes events deleted before cutoff (30 days ago) (#4828).
 	PurgeDeletedCalendarEvents(ctx context.Context, cutoff time.Time) (int64, error)
+	PurgeRevokedDevicePasswords(ctx context.Context, cutoff sql.NullTime) error
 	// ReassignOwnerRows gives an heir every path one user owns, before that user
 	// is deleted and ON DELETE CASCADE drops the rest of their rows (#1909). A
 	// path the heir already has a row on becomes theirs to own. The CAST gives
@@ -1609,6 +1627,8 @@ type Querier interface {
 	// its EXIF applies again. It clears only the location columns; the caller
 	// then runs DeleteEmptyPhotoEdit for a row left with no edit.
 	RevertPhotoLocationEdit(ctx context.Context, arg RevertPhotoLocationEditParams) error
+	RevokeDevicePassword(ctx context.Context, arg RevokeDevicePasswordParams) (int64, error)
+	RevokeUserDevicePasswords(ctx context.Context, arg RevokeUserDevicePasswordsParams) (int64, error)
 	// For a reset that leaves the database standing (files or devices only): the
 	// other instances still have to drop what they hold for the wiped install.
 	// The id is made in Go (db.NewInstallID), so no engine needs a random-bytes
@@ -1786,6 +1806,7 @@ type Querier interface {
 	// Records a read, for Sync's "Last read". The selector guards against a key
 	// replaced since it was checked.
 	TouchCalendarLinkKey(ctx context.Context, arg TouchCalendarLinkKeyParams) error
+	TouchDevicePassword(ctx context.Context, arg TouchDevicePasswordParams) error
 	TrimAccountRequestHistory(ctx context.Context, limit int64) error
 	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
 	UnpublishFolder(ctx context.Context, arg UnpublishFolderParams) error

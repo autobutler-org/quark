@@ -83,8 +83,9 @@ type Deps struct {
 	IOSemaphore *iosemutil.Semaphore
 	JobQueue    *jobutil.Queue
 	// Lensfun matches photo EXIF against external lensfun XML profiles (#4510).
-	Lensfun    *photos.LensfunSource
-	LoginGuard *ratelimitutil.LoginGuard
+	Lensfun        *photos.LensfunSource
+	LoginGuard     *ratelimitutil.LoginGuard
+	OpdsLoginGuard *ratelimitutil.LoginGuard
 	// MapPacks is where the offline map tile pack is downloaded from and
 	// installed to (#4278).
 	MapPacks *photos.MapPackSource
@@ -134,6 +135,7 @@ func NewDeps() *Deps {
 		WebDAVLocks:           webdav.NewLockManager(),
 		AuthRateLimiter:       ratelimitutil.New(),
 		LoginGuard:            ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{}),
+		OpdsLoginGuard:        ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{KeyNamespace: "opds"}),
 		AccessCache:           accessutil.NewCache(accessutil.CacheParams{}),
 		ChatRateLimiter:       ratelimitutil.NewWithRate(ChatWriteRate, ChatWriteBurst),
 		PairDeviceRateLimiter: ratelimitutil.NewWithRate(settings.PairDeviceRate, settings.PairDeviceBurst),
@@ -226,6 +228,10 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	})
 	deps.LoginGuard = ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{
 		Database: database,
+	})
+	deps.OpdsLoginGuard = ratelimitutil.NewLoginGuard(ratelimitutil.LoginGuardParams{
+		Database:     database,
+		KeyNamespace: "opds",
 	})
 	deps.FileVersions = versions.NewStore(versions.NewStoreParams{
 		Database: database,

@@ -60,8 +60,9 @@ var (
 // Format is a book's file format.
 type Format string
 
-// The formats [ReadMetadata] reads, plus [FormatComic] as a listing filter
-// matching every comic archive format (cbz, cbr, cb7, cbt).
+// The formats [ReadMetadata] reads, plus [FormatComic] and [FormatKindle] as
+// listing filters matching comic archives (cbz, cbr, cb7, cbt) and Kindle
+// books (mobi, azw3).
 const (
 	FormatEPUB      Format = "epub"
 	FormatFB2       Format = "fb2"
@@ -73,6 +74,7 @@ const (
 	FormatComic     Format = "comic"
 	FormatMOBI      Format = "mobi"
 	FormatAZW3      Format = "azw3"
+	FormatKindle    Format = "kindle"
 	FormatAudiobook Format = "audiobook"
 )
 

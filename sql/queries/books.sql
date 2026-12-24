@@ -102,22 +102,33 @@ WHERE
 DELETE FROM book_library
 WHERE device_serial = sqlc.arg(device_serial);
 
+-- GetBookByID returns one indexed book by its stable primary key. Used by
+-- OPDS (#4921) so catalog URLs never leak internal folder paths or drive
+-- serials. The caller enforces accessutil.Access on (device_serial, rel_path).
+-- name: GetBookByID :one
+SELECT *
+FROM book_library
+WHERE id = sqlc.arg(id);
+
 -- ListBooks is a page of the library for one account, sorted, filtered and
 -- joined with that account's reading_state (#4847). sort is 'title',
--- 'author', 'added' (newest first) or 'recent' (last read first, then newest
--- added; unread books after every read one). Each row carries its sort key as
--- (key_author, key_first, key_second, key_title, id), and a page starts after
--- the key named by the after_ arguments, so a page boundary holds while
--- books are added and the order never repeats a book. Empty text, the minimum
--- bigint and zeros sort before every row: the first page.
+-- 'author', 'added' (newest first), 'recent' (last read first, then newest
+-- added; unread books after every read one), or 'series' (series_index
+-- ascending with unnumbered books last, then sort_title). Each row carries its
+-- sort key as (key_author, key_first, key_second, key_title, id), and a page
+-- starts after the key named by the after_ arguments, so a page boundary holds
+-- while books are added and the order never repeats a book. Empty text, the
+-- minimum bigint and zeros sort before every row: the first page.
 --
 -- pattern is a lowercased LIKE pattern with '\' escaping (books.LikePattern),
 -- matched against the title, the authors and the series; '%' matches every
--- book. format is '' for every format. status is '' for every book, or
--- 'unread' (no reading_state row), 'reading' (a row, not finished) or
--- 'finished'. serials is a JSON array of the device serials to list. Access
--- is the caller's to check: a non-admin pages through this in batches and
--- keeps the books it can read.
+-- book. format is '' for every format, 'comic' for cbz/cbr/cb7/cbt, or
+-- 'kindle' for mobi/azw3. author and series, when non-empty, match exact names
+-- without case. exclude_audiobooks drops format = 'audiobook'. status is ''
+-- for every book, or 'unread' (no reading_state row), 'reading' (a row, not
+-- finished) or 'finished'. serials is a JSON array of the device serials to
+-- list. Access is the caller's to check: a non-admin pages through this in
+-- batches and keeps the books it can read.
 -- name: ListBooks :many
 SELECT listed.*
 FROM (
@@ -142,6 +153,10 @@ FROM (
         CAST(CASE CAST(sqlc.arg(sort) AS TEXT)
             WHEN 'added' THEN -book_library.id
             WHEN 'recent' THEN -COALESCE(CAST(EXTRACT(EPOCH FROM COALESCE(reading_state.updated_at, playback_state.updated_at)) * 1000000 AS BIGINT), 0)
+            WHEN 'series' THEN CASE
+                WHEN book_library.series_index > 0 THEN CAST(ROUND(LEAST(book_library.series_index, 1000000000.0) * 10000.0) AS BIGINT)
+                ELSE 9223372036854775807
+            END
             ELSE 0
         END AS BIGINT) AS key_first,
         CAST(CASE WHEN CAST(sqlc.arg(sort) AS TEXT) = 'recent' THEN -book_library.id ELSE 0 END AS BIGINT) AS key_second,
@@ -159,14 +174,31 @@ FROM (
     WHERE
         book_library.device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
         AND (
+            NOT CAST(sqlc.arg(exclude_audiobooks) AS BOOLEAN)
+            OR book_library.format <> 'audiobook'
+        )
+        AND (
             LOWER(book_library.title) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
             OR LOWER(book_library.authors) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
             OR LOWER(book_library.series) LIKE CAST(sqlc.arg(pattern) AS TEXT) ESCAPE '\'
         )
         AND (
+            CAST(sqlc.arg(author) AS TEXT) = ''
+            OR EXISTS (
+                SELECT 1
+                FROM jsonb_array_elements_text(CAST(book_library.authors AS JSONB)) AS a (name)
+                WHERE LOWER(a.name) = LOWER(CAST(sqlc.arg(author) AS TEXT))
+            )
+        )
+        AND (
+            CAST(sqlc.arg(series) AS TEXT) = ''
+            OR LOWER(book_library.series) = LOWER(CAST(sqlc.arg(series) AS TEXT))
+        )
+        AND (
             CAST(sqlc.arg(format) AS TEXT) = ''
             OR book_library.format = CAST(sqlc.arg(format) AS TEXT)
             OR (CAST(sqlc.arg(format) AS TEXT) = 'comic' AND book_library.format IN ('cbz', 'cbr', 'cb7', 'cbt'))
+            OR (CAST(sqlc.arg(format) AS TEXT) = 'kindle' AND book_library.format IN ('mobi', 'azw3'))
         )
         AND CASE CAST(sqlc.arg(status) AS TEXT)
             WHEN 'unread' THEN reading_state.user_id IS NULL AND playback_state.user_id IS NULL
@@ -197,12 +229,14 @@ LIMIT CAST(sqlc.arg('limit') AS BIGINT);
 SELECT
     CAST((array_agg(author.name ORDER BY book_library.id))[1] AS TEXT) AS name,
     CAST(COUNT(*) AS BIGINT) AS book_count,
+    CAST(COALESCE((array_agg(book_library.id ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], 0) AS BIGINT) AS cover_book_id,
     CAST(COALESCE((array_agg(book_library.device_serial ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_device_serial,
     CAST(COALESCE((array_agg(book_library.rel_path ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path,
     CAST(COALESCE((array_agg(CASE WHEN book_library.cover_kind = 'chosen' THEN book_library.cover_path ELSE '' END ORDER BY book_library.id) FILTER (WHERE book_library.cover_kind <> ''))[1], '') AS TEXT) AS cover_version
 FROM book_library
 CROSS JOIN LATERAL jsonb_array_elements_text(CAST(book_library.authors AS JSONB)) AS author (name)
 WHERE book_library.device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
+    AND (NOT CAST(sqlc.arg(exclude_audiobooks) AS BOOLEAN) OR book_library.format <> 'audiobook')
 GROUP BY LOWER(author.name)
 ORDER BY LOWER(author.name);
 
@@ -210,12 +244,14 @@ ORDER BY LOWER(author.name);
 SELECT
     CAST((array_agg(series ORDER BY id))[1] AS TEXT) AS name,
     CAST(COUNT(*) AS BIGINT) AS book_count,
+    CAST(COALESCE((array_agg(id ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], 0) AS BIGINT) AS cover_book_id,
     CAST(COALESCE((array_agg(device_serial ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_device_serial,
     CAST(COALESCE((array_agg(rel_path ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_rel_path,
     CAST(COALESCE((array_agg(CASE WHEN cover_kind = 'chosen' THEN cover_path ELSE '' END ORDER BY id) FILTER (WHERE cover_kind <> ''))[1], '') AS TEXT) AS cover_version
 FROM book_library
 WHERE series <> ''
     AND device_serial IN (SELECT jsonb_array_elements_text(CAST(CAST(sqlc.arg(serials) AS TEXT) AS JSONB)))
+    AND (NOT CAST(sqlc.arg(exclude_audiobooks) AS BOOLEAN) OR format <> 'audiobook')
 GROUP BY LOWER(series)
 ORDER BY LOWER(series);
 
@@ -327,6 +363,8 @@ SELECT
     book_collection_items.collection_id,
     book_collection_items.device_serial,
     book_collection_items.rel_path,
+    book_library.id AS book_id,
+    book_library.format,
     book_library.cover_kind,
     book_library.cover_path
 FROM book_collection_items
