@@ -21,6 +21,7 @@ import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
+import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/chat_search_storage.dart';
 import 'package:quark/utils/emulator_loopback.dart';
@@ -2158,6 +2159,11 @@ class AppSettings {
     if (idx >= 0 && idx < _hosts.length) {
       // Its photos go with it, whoever was signed in (#4221).
       await PhotoDiskCache.forget(host: _hosts[idx].hostAddress);
+      // Its cached biometric vault key goes too (#3595).
+      await forgetVaultBiometricKey(
+        host: _hosts[idx].hostAddress,
+        username: _usernames[_hostKey(_hosts[idx].hostAddress)],
+      );
       // Forgetting a Quark forgets the session with it. Only touches storage
       // when there was actually a token — a host nobody signed into must not
       // drag the secure-storage plugin into the call.

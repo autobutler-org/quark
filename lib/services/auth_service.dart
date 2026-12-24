@@ -18,6 +18,7 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/services/feature_flags_service.dart';
 import 'package:quark/services/identity_service.dart';
 import 'package:quark/services/photo_disk_cache.dart';
+import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -1668,6 +1669,7 @@ class AuthService {
     final signedIn = AppSettings.instance.sessionToken != null;
     final authorization = _authorization;
     await _forgetPhotos();
+    await _forgetVaultBiometricKey();
     await AppSettings.instance.setSessionToken(null);
     await _forgetDevice();
     if (!signedIn) return;
@@ -1818,9 +1820,18 @@ class AuthService {
   /// Only this Quark's. The user may be signed in to others, and those
   /// accounts are still there.
   static Future<void> _forgetLocalSession() async {
+    await _forgetVaultBiometricKey();
     await AppSettings.instance.setUsername(null);
     await AppSettings.instance.setSessionToken(null);
   }
+
+  /// Deletes the cached biometric vault key for the account signed in on the
+  /// current Quark (#3595), even if [VaultController] was never opened during
+  /// this app launch.
+  static Future<void> _forgetVaultBiometricKey() => forgetVaultBiometricKey(
+    host: AppSettings.instance.activeHost,
+    username: AppSettings.instance.username,
+  );
 
   /// Deletes the photos this device keeps for the account signed in on the
   /// current Quark (#4221), so they leave the phone with the account. Called

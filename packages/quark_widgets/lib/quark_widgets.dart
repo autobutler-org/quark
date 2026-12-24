@@ -596,6 +596,8 @@ export 'src/users/pending_request_list.dart';
 export 'src/users/principal_picker.dart';
 export 'src/users/shared_screens_tile.dart';
 export 'src/users/user_list.dart';
+export 'src/vault/vault_biometric_offer_banner.dart';
+export 'src/vault/vault_biometric_prompt.dart';
 export 'src/vault/vault_entry_details.dart';
 export 'src/vault/vault_entry_form.dart';
 export 'src/vault/vault_entry_list.dart';

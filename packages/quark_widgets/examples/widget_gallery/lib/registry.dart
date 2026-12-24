@@ -11045,6 +11045,25 @@ final List<GalleryEntry> registry = [
   ),
 
   GalleryEntry(
+    name: 'VaultBiometricPrompt',
+    group: 'Vault',
+    build: (context, log) => SizedBox(
+      height: 360,
+      child: VaultBiometricPrompt(
+        onUnlock: () => log('VaultBiometricPrompt.onUnlock'),
+        onUsePassword: () => log('VaultBiometricPrompt.onUsePassword'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'VaultBiometricOfferBanner',
+    group: 'Vault',
+    build: (context, log) => VaultBiometricOfferBanner(
+      onEnable: () => log('VaultBiometricOfferBanner.onEnable'),
+      onDismiss: () => log('VaultBiometricOfferBanner.onDismiss'),
+    ),
+  ),
+  GalleryEntry(
     name: 'VaultPasswordForm',
     group: 'Vault',
     build: (context, log) => SizedBox(

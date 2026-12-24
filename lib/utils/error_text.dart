@@ -1539,6 +1539,32 @@ abstract final class Errors {
   static const String vaultItemChanged =
       'This entry changed on another device. Refresh your vault and try again.';
 
+  /// Face ID, Touch ID, or fingerprint enrollments changed on this device, so
+  /// the cached vault key was invalidated and deleted (#3595, #3706).
+  static const String vaultBiometricChanged =
+      'Your fingerprints or face changed, so unlock with your password once.';
+
+  /// The vault was replaced from another device, so the cached biometric key
+  /// no longer opens it and was deleted (#3595, #3706).
+  static const String vaultBiometricStale =
+      'Your vault changed on another device, so unlock with your password once.';
+
+  /// A biometric check failed (for example after too many unsuccessful tries)
+  /// without invalidating the stored key (#3595).
+  static const String vaultBiometricFailed =
+      "Couldn't check your face or fingerprint. Try again, or use your "
+      'password instead.';
+
+  /// Biometric unlock is unavailable on this device right now (#3595).
+  static const String vaultBiometricUnavailable =
+      "Face or fingerprint unlock isn't available on this device right now. "
+      'Use your password instead.';
+
+  /// Turning on biometric unlock failed (#3595).
+  static const String vaultBiometricEnableFailed =
+      "Couldn't turn on face or fingerprint unlock on this device. Try again "
+      'later.';
+
   /// A vault request's failure: [vaultItemTooLarge] for a 413,
   /// [vaultItemChanged] for a 412, else [message].
   static String vault(Object? error, String action) => switch (error) {

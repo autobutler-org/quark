@@ -33,6 +33,7 @@ import UserNotifications
     LocalAlerts.shared.attach(messenger: messenger)
     GyroscopeChannel.shared.attach(messenger: messenger)
     AudioPeaks.attach(messenger: messenger)
+    VaultKeystoreChannel.attach(messenger: messenger)
   }
 
   /// iOS relaunched the app to deliver what phone backup's background

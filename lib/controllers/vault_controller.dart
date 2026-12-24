@@ -10,6 +10,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/vault_config.dart';
@@ -87,6 +88,9 @@ class VaultController extends ChangeNotifier {
     updateItem,
     Future<void> Function(int id)? deleteItem,
     Future<Uint8List> Function()? authSalt,
+    VaultBiometricKeystore? biometricKeystore,
+    String? Function()? accountKey,
+    bool Function()? isSignedIn,
     Stream<FileEvent>? events,
     Listenable? session,
     this.kdfParams = KdfParams.standard,
@@ -101,6 +105,13 @@ class VaultController extends ChangeNotifier {
        _updateItem = updateItem ?? VaultService.updateItem,
        _deleteItem = deleteItem ?? VaultService.deleteItem,
        _authSalt = authSalt ?? _accountAuthSalt,
+       _biometricKeystore = biometricKeystore ?? vaultBiometricKeystore,
+       _accountKey = accountKey ?? _currentAccountKey,
+       _isSignedIn =
+           isSignedIn ??
+           (session is ValueListenable<String?>
+               ? () => session.value != null
+               : () => AppSettings.instance.sessionToken != null),
        _eventStream = events,
        _session = session {
     _session?.addListener(_onSessionChanged);
@@ -136,6 +147,9 @@ class VaultController extends ChangeNotifier {
   _updateItem;
   final Future<void> Function(int id) _deleteItem;
   final Future<Uint8List> Function() _authSalt;
+  final VaultBiometricKeystore _biometricKeystore;
+  final String? Function() _accountKey;
+  final bool Function() _isSignedIn;
   final Stream<FileEvent>? _eventStream;
   final Listenable? _session;
 
@@ -160,6 +174,14 @@ class VaultController extends ChangeNotifier {
   Object? _formError;
   String _query = '';
   int? _folderId;
+  String? _lastAccountKey;
+  bool _biometricAvailable = false;
+  bool _biometricEnabled = false;
+  bool _biometricBusy = false;
+  bool _biometricOfferDismissed = false;
+  Object? _biometricNotice;
+  bool _shouldAutoPromptBiometric = false;
+  bool _lockedManually = false;
 
   /// Where the vault stands.
   VaultStatus get status {
@@ -177,6 +199,42 @@ class VaultController extends ChangeNotifier {
 
   /// Why the last [setUp] or [unlock] failed, for `Errors.message`.
   Object? get formError => _formError;
+
+  /// Whether this device supports biometric vault unlock for the current
+  /// account (#3595). Always false on web and desktop.
+  bool get biometricAvailable => _biometricAvailable;
+
+  /// Whether this account currently has a biometric-protected vault key
+  /// cached on this device (#3595).
+  bool get biometricEnabled => _biometricEnabled;
+
+  /// Whether turning biometric unlock on or off is currently running.
+  bool get isBiometricBusy => _biometricBusy;
+
+  /// Whether the locked vault can open with biometrics on this device. A
+  /// restored vault still requires its backup and sign-in passwords first.
+  bool get canUnlockWithBiometrics =>
+      status == VaultStatus.locked &&
+      _biometricEnabled &&
+      !opensWithBackupPassword;
+
+  /// Whether the unlocked vault should offer to turn on biometric unlock for
+  /// this device.
+  bool get shouldOfferBiometricUnlock =>
+      status == VaultStatus.unlocked &&
+      _biometricAvailable &&
+      !_biometricEnabled &&
+      !_biometricOfferDismissed;
+
+  /// Whether the page should prompt for biometrics automatically once on
+  /// entering a locked vault. False after a manual or idle lock, or once an
+  /// attempt has started.
+  bool get shouldAutoPromptBiometric =>
+      canUnlockWithBiometrics && _shouldAutoPromptBiometric;
+
+  /// Calm inline feedback for a failed biometric check or enable attempt,
+  /// rendered through `Errors.message`. Null when none.
+  Object? get biometricNotice => _biometricNotice;
 
   /// Whether the stored vault key has no recovery-phrase wrap (#3530).
   bool get missingPhraseWrap => _stored != null && _stored!.byPhrase == null;
@@ -337,7 +395,8 @@ class VaultController extends ChangeNotifier {
   }
 
   /// Reads the account's vault key and, while unlocked, every item again. A
-  /// vault deleted from another session locks this one.
+  /// vault deleted from another session locks this one and clears any cached
+  /// biometric key (#3595).
   Future<void> load() async {
     _events ??= (_eventStream ?? EventsService.instance.events).listen(
       _onEvent,
@@ -350,13 +409,30 @@ class VaultController extends ChangeNotifier {
       final salt = stored == null
           ? null
           : Uint8List.fromList(await _authSalt());
+      final accountKey = _accountKey();
+      if (accountKey != null) _lastAccountKey = accountKey;
+      final available =
+          accountKey != null && await _biometricKeystore.isAvailable();
       _stored = stored;
       _accountSalt = salt;
+      _biometricAvailable = available;
       _checked = true;
       if (stored == null) {
         _forget();
-      } else if (_key != null) {
-        await _fetchItems();
+        _biometricEnabled = false;
+        _shouldAutoPromptBiometric = false;
+        if (accountKey != null) {
+          await _clearBiometricKey(accountKey);
+        }
+      } else {
+        _biometricEnabled =
+            accountKey != null && await _biometricKeystore.hasKey(accountKey);
+        if (_key != null) {
+          await _fetchItems();
+          await _pruneMismatchedBiometricKey(accountKey);
+        } else if (canUnlockWithBiometrics && !_lockedManually) {
+          _shouldAutoPromptBiometric = true;
+        }
       }
       _error = null;
     } catch (e) {
@@ -424,6 +500,16 @@ class VaultController extends ChangeNotifier {
           key.dispose();
           rethrow;
         }
+        final accountKey = _accountKey();
+        if (accountKey != null) {
+          _lastAccountKey = accountKey;
+          await _clearBiometricKey(accountKey);
+        }
+        _biometricEnabled = false;
+        _biometricOfferDismissed = false;
+        _biometricNotice = null;
+        _lockedManually = false;
+        _shouldAutoPromptBiometric = false;
         _adopt(key, const []);
       });
 
@@ -470,11 +556,211 @@ class VaultController extends ChangeNotifier {
         } finally {
           keys.dispose();
         }
+        _lockedManually = false;
+        _shouldAutoPromptBiometric = false;
+        _biometricNotice = null;
+        _biometricOfferDismissed = false;
         await _finishUnlock(key);
+        await _pruneMismatchedBiometricKey(_accountKey());
       });
 
-  /// Forgets the vault key and every decrypted item.
+  /// Opens a locked vault using the biometric-protected cached key (#3595).
+  ///
+  /// Canceling leaves the vault locked with no error. If biometrics changed or
+  /// the vault was replaced from another session, the cached key is deleted
+  /// and [formError] explains why the password is needed once.
+  Future<bool> unlockWithBiometrics() async {
+    _shouldAutoPromptBiometric = false;
+    if (_busy || !canUnlockWithBiometrics) {
+      notifyListeners();
+      return false;
+    }
+    final accountKey = _accountKey();
+    if (accountKey == null) return false;
+    _lastAccountKey = accountKey;
+    _busy = true;
+    _formError = null;
+    _biometricNotice = null;
+    notifyListeners();
+    try {
+      final result = await _biometricKeystore.loadKey(
+        accountKey: accountKey,
+        promptTitle: 'Unlock your vault',
+        promptSubtitle: 'Use your face or fingerprint to open your vault.',
+        cancelLabel: 'Use password',
+      );
+      switch (result) {
+        case VaultBiometricKeyFailed(reason: final reason):
+          switch (reason) {
+            case VaultBiometricFailureReason.canceled:
+              // Canceling is not an error (#3706).
+              break;
+            case VaultBiometricFailureReason.invalidated:
+              await _clearBiometricKey(accountKey);
+              _biometricEnabled = false;
+              _formError = const MessageException(Errors.vaultBiometricChanged);
+            case VaultBiometricFailureReason.unavailable:
+              _biometricEnabled = false;
+              _biometricAvailable = false;
+              _formError = const MessageException(
+                Errors.vaultBiometricUnavailable,
+              );
+            case VaultBiometricFailureReason.failed:
+              _biometricNotice = const MessageException(
+                Errors.vaultBiometricFailed,
+              );
+          }
+          return false;
+        case VaultBiometricKeyLoaded(
+          key: final rawBytes,
+          fingerprint: final storedFingerprint,
+        ):
+          final crypto = await _cryptoLoaded();
+          final SecureKey key;
+          try {
+            key = crypto.importVaultKey(rawBytes);
+          } catch (_) {
+            await _clearBiometricKey(accountKey);
+            _biometricEnabled = false;
+            _formError = const MessageException(Errors.vaultBiometricStale);
+            return false;
+          }
+          if (!listEquals(crypto.vaultKeyFingerprint(key), storedFingerprint)) {
+            key.dispose();
+            await _clearBiometricKey(accountKey);
+            _biometricEnabled = false;
+            _formError = const MessageException(Errors.vaultBiometricStale);
+            return false;
+          }
+          _lockedManually = false;
+          final counts = await _finishUnlock(key);
+          // If the server holds items in our layout and none decrypt under
+          // the cached key, the vault was replaced from another session
+          // (#3706): wipe the stale cache and ask for the password.
+          if (_error == null &&
+              counts.supportedCount > 0 &&
+              counts.decryptedCount == 0) {
+            _forget();
+            await _clearBiometricKey(accountKey);
+            _biometricEnabled = false;
+            _formError = const MessageException(Errors.vaultBiometricStale);
+            return false;
+          }
+          return true;
+      }
+    } catch (_) {
+      _biometricNotice = const MessageException(Errors.vaultBiometricFailed);
+      return false;
+    } finally {
+      _busy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Stores the currently open vault key in the platform keystore behind
+  /// biometrics for this account and device (#3595).
+  ///
+  /// Returns true when enabled, false if canceled or unavailable. Never logs
+  /// the key and zeroes the copied key buffer immediately after handing it to
+  /// the platform channel.
+  Future<bool> enableBiometricUnlock() async {
+    final key = _key;
+    final accountKey = _accountKey();
+    if (_biometricBusy ||
+        key == null ||
+        !_biometricAvailable ||
+        accountKey == null) {
+      return false;
+    }
+    _lastAccountKey = accountKey;
+    _biometricBusy = true;
+    _biometricNotice = null;
+    notifyListeners();
+    Uint8List? rawBytes;
+    try {
+      final crypto = await _cryptoLoaded();
+      final fingerprint = crypto.vaultKeyFingerprint(key);
+      rawBytes = key.extractBytes();
+      final result = await _biometricKeystore.storeKey(
+        accountKey: accountKey,
+        key: rawBytes,
+        fingerprint: fingerprint,
+        promptTitle: 'Turn on face or fingerprint unlock',
+        promptSubtitle:
+            'Confirm your face or fingerprint to unlock your vault on this '
+            'device.',
+        cancelLabel: 'Cancel',
+      );
+      switch (result) {
+        case VaultBiometricStoreOk():
+          _biometricEnabled = true;
+          _biometricOfferDismissed = false;
+          return true;
+        case VaultBiometricStoreFailed(reason: final reason):
+          switch (reason) {
+            case VaultBiometricFailureReason.canceled:
+              break;
+            case VaultBiometricFailureReason.unavailable:
+              _biometricAvailable = false;
+              _biometricNotice = const MessageException(
+                Errors.vaultBiometricUnavailable,
+              );
+            case VaultBiometricFailureReason.invalidated:
+            case VaultBiometricFailureReason.failed:
+              _biometricNotice = const MessageException(
+                Errors.vaultBiometricEnableFailed,
+              );
+          }
+          return false;
+      }
+    } catch (_) {
+      _biometricNotice = const MessageException(
+        Errors.vaultBiometricEnableFailed,
+      );
+      return false;
+    } finally {
+      if (rawBytes != null) {
+        rawBytes.fillRange(0, rawBytes.length, 0);
+      }
+      _biometricBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Turns off biometric unlock for this account on this device and deletes
+  /// the cached key from the platform keystore (#3595).
+  Future<void> disableBiometricUnlock() async {
+    if (_biometricBusy) return;
+    _biometricBusy = true;
+    _biometricNotice = null;
+    notifyListeners();
+    try {
+      final accountKey = _accountKey() ?? _lastAccountKey;
+      if (accountKey != null) {
+        await _clearBiometricKey(accountKey);
+      }
+      _biometricEnabled = false;
+      _shouldAutoPromptBiometric = false;
+    } finally {
+      _biometricBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Hides the opt-in biometric unlock banner until the next unlock or setup.
+  void dismissBiometricOffer() {
+    if (_biometricOfferDismissed) return;
+    _biometricOfferDismissed = true;
+    notifyListeners();
+  }
+
+  /// Forgets the in-memory vault key and every decrypted item. Keeps any
+  /// biometric-protected keystore entry until the user turns biometric unlock
+  /// off or signs out (#3706).
   void lock() {
+    _lockedManually = true;
+    _shouldAutoPromptBiometric = false;
+    _biometricNotice = null;
     _forget();
     notifyListeners();
   }
@@ -501,6 +787,15 @@ class VaultController extends ChangeNotifier {
       rethrow;
     }
     _forget();
+    final accountKey = _accountKey() ?? _lastAccountKey;
+    if (accountKey != null) {
+      await _clearBiometricKey(accountKey);
+    }
+    _biometricEnabled = false;
+    _biometricOfferDismissed = false;
+    _biometricNotice = null;
+    _shouldAutoPromptBiometric = false;
+    _lockedManually = false;
     _stored = null;
     _formError = null;
     notifyListeners();
@@ -674,18 +969,23 @@ class VaultController extends ChangeNotifier {
 
   /// Lists and decrypts every item. An item that does not open, or is in a
   /// layout newer than this app's, is left out rather than failing the rest.
-  Future<void> _fetchItems() async {
+  /// Returns how many items used this app's layout and how many opened.
+  Future<({int supportedCount, int decryptedCount})> _fetchItems() async {
     final key = _key;
     final stored = await _listItems();
     // Locked, or opened again, while the list was on its way.
-    if (key == null || !identical(key, _key)) return;
+    if (key == null || !identical(key, _key)) {
+      return (supportedCount: 0, decryptedCount: 0);
+    }
     final crypto = _crypto!;
     final items = <VaultItem>[];
+    var supportedCount = 0;
     for (final item in stored) {
       try {
         // ponytail: a newer layout is hidden and never rewritten; read it
         // here once a second format version exists.
         if (item.formatVersion != VaultItemData.formatVersion) continue;
+        supportedCount++;
         final plaintext = crypto.decryptVaultItem(
           item.ciphertext,
           item.nonce,
@@ -705,6 +1005,7 @@ class VaultController extends ChangeNotifier {
       }
     }
     _items = items;
+    return (supportedCount: supportedCount, decryptedCount: items.length);
   }
 
   Future<void> _runForm(Future<void> Function() run) async {
@@ -758,13 +1059,54 @@ class VaultController extends ChangeNotifier {
   }
 
   void _onSessionChanged() {
+    final previousKey = _lastAccountKey;
+    final currentKey = _accountKey();
+    final signedIn = _isSignedIn();
+    if (previousKey != null && (!signedIn || currentKey != previousKey)) {
+      unawaited(_clearBiometricKey(previousKey));
+    }
     _forget();
     _checked = false;
     _stored = null;
     _accountSalt = null;
     _error = null;
     _formError = null;
+    _lastAccountKey = null;
+    _biometricAvailable = false;
+    _biometricEnabled = false;
+    _biometricBusy = false;
+    _biometricOfferDismissed = false;
+    _biometricNotice = null;
+    _shouldAutoPromptBiometric = false;
+    _lockedManually = false;
     notifyListeners();
+  }
+
+  Future<void> _clearBiometricKey(String accountKey) async {
+    try {
+      await _biometricKeystore.deleteKey(accountKey);
+    } catch (_) {
+      // Best-effort cleanup; never block locking or session changes.
+    }
+  }
+
+  /// Drops a cached biometric key whose recorded fingerprint no longer matches
+  /// the open vault key, such as after an empty vault was replaced elsewhere.
+  Future<void> _pruneMismatchedBiometricKey(String? accountKey) async {
+    final key = _key;
+    final crypto = _crypto;
+    if (!_biometricEnabled ||
+        accountKey == null ||
+        key == null ||
+        crypto == null) {
+      return;
+    }
+    final storedFp = await _biometricKeystore.readFingerprint(accountKey);
+    final currentFp = crypto.vaultKeyFingerprint(key);
+    if (storedFp == null || !listEquals(storedFp, currentFp)) {
+      await _clearBiometricKey(accountKey);
+      _biometricEnabled = false;
+    }
   }
 
   /// Opens a restored vault: [password] over the stored salt, then a new
@@ -813,7 +1155,12 @@ class VaultController extends ChangeNotifier {
         rethrow;
       }
       _stored = wrapped.wrapped;
+      _lockedManually = false;
+      _shouldAutoPromptBiometric = false;
+      _biometricNotice = null;
+      _biometricOfferDismissed = false;
       await _finishUnlock(key);
+      await _pruneMismatchedBiometricKey(_accountKey());
       opened = true;
     } finally {
       if (!opened) key.dispose();
@@ -862,14 +1209,22 @@ class VaultController extends ChangeNotifier {
 
   /// Takes ownership of [key] and reads the items, as [unlock] does once the
   /// key is open. A failed read is [error]; the vault stays open.
-  Future<void> _finishUnlock(SecureKey key) async {
+  Future<({int supportedCount, int decryptedCount})> _finishUnlock(
+    SecureKey key,
+  ) async {
     _adopt(key, const []);
     try {
-      await _fetchItems();
+      return await _fetchItems();
     } catch (e) {
       _error = e;
+      return (supportedCount: 0, decryptedCount: 0);
     }
   }
+
+  static String? _currentAccountKey() => vaultBiometricAccountKey(
+    host: AppSettings.instance.activeHost,
+    username: AppSettings.instance.username,
+  );
 
   /// The signed-in account's auth salt, which the vault key's password wrap
   /// and the re-confirming auth key are derived over. Refused as
