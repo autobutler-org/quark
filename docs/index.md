@@ -31,6 +31,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Public holidays on the calendar](./design/calendar-holidays.md) — proposed: offline holiday data, country/region and observance choices, read-only layer, and follow-up tickets
 - [Phone photo backup status](./design/phone-backup-status.md) — proposed: how phones and the Quark agree photos are safe, unified per-phone and library status, and honesty after deletes and edits
 - [Taking over a smart frame or tablet](./guides/frame-owner-safety.md) — the risks you take on: warranty, bricking, backups, privacy, updates and your home network
+- [Bluetooth music output from a Quark display frame](./design/frame-bluetooth-audio.md) — proposed: audio paths for Android frames and NixOS kiosks, NixOS vs backend D-Bus boundary, keyboard-free pairing, reconnect rules, security, and follow-up tickets
 - [Authentication](./auth.md) — local auth setup, login, recovery
 - [Chat Security](./chat-security.md) — end-to-end encrypted chat: identity keys and the threat model
 - [Chat that keeps working offline](./design/chat-offline.md) — proposed: offline reading, durable outbox, reconnect catch-up, and key handling
