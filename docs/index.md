@@ -26,6 +26,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [How Quark renders a book](./design/book-reader.md) — rendering engine, locator, block model, pagination, and follow-up hardening
 - [Looking up a word in a book](./design/book-lookup.md) — proposed: offline Quark dictionary packs, privacy boundary, opt-in Wikipedia and translation, and lookup UI
 - [Reader brightness and warmth](./design/reader-brightness.md) — proposed: in-reader warmth filter, screen brightness on iOS and Android, dark/sepia interaction, and Aa panel placement
+- [Hyphenation for justified text](./design/book-hyphenation.md) — proposed: pure-Dart TeX-pattern hyphenation, audited pattern dictionaries, metadata language detection, Aa panel switch, and follow-up tickets
 - [Reading a book aloud](./design/read-aloud.md) — proposed: on-device voices, word and sentence highlighting, controls, background playback, and offline behavior
 - [Offline books](./design/offline-books.md) — proposed: keeping books on this device, offline reading, and syncing progress and notes back
 - [Book catalog for other reading apps](./design/opds-catalog.md) — proposed: browsing and downloading your Quark books from KOReader and other reading apps with scoped device passwords
