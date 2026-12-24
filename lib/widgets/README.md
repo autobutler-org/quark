@@ -461,6 +461,11 @@ lib/widgets/
   photos/
     add_to_album_sheet.dart     AlbumPickerSheet host for a photo in an album
                                 view: calls AlbumService, shows snack bars
+    guest_upload_sheet_host.dart
+                                opens GuestUploadSheet around a
+                                GuestUploadController for one owned album,
+                                wiring clipboard copy, confirmation, and
+                                Errors.guestUpload (#4183)
     phone_backup_pending_line.dart
                                 the banner over the Photos grid counting
                                 the phone's photos not on the Quark yet

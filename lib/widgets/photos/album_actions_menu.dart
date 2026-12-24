@@ -15,16 +15,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The menu closes before an entry fires, so the next dialog opens over the
 /// page rather than over the menu.
 ///
-/// Key prefixes: `album_action_share`, `album_action_rename`,
-/// `album_action_review_window`, `album_action_new_sub_album`,
-/// `album_action_edit_rules`, `album_action_convert`, `album_action_auto_add`, `album_action_export`, `album_action_restore_to_phone`,
-/// `album_action_keep_on_phone` and
+/// Key prefixes: `album_action_share`, `album_action_guest_upload`,
+/// `album_action_rename`, `album_action_review_window`,
+/// `album_action_new_sub_album`, `album_action_edit_rules`,
+/// `album_action_convert`, `album_action_auto_add`, `album_action_export`,
+/// `album_action_restore_to_phone`, `album_action_keep_on_phone` and
 /// `album_action_delete` on the entries.
 @immutable
 class AlbumActionsMenu {
   /// Creates the menu.
   const AlbumActionsMenu({
     this.onShare,
+    this.onGuestUpload,
     this.onRename,
     this.onDelete,
     this.onReviewWindow,
@@ -41,6 +43,11 @@ class AlbumActionsMenu {
   /// Opens the share dialog for this album (#1952). Null leaves the entry out
   /// for system albums, collections, and shared-with-me albums.
   final VoidCallback? onShare;
+
+  /// Opens the write-only guest upload link dialog for this album (#4183).
+  /// Null leaves the entry out for system albums, collections, and
+  /// shared-with-me albums.
+  final VoidCallback? onGuestUpload;
 
   /// Renames the album. Null leaves the entry out, as for To-Do.
   final VoidCallback? onRename;
@@ -84,6 +91,7 @@ class AlbumActionsMenu {
   /// Opens the menu at [globalPosition].
   Future<void> showAt(BuildContext context, Offset globalPosition) {
     final onShare = this.onShare;
+    final onGuestUpload = this.onGuestUpload;
     final onRename = this.onRename;
     final onReviewWindow = this.onReviewWindow;
     final onDelete = this.onDelete;
@@ -104,6 +112,13 @@ class AlbumActionsMenu {
             label: 'Share…',
             icon: QuarkIcons.share_outlined,
             onSelected: onShare,
+          ),
+        if (onGuestUpload != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_action_guest_upload'),
+            label: 'Guest upload link…',
+            icon: QuarkIcons.link,
+            onSelected: onGuestUpload,
           ),
         if (onRename != null)
           QuarkMenuEntry(

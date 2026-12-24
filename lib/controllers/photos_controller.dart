@@ -940,6 +940,8 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           stackExpanded: expanded,
           projection: photo.projection,
           inSharedLibrary: !_showsShared && _isShared(photo),
+          addedByGuest: photo.addedByGuest,
+          guestName: photo.guestName,
         ),
   ];
 
@@ -4350,6 +4352,8 @@ class _Photo {
     this.slot,
     this.projection,
     this.inSharedLibrary = false,
+    this.addedByGuest = false,
+    this.guestName,
   });
 
   /// The library's slot [slot], whose page has not loaded yet (#4494).
@@ -4419,6 +4423,8 @@ class _Photo {
     takenDate: item.takenAt,
     stackId: item.stackId,
     stackKind: _stackKind(item.stackKind),
+    addedByGuest: item.addedByGuest,
+    guestName: item.guestName,
   );
 
   /// The package's kind for the Quark's `raw` or `burst`, null for anything
@@ -4486,6 +4492,12 @@ class _Photo {
   /// False for an album item, which does not say; ask [PhotosController]'s
   /// `_isShared`.
   final bool inSharedLibrary;
+
+  /// Whether the photo was added through a write-only guest upload link (#4183).
+  final bool addedByGuest;
+
+  /// Optional display name typed by the guest who uploaded this photo (#4183).
+  final String? guestName;
 
   bool get isRemote => relPath != null;
 

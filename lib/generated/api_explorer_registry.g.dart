@@ -1912,6 +1912,215 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/albums/{id}/guest-upload-links',
+    inSwagger: true,
+    tags: ['albums'],
+    summary: 'List guest upload links for a photo album',
+    description: 'Returns every expiring write-only guest upload link on an ordinary album owned by the caller (#4183), newest first, together with the default folder path and per-guest upload counts. Only the album owner may list links; recipients, system albums, and collections get 403, and non-members (including admins) get 404.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Album ID',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_GuestUploadLinksResponse.json"],"format":"uri","readOnly":true,"type":"string"},"albumId":{"format":"int64","type":"integer"},"defaultFolder":{"type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_GuestUploadLinkJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albumId":{"format":"int64","type":"integer"},"contributors":{"items":{"additionalProperties":false,"properties":{"lastUploadedAt":{"type":"string"},"name":{"type":"string"},"photoCount":{"format":"int64","type":"integer"},"totalBytes":{"format":"int64","type":"integer"}},"required":["name","photoCount","totalBytes","lastUploadedAt"],"type":"object"},"type":["array","null"]},"createdAt":{"format":"date-time","type":"string"},"deviceSerial":{"type":"string"},"expired":{"type":"boolean"},"expiresAt":{"format":"date-time","type":["string","null"]},"id":{"format":"int64","type":"integer"},"lastAccessedAt":{"format":"date-time","type":["string","null"]},"maxBytes":{"format":"int64","type":"integer"},"maxUploads":{"format":"int64","type":"integer"},"path":{"type":"string"},"relPath":{"type":"string"},"uploadedBytes":{"format":"int64","type":"integer"},"uploadedCount":{"format":"int64","type":"integer"}},"required":["id","albumId","path","deviceSerial","relPath","expiresAt","expired","createdAt","lastAccessedAt","maxUploads","maxBytes","uploadedCount","uploadedBytes","contributors"],"type":"object"},"type":["array","null"]}},"required":["albumId","defaultFolder","items"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['GuestUploadService.list'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/albums/{id}/guest-upload-links',
+    inSwagger: true,
+    tags: ['albums'],
+    summary: 'Create a guest upload link for a photo album',
+    description: 'Creates an expiring write-only guest upload link for one ordinary photo album owned by the caller (#4183), served without sign-in at /u/<token>. Reuses the share_links expiry default (7 days when expiresInSeconds is omitted; 0 for never). Guests can only upload photos and videos into the chosen album folder and can never list, view, or delete anything. Publishes share_links_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Album ID',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Optional album folder, expiry duration, and per-link photo/size caps',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_CreateGuestUploadLinkRequest.json"],"format":"uri","readOnly":true,"type":"string"},"deviceSerial":{"type":"string"},"expiresInSeconds":{"format":"int64","type":"integer"},"maxBytes":{"format":"int64","type":"integer"},"maxUploads":{"format":"int64","type":"integer"},"relPath":{"type":"string"}},"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_GuestUploadLinkJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albumId":{"format":"int64","type":"integer"},"contributors":{"items":{"additionalProperties":false,"properties":{"lastUploadedAt":{"type":"string"},"name":{"type":"string"},"photoCount":{"format":"int64","type":"integer"},"totalBytes":{"format":"int64","type":"integer"}},"required":["name","photoCount","totalBytes","lastUploadedAt"],"type":"object"},"type":["array","null"]},"createdAt":{"format":"date-time","type":"string"},"deviceSerial":{"type":"string"},"expired":{"type":"boolean"},"expiresAt":{"format":"date-time","type":["string","null"]},"id":{"format":"int64","type":"integer"},"lastAccessedAt":{"format":"date-time","type":["string","null"]},"maxBytes":{"format":"int64","type":"integer"},"maxUploads":{"format":"int64","type":"integer"},"path":{"type":"string"},"relPath":{"type":"string"},"uploadedBytes":{"format":"int64","type":"integer"},"uploadedCount":{"format":"int64","type":"integer"}},"required":["id","albumId","path","deviceSerial","relPath","expiresAt","expired","createdAt","lastAccessedAt","maxUploads","maxBytes","uploadedCount","uploadedBytes","contributors"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['GuestUploadService.create'],
+  ),
+  ApiEndpoint(
+    method: 'PATCH',
+    path: '/api/v0/albums/{id}/guest-upload-links/{linkId}',
+    inSwagger: true,
+    tags: ['albums'],
+    summary: 'Change or extend a guest upload link\'s expiry',
+    description: 'Sets a new expiry on an existing album guest upload link, including reviving an expired link before cleanup removes it (#4183). Pass positive expiresInSeconds for a new deadline from now, or 0 for never expires. Only the album owner may update the link. Publishes share_links_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Album ID',
+      ),
+      ApiParameter(
+        name: 'linkId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Guest upload link ID',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The new expiry duration in seconds (0 for never)',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_UpdateGuestUploadLinkRequest.json"],"format":"uri","readOnly":true,"type":"string"},"expiresInSeconds":{"format":"int64","type":["integer","null"]}},"required":["expiresInSeconds"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_GuestUploadLinkJSON.json"],"format":"uri","readOnly":true,"type":"string"},"albumId":{"format":"int64","type":"integer"},"contributors":{"items":{"additionalProperties":false,"properties":{"lastUploadedAt":{"type":"string"},"name":{"type":"string"},"photoCount":{"format":"int64","type":"integer"},"totalBytes":{"format":"int64","type":"integer"}},"required":["name","photoCount","totalBytes","lastUploadedAt"],"type":"object"},"type":["array","null"]},"createdAt":{"format":"date-time","type":"string"},"deviceSerial":{"type":"string"},"expired":{"type":"boolean"},"expiresAt":{"format":"date-time","type":["string","null"]},"id":{"format":"int64","type":"integer"},"lastAccessedAt":{"format":"date-time","type":["string","null"]},"maxBytes":{"format":"int64","type":"integer"},"maxUploads":{"format":"int64","type":"integer"},"path":{"type":"string"},"relPath":{"type":"string"},"uploadedBytes":{"format":"int64","type":"integer"},"uploadedCount":{"format":"int64","type":"integer"}},"required":["id","albumId","path","deviceSerial","relPath","expiresAt","expired","createdAt","lastAccessedAt","maxUploads","maxBytes","uploadedCount","uploadedBytes","contributors"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['GuestUploadService.updateExpiry'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/albums/{id}/guest-upload-links/{linkId}',
+    inSwagger: true,
+    tags: ['albums'],
+    summary: 'Revoke a guest upload link',
+    description: 'Deletes an album guest upload link immediately so it stops accepting uploads at once (#4183). Photos already added stay in the album and folder. Only the album owner may revoke the link. Publishes share_links_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Album ID',
+      ),
+      ApiParameter(
+        name: 'linkId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Guest upload link ID',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['GuestUploadService.revoke'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/albums/{id}/items',
     inSwagger: true,
     tags: ['albums'],
@@ -1966,7 +2175,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumItemJSON.json"],"format":"uri","readOnly":true,"type":"string"},"addedAt":{"type":"string"},"albumId":{"format":"int64","type":"integer"},"autoAdded":{"type":"boolean"},"deviceSerial":{"type":"string"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"type":"string"}},"required":["id","albumId","deviceSerial","relPath","addedAt"],"type":"object"},"type":["array","null"]}',
+        schema: '{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumItemJSON.json"],"format":"uri","readOnly":true,"type":"string"},"addedAt":{"type":"string"},"addedByGuest":{"type":"boolean"},"albumId":{"format":"int64","type":"integer"},"autoAdded":{"type":"boolean"},"deviceSerial":{"type":"string"},"guestName":{"type":"string"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"type":"string"}},"required":["id","albumId","deviceSerial","relPath","addedAt"],"type":"object"},"type":["array","null"]}',
       ),
       ApiResponse(
         status: '400',
@@ -2014,12 +2223,12 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'Already in the album',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumItemJSON.json"],"format":"uri","readOnly":true,"type":"string"},"addedAt":{"type":"string"},"albumId":{"format":"int64","type":"integer"},"autoAdded":{"type":"boolean"},"deviceSerial":{"type":"string"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"type":"string"}},"required":["id","albumId","deviceSerial","relPath","addedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumItemJSON.json"],"format":"uri","readOnly":true,"type":"string"},"addedAt":{"type":"string"},"addedByGuest":{"type":"boolean"},"albumId":{"format":"int64","type":"integer"},"autoAdded":{"type":"boolean"},"deviceSerial":{"type":"string"},"guestName":{"type":"string"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"type":"string"}},"required":["id","albumId","deviceSerial","relPath","addedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '201',
         description: 'Added',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumItemJSON.json"],"format":"uri","readOnly":true,"type":"string"},"addedAt":{"type":"string"},"albumId":{"format":"int64","type":"integer"},"autoAdded":{"type":"boolean"},"deviceSerial":{"type":"string"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"type":"string"}},"required":["id","albumId","deviceSerial","relPath","addedAt"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/albums_AlbumItemJSON.json"],"format":"uri","readOnly":true,"type":"string"},"addedAt":{"type":"string"},"addedByGuest":{"type":"boolean"},"albumId":{"format":"int64","type":"integer"},"autoAdded":{"type":"boolean"},"deviceSerial":{"type":"string"},"guestName":{"type":"string"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"stackId":{"type":"string"},"stackKind":{"type":"string"},"takenAt":{"type":"string"}},"required":["id","albumId","deviceSerial","relPath","addedAt"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

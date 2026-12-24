@@ -176,6 +176,12 @@ class PhotoAlbumItem {
   /// Whether the album's auto-add rule put the photo in it (#3568).
   final bool autoAdded;
 
+  /// Whether the photo was added through a write-only guest upload link (#4183).
+  final bool addedByGuest;
+
+  /// Optional display name typed by the guest who uploaded this photo (#4183).
+  final String? guestName;
+
   const PhotoAlbumItem({
     required this.id,
     required this.albumId,
@@ -186,9 +192,12 @@ class PhotoAlbumItem {
     this.stackId,
     this.stackKind,
     this.autoAdded = false,
+    this.addedByGuest = false,
+    this.guestName,
   });
 
   factory PhotoAlbumItem.fromJson(Map<String, dynamic> json) {
+    final rawGuest = json['guestName'] as String?;
     return PhotoAlbumItem(
       id: json['id'] as int,
       albumId: json['albumId'] as int,
@@ -201,6 +210,8 @@ class PhotoAlbumItem {
       stackId: json['stackId'] as String?,
       stackKind: json['stackKind'] as String?,
       autoAdded: json['autoAdded'] == true,
+      addedByGuest: json['addedByGuest'] == true,
+      guestName: rawGuest != null && rawGuest.isNotEmpty ? rawGuest : null,
     );
   }
 
@@ -216,5 +227,7 @@ class PhotoAlbumItem {
     if (stackId != null) 'stackId': stackId,
     if (stackKind != null) 'stackKind': stackKind,
     if (autoAdded) 'autoAdded': true,
+    if (addedByGuest) 'addedByGuest': true,
+    if (guestName != null && guestName!.isNotEmpty) 'guestName': guestName,
   };
 }

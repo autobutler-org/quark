@@ -54,6 +54,7 @@ import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/photos/add_to_album_sheet.dart';
 import 'package:quark/widgets/photos/album_actions_menu.dart';
 import 'package:quark/widgets/photos/album_share_sheet_host.dart';
+import 'package:quark/widgets/photos/guest_upload_sheet_host.dart';
 import 'package:quark/widgets/photos/export/export_photos_dialog.dart';
 import 'package:quark/widgets/photos/show_photo_location_dialog.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
@@ -1792,6 +1793,10 @@ class PhotosPageState extends State<PhotosPage>
       onShare: !_demo && !album.isCollection && !toDo && !album.isSharedWithMe
           ? () => _shareAlbum(album)
           : null,
+      onGuestUpload:
+          !_demo && !album.isCollection && !toDo && !album.isSharedWithMe
+          ? () => _guestUploadForAlbum(album)
+          : null,
       onRename: toDo ? null : () => _renameAlbum(album),
       onReviewWindow: toDo && !_demo ? () => _editReviewWindow(album) : null,
       onCreateSubAlbum: album.isCollection
@@ -1817,6 +1822,19 @@ class PhotosPageState extends State<PhotosPage>
   /// Shares an owned ordinary album with other household accounts (#1952).
   Future<void> _shareAlbum(AlbumItem album) async {
     final changed = await showAlbumShareSheet(
+      context,
+      albumId: album.id,
+      albumName: album.name,
+    );
+    if (changed && mounted) {
+      unawaited(manualRefresh());
+    }
+  }
+
+  /// Opens the write-only guest upload link dialog for an owned ordinary album
+  /// (#4183).
+  Future<void> _guestUploadForAlbum(AlbumItem album) async {
+    final changed = await showGuestUploadSheet(
       context,
       albumId: album.id,
       albumName: album.name,
@@ -1979,6 +1997,15 @@ class PhotosPageState extends State<PhotosPage>
                     onPressed: () => _shareAlbum(album.toAlbumItem()),
                   )
                 : null;
+            final guestUploadButton =
+                !_demo && !phone && album != null && album.isShareable
+                ? QuarkBarIconButton(
+                    key: const ValueKey('photos_guest_upload_link'),
+                    icon: QuarkIcons.link,
+                    tooltip: 'Guest upload link',
+                    onPressed: () => _guestUploadForAlbum(album.toAlbumItem()),
+                  )
+                : null;
             // Any grid with photos plays as a slideshow (#4179, #4358): the
             // library, a category, search results, or an album. On a phone
             // it sits in the second row's tools. A selection plays from the
@@ -2055,6 +2082,7 @@ class PhotosPageState extends State<PhotosPage>
                     ?slideshow,
                     ?cast,
                     ?shareAlbumButton,
+                    ?guestUploadButton,
                     ?albumSelect,
                     ?selectOrAdd,
                     filterButton,

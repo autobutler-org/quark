@@ -35,6 +35,8 @@ class PhotoItem {
     this.stackExpanded = false,
     this.projection,
     this.inSharedLibrary = false,
+    this.addedByGuest = false,
+    this.guestName,
   }) : isPlaceholder = false;
 
   /// Creates a slot for a photo the caller knows is there but has not loaded
@@ -53,6 +55,8 @@ class PhotoItem {
       stackExpanded = false,
       projection = null,
       inSharedLibrary = false,
+      addedByGuest = false,
+      guestName = null,
       isPlaceholder = true;
 
   /// The photo's stable identifier, unique across every source, and what
@@ -103,6 +107,13 @@ class PhotoItem {
   /// a `SharedLibraryBadge` (#4181).
   final bool inSharedLibrary;
 
+  /// Whether the photo was added through a write-only guest upload link
+  /// (#4183), which earns it a `GuestUploadBadge` ("Added by a guest").
+  final bool addedByGuest;
+
+  /// Optional display name typed by the guest who uploaded this photo (#4183).
+  final String? guestName;
+
   /// Whether this item stands for a stack, open or folded.
   bool get isStack => stackCount > 1 && stackKind != null;
 
@@ -122,7 +133,9 @@ class PhotoItem {
           other.stackExpanded == stackExpanded &&
           other.isPlaceholder == isPlaceholder &&
           other.projection == projection &&
-          other.inSharedLibrary == inSharedLibrary;
+          other.inSharedLibrary == inSharedLibrary &&
+          other.addedByGuest == addedByGuest &&
+          other.guestName == guestName;
 
   @override
   int get hashCode => Object.hash(
@@ -139,5 +152,7 @@ class PhotoItem {
     isPlaceholder,
     projection,
     inSharedLibrary,
+    addedByGuest,
+    guestName,
   );
 }
