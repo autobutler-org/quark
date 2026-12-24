@@ -327,16 +327,17 @@ type DeviceName struct {
 }
 
 type DevicePassword struct {
-	ID         int64
-	UserID     int64
-	Label      string
-	Scope      string
-	Prefix     string
-	Salt       []byte
-	SecretHash []byte
-	CreatedAt  time.Time
-	LastUsedAt sql.NullTime
-	RevokedAt  sql.NullTime
+	ID           int64
+	UserID       int64
+	Label        string
+	Scope        string
+	Prefix       string
+	Salt         []byte
+	SecretHash   []byte
+	CreatedAt    time.Time
+	LastUsedAt   sql.NullTime
+	RevokedAt    sql.NullTime
+	SealedSecret []byte
 }
 
 type DeviceRole struct {

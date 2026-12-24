@@ -121,6 +121,20 @@ func TestDevicePasswordsAPI(t *testing.T) {
 		t.Fatalf("bob without Books grant create = %d, want 403", w.Code)
 	}
 
+	// Bob can still create a music:subsonic device password even without the Books grant.
+	w = testkit.DoBearer(engine, http.MethodPost, "/api/v0/auth/device-passwords", bobLogin.SessionToken, map[string]string{
+		"label":    "Symfonium",
+		"scope":    authutil.ScopeMusicSubsonic,
+		"password": dbtest.AuthKey("bob-pw"),
+	})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("bob music:subsonic create = %d, want 201 (%s)", w.Code, w.Body.String())
+	}
+	bobSub := testkit.DecodeJSON[createDevicePasswordResponse](t, w)
+	if bobSub.Scope != authutil.ScopeMusicSubsonic || bobSub.Password == "" {
+		t.Fatalf("bobSub = %+v", bobSub)
+	}
+
 	// Alice revokes her own password.
 	w = testkit.DoBearer(engine, http.MethodDelete, fmt.Sprintf("/api/v0/auth/device-passwords/%d", created.ID), adminSetup.SessionToken, nil)
 	if w.Code != http.StatusNoContent {

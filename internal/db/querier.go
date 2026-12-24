@@ -708,6 +708,9 @@ type Querier interface {
 	// and cover_key: where the picture comes from and its hash, which keys the
 	// thumbnail cache.
 	GetMusicTrack(ctx context.Context, arg GetMusicTrackParams) (MusicTrack, error)
+	// GetMusicTrackByID resolves one indexed track by its stable identity ID
+	// (used by OpenSubsonic tr-<id> lookups, #3003).
+	GetMusicTrackByID(ctx context.Context, id int64) (MusicTrack, error)
 	// The unchanged-file check. A backfill skips a file whose size, mtime and
 	// scanner_version still match, and deletes rows the walk did not see. Get is
 	// one path; List is every path on a device, which is one read for a pass.
@@ -1069,6 +1072,10 @@ type Querier interface {
 	ListConnectedDevices(ctx context.Context) ([]ConnectedDevice, error)
 	// Soft-deleted events, newest deleted first, with who deleted each (#4828).
 	ListDeletedCalendarEvents(ctx context.Context, viewerID int64) ([]ListDeletedCalendarEventsRow, error)
+	// ListDevicePasswordsByPrefixForAuth returns active and recently-revoked rows
+	// matching a scope and 4-character secret prefix for API-key authentication
+	// (OpenSubsonic apiKeyAuthentication, #3003).
+	ListDevicePasswordsByPrefixForAuth(ctx context.Context, arg ListDevicePasswordsByPrefixForAuthParams) ([]ListDevicePasswordsByPrefixForAuthRow, error)
 	// ListDevicePasswordsForAuth returns active rows and recently-revoked rows
 	// (within the revoked grace window) for username and scope so authentication
 	// can verify in constant time and recognize a recently-revoked credential
@@ -1195,6 +1202,9 @@ type Querier interface {
 	// ListMusicTracksAfter is every track in id order, one batch at a time: the
 	// stream a non-admin's browse aggregates in Go.
 	ListMusicTracksAfter(ctx context.Context, arg ListMusicTracksAfterParams) ([]MusicTrack, error)
+	// ListMusicTracksByAlbumKey lists every indexed track in an album in disc,
+	// track, and title order (used by OpenSubsonic getAlbum, #3003).
+	ListMusicTracksByAlbumKey(ctx context.Context, albumKey string) ([]MusicTrack, error)
 	// ListMusicTracksUnder is the track at rel_path and every track under it,
 	// what a move rekeys after MoveMusicTracks.
 	ListMusicTracksUnder(ctx context.Context, arg ListMusicTracksUnderParams) ([]ListMusicTracksUnderRow, error)

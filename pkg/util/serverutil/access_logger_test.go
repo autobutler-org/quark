@@ -42,6 +42,16 @@ func TestRedactQuery(t *testing.T) {
 			"/api/v0/calendar/ical?calendarKey=sel.secret",
 			"/api/v0/calendar/ical?calendarKey=REDACTED",
 		},
+		{
+			"an OpenSubsonic API key (#3003)",
+			"/rest/ping?apiKey=K7M9-P2XQ-4VN8-R3WT-6BHY&v=1.16.1&c=Symfonium",
+			"/rest/ping?apiKey=REDACTED&v=1.16.1&c=Symfonium",
+		},
+		{
+			"OpenSubsonic token and password params (#3003)",
+			"/rest/ping?u=alice&t=deadbeef&s=salt12&p=secret&v=1.16.1&c=Amperfy",
+			"/rest/ping?u=alice&t=REDACTED&s=salt12&p=REDACTED&v=1.16.1&c=Amperfy",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

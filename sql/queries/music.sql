@@ -299,6 +299,25 @@ SELECT *
 FROM music_tracks
 WHERE serial = sqlc.arg(serial) AND rel_path = sqlc.arg(rel_path);
 
+-- GetMusicTrackByID resolves one indexed track by its stable identity ID
+-- (used by OpenSubsonic tr-<id> lookups, #3003).
+-- name: GetMusicTrackByID :one
+SELECT *
+FROM music_tracks
+WHERE id = sqlc.arg(id);
+
+-- ListMusicTracksByAlbumKey lists every indexed track in an album in disc,
+-- track, and title order (used by OpenSubsonic getAlbum, #3003).
+-- name: ListMusicTracksByAlbumKey :many
+SELECT *
+FROM music_tracks
+WHERE album_key = sqlc.arg(album_key)
+ORDER BY
+    COALESCE(disc_no, 0),
+    COALESCE(track_no, 0),
+    LOWER(title),
+    id;
+
 -- Play history (#3284): per-user counts and timestamps of played tracks.
 
 -- name: RecordMusicPlay :exec

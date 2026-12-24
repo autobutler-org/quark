@@ -4,6 +4,8 @@ package authutil_test
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -253,5 +255,162 @@ func TestDevicePasswordRevokedOnRecoverAndDisable(t *testing.T) {
 	})
 	if !errors.Is(err, authutil.ErrDevicePasswordRevoked) {
 		t.Fatalf("post-disable auth err = %v, want ErrDevicePasswordRevoked", err)
+	}
+}
+
+func TestSubsonicDevicePasswordAuth(t *testing.T) {
+	ctx := context.Background()
+	database := dbtest.NewDB(t)
+
+	_, err := authutil.Setup(ctx, authutil.SetupParams{
+		Database:   database,
+		Files:      vfstest.NewMemVFS("files"),
+		Username:   "alice",
+		AuthKey:    dbtest.AuthKey("alice-pw"),
+		SaltSecret: dbtest.SaltSecret,
+	})
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	user, err := database.Queries.GetUserByUsername(ctx, "alice")
+	if err != nil {
+		t.Fatalf("GetUserByUsername: %v", err)
+	}
+
+	// Creating music:subsonic without SealKey fails.
+	if _, err := authutil.CreateDevicePassword(ctx, authutil.CreateDevicePasswordParams{
+		Queries: database.Queries,
+		UserID:  user.ID,
+		Label:   "Symfonium",
+		Scope:   authutil.ScopeMusicSubsonic,
+	}); !errors.Is(err, authutil.ErrDevicePasswordSealKeyRequired) {
+		t.Fatalf("create without seal key err = %v, want ErrDevicePasswordSealKeyRequired", err)
+	}
+
+	// Create an OPDS password too to verify scope isolation.
+	opdsPW, err := authutil.CreateDevicePassword(ctx, authutil.CreateDevicePasswordParams{
+		Queries: database.Queries,
+		UserID:  user.ID,
+		Label:   "Paperwhite",
+		Scope:   authutil.ScopeBooksOPDS,
+	})
+	if err != nil {
+		t.Fatalf("create opds: %v", err)
+	}
+
+	sealKey, err := dbtest.SaltSecret()
+	if err != nil {
+		t.Fatalf("SaltSecret: %v", err)
+	}
+	subPW, err := authutil.CreateDevicePassword(ctx, authutil.CreateDevicePasswordParams{
+		Queries: database.Queries,
+		UserID:  user.ID,
+		Label:   "Symfonium",
+		Scope:   authutil.ScopeMusicSubsonic,
+		SealKey: sealKey,
+	})
+	if err != nil {
+		t.Fatalf("create subsonic: %v", err)
+	}
+
+	md5Hex := func(s string) string {
+		sum := md5.Sum([]byte(s))
+		return hex.EncodeToString(sum[:])
+	}
+
+	// Token+salt auth accepts grouped, ungrouped, uppercase, and lowercase forms.
+	salt := "c19b2d"
+	ungrouped := strings.ReplaceAll(subPW.Password, "-", "")
+	for _, variant := range []string{
+		subPW.Password,
+		ungrouped,
+		strings.ToLower(ungrouped),
+		strings.ToLower(subPW.Password),
+	} {
+		res, err := authutil.AuthenticateSubsonicToken(ctx, authutil.AuthenticateSubsonicTokenParams{
+			Queries:  database.Queries,
+			Username: "ALICE",
+			Token:    md5Hex(variant + salt),
+			Salt:     salt,
+			SealKey:  sealKey,
+		})
+		if err != nil {
+			t.Fatalf("AuthenticateSubsonicToken(%q): %v", variant, err)
+		}
+		if res.UserID != user.ID || res.Username != "alice" || res.PasswordID != subPW.Info.ID {
+			t.Fatalf("unexpected result: %+v", res)
+		}
+	}
+
+	// OpenSubsonic apiKey auth works with grouped or lowercase ungrouped forms.
+	for _, variant := range []string{subPW.Password, strings.ToLower(ungrouped)} {
+		res, err := authutil.AuthenticateSubsonicAPIKey(ctx, authutil.AuthenticateSubsonicAPIKeyParams{
+			Queries: database.Queries,
+			APIKey:  variant,
+		})
+		if err != nil {
+			t.Fatalf("AuthenticateSubsonicAPIKey(%q): %v", variant, err)
+		}
+		if res.UserID != user.ID || res.PasswordID != subPW.Info.ID {
+			t.Fatalf("unexpected apiKey result: %+v", res)
+		}
+	}
+
+	// OPDS password does not authenticate on Subsonic (token or apiKey), and
+	// Subsonic password does not authenticate on OPDS.
+	if _, err := authutil.AuthenticateSubsonicToken(ctx, authutil.AuthenticateSubsonicTokenParams{
+		Queries:  database.Queries,
+		Username: "alice",
+		Token:    md5Hex(opdsPW.Password + salt),
+		Salt:     salt,
+		SealKey:  sealKey,
+	}); !errors.Is(err, authutil.ErrInvalidDevicePassword) {
+		t.Fatalf("opds password via subsonic token err = %v, want ErrInvalidDevicePassword", err)
+	}
+	if _, err := authutil.AuthenticateSubsonicAPIKey(ctx, authutil.AuthenticateSubsonicAPIKeyParams{
+		Queries: database.Queries,
+		APIKey:  opdsPW.Password,
+	}); !errors.Is(err, authutil.ErrInvalidDevicePassword) {
+		t.Fatalf("opds password via subsonic apiKey err = %v, want ErrInvalidDevicePassword", err)
+	}
+	if _, err := authutil.AuthenticateDevicePassword(ctx, authutil.AuthenticateDevicePasswordParams{
+		Queries:  database.Queries,
+		Username: "alice",
+		Password: subPW.Password,
+		Scope:    authutil.ScopeBooksOPDS,
+	}); !errors.Is(err, authutil.ErrInvalidDevicePassword) {
+		t.Fatalf("subsonic password via opds err = %v, want ErrInvalidDevicePassword", err)
+	}
+
+	// Wrong seal key fails to unseal and returns ErrInvalidDevicePassword.
+	if _, err := authutil.AuthenticateSubsonicToken(ctx, authutil.AuthenticateSubsonicTokenParams{
+		Queries:  database.Queries,
+		Username: "alice",
+		Token:    md5Hex(subPW.Password + salt),
+		Salt:     salt,
+		SealKey:  []byte("different-master-key-0123456789ab"),
+	}); !errors.Is(err, authutil.ErrInvalidDevicePassword) {
+		t.Fatalf("wrong seal key err = %v, want ErrInvalidDevicePassword", err)
+	}
+
+	// Revocation returns ErrDevicePasswordRevoked for both token+salt and apiKey.
+	revoked, err := authutil.RevokeDevicePassword(ctx, database.Queries, user.ID, subPW.Info.ID)
+	if err != nil || !revoked {
+		t.Fatalf("RevokeDevicePassword: revoked=%v err=%v", revoked, err)
+	}
+	if _, err := authutil.AuthenticateSubsonicToken(ctx, authutil.AuthenticateSubsonicTokenParams{
+		Queries:  database.Queries,
+		Username: "alice",
+		Token:    md5Hex(subPW.Password + salt),
+		Salt:     salt,
+		SealKey:  sealKey,
+	}); !errors.Is(err, authutil.ErrDevicePasswordRevoked) {
+		t.Fatalf("revoked subsonic token err = %v, want ErrDevicePasswordRevoked", err)
+	}
+	if _, err := authutil.AuthenticateSubsonicAPIKey(ctx, authutil.AuthenticateSubsonicAPIKeyParams{
+		Queries: database.Queries,
+		APIKey:  subPW.Password,
+	}); !errors.Is(err, authutil.ErrDevicePasswordRevoked) {
+		t.Fatalf("revoked subsonic apiKey err = %v, want ErrDevicePasswordRevoked", err)
 	}
 }

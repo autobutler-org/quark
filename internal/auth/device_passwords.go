@@ -142,11 +142,23 @@ func (r *router) createDevicePassword(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 
+	var sealKey []byte
+	if scope == authutil.ScopeMusicSubsonic {
+		if r.deps.Settings == nil {
+			return serverutil.InternalServerError(authutil.ErrDevicePasswordSealKeyRequired)
+		}
+		sealKey, err = r.deps.Settings.AuthSaltSecret()
+		if err != nil {
+			return serverutil.InternalServerError(err)
+		}
+	}
+
 	created, err := authutil.CreateDevicePassword(c.Request.Context(), authutil.CreateDevicePasswordParams{
 		Queries: r.deps.Database.Queries,
 		UserID:  userID,
 		Label:   req.Label,
 		Scope:   scope,
+		SealKey: sealKey,
 	})
 	switch {
 	case errors.Is(err, authutil.ErrInvalidDevicePasswordLabel), errors.Is(err, authutil.ErrInvalidDevicePasswordScope):
