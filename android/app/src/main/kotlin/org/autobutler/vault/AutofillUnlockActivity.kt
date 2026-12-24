@@ -9,6 +9,8 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.text.Editable
+import android.text.TextWatcher
 import android.text.format.DateFormat
 import android.view.LayoutInflater
 import android.view.View
@@ -16,6 +18,7 @@ import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -29,27 +32,42 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Ephemeral, non-exported authentication and credential-picker activity
- * launched by [QuarkAutofillService]'s immutable `PendingIntent` (#3600).
+ * launched by [QuarkAutofillService]'s immutable `PendingIntent` (#3600, #3601).
  *
  * Responsibilities:
  * - Shows anti-phishing context naming both the requesting app's label and the
- *   verified domain before prompting for biometrics (#3706).
+ *   verified domain (or native app label) before prompting for biometrics (#3706).
+ * - Re-verifies browser trust and, for native apps, the requesting app's
+ *   single-signer APK certificate SHA-256 digest via `PackageManager` before
+ *   offering or linking any entry (never matches on package name alone, #3601).
  * - Requires a per-use `BIOMETRIC_STRONG` `CryptoObject`-bound `BiometricPrompt`
  *   using the `AndroidKeyStore` key from #5291 before unwrapping the vault key
  *   or decrypting any items via [VaultAutofillReader] (#3597).
+ * - Verifies candidate Digital Asset Links domains directly over HTTPS when a
+ *   native app has no stored link yet, and offers a plain-words first-time
+ *   linking prompt ("Use this login for Example Bank?") when no entry matches.
  * - Never writes, logs, or retains decrypted credentials beyond the single
  *   `AutofillManager.EXTRA_AUTHENTICATION_RESULT` response.
- * - Never includes passwords in dataset presentations or picker rows.
+ * - Never includes passwords in dataset presentations, picker rows, or
+ *   confirmation text.
  */
 class AutofillUnlockActivity : Activity() {
     private var cancellationSignal: CancellationSignal? = null
+    private var dalVerificationThread: Thread? = null
     private var pendingMatches: List<VaultOpenedItem> = emptyList()
+    private var fillableEntries: List<VaultOpenedItem> = emptyList()
+    private var searchWatcher: TextWatcher? = null
     private val promptLaunched = AtomicBoolean(false)
 
     private lateinit var contextView: TextView
     private lateinit var messageView: TextView
+    private lateinit var searchInput: EditText
+    private lateinit var confirmDetailView: TextView
     private lateinit var listScrollView: ScrollView
     private lateinit var listContainer: LinearLayout
+    private lateinit var linkActionsContainer: LinearLayout
+    private lateinit var linkRememberButton: Button
+    private lateinit var linkOnceButton: Button
     private lateinit var footerView: TextView
     private lateinit var openQuarkButton: Button
     private lateinit var cancelButton: Button
@@ -92,11 +110,24 @@ class AutofillUnlockActivity : Activity() {
         )
         val appLabel = VaultAutofillBrowsers.resolveAppLabel(this, requestingPackage)
 
+        // Re-verify the requesting native app's single signing certificate
+        // inside the activity before offering biometrics or matching (#3601).
+        val verifiedSignerDigest = if (target is AutofillTarget.NativeApp) {
+            VaultAutofillBrowsers.installedSingleSignerDigest(this, target.packageName)
+        } else {
+            null
+        }
+
         setContentView(R.layout.autofill_unlock_activity)
         contextView = findViewById(R.id.autofill_unlock_context)
         messageView = findViewById(R.id.autofill_unlock_message)
+        searchInput = findViewById(R.id.autofill_unlock_search)
+        confirmDetailView = findViewById(R.id.autofill_unlock_confirm_detail)
         listScrollView = findViewById(R.id.autofill_unlock_list_scroll)
         listContainer = findViewById(R.id.autofill_unlock_list)
+        linkActionsContainer = findViewById(R.id.autofill_unlock_link_actions)
+        linkRememberButton = findViewById(R.id.autofill_unlock_link_remember)
+        linkOnceButton = findViewById(R.id.autofill_unlock_link_once)
         footerView = findViewById(R.id.autofill_unlock_footer)
         openQuarkButton = findViewById(R.id.autofill_unlock_open_quark)
         cancelButton = findViewById(R.id.autofill_unlock_cancel)
@@ -113,6 +144,11 @@ class AutofillUnlockActivity : Activity() {
 
         cancelButton.setOnClickListener { finishCanceled() }
         openQuarkButton.setOnClickListener { launchQuarkAndCancel() }
+
+        if (target is AutofillTarget.NativeApp && verifiedSignerDigest == null) {
+            showOpenQuarkState(getString(R.string.autofill_app_unverified_message, appLabel))
+            return
+        }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
             !VaultAutofillMatcher.hasStrongBiometrics(this)
@@ -150,6 +186,8 @@ class AutofillUnlockActivity : Activity() {
                             prepared = prepared,
                             account = account,
                             target = target,
+                            appLabel = appLabel,
+                            verifiedSignerDigest = verifiedSignerDigest,
                             phishingContext = phishingContext,
                             usernameId = usernameId,
                             passwordId = passwordId,
@@ -163,6 +201,8 @@ class AutofillUnlockActivity : Activity() {
     override fun onDestroy() {
         cancellationSignal?.cancel()
         cancellationSignal = null
+        dalVerificationThread?.interrupt()
+        dalVerificationThread = null
         clearPendingMatches()
         super.onDestroy()
     }
@@ -172,6 +212,8 @@ class AutofillUnlockActivity : Activity() {
         prepared: VaultKeyPrepareResult.Ready,
         account: AutofillAccountCandidate,
         target: AutofillTarget,
+        appLabel: String,
+        verifiedSignerDigest: String?,
         phishingContext: String,
         usernameId: AutofillId?,
         passwordId: AutofillId?,
@@ -206,6 +248,8 @@ class AutofillUnlockActivity : Activity() {
                         prepared = prepared,
                         authenticatedCipher = authedCipher,
                         target = target,
+                        appLabel = appLabel,
+                        verifiedSignerDigest = verifiedSignerDigest,
                         usernameId = usernameId,
                         passwordId = passwordId,
                     )
@@ -235,6 +279,8 @@ class AutofillUnlockActivity : Activity() {
         prepared: VaultKeyPrepareResult.Ready,
         authenticatedCipher: javax.crypto.Cipher,
         target: AutofillTarget,
+        appLabel: String,
+        verifiedSignerDigest: String?,
         usernameId: AutofillId?,
         passwordId: AutofillId?,
     ) {
@@ -259,12 +305,137 @@ class AutofillUnlockActivity : Activity() {
             return
         }
 
-        val matches = VaultAutofillMatcher.match(target, readResult.items)
+        when (target) {
+            is AutofillTarget.WebDomain -> {
+                val matches = VaultAutofillMatcher.match(target, readResult.items)
+                deliverMatchesOrNoMatch(matches, target.displayTarget, usernameId, passwordId)
+            }
+            is AutofillTarget.NativeApp -> {
+                if (verifiedSignerDigest == null) {
+                    showOpenQuarkState(
+                        getString(R.string.autofill_app_unverified_message, appLabel),
+                    )
+                    return
+                }
+                handleNativeAppUnlocked(
+                    account = account,
+                    target = target,
+                    appLabel = appLabel,
+                    verifiedSignerDigest = verifiedSignerDigest,
+                    items = readResult.items,
+                    usernameId = usernameId,
+                    passwordId = passwordId,
+                )
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun handleNativeAppUnlocked(
+        account: AutofillAccountCandidate,
+        target: AutofillTarget.NativeApp,
+        appLabel: String,
+        verifiedSignerDigest: String,
+        items: List<VaultOpenedItem>,
+        usernameId: AutofillId?,
+        passwordId: AutofillId?,
+    ) {
+        val candidateDomains = VaultAutofillDigitalAssetLinks.extractCandidateDomains(
+            context = this,
+            packageName = target.packageName,
+            items = items,
+        )
+        val cachedDomains = VaultAutofillDigitalAssetLinks.cachedVerifiedDomains(
+            context = this,
+            packageName = target.packageName,
+            signerDigestHex = verifiedSignerDigest,
+            candidateDomains = candidateDomains,
+        )
+        val cachedResolver = VerifiedAppDomainResolver(
+            context = this,
+            accountKey = account.accountKey,
+            expectedPackageName = target.packageName,
+            verifiedSignerDigest = verifiedSignerDigest,
+            verifiedDalDomains = cachedDomains,
+        )
+        val immediateMatches = VaultAutofillMatcher.match(target, items, cachedResolver)
+        if (immediateMatches.isNotEmpty()) {
+            deliverMatchesOrNoMatch(immediateMatches, appLabel, usernameId, passwordId)
+            return
+        }
+
+        val uncached = VaultAutofillDigitalAssetLinks.uncachedCandidates(
+            context = this,
+            packageName = target.packageName,
+            signerDigestHex = verifiedSignerDigest,
+            candidateDomains = candidateDomains,
+        )
+        if (uncached.isEmpty()) {
+            showFirstTimeLinkFlow(
+                account = account,
+                target = target,
+                appLabel = appLabel,
+                verifiedSignerDigest = verifiedSignerDigest,
+                items = items,
+                usernameId = usernameId,
+                passwordId = passwordId,
+            )
+            return
+        }
+
+        // Verify uncached candidate Digital Asset Links domains off the main thread.
+        hideInteractivePanels()
+        messageView.text = getString(R.string.autofill_checking_app_message, appLabel)
+        messageView.visibility = View.VISIBLE
+
+        val appContext = applicationContext
+        val worker = Thread {
+            val verifiedDomains = VaultAutofillDigitalAssetLinks.verifyCandidates(
+                context = appContext,
+                packageName = target.packageName,
+                signerDigestHex = verifiedSignerDigest,
+                candidateDomains = uncached,
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val allVerifiedDomains = (cachedDomains + verifiedDomains).distinct()
+                val verifiedResolver = VerifiedAppDomainResolver(
+                    context = this,
+                    accountKey = account.accountKey,
+                    expectedPackageName = target.packageName,
+                    verifiedSignerDigest = verifiedSignerDigest,
+                    verifiedDalDomains = allVerifiedDomains,
+                )
+                val dalMatches = VaultAutofillMatcher.match(target, items, verifiedResolver)
+                if (dalMatches.isNotEmpty()) {
+                    deliverMatchesOrNoMatch(dalMatches, appLabel, usernameId, passwordId)
+                } else {
+                    showFirstTimeLinkFlow(
+                        account = account,
+                        target = target,
+                        appLabel = appLabel,
+                        verifiedSignerDigest = verifiedSignerDigest,
+                        items = items,
+                        usernameId = usernameId,
+                        passwordId = passwordId,
+                    )
+                }
+            }
+        }
+        dalVerificationThread = worker
+        worker.start()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun deliverMatchesOrNoMatch(
+        matches: List<VaultOpenedItem>,
+        displayTarget: String,
+        usernameId: AutofillId?,
+        passwordId: AutofillId?,
+    ) {
         when {
             matches.isEmpty() -> {
-                showOpenQuarkState(
-                    getString(R.string.autofill_no_match_message, target.displayTarget),
-                )
+                showOpenQuarkState(getString(R.string.autofill_no_match_message, displayTarget))
             }
             matches.size == 1 -> {
                 returnFilledDataset(matches[0].data, usernameId, passwordId)
@@ -281,41 +452,191 @@ class AutofillUnlockActivity : Activity() {
         usernameId: AutofillId?,
         passwordId: AutofillId?,
     ) {
+        hideInteractivePanels()
         pendingMatches = matches
         messageView.text = getString(R.string.autofill_choose_login_message)
         messageView.visibility = View.VISIBLE
-        openQuarkButton.visibility = View.GONE
-        listContainer.removeAllViews()
+        cancelButton.text = getString(R.string.autofill_cancel_action)
+        cancelButton.setOnClickListener { finishCanceled() }
+        renderEntryRows(
+            entries = matches,
+            includeHostInSubtitle = false,
+            onChoose = { chosen -> returnFilledDataset(chosen.data, usernameId, passwordId) },
+        )
+        listScrollView.visibility = View.VISIBLE
+    }
 
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun showFirstTimeLinkFlow(
+        account: AutofillAccountCandidate,
+        target: AutofillTarget.NativeApp,
+        appLabel: String,
+        verifiedSignerDigest: String,
+        items: List<VaultOpenedItem>,
+        usernameId: AutofillId?,
+        passwordId: AutofillId?,
+    ) {
+        val candidates = items
+            .filter {
+                it.data.kind == VaultItemKind.ENTRY &&
+                    it.data.matchMode != VaultMatchMode.NEVER
+            }
+            .sortedBy { it.data.name.lowercase() }
+        if (candidates.isEmpty()) {
+            showOpenQuarkState(getString(R.string.autofill_no_match_message, appLabel))
+            return
+        }
+
+        hideInteractivePanels()
+        fillableEntries = candidates
+        messageView.text = getString(R.string.autofill_choose_link_login_message, appLabel)
+        messageView.visibility = View.VISIBLE
+        cancelButton.text = getString(R.string.autofill_cancel_action)
+        cancelButton.setOnClickListener { finishCanceled() }
+
+        fun applyFilter(rawQuery: String) {
+            val q = rawQuery.trim().lowercase()
+            val filtered = if (q.isEmpty()) {
+                fillableEntries
+            } else {
+                fillableEntries.filter { item ->
+                    item.data.name.lowercase().contains(q) ||
+                        item.data.urlHost.contains(q) ||
+                        item.data.username.lowercase().contains(q)
+                }
+            }
+            if (filtered.isEmpty()) {
+                listContainer.removeAllViews()
+                val emptyText = TextView(this).apply {
+                    text = getString(R.string.autofill_search_empty_message)
+                    setPadding(0, 16, 0, 16)
+                }
+                listContainer.addView(emptyText)
+            } else {
+                renderEntryRows(
+                    entries = filtered,
+                    includeHostInSubtitle = true,
+                    onChoose = { chosen ->
+                        showLinkConfirmation(
+                            account = account,
+                            target = target,
+                            appLabel = appLabel,
+                            verifiedSignerDigest = verifiedSignerDigest,
+                            chosen = chosen,
+                            usernameId = usernameId,
+                            passwordId = passwordId,
+                        )
+                    },
+                )
+            }
+        }
+
+        detachSearchWatcher()
+        searchInput.setText("")
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                applyFilter(s?.toString() ?: "")
+            }
+        }
+        searchWatcher = watcher
+        searchInput.addTextChangedListener(watcher)
+        searchInput.visibility = View.VISIBLE
+        applyFilter("")
+        listScrollView.visibility = View.VISIBLE
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun showLinkConfirmation(
+        account: AutofillAccountCandidate,
+        target: AutofillTarget.NativeApp,
+        appLabel: String,
+        verifiedSignerDigest: String,
+        chosen: VaultOpenedItem,
+        usernameId: AutofillId?,
+        passwordId: AutofillId?,
+    ) {
+        hideInteractivePanels()
+        val entryTitle = chosen.data.name.trim().ifEmpty {
+            getString(R.string.autofill_saved_login_fallback)
+        }
+        val username = chosen.data.username.trim()
+        // Never show passwords in confirmation copy.
+        val entrySummary = if (username.isNotEmpty()) "$entryTitle ($username)" else entryTitle
+
+        messageView.text = getString(R.string.autofill_link_confirm_title, appLabel)
+        messageView.visibility = View.VISIBLE
+        confirmDetailView.text = getString(
+            R.string.autofill_link_confirm_detail,
+            entrySummary,
+            appLabel,
+        )
+        confirmDetailView.visibility = View.VISIBLE
+        linkActionsContainer.visibility = View.VISIBLE
+
+        linkRememberButton.setOnClickListener {
+            VaultAutofillAppLinksStore.record(
+                context = this,
+                accountKey = account.accountKey,
+                itemId = chosen.id,
+                packageName = target.packageName,
+                signerDigestHex = verifiedSignerDigest,
+                label = appLabel,
+            )
+            returnFilledDataset(chosen.data, usernameId, passwordId)
+        }
+        linkOnceButton.setOnClickListener {
+            returnFilledDataset(chosen.data, usernameId, passwordId)
+        }
+        cancelButton.text = getString(R.string.autofill_back_action)
+        cancelButton.setOnClickListener {
+            showFirstTimeLinkFlow(
+                account = account,
+                target = target,
+                appLabel = appLabel,
+                verifiedSignerDigest = verifiedSignerDigest,
+                items = fillableEntries,
+                usernameId = usernameId,
+                passwordId = passwordId,
+            )
+        }
+    }
+
+    private fun renderEntryRows(
+        entries: List<VaultOpenedItem>,
+        includeHostInSubtitle: Boolean,
+        onChoose: (VaultOpenedItem) -> Unit,
+    ) {
+        listContainer.removeAllViews()
         val inflater = LayoutInflater.from(this)
-        for ((index, match) in matches.withIndex()) {
+        for (entry in entries) {
             val row = inflater.inflate(R.layout.autofill_dataset_item, listContainer, false)
             val titleView = row.findViewById<TextView>(R.id.autofill_item_title)
             val subtitleView = row.findViewById<TextView>(R.id.autofill_item_subtitle)
-            // Picker rows show only entry name and username — never password.
-            titleView.text = match.data.name.trim().ifEmpty {
+            // Picker rows show only entry name, host, and username — never password.
+            titleView.text = entry.data.name.trim().ifEmpty {
                 getString(R.string.autofill_saved_login_fallback)
             }
-            val username = match.data.username.trim()
-            if (username.isEmpty()) {
+            val subtitleParts = ArrayList<String>(2)
+            if (includeHostInSubtitle && entry.data.urlHost.isNotEmpty()) {
+                subtitleParts.add(entry.data.urlHost)
+            }
+            val username = entry.data.username.trim()
+            if (username.isNotEmpty()) {
+                subtitleParts.add(username)
+            }
+            if (subtitleParts.isEmpty()) {
                 subtitleView.visibility = View.GONE
             } else {
                 subtitleView.visibility = View.VISIBLE
-                subtitleView.text = username
+                subtitleView.text = subtitleParts.joinToString(" · ")
             }
             row.isClickable = true
             row.isFocusable = true
-            row.setOnClickListener {
-                val chosen = pendingMatches.getOrNull(index)?.data
-                if (chosen != null) {
-                    returnFilledDataset(chosen, usernameId, passwordId)
-                } else {
-                    finishCanceled()
-                }
-            }
+            row.setOnClickListener { onChoose(entry) }
             listContainer.addView(row)
         }
-        listScrollView.visibility = View.VISIBLE
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
@@ -340,12 +661,22 @@ class AutofillUnlockActivity : Activity() {
         finish()
     }
 
+    private fun hideInteractivePanels() {
+        searchInput.visibility = View.GONE
+        confirmDetailView.visibility = View.GONE
+        listScrollView.visibility = View.GONE
+        linkActionsContainer.visibility = View.GONE
+        openQuarkButton.visibility = View.GONE
+    }
+
     private fun showOpenQuarkState(message: String) {
         clearPendingMatches()
-        listScrollView.visibility = View.GONE
+        hideInteractivePanels()
         messageView.text = message
         messageView.visibility = View.VISIBLE
         openQuarkButton.visibility = View.VISIBLE
+        cancelButton.text = getString(R.string.autofill_cancel_action)
+        cancelButton.setOnClickListener { finishCanceled() }
     }
 
     private fun maybeShowStaleFooter(snapshot: VaultAutofillSnapshot) {
@@ -375,8 +706,21 @@ class AutofillUnlockActivity : Activity() {
         finish()
     }
 
+    private fun detachSearchWatcher() {
+        val watcher = searchWatcher
+        if (watcher != null && ::searchInput.isInitialized) {
+            searchInput.removeTextChangedListener(watcher)
+        }
+        searchWatcher = null
+    }
+
     private fun clearPendingMatches() {
         pendingMatches = emptyList()
+        fillableEntries = emptyList()
+        detachSearchWatcher()
+        if (::searchInput.isInitialized) {
+            searchInput.setText("")
+        }
         if (::listContainer.isInitialized) {
             listContainer.removeAllViews()
         }

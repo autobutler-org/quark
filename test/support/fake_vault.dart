@@ -8,6 +8,7 @@ import 'package:quark/models/vault_item.dart';
 import 'package:quark/models/vault_key.dart';
 import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/vault_autofill_app_links.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/utils/error_text.dart';
@@ -186,6 +187,7 @@ class FakeVault {
     Future<Uint8List> Function()? authSalt,
     VaultBiometricKeystore? biometricKeystore,
     VaultAutofillCacheStore? autofillCacheStore,
+    VaultAutofillAppLinksStore? autofillAppLinksStore,
     String? Function()? accountKey,
     bool Function()? isSignedIn,
   }) => VaultController(
@@ -201,6 +203,7 @@ class FakeVault {
     authSalt: authSalt ?? () async => fakeVaultSalt,
     biometricKeystore: biometricKeystore,
     autofillCacheStore: autofillCacheStore,
+    autofillAppLinksStore: autofillAppLinksStore,
     accountKey: accountKey,
     isSignedIn: isSignedIn,
     events: events,

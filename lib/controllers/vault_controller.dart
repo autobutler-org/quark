@@ -10,6 +10,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/vault_autofill_app_links.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/services/vault_service.dart';
@@ -91,6 +92,7 @@ class VaultController extends ChangeNotifier {
     Future<Uint8List> Function()? authSalt,
     VaultBiometricKeystore? biometricKeystore,
     VaultAutofillCacheStore? autofillCacheStore,
+    VaultAutofillAppLinksStore? autofillAppLinksStore,
     String? Function()? accountKey,
     bool Function()? isSignedIn,
     Stream<FileEvent>? events,
@@ -109,6 +111,8 @@ class VaultController extends ChangeNotifier {
        _authSalt = authSalt ?? _accountAuthSalt,
        _biometricKeystore = biometricKeystore ?? vaultBiometricKeystore,
        _autofillCacheStore = autofillCacheStore ?? vaultAutofillCacheStore,
+       _autofillAppLinksStore =
+           autofillAppLinksStore ?? vaultAutofillAppLinksStore,
        _accountKey = accountKey ?? _currentAccountKey,
        _isSignedIn =
            isSignedIn ??
@@ -152,6 +156,7 @@ class VaultController extends ChangeNotifier {
   final Future<Uint8List> Function() _authSalt;
   final VaultBiometricKeystore _biometricKeystore;
   final VaultAutofillCacheStore _autofillCacheStore;
+  final VaultAutofillAppLinksStore _autofillAppLinksStore;
   final String? Function() _accountKey;
   final bool Function() _isSignedIn;
   final Stream<FileEvent>? _eventStream;
@@ -284,8 +289,9 @@ class VaultController extends ChangeNotifier {
       if (item.data.passkey?.matchesRpId(rpId) ?? false) item,
   ];
 
-  /// The entries in the chosen [folderId] whose name, URL host, username, or
-  /// passkey relying party/user holds [query], ignoring case.
+  /// The entries in the chosen [folderId] whose name, URL host, username,
+  /// linked Android app, or passkey relying party/user holds [query], ignoring
+  /// case.
   List<VaultItem> get visibleEntries {
     final q = _query.trim().toLowerCase();
     return [
@@ -295,6 +301,11 @@ class VaultController extends ChangeNotifier {
                 item.data.name.toLowerCase().contains(q) ||
                 item.data.urlHost.contains(q) ||
                 item.data.username.toLowerCase().contains(q) ||
+                item.data.androidApps.any(
+                  (app) =>
+                      app.packageName.toLowerCase().contains(q) ||
+                      app.label.toLowerCase().contains(q),
+                ) ||
                 (item.data.passkey != null &&
                     (item.data.passkey!.rpId.toLowerCase().contains(q) ||
                         item.data.passkey!.rpName.toLowerCase().contains(q) ||
@@ -375,25 +386,186 @@ class VaultController extends ChangeNotifier {
   }
 
   /// Saves [draft] as a new entry, or over entry [id], keeping the custom
-  /// fields, match mode, and passkey it already had. Returns the entry's id.
+  /// fields, match mode, passkey, linked Android apps, and any unrecognized
+  /// fields from newer clients it already had (#3601). Returns the entry's id.
   Future<int> saveDraft(VaultEntryDraft draft, {int? id}) {
     final existing = id == null ? null : itemById(id)?.data;
-    return save(
-      VaultItemData(
-        kind: VaultItemKind.entry,
-        name: draft.name,
-        url: draft.url,
-        username: draft.username,
-        password: draft.password,
-        notes: draft.notes,
-        totpSecret: draft.totpSecret,
-        customFields: existing?.customFields ?? const [],
-        folderId: draft.folderId,
-        matchMode: existing?.matchMode ?? VaultMatchMode.baseDomain,
-        passkey: existing?.passkey,
-      ),
-      id: id,
+    final next = existing != null
+        ? existing.copyWith(
+            name: draft.name,
+            url: draft.url,
+            username: draft.username,
+            password: draft.password,
+            notes: draft.notes,
+            totpSecret: draft.totpSecret,
+            folderId: draft.folderId,
+            clearFolder: draft.folderId == null,
+          )
+        : VaultItemData(
+            kind: VaultItemKind.entry,
+            name: draft.name,
+            url: draft.url,
+            username: draft.username,
+            password: draft.password,
+            notes: draft.notes,
+            totpSecret: draft.totpSecret,
+            folderId: draft.folderId,
+          );
+    return save(next, id: id);
+  }
+
+  /// Links native Android [app] (identified by package name AND at least one
+  /// valid SHA-256 signing certificate fingerprint) to login entry [id]
+  /// (#3601), encrypting and saving the updated entry.
+  ///
+  /// Throws [ArgumentError] if [app] lacks a package name or a valid SHA-256
+  /// signing certificate fingerprint so package-name-only links are never
+  /// persisted. Returns `false` if entry [id] does not exist or is a folder.
+  Future<bool> linkAndroidApp(int id, VaultAndroidApp app) async {
+    _requireKey();
+    final pkg = app.packageName.trim();
+    final validFingerprints = <String>[
+      for (final fp in app.sha256CertFingerprints)
+        ?VaultAndroidApp.formatSha256Fingerprint(fp),
+    ];
+    if (pkg.isEmpty || validFingerprints.isEmpty) {
+      throw ArgumentError.value(
+        app,
+        'app',
+        'Android app link requires a packageName and at least one valid '
+            'SHA-256 signing certificate fingerprint',
+      );
+    }
+    final existing = itemById(id);
+    if (existing == null || existing.data.kind != VaultItemKind.entry) {
+      return false;
+    }
+    final normalizedApp = VaultAndroidApp(
+      packageName: pkg,
+      sha256CertFingerprints: validFingerprints,
+      label: app.label.trim(),
     );
+    final updatedApps = <VaultAndroidApp>[];
+    var merged = false;
+    for (final current in existing.data.androidApps) {
+      if (current.packageName == pkg) {
+        updatedApps.add(current.mergeWith(normalizedApp));
+        merged = true;
+      } else {
+        updatedApps.add(current);
+      }
+    }
+    if (!merged) {
+      updatedApps.add(normalizedApp);
+    }
+    await save(existing.data.copyWith(androidApps: updatedApps), id: id);
+    return true;
+  }
+
+  /// Removes the Android app link for [packageName] from login entry [id]
+  /// (#3601), encrypting and saving the updated entry and clearing any
+  /// matching pending native link. Returns `true` if a link was removed.
+  Future<bool> unlinkAndroidApp(int id, String packageName) async {
+    _requireKey();
+    final pkg = packageName.trim();
+    final accountKey = _accountKey();
+    final existing = itemById(id);
+    if (existing == null || existing.data.kind != VaultItemKind.entry) {
+      return false;
+    }
+    final remaining = [
+      for (final app in existing.data.androidApps)
+        if (app.packageName != pkg) app,
+    ];
+    if (remaining.length != existing.data.androidApps.length) {
+      await save(existing.data.copyWith(androidApps: remaining), id: id);
+    }
+    if (accountKey != null && pkg.isNotEmpty) {
+      try {
+        await _autofillAppLinksStore.removePendingPackage(
+          accountKey: accountKey,
+          packageName: pkg,
+          itemId: id,
+        );
+      } catch (_) {
+        // Best-effort cleanup of local pending queue.
+      }
+    }
+    return remaining.length != existing.data.androidApps.length;
+  }
+
+  /// Drains pending Android app links queued by `AutofillUnlockActivity` when
+  /// the user confirmed "Use this login for `<App>`?" (#3601), encrypting each
+  /// into its vault entry and clearing applied records from the local queue.
+  ///
+  /// Returns how many entries were updated. Network failures leave pending
+  /// links in place for the next unlock or refresh without disturbing unlock.
+  Future<int> syncPendingAndroidAppLinks() async {
+    final key = _key;
+    final accountKey = _accountKey();
+    if (key == null || accountKey == null) return 0;
+    final List<VaultPendingAndroidAppLink> pending;
+    try {
+      pending = await _autofillAppLinksStore.listPending(accountKey);
+    } catch (_) {
+      return 0;
+    }
+    if (pending.isEmpty) return 0;
+
+    var synced = 0;
+    for (final link in pending) {
+      if (!identical(key, _key) || _accountKey() != accountKey) break;
+      final item = itemById(link.itemId);
+      if (item == null || item.data.kind != VaultItemKind.entry) {
+        try {
+          await _autofillAppLinksStore.removePending(
+            accountKey: accountKey,
+            itemId: link.itemId,
+            packageName: link.app.packageName,
+          );
+        } catch (_) {
+          // Best-effort cleanup of orphaned link.
+        }
+        continue;
+      }
+
+      final alreadyLinked = item.data.androidApps.any(
+        (existing) =>
+            existing.packageName == link.app.packageName &&
+            link.app.sha256CertFingerprints.every(
+              (fp) => existing.matches(link.app.packageName, fp),
+            ) &&
+            (link.app.label.isEmpty || existing.label.isNotEmpty),
+      );
+      if (alreadyLinked) {
+        try {
+          await _autofillAppLinksStore.removePending(
+            accountKey: accountKey,
+            itemId: link.itemId,
+            packageName: link.app.packageName,
+          );
+        } catch (_) {
+          // Best-effort cleanup.
+        }
+        continue;
+      }
+
+      try {
+        final updated = await linkAndroidApp(link.itemId, link.app);
+        if (updated) synced++;
+        await _autofillAppLinksStore.removePending(
+          accountKey: accountKey,
+          itemId: link.itemId,
+          packageName: link.app.packageName,
+        );
+      } catch (e) {
+        debugPrint(
+          '[vault_controller.dart] pending app link sync deferred: '
+          '${e.runtimeType}',
+        );
+      }
+    }
+    return synced;
   }
 
   /// The item with [id], or null.
@@ -440,6 +612,7 @@ class VaultController extends ChangeNotifier {
         if (_key != null) {
           await _fetchItems();
           await _pruneMismatchedBiometricKey(accountKey);
+          await syncPendingAndroidAppLinks();
         } else if (canUnlockWithBiometrics && !_lockedManually) {
           _shouldAutoPromptBiometric = true;
         }
@@ -1110,6 +1283,11 @@ class VaultController extends ChangeNotifier {
     } catch (_) {
       // Best-effort cleanup; never block locking or session changes.
     }
+    try {
+      await _autofillAppLinksStore.clearPendingForAccount(accountKey);
+    } catch (_) {
+      // Best-effort cleanup; never block locking or session changes.
+    }
   }
 
   /// Drops a cached biometric key whose recorded fingerprint no longer matches
@@ -1236,7 +1414,9 @@ class VaultController extends ChangeNotifier {
   ) async {
     _adopt(key, const []);
     try {
-      return await _fetchItems();
+      final counts = await _fetchItems();
+      await syncPendingAndroidAppLinks();
+      return counts;
     } catch (e) {
       _error = e;
       return (supportedCount: 0, decryptedCount: 0);

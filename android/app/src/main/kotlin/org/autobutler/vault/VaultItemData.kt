@@ -49,6 +49,25 @@ data class VaultCustomField(
 }
 
 /**
+ * A native Android application linked to a decrypted vault login entry
+ * (`androidApps` in `lib/models/vault_item.dart`, #3601).
+ *
+ * Matching always verifies both [packageName] and a valid 64-hex SHA-256
+ * signing certificate digest from [sha256CertFingerprints]; never matches on
+ * package name alone.
+ */
+data class VaultAndroidApp(
+    val packageName: String,
+    val sha256CertFingerprints: List<String>,
+    val label: String = "",
+) {
+    /** Plain-words display name: [label] when present, else [packageName]. */
+    val displayName: String get() = label.trim().ifEmpty { packageName }
+
+    override fun toString(): String = "VaultAndroidApp(packageName=$packageName)"
+}
+
+/**
  * One decrypted vault item decoded from Plaintext Layout 1 JSON
  * (`VaultItemData` in `lib/models/vault_item.dart`, #3597).
  *
@@ -67,6 +86,7 @@ data class VaultItemData(
     val customFields: List<VaultCustomField> = emptyList(),
     val folderId: Long? = null,
     val matchMode: VaultMatchMode = VaultMatchMode.BASE_DOMAIN,
+    val androidApps: List<VaultAndroidApp> = emptyList(),
 ) {
     /** Lowercased host of [url], matching `VaultItemData.urlHost`. */
     val urlHost: String get() = VaultHosts.hostOf(url)
@@ -121,6 +141,39 @@ data class VaultItemData(
                 folderIdNumber.toLong()
             }
 
+            val rawApps = json.optionalField<JSONArray>("androidApps")
+            val androidApps = if (rawApps == null) {
+                emptyList()
+            } else {
+                val parsed = ArrayList<VaultAndroidApp>(rawApps.length())
+                for (index in 0 until rawApps.length()) {
+                    val appObj = rawApps.optJSONObject(index) ?: continue
+                    val pkg = appObj.optionalField<String>("packageName")
+                        ?.trim()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: continue
+                    val rawFps = appObj.optionalField<JSONArray>("sha256CertFingerprints")
+                    val fingerprints = ArrayList<String>()
+                    if (rawFps != null) {
+                        for (fpIndex in 0 until rawFps.length()) {
+                            val fp = (rawFps.opt(fpIndex) as? String)?.trim()
+                            if (!fp.isNullOrEmpty()) {
+                                fingerprints.add(fp)
+                            }
+                        }
+                    }
+                    val label = appObj.optionalField<String>("label")?.trim() ?: ""
+                    parsed.add(
+                        VaultAndroidApp(
+                            packageName = pkg,
+                            sha256CertFingerprints = fingerprints,
+                            label = label,
+                        ),
+                    )
+                }
+                parsed
+            }
+
             return VaultItemData(
                 kind = kind,
                 name = json.optionalField<String>("name") ?: "",
@@ -132,6 +185,7 @@ data class VaultItemData(
                 customFields = customFields,
                 folderId = folderId,
                 matchMode = VaultMatchMode.parse(json.opt("matchMode")),
+                androidApps = androidApps,
             )
         }
     }

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- cspell:ignore borderless -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:minWidth="280dp"
@@ -29,6 +30,28 @@
         android:textAppearance="@android:style/TextAppearance.Material.Body2"
         android:visibility="gone" />
 
+    <EditText
+        android:id="@+id/autofill_unlock_search"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:hint="@string/autofill_search_hint"
+        android:imeOptions="actionSearch"
+        android:importantForAutofill="no"
+        tools:targetApi="o"
+        android:inputType="text"
+        android:maxLines="1"
+        android:minHeight="48dp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/autofill_unlock_confirm_detail"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textAppearance="@android:style/TextAppearance.Material.Body2"
+        android:visibility="gone" />
+
     <ScrollView
         android:id="@+id/autofill_unlock_list_scroll"
         android:layout_width="match_parent"
@@ -42,6 +65,31 @@
             android:layout_height="wrap_content"
             android:orientation="vertical" />
     </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/autofill_unlock_link_actions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <Button
+            android:id="@+id/autofill_unlock_link_remember"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/autofill_link_remember_action" />
+
+        <Button
+            android:id="@+id/autofill_unlock_link_once"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:minHeight="48dp"
+            android:text="@string/autofill_link_just_once_action" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/autofill_unlock_footer"

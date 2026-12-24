@@ -71,7 +71,13 @@ class QuarkAutofillService : AutofillService() {
             emptyList()
         }
 
-        val canUnlockAndMatch = readyAccounts.isNotEmpty() && VaultAutofillMatcher.canMatch(target)
+        // Native apps must have a verifiable single signing certificate digest
+        // before Quark ever offers to unlock or match logins (#3601).
+        val nativeAppVerified = target is AutofillTarget.NativeApp &&
+            VaultAutofillBrowsers.installedSingleSignerDigest(this, form.requestingPackage) != null
+
+        val canUnlockAndMatch = readyAccounts.isNotEmpty() &&
+            (target is AutofillTarget.WebDomain || nativeAppVerified)
 
         val dataset = if (canUnlockAndMatch) {
             val unlockIntent = AutofillUnlockActivity.createUnlockIntent(
@@ -88,10 +94,15 @@ class QuarkAutofillService : AutofillService() {
                 unlockIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
+            val unlockSubtitle = when (target) {
+                is AutofillTarget.WebDomain -> target.displayTarget
+                is AutofillTarget.NativeApp ->
+                    VaultAutofillBrowsers.resolveAppLabel(this, target.packageName)
+            }
             VaultAutofillDatasets.buildAuthenticatedDataset(
                 context = this,
                 title = getString(R.string.autofill_unlock_title),
-                subtitle = target.displayTarget,
+                subtitle = unlockSubtitle,
                 usernameId = form.usernameId,
                 passwordId = form.passwordId,
                 authentication = pendingIntent.intentSender,

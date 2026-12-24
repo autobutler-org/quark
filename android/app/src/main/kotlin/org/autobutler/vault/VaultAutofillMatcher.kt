@@ -39,15 +39,22 @@ sealed class AutofillTarget {
 
 /**
  * Extension point for native Android app matching (#3601): Digital Asset Links
- * domain resolution and per-item stored Android package associations plug in
- * here without changing `QuarkAutofillService` or `AutofillUnlockActivity`.
+ * domain resolution and per-item stored Android package + signing certificate
+ * associations plug in here.
  */
 interface AppDomainResolver {
     /** Returns verified web domains associated with [packageName]. */
     fun resolveDomains(packageName: String): List<String>
 
-    /** Whether [item] is explicitly linked to [packageName]. */
+    /** Whether [item] is explicitly linked to [packageName] (and verified cert). */
     fun matchesItem(packageName: String, item: VaultItemData): Boolean
+
+    /**
+     * Whether opened [item] (carrying its server item ID) is explicitly linked
+     * to [packageName], including verified local pending links.
+     */
+    fun matchesOpenedItem(packageName: String, item: VaultOpenedItem): Boolean =
+        matchesItem(packageName, item.data)
 }
 
 /**
@@ -134,9 +141,9 @@ object VaultAutofillMatcher {
             items.filter { opened ->
                 if (opened.data.kind != VaultItemKind.ENTRY) return@filter false
                 if (opened.data.matchMode == VaultMatchMode.NEVER) return@filter false
-                if (appResolver.matchesItem(target.packageName, opened.data)) return@filter true
+                if (appResolver.matchesOpenedItem(target.packageName, opened)) return@filter true
                 associatedDomains.any { domain ->
-                    VaultHosts.matches("https://$domain", opened.data)
+                    VaultAutofillAppMatcher.matchesDalDomain(domain, opened.data)
                 }
             }
         }

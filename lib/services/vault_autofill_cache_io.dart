@@ -1,3 +1,4 @@
+// cspell:ignore assetlinks
 import 'dart:io' show Directory, File, Platform;
 
 import 'package:flutter/foundation.dart';
@@ -76,7 +77,12 @@ class NativeVaultAutofillCacheStore implements VaultAutofillCacheStore {
 
     final entries = await directory.list().toList();
     for (final entity in entries) {
-      if (entity is File && entity.uri.pathSegments.last != name) {
+      if (entity is! File) continue;
+      final fileName = entity.uri.pathSegments.last;
+      // Remove stale ciphertext snapshots (and temp files) from other accounts
+      // while leaving native autofill sidecars such as pending-app-links.json
+      // and assetlinks-cache.json intact until clear() wipes the directory.
+      if (fileName != name && fileName.startsWith('acct_')) {
         try {
           await entity.delete();
         } catch (_) {
