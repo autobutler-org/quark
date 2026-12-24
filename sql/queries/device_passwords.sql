@@ -2,14 +2,15 @@
 -- (books:opds, and later WebDAV and OpenSubsonic).
 
 -- name: CreateDevicePassword :one
-INSERT INTO device_passwords (user_id, label, scope, prefix, salt, secret_hash)
+INSERT INTO device_passwords (user_id, label, scope, prefix, salt, secret_hash, sealed_secret)
 VALUES (
     sqlc.arg(user_id),
     sqlc.arg(label),
     sqlc.arg(scope),
     sqlc.arg(prefix),
     sqlc.arg(salt),
-    sqlc.arg(secret_hash)
+    sqlc.arg(secret_hash),
+    sqlc.arg(sealed_secret)
 )
 RETURNING id, user_id, label, scope, prefix, created_at, last_used_at;
 
@@ -39,12 +40,36 @@ SELECT
     users.status,
     device_passwords.salt,
     device_passwords.secret_hash,
+    device_passwords.sealed_secret,
     device_passwords.last_used_at,
     device_passwords.revoked_at
 FROM device_passwords
 JOIN users ON users.id = device_passwords.user_id
 WHERE LOWER(users.username) = LOWER(CAST(sqlc.arg(username) AS TEXT))
     AND device_passwords.scope = CAST(sqlc.arg(scope) AS TEXT)
+    AND (
+        device_passwords.revoked_at IS NULL
+        OR device_passwords.revoked_at >= sqlc.arg(revoked_since)
+    )
+ORDER BY device_passwords.id;
+
+-- ListDevicePasswordsByPrefixForAuth returns active and recently-revoked rows
+-- matching a scope and 4-character secret prefix for API-key authentication
+-- (OpenSubsonic apiKeyAuthentication, #3003).
+-- name: ListDevicePasswordsByPrefixForAuth :many
+SELECT
+    device_passwords.id,
+    device_passwords.user_id,
+    users.username,
+    users.status,
+    device_passwords.salt,
+    device_passwords.secret_hash,
+    device_passwords.last_used_at,
+    device_passwords.revoked_at
+FROM device_passwords
+JOIN users ON users.id = device_passwords.user_id
+WHERE device_passwords.scope = CAST(sqlc.arg(scope) AS TEXT)
+    AND device_passwords.prefix = CAST(sqlc.arg(prefix) AS TEXT)
     AND (
         device_passwords.revoked_at IS NULL
         OR device_passwords.revoked_at >= sqlc.arg(revoked_since)

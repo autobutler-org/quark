@@ -4,10 +4,16 @@ package authutil
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,12 +25,20 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 )
 
-// Scopes for per-device app passwords (#4921). Each third-party protocol checks
-// only its own scope so a credential issued for one app never opens another.
+// Scopes for per-device app passwords (#4921, #3003). Each third-party
+// protocol checks only its own scope so a credential issued for one app never
+// opens another.
 const (
 	// ScopeBooksOPDS grants read-only access to the OPDS book catalog (/opds/*).
 	ScopeBooksOPDS = "books:opds"
+	// ScopeMusicSubsonic grants read-only access and scrobbling on the
+	// OpenSubsonic music API (/rest/*).
+	ScopeMusicSubsonic = "music:subsonic"
 )
+
+// subsonicSealDomain separates the HKDF subkey used to seal music:subsonic
+// device passwords at rest from every other key derived from AuthSaltSecret.
+const subsonicSealDomain = "quark-subsonic-password-v1"
 
 // Per-device password format and bounds (#4921).
 const (
@@ -64,11 +78,15 @@ var (
 	ErrInvalidDevicePasswordScope = errors.New("unsupported device password scope")
 	// ErrTooManyDevicePasswords is a creation attempt past MaxActiveDevicePasswords.
 	ErrTooManyDevicePasswords = fmt.Errorf("an account keeps at most %d active device passwords", MaxActiveDevicePasswords)
+	// ErrDevicePasswordSealKeyRequired is returned when a scope that requires
+	// sealed at-rest storage (such as music:subsonic) is created or verified
+	// without a server seal key.
+	ErrDevicePasswordSealKeyRequired = errors.New("device password seal key is required")
 )
 
 // ValidDevicePasswordScope reports whether scope is a supported device password scope.
 func ValidDevicePasswordScope(scope string) bool {
-	return scope == ScopeBooksOPDS
+	return scope == ScopeBooksOPDS || scope == ScopeMusicSubsonic
 }
 
 // DevicePasswordInfo is the non-secret metadata for one device password.
@@ -87,6 +105,11 @@ type CreateDevicePasswordParams struct {
 	UserID  int64
 	Label   string
 	Scope   string
+	// SealKey is the server master key (Settings.AuthSaltSecret) used to seal
+	// music:subsonic passwords at rest with AES-256-GCM so Subsonic token+salt
+	// verification can recover the per-device secret. Ignored for scopes that
+	// verify with salted SHA-256 alone.
+	SealKey []byte
 }
 
 // CreatedDevicePassword carries the stored metadata plus the one-time
@@ -177,6 +200,65 @@ func hashDevicePassword(salt []byte, canonical string) []byte {
 	return h.Sum(nil)
 }
 
+func devicePasswordSealAAD(userID int64, scope string, salt []byte) []byte {
+	aad := make([]byte, 0, len(subsonicSealDomain)+1+8+1+len(scope)+1+len(salt))
+	aad = append(aad, subsonicSealDomain...)
+	aad = append(aad, ':')
+	aad = binary.BigEndian.AppendUint64(aad, uint64(userID))
+	aad = append(aad, ':')
+	aad = append(aad, scope...)
+	aad = append(aad, ':')
+	aad = append(aad, salt...)
+	return aad
+}
+
+func newDevicePasswordAEAD(masterKey []byte) (cipher.AEAD, error) {
+	if len(masterKey) == 0 {
+		return nil, ErrDevicePasswordSealKeyRequired
+	}
+	derived, err := hkdf.Key(sha256.New, masterKey, nil, subsonicSealDomain, 32)
+	if err != nil {
+		return nil, fmt.Errorf("derive device password seal key: %w", err)
+	}
+	block, err := aes.NewCipher(derived)
+	if err != nil {
+		return nil, fmt.Errorf("create AES cipher: %w", err)
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, fmt.Errorf("create GCM: %w", err)
+	}
+	return aead, nil
+}
+
+func sealDevicePasswordSecret(masterKey []byte, userID int64, scope string, salt []byte, canonical string) ([]byte, error) {
+	aead, err := newDevicePasswordAEAD(masterKey)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, fmt.Errorf("generate nonce: %w", err)
+	}
+	return aead.Seal(nonce, nonce, []byte(canonical), devicePasswordSealAAD(userID, scope, salt)), nil
+}
+
+func openDevicePasswordSecret(masterKey []byte, userID int64, scope string, salt, ciphertext []byte) (string, error) {
+	aead, err := newDevicePasswordAEAD(masterKey)
+	if err != nil {
+		return "", err
+	}
+	nonceSize := aead.NonceSize()
+	if len(ciphertext) < nonceSize+aead.Overhead() {
+		return "", ErrInvalidDevicePassword
+	}
+	plain, err := aead.Open(nil, ciphertext[:nonceSize], ciphertext[nonceSize:], devicePasswordSealAAD(userID, scope, salt))
+	if err != nil {
+		return "", ErrInvalidDevicePassword
+	}
+	return string(plain), nil
+}
+
 func devicePasswordInfoFromRow(id int64, label, scope, prefix string, createdAt time.Time, lastUsedAt sql.NullTime) DevicePasswordInfo {
 	info := DevicePasswordInfo{
 		ID:        id,
@@ -213,13 +295,21 @@ func CreateDevicePassword(ctx context.Context, params CreateDevicePasswordParams
 	if err != nil {
 		return CreatedDevicePassword{}, err
 	}
+	var sealedSecret []byte
+	if params.Scope == ScopeMusicSubsonic {
+		sealedSecret, err = sealDevicePasswordSecret(params.SealKey, params.UserID, params.Scope, salt, canonical)
+		if err != nil {
+			return CreatedDevicePassword{}, err
+		}
+	}
 	row, err := params.Queries.CreateDevicePassword(ctx, db.CreateDevicePasswordParams{
-		UserID:     params.UserID,
-		Label:      label,
-		Scope:      params.Scope,
-		Prefix:     canonical[:devicePasswordGroupLen],
-		Salt:       salt,
-		SecretHash: secretHash,
+		UserID:       params.UserID,
+		Label:        label,
+		Scope:        params.Scope,
+		Prefix:       canonical[:devicePasswordGroupLen],
+		Salt:         salt,
+		SecretHash:   secretHash,
+		SealedSecret: sealedSecret,
 	})
 	if err != nil {
 		return CreatedDevicePassword{}, fmt.Errorf("store device password: %w", err)
@@ -363,18 +453,190 @@ func AuthenticateDevicePassword(ctx context.Context, params AuthenticateDevicePa
 		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
 	}
 
-	if !matchedActive.LastUsedAt.Valid || now.Sub(matchedActive.LastUsedAt.Time) >= devicePasswordTouchInterval {
-		if err := params.Queries.TouchDevicePassword(ctx, db.TouchDevicePasswordParams{
-			LastUsedAt: sql.NullTime{Time: now, Valid: true},
-			ID:         matchedActive.ID,
-		}); err != nil {
-			slog.Warn("record device password use", "error", err)
-		}
-	}
+	touchDevicePasswordIfDue(ctx, params.Queries, matchedActive.ID, matchedActive.LastUsedAt, now)
 
 	return DevicePasswordAuthResult{
 		UserID:     matchedActive.UserID,
 		Username:   matchedActive.Username,
 		PasswordID: matchedActive.ID,
 	}, nil
+}
+
+// AuthenticateSubsonicTokenParams verifies OpenSubsonic token+salt credentials
+// (u, t=hex(md5(password+s)), s) against music:subsonic device passwords.
+type AuthenticateSubsonicTokenParams struct {
+	Queries  db.Querier
+	Username string
+	Token    string
+	Salt     string
+	SealKey  []byte
+	// Now overrides the clock for tests; nil uses time.Now().UTC().
+	Now func() time.Time
+}
+
+func subsonicMD5Match(wantDigest []byte, secret, salt string) int {
+	sum := md5.Sum([]byte(secret + salt))
+	return subtle.ConstantTimeCompare(sum[:], wantDigest)
+}
+
+// AuthenticateSubsonicToken checks u/t/s against every active and recently
+// revoked music:subsonic device password for Username in constant time without
+// short-circuiting. Matches grouped (K7M9-P2XQ-...) and ungrouped forms in
+// uppercase or lowercase so users can paste or type the password either way.
+func AuthenticateSubsonicToken(ctx context.Context, params AuthenticateSubsonicTokenParams) (DevicePasswordAuthResult, error) {
+	now := time.Now().UTC()
+	if params.Now != nil {
+		now = params.Now().UTC()
+	}
+	if len(params.SealKey) == 0 {
+		return DevicePasswordAuthResult{}, ErrDevicePasswordSealKeyRequired
+	}
+	var dummyDigest [md5.Size]byte
+
+	tokenBytes, hexErr := hex.DecodeString(strings.TrimSpace(params.Token))
+	if hexErr != nil || len(tokenBytes) != md5.Size || strings.TrimSpace(params.Username) == "" || params.Salt == "" {
+		subsonicMD5Match(dummyDigest[:], "00000000000000000000", params.Salt)
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+
+	rows, err := params.Queries.ListDevicePasswordsForAuth(ctx, db.ListDevicePasswordsForAuthParams{
+		Username:     params.Username,
+		Scope:        ScopeMusicSubsonic,
+		RevokedSince: sql.NullTime{Time: now.Add(-DevicePasswordRevokedGrace), Valid: true},
+	})
+	if err != nil {
+		return DevicePasswordAuthResult{}, unavailable("device password", err)
+	}
+	if len(rows) == 0 {
+		subsonicMD5Match(tokenBytes, "00000000000000000000", params.Salt)
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+
+	var matchedActive *db.ListDevicePasswordsForAuthRow
+	matchedRevoked := false
+	// Evaluate every row and every accepted spelling without short-circuiting.
+	for i := range rows {
+		row := &rows[i]
+		if len(row.SealedSecret) == 0 {
+			continue
+		}
+		canonical, openErr := openDevicePasswordSecret(params.SealKey, row.UserID, ScopeMusicSubsonic, row.Salt, row.SealedSecret)
+		if openErr != nil {
+			continue
+		}
+		formatted := FormatDevicePassword(canonical)
+		matched := subsonicMD5Match(tokenBytes, formatted, params.Salt) |
+			subsonicMD5Match(tokenBytes, canonical, params.Salt) |
+			subsonicMD5Match(tokenBytes, strings.ToLower(canonical), params.Salt) |
+			subsonicMD5Match(tokenBytes, strings.ToLower(formatted), params.Salt)
+		if matched == 1 {
+			if !row.RevokedAt.Valid {
+				matchedActive = row
+			} else {
+				matchedRevoked = true
+			}
+		}
+	}
+
+	if matchedActive == nil {
+		if matchedRevoked {
+			return DevicePasswordAuthResult{}, ErrDevicePasswordRevoked
+		}
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+	if matchedActive.Status != StatusActive {
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+
+	touchDevicePasswordIfDue(ctx, params.Queries, matchedActive.ID, matchedActive.LastUsedAt, now)
+	return DevicePasswordAuthResult{
+		UserID:     matchedActive.UserID,
+		Username:   matchedActive.Username,
+		PasswordID: matchedActive.ID,
+	}, nil
+}
+
+// AuthenticateSubsonicAPIKeyParams verifies an OpenSubsonic apiKeyAuthentication
+// credential (?apiKey=...) against music:subsonic device passwords using salted
+// SHA-256 (no unsealing required).
+type AuthenticateSubsonicAPIKeyParams struct {
+	Queries db.Querier
+	APIKey  string
+	// Now overrides the clock for tests; nil uses time.Now().UTC().
+	Now func() time.Time
+}
+
+// AuthenticateSubsonicAPIKey verifies apiKey against active and recently
+// revoked music:subsonic device passwords matching its 4-character prefix in
+// constant time across all candidate rows without short-circuiting.
+func AuthenticateSubsonicAPIKey(ctx context.Context, params AuthenticateSubsonicAPIKeyParams) (DevicePasswordAuthResult, error) {
+	now := time.Now().UTC()
+	if params.Now != nil {
+		now = params.Now().UTC()
+	}
+	var dummySalt [devicePasswordSaltSize]byte
+	var dummyHash [sha256.Size]byte
+
+	canonical, ok := NormalizeDevicePassword(params.APIKey)
+	if !ok {
+		got := hashDevicePassword(dummySalt[:], "00000000000000000000")
+		subtle.ConstantTimeCompare(got, dummyHash[:])
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+
+	rows, err := params.Queries.ListDevicePasswordsByPrefixForAuth(ctx, db.ListDevicePasswordsByPrefixForAuthParams{
+		Scope:        ScopeMusicSubsonic,
+		Prefix:       canonical[:devicePasswordGroupLen],
+		RevokedSince: sql.NullTime{Time: now.Add(-DevicePasswordRevokedGrace), Valid: true},
+	})
+	if err != nil {
+		return DevicePasswordAuthResult{}, unavailable("device password", err)
+	}
+	if len(rows) == 0 {
+		got := hashDevicePassword(dummySalt[:], canonical)
+		subtle.ConstantTimeCompare(got, dummyHash[:])
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+
+	var matchedActive *db.ListDevicePasswordsByPrefixForAuthRow
+	matchedRevoked := false
+	for i := range rows {
+		row := &rows[i]
+		got := hashDevicePassword(row.Salt, canonical)
+		if subtle.ConstantTimeCompare(got, row.SecretHash) == 1 {
+			if !row.RevokedAt.Valid {
+				matchedActive = row
+			} else {
+				matchedRevoked = true
+			}
+		}
+	}
+
+	if matchedActive == nil {
+		if matchedRevoked {
+			return DevicePasswordAuthResult{}, ErrDevicePasswordRevoked
+		}
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+	if matchedActive.Status != StatusActive {
+		return DevicePasswordAuthResult{}, ErrInvalidDevicePassword
+	}
+
+	touchDevicePasswordIfDue(ctx, params.Queries, matchedActive.ID, matchedActive.LastUsedAt, now)
+	return DevicePasswordAuthResult{
+		UserID:     matchedActive.UserID,
+		Username:   matchedActive.Username,
+		PasswordID: matchedActive.ID,
+	}, nil
+}
+
+func touchDevicePasswordIfDue(ctx context.Context, queries db.Querier, id int64, lastUsedAt sql.NullTime, now time.Time) {
+	if !lastUsedAt.Valid || now.Sub(lastUsedAt.Time) >= devicePasswordTouchInterval {
+		if err := queries.TouchDevicePassword(ctx, db.TouchDevicePasswordParams{
+			LastUsedAt: sql.NullTime{Time: now, Valid: true},
+			ID:         id,
+		}); err != nil {
+			slog.Warn("record device password use", "error", err)
+		}
+	}
 }

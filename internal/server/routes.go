@@ -21,6 +21,7 @@ import (
 	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/internal/notifications"
 	"github.com/autobutler-org/quark/internal/opds"
+	"github.com/autobutler-org/quark/internal/opensubsonic"
 	"github.com/autobutler-org/quark/internal/playback"
 	"github.com/autobutler-org/quark/internal/reading"
 	"github.com/autobutler-org/quark/internal/system"
@@ -152,6 +153,31 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		VFSRegistry:  deps.VFSRegistry,
 	})
 
+	remoteURL := func() string {
+		if deps.Remote == nil || deps.MultiInstance {
+			return ""
+		}
+		st := deps.Remote.Status()
+		if !st.Connected {
+			return ""
+		}
+		return st.RemoteURL
+	}
+
+	opensubsonicDeps := opensubsonic.Deps{
+		Database:    deps.Database,
+		IOSemaphore: deps.IOSemaphore,
+		LoginGuard:  deps.SubsonicLoginGuard,
+		NowPlaying:  nowPlaying,
+		Settings:    deps.Settings,
+		Storage:     deps.StorageService,
+		VFSRegistry: deps.VFSRegistry,
+		RemoteURL:   remoteURL,
+	}
+	// OpenSubsonic music API is served outside /api/v0 at /rest/* behind its
+	// own dedicated token+salt / apiKey device-password middleware (#3003).
+	opensubsonic.Register(engine, opensubsonicDeps)
+
 	group := engine.Group("/api/v0")
 	// Routes not tied to a single drawer app stay accessible to every signed-in
 	// account (each handler still enforces its own path, ownership, or admin checks).
@@ -213,6 +239,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:      deps.StorageService,
 			VFSRegistry:  deps.VFSRegistry,
 		}),
+		opensubsonic.NewRouter(opensubsonicDeps),
 		notifications.NewRouter(notifications.Deps{
 			Database:    deps.Database,
 			JobQueue:    deps.JobQueue,
@@ -422,16 +449,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		LoginGuard:  deps.OpdsLoginGuard,
 		Storage:     deps.StorageService,
 		VFSRegistry: deps.VFSRegistry,
-		RemoteURL: func() string {
-			if deps.Remote == nil || deps.MultiInstance {
-				return ""
-			}
-			st := deps.Remote.Status()
-			if !st.Connected {
-				return ""
-			}
-			return st.RemoteURL
-		},
+		RemoteURL:   remoteURL,
 	}
 	// OPDS 1.2 book catalog is served outside /api/v0 behind its own Basic
 	// device-password middleware (#4921).

@@ -134,6 +134,41 @@ func (q *Queries) GetMusicTrack(ctx context.Context, arg GetMusicTrackParams) (M
 	return i, err
 }
 
+const getMusicTrackByID = `-- name: GetMusicTrackByID :one
+SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key
+FROM music_tracks
+WHERE id = $1
+`
+
+// GetMusicTrackByID resolves one indexed track by its stable identity ID
+// (used by OpenSubsonic tr-<id> lookups, #3003).
+func (q *Queries) GetMusicTrackByID(ctx context.Context, id int64) (MusicTrack, error) {
+	row := q.db.QueryRowContext(ctx, getMusicTrackByID, id)
+	var i MusicTrack
+	err := row.Scan(
+		&i.ID,
+		&i.Serial,
+		&i.RelPath,
+		&i.Size,
+		&i.Mtime,
+		&i.ScannerVersion,
+		&i.Title,
+		&i.Artist,
+		&i.AlbumArtist,
+		&i.Album,
+		&i.AlbumKey,
+		&i.Genre,
+		&i.TrackNo,
+		&i.DiscNo,
+		&i.Year,
+		&i.DurationMs,
+		&i.DurationExact,
+		&i.CoverSource,
+		&i.CoverKey,
+	)
+	return i, err
+}
+
 const getMusicTrackScanState = `-- name: GetMusicTrackScanState :one
 SELECT size, mtime, scanner_version
 FROM music_tracks
@@ -701,6 +736,62 @@ type ListMusicTracksAfterParams struct {
 // stream a non-admin's browse aggregates in Go.
 func (q *Queries) ListMusicTracksAfter(ctx context.Context, arg ListMusicTracksAfterParams) ([]MusicTrack, error) {
 	rows, err := q.db.QueryContext(ctx, listMusicTracksAfter, arg.AfterID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MusicTrack
+	for rows.Next() {
+		var i MusicTrack
+		if err := rows.Scan(
+			&i.ID,
+			&i.Serial,
+			&i.RelPath,
+			&i.Size,
+			&i.Mtime,
+			&i.ScannerVersion,
+			&i.Title,
+			&i.Artist,
+			&i.AlbumArtist,
+			&i.Album,
+			&i.AlbumKey,
+			&i.Genre,
+			&i.TrackNo,
+			&i.DiscNo,
+			&i.Year,
+			&i.DurationMs,
+			&i.DurationExact,
+			&i.CoverSource,
+			&i.CoverKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMusicTracksByAlbumKey = `-- name: ListMusicTracksByAlbumKey :many
+SELECT id, serial, rel_path, size, mtime, scanner_version, title, artist, album_artist, album, album_key, genre, track_no, disc_no, year, duration_ms, duration_exact, cover_source, cover_key
+FROM music_tracks
+WHERE album_key = $1
+ORDER BY
+    COALESCE(disc_no, 0),
+    COALESCE(track_no, 0),
+    LOWER(title),
+    id
+`
+
+// ListMusicTracksByAlbumKey lists every indexed track in an album in disc,
+// track, and title order (used by OpenSubsonic getAlbum, #3003).
+func (q *Queries) ListMusicTracksByAlbumKey(ctx context.Context, albumKey string) ([]MusicTrack, error) {
+	rows, err := q.db.QueryContext(ctx, listMusicTracksByAlbumKey, albumKey)
 	if err != nil {
 		return nil, err
 	}

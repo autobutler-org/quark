@@ -57,6 +57,8 @@ func IsAudioPath(p string) bool {
 
 // Track is one song in the library.
 type Track struct {
+	// ID is the stable identity ID from music_tracks.id.
+	ID int64 `json:"id,omitempty"`
 	// Serial is the device holding the file, '' for the internal drive.
 	Serial string `json:"serial"`
 	// RelPath is the file's path within the device's files namespace.
@@ -631,6 +633,7 @@ func upsertParams(serial, relPath string, size, mtime int64, tags Tags, cover fo
 // trackFromRow is the public shape of a stored row.
 func trackFromRow(row db.MusicTrack) Track {
 	return Track{
+		ID:            row.ID,
 		Serial:        row.Serial,
 		RelPath:       row.RelPath,
 		Title:         row.Title,

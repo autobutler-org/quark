@@ -2640,7 +2640,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'scope',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Optional scope filter (e.g. books:opds)',
+        description: 'Optional scope filter (e.g. books:opds or music:subsonic)',
       ),
     ],
     responses: [
@@ -2677,7 +2677,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['auth'],
     summary: 'Create a scoped per-device password',
-    description: 'Re-confirms the caller with password (carrying the account\'s auth key; raw passwords are refused with 426), verifies the required app grant for scope (books for books:opds), and creates a server-generated 100-bit Crockford Base32 per-device password stored as a salted SHA-256 hash (#4921). The formatted password is returned once. Requires an interactive signed-in session; at most 20 active passwords per account.',
+    description: 'Re-confirms the caller with password (carrying the account\'s auth key; raw passwords are refused with 426), verifies the required app grant for scope (books for books:opds), and creates a server-generated 100-bit Crockford Base32 per-device password stored as a salted SHA-256 hash, plus an AES-256-GCM sealed copy for music:subsonic token+salt verification (#4921, #3003). The formatted password is returned once. Requires an interactive signed-in session; at most 20 active passwords per account.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -2743,7 +2743,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'scope',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Optional scope filter (e.g. books:opds)',
+        description: 'Optional scope filter (e.g. books:opds or music:subsonic)',
       ),
     ],
     responses: [
@@ -12046,7 +12046,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_HistoryResponse.json"],"format":"uri","readOnly":true,"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"lastPlayedAt":{"format":"date-time","type":"string"},"playCount":{"format":"int64","type":"integer"},"track":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"}},"required":["track","playCount","lastPlayedAt"],"type":"object"},"type":["array","null"]}},"required":["tracks"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_HistoryResponse.json"],"format":"uri","readOnly":true,"type":"string"},"tracks":{"items":{"additionalProperties":false,"properties":{"lastPlayedAt":{"format":"date-time","type":"string"},"playCount":{"format":"int64","type":"integer"},"track":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"}},"required":["track","playCount","lastPlayedAt"],"type":"object"},"type":["array","null"]}},"required":["tracks"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -12771,7 +12771,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SearchResponse.json"],"format":"uri","readOnly":true,"type":"string"},"results":{"items":{"additionalProperties":false,"properties":{"snippet":{"type":"string"},"track":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"}},"required":["track","snippet"],"type":"object"},"type":["array","null"]}},"required":["results"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SearchResponse.json"],"format":"uri","readOnly":true,"type":"string"},"results":{"items":{"additionalProperties":false,"properties":{"snippet":{"type":"string"},"track":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"}},"required":["track","snippet"],"type":"object"},"type":["array","null"]}},"required":["results"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -12879,7 +12879,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_UpdateTagsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"updated":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["updated"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_UpdateTagsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"updated":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["updated"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -12964,7 +12964,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_TracksResponse.json"],"format":"uri","readOnly":true,"type":"string"},"total":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["tracks","total"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_TracksResponse.json"],"format":"uri","readOnly":true,"type":"string"},"total":{"format":"int64","type":"integer"},"tracks":{"items":{"additionalProperties":false,"properties":{"album":{"type":"string"},"albumArtist":{"type":"string"},"albumKey":{"type":"string"},"artist":{"type":"string"},"discNo":{"format":"int64","type":"integer"},"durationExact":{"type":"boolean"},"durationMs":{"format":"int64","type":"integer"},"genre":{"type":"string"},"hasCover":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"serial":{"type":"string"},"title":{"type":"string"},"trackNo":{"format":"int64","type":"integer"},"year":{"format":"int64","type":"integer"}},"required":["serial","relPath","title","artist","albumArtist","album","albumKey","genre","trackNo","discNo","year","durationMs","durationExact","hasCover"],"type":"object"},"type":["array","null"]}},"required":["tracks","total"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -13026,6 +13026,31 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '403',
         description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/opensubsonic/info',
+    inSwagger: true,
+    tags: ['opensubsonic'],
+    summary: 'Get OpenSubsonic music player setup info',
+    description: 'Returns the Quark server addresses (home Wi-Fi, LAN IP fallback, and remote access when connected), the caller\'s username, the required device password scope (music:subsonic), and plain-language setup steps for third-party OpenSubsonic music players such as Symfonium and Amperfy (#3003).',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/opensubsonic_SetupInfo.json"],"format":"uri","readOnly":true,"type":"string"},"addresses":{"items":{"additionalProperties":false,"properties":{"kind":{"type":"string"},"label":{"type":"string"},"url":{"type":"string"}},"required":["kind","label","url"],"type":"object"},"type":["array","null"]},"guides":{"items":{"additionalProperties":false,"properties":{"client":{"type":"string"},"steps":{"type":"string"}},"required":["client","steps"],"type":"object"},"type":["array","null"]},"restPath":{"type":"string"},"scope":{"type":"string"},"tlsNote":{"type":"string"},"username":{"type":"string"}},"required":["restPath","scope","username","addresses","guides","tlsNote"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(

@@ -27,25 +27,27 @@ func (q *Queries) CountActiveDevicePasswords(ctx context.Context, userID int64) 
 
 const createDevicePassword = `-- name: CreateDevicePassword :one
 
-INSERT INTO device_passwords (user_id, label, scope, prefix, salt, secret_hash)
+INSERT INTO device_passwords (user_id, label, scope, prefix, salt, secret_hash, sealed_secret)
 VALUES (
     $1,
     $2,
     $3,
     $4,
     $5,
-    $6
+    $6,
+    $7
 )
 RETURNING id, user_id, label, scope, prefix, created_at, last_used_at
 `
 
 type CreateDevicePasswordParams struct {
-	UserID     int64
-	Label      string
-	Scope      string
-	Prefix     string
-	Salt       []byte
-	SecretHash []byte
+	UserID       int64
+	Label        string
+	Scope        string
+	Prefix       string
+	Salt         []byte
+	SecretHash   []byte
+	SealedSecret []byte
 }
 
 type CreateDevicePasswordRow struct {
@@ -68,6 +70,7 @@ func (q *Queries) CreateDevicePassword(ctx context.Context, arg CreateDevicePass
 		arg.Prefix,
 		arg.Salt,
 		arg.SecretHash,
+		arg.SealedSecret,
 	)
 	var i CreateDevicePasswordRow
 	err := row.Scan(
@@ -137,6 +140,79 @@ func (q *Queries) ListActiveDevicePasswords(ctx context.Context, arg ListActiveD
 	return items, nil
 }
 
+const listDevicePasswordsByPrefixForAuth = `-- name: ListDevicePasswordsByPrefixForAuth :many
+SELECT
+    device_passwords.id,
+    device_passwords.user_id,
+    users.username,
+    users.status,
+    device_passwords.salt,
+    device_passwords.secret_hash,
+    device_passwords.last_used_at,
+    device_passwords.revoked_at
+FROM device_passwords
+JOIN users ON users.id = device_passwords.user_id
+WHERE device_passwords.scope = CAST($1 AS TEXT)
+    AND device_passwords.prefix = CAST($2 AS TEXT)
+    AND (
+        device_passwords.revoked_at IS NULL
+        OR device_passwords.revoked_at >= $3
+    )
+ORDER BY device_passwords.id
+`
+
+type ListDevicePasswordsByPrefixForAuthParams struct {
+	Scope        string
+	Prefix       string
+	RevokedSince sql.NullTime
+}
+
+type ListDevicePasswordsByPrefixForAuthRow struct {
+	ID         int64
+	UserID     int64
+	Username   string
+	Status     string
+	Salt       []byte
+	SecretHash []byte
+	LastUsedAt sql.NullTime
+	RevokedAt  sql.NullTime
+}
+
+// ListDevicePasswordsByPrefixForAuth returns active and recently-revoked rows
+// matching a scope and 4-character secret prefix for API-key authentication
+// (OpenSubsonic apiKeyAuthentication, #3003).
+func (q *Queries) ListDevicePasswordsByPrefixForAuth(ctx context.Context, arg ListDevicePasswordsByPrefixForAuthParams) ([]ListDevicePasswordsByPrefixForAuthRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDevicePasswordsByPrefixForAuth, arg.Scope, arg.Prefix, arg.RevokedSince)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDevicePasswordsByPrefixForAuthRow
+	for rows.Next() {
+		var i ListDevicePasswordsByPrefixForAuthRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Username,
+			&i.Status,
+			&i.Salt,
+			&i.SecretHash,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDevicePasswordsForAuth = `-- name: ListDevicePasswordsForAuth :many
 SELECT
     device_passwords.id,
@@ -145,6 +221,7 @@ SELECT
     users.status,
     device_passwords.salt,
     device_passwords.secret_hash,
+    device_passwords.sealed_secret,
     device_passwords.last_used_at,
     device_passwords.revoked_at
 FROM device_passwords
@@ -165,14 +242,15 @@ type ListDevicePasswordsForAuthParams struct {
 }
 
 type ListDevicePasswordsForAuthRow struct {
-	ID         int64
-	UserID     int64
-	Username   string
-	Status     string
-	Salt       []byte
-	SecretHash []byte
-	LastUsedAt sql.NullTime
-	RevokedAt  sql.NullTime
+	ID           int64
+	UserID       int64
+	Username     string
+	Status       string
+	Salt         []byte
+	SecretHash   []byte
+	SealedSecret []byte
+	LastUsedAt   sql.NullTime
+	RevokedAt    sql.NullTime
 }
 
 // ListDevicePasswordsForAuth returns active rows and recently-revoked rows
@@ -195,6 +273,7 @@ func (q *Queries) ListDevicePasswordsForAuth(ctx context.Context, arg ListDevice
 			&i.Status,
 			&i.Salt,
 			&i.SecretHash,
+			&i.SealedSecret,
 			&i.LastUsedAt,
 			&i.RevokedAt,
 		); err != nil {

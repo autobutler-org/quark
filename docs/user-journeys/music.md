@@ -605,3 +605,51 @@ one: `decodeAudioData` in a browser, `AVAudioFile` on iOS and `MediaCodec` on An
 - Steps 3 and 4 stream the playlist download in the chosen format with relative paths for internal-drive songs so other players can open it directly.
 
 **Notes:** #3001. `POST /api/v0/music/playlists/import` caps uploaded playlist files at 4 MiB and 10,000 tracks, disables XML DTD/entity expansion on `.xspf`, and decodes legacy CP1252 `.m3u`/`.pls` lines safely. `GET /api/v0/music/playlists/{name}/export?format=m3u8|m3u|pls|xspf` streams the export directly from the caller's own `Playlists/` folder. Keys: `music_import_playlist`, `music_playlist_export`, `music_playlist_export_<name>`, `playlist_io_export_dialog`, `playlist_io_export_option_<id>`, `playlist_io_export_confirm`, `playlist_io_result_dialog`, `playlist_io_result_summary`, `playlist_io_result_missing_<index>`, `playlist_io_result_open`, and `playlist_io_result_close`.
+
+---
+
+### JN-MU-024: Listen with Symfonium, Amperfy, or another OpenSubsonic player
+
+<!-- cspell:ignore opensubsonic OpenSubsonic subsonic Subsonic Symfonium Amperfy DSub scrobble formPost apiKeyAuthentication -->
+
+**Preconditions:** User is signed in to an active account, has readable songs in the music library, and is on home
+Wi-Fi or Quark Remote Access.
+
+**Steps:**
+
+1. Create a **Music app password** (scope `music:subsonic`) with a device label such as `Phone`, confirming the
+   account's current password (`POST /api/v0/auth/device-passwords`), and read the server addresses and setup steps
+   (`GET /api/v0/opensubsonic/info`).
+2. Connect a third-party OpenSubsonic player:
+   - **Symfonium (Android):** Open **Manage media providers**, tap **Add media provider**, choose **Subsonic**, and
+     enter your Quark server address (for example `https://quark.local`, without `/rest`), your Quark username, and
+     the one-time music app password (with or without dashes). On home Wi-Fi with Quark's self-signed certificate,
+     turn on **Trust self-signed certificate** in the server settings.
+   - **Amperfy (iPhone / iPad / Mac):** On the login screen, choose **Subsonic**, enter your Quark server address
+     (using a trusted certificate such as Remote access or a custom certificate, without `/rest`), your Quark
+     username, and the one-time music app password, and tap **Login**.
+3. Browse artists, albums, folders, genres, and your playlists, search for a song, view album covers, play a song
+   and scrub to the middle of the track.
+4. Revoke the `Phone` music app password (`DELETE /api/v0/auth/device-passwords/{id}`), then try to refresh or play
+   a song in that app.
+
+**Expected result:**
+
+- The music app shows only the songs, albums, artists, genres, folders, covers, and playlists that account can read;
+  another household member's private music and playlists never appear and direct ID requests return OpenSubsonic
+  error `70`.
+- Audio streams directly in its original format with byte-range seeking (no server-side transcoding), covers load as
+  server-re-encoded cached JPEGs, and plays recorded by the player appear in Quark's play history and Now Playing.
+- Requests using the account's real password, `authKey`, session cookie, Bearer token, plaintext `p=` parameter, or
+  an OPDS password are refused on `/rest/*`, and a `music:subsonic` password is never accepted on `/api/v0/*`.
+- Requests from public internet IP addresses are refused with `403 Forbidden`.
+- After step 4, the revoked music app loses access immediately without locking the owner out of Quark's main sign-in.
+
+**Notes:** #3003. The OpenSubsonic v1.16.1 REST API is mounted outside `/api/v0` at `/rest/<method>` (also accepting
+`/rest/<method>.view`), supporting XML and JSON (`f=json`), `formPost`, token+salt (`u`/`t`/`s`) and
+`apiKeyAuthentication` (`apiKey`), and endpoints `ping`, `getLicense`, `getOpenSubsonicExtensions`, `tokenInfo`,
+`getMusicFolders`, `getIndexes`, `getMusicDirectory`, `getGenres`, `getArtists`, `getArtist`, `getAlbumList2`,
+`getAlbum`, `getSong`, `search3`, `stream`, `download`, `getCoverArt`, `scrobble`, `getPlaylists`, and `getPlaylist`.
+Device passwords are managed at `/api/v0/auth/device-passwords` (reusing the shared `device_passwords` store from
+#4921) and setup addresses and plain-language instructions come from `GET /api/v0/opensubsonic/info`. Settings UI
+follows in a separate frontend ticket.
