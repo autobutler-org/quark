@@ -341,6 +341,21 @@ func moveSites(ctx context.Context, q db.Querier, oldSerial, oldPath, newSerial,
 	})
 }
 
+// moveShareLinks keeps expiring public share links (#1338) pointing at their
+// file or folder where it moved, in the same transaction as MovePathAccessTree.
+// Any share link on a file replaced at the destination is removed first.
+func moveShareLinks(ctx context.Context, q db.Querier, oldSerial, oldPath, newSerial, newPath string) error {
+	if _, err := q.DeleteShareLinksUnder(ctx, db.DeleteShareLinksUnderParams{
+		DeviceSerial: newSerial, RelPath: newPath,
+	}); err != nil {
+		return err
+	}
+	return q.MoveShareLinks(ctx, db.MoveShareLinksParams{
+		OldDeviceSerial: oldSerial, OldRelPath: oldPath,
+		NewDeviceSerial: newSerial, NewRelPath: newPath,
+	})
+}
+
 // moveMarks carries every account's archive and private marks (#3499) from
 // oldPath, and everything beneath it, to newPath on q, the transaction
 // MoveRows moves the access rows in. Marks already on the destination

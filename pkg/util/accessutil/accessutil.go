@@ -455,6 +455,9 @@ func MoveRows(params MoveRowsParams) (MoveRowsResult, error) {
 		if err := moveSites(params.Ctx, q, params.OldSerial, oldPath, params.NewSerial, newPath); err != nil {
 			return err
 		}
+		if err := moveShareLinks(params.Ctx, q, params.OldSerial, oldPath, params.NewSerial, newPath); err != nil {
+			return err
+		}
 		return moveMarks(params.Ctx, q, params.OldSerial, oldPath, params.NewSerial, newPath)
 	})
 	if err != nil {
@@ -499,6 +502,7 @@ func DeleteRows(params DeleteRowsParams) (DeleteRowsResult, error) {
 
 	var deleted int64
 	changed := make([]string, 0, len(params.Paths))
+	shareChanged := make([]string, 0)
 	err := db.InTx(params.Ctx, params.Database.Db, func(q db.Querier) error {
 		for _, p := range params.Paths {
 			rel := Canonical(p)
@@ -524,6 +528,16 @@ func DeleteRows(params DeleteRowsParams) (DeleteRowsResult, error) {
 			}); err != nil {
 				return err
 			}
+			shareDeleted, err := q.DeleteShareLinksUnder(params.Ctx, db.DeleteShareLinksUnderParams{
+				DeviceSerial: params.DeviceSerial,
+				RelPath:      rel,
+			})
+			if err != nil {
+				return err
+			}
+			if shareDeleted > 0 {
+				shareChanged = append(shareChanged, rel)
+			}
 			if n > 0 {
 				deleted += n
 				changed = append(changed, rel)
@@ -540,6 +554,16 @@ func DeleteRows(params DeleteRowsParams) (DeleteRowsResult, error) {
 				Kind:         eventbus.EventAccessChanged,
 				Path:         rel,
 				DeviceSerial: params.DeviceSerial,
+			})
+		}
+		for _, rel := range shareChanged {
+			params.EventBus.Publish(eventbus.Event{
+				Kind:         eventbus.EventShareLinksChanged,
+				DeviceSerial: params.DeviceSerial,
+				Data: eventbus.ShareLinksChanged{
+					DeviceSerial: params.DeviceSerial,
+					RelPath:      rel,
+				},
 			})
 		}
 	}
@@ -719,6 +743,16 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	if evt.Kind == eventbus.EventUploadSessionChanged {
 		changed, ok := evt.Data.(eventbus.UploadSessionChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && changed.UserID != 0 && changed.UserID == access.principal.UserID}
+	}
+	if evt.Kind == eventbus.EventShareLinksChanged {
+		changed, ok := evt.Data.(eventbus.ShareLinksChanged)
+		if !ok {
+			return FilterEventResult{}
+		}
+		deliver := access.principal.IsAdmin ||
+			(changed.UserID != 0 && changed.UserID == access.principal.UserID) ||
+			(changed.RelPath != "" && access.Check(changed.DeviceSerial, changed.RelPath, Owner).Allowed)
+		return FilterEventResult{Event: evt, Deliver: deliver}
 	}
 	if evt.Kind == eventbus.EventPhotosChanged {
 		changed, ok := evt.Data.(eventbus.PhotosChanged)

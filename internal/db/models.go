@@ -745,6 +745,19 @@ type Setting struct {
 	Value string
 }
 
+type ShareLink struct {
+	ID             int64
+	Token          string
+	DeviceSerial   string
+	RelPath        string
+	CreatedBy      int64
+	PasswordHash   string
+	ExpiresAt      sql.NullTime
+	CreatedAt      time.Time
+	LastAccessedAt sql.NullTime
+	AccessCount    int64
+}
+
 type UploadGroupReservation struct {
 	UserID         int64
 	Serial         string

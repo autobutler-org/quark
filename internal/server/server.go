@@ -37,6 +37,7 @@ import (
 	"github.com/autobutler-org/quark/internal/gdrive"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/internal/settings"
+	"github.com/autobutler-org/quark/internal/shares"
 	"github.com/autobutler-org/quark/internal/system"
 	"github.com/autobutler-org/quark/internal/takeout"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
@@ -600,6 +601,30 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			}
 		}
 		runPeriodically(ctx, deps.Database.Queries, "calendar-deleted-purge", time.Hour, purge)
+	})
+
+	// Permanently remove public share links expired more than 30 days ago,
+	// hourly (#1338).
+	rt.goLoop(func() {
+		purge := func() {
+			if deps.Database == nil {
+				return
+			}
+			taskCtx, taskCancel := context.WithTimeout(ctx, 30*time.Second)
+			defer taskCancel()
+			res, err := shares.PurgeExpired(taskCtx, shares.PurgeExpiredParams{
+				Database: deps.Database,
+				EventBus: deps.EventBus,
+			})
+			if err != nil && ctx.Err() == nil {
+				log.Printf("[shares] expired link purge failed: %v", err)
+				return
+			}
+			if res.Purged > 0 {
+				log.Printf("[shares] purged %d expired share link(s)", res.Purged)
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "share-links-purge", time.Hour, purge)
 	})
 
 	// Reap orphaned .vfs-write-* (and .quark-probe-*) temp files older than

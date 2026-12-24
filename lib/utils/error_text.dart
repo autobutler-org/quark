@@ -1762,6 +1762,7 @@ abstract final class Errors {
         404 => "Couldn't $action — it's no longer there.",
         409 =>
           "Couldn't $action — it changed while you were working. Try again.",
+        410 => "Couldn't $action — that link has expired.",
         429 => 'Too many requests. Wait a moment and try again.',
         501 => "Your Quark doesn't support that yet.",
         503 => 'Your Quark is busy. Try again in a moment.',

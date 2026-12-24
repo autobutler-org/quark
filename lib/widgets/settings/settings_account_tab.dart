@@ -51,6 +51,7 @@ class SettingsAccountTab extends StatelessWidget {
     this.pinnedApps,
     this.twoFactor,
     this.sessions,
+    this.shareLinks,
     this.onConnectPhone,
     super.key,
   });
@@ -107,6 +108,9 @@ class SettingsAccountTab extends StatelessWidget {
 
   /// The Sessions card, shown under Sign out; null shows nothing.
   final Widget? sessions;
+
+  /// The Share links card, shown under [sessions]; null shows nothing (#1338).
+  final Widget? shareLinks;
 
   @override
   Widget build(BuildContext context) {
@@ -205,6 +209,7 @@ class SettingsAccountTab extends StatelessWidget {
             onTap: onSignOut,
           ),
           if (sessions != null) ...[sectionGap, sessions!],
+          if (shareLinks != null) ...[sectionGap, shareLinks!],
           sectionGap,
           if (isAdmin)
             SettingsRow(

@@ -79,17 +79,21 @@ FROM
 WHERE
     device_serial = $1
     AND state = 'private'
-    AND substr(rel_path, 1, length($2) + 1) = $2 || '/'
+    AND (
+        rel_path = $2
+        OR substr(rel_path, 1, length($2) + 1) = $2 || '/'
+    )
 `
 
 type ListPrivatePhotosUnderParams struct {
 	DeviceSerial string
-	RelPath      interface{}
+	RelPath      string
 }
 
-// ListPrivatePhotosUnder names every photo beneath a folder that any account
-// keeps in its private collection. A published folder (#1754) serves none of
-// them, because its visitors are nobody in particular.
+// ListPrivatePhotosUnder names a photo itself (when rel_path is a file) and
+// every photo beneath a folder that any account keeps in its private
+// collection. A published folder (#1754) or public share link (#1338) serves
+// none of them, because its visitors are nobody in particular.
 func (q *Queries) ListPrivatePhotosUnder(ctx context.Context, arg ListPrivatePhotosUnderParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listPrivatePhotosUnder, arg.DeviceSerial, arg.RelPath)
 	if err != nil {

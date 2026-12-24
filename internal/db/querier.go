@@ -267,6 +267,8 @@ type Querier interface {
 	CreatePhotoTag(ctx context.Context, arg CreatePhotoTagParams) (PhotoTag, error)
 	CreatePlaybackBookmark(ctx context.Context, arg CreatePlaybackBookmarkParams) (PlaybackBookmark, error)
 	CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error)
+	// Expiring public share links served at /s/<token> (#1338).
+	CreateShareLink(ctx context.Context, arg CreateShareLinkParams) (ShareLink, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateVaultItem(ctx context.Context, arg CreateVaultItemParams) (VaultItem, error)
 	// CreateVaultKey stores an account's first vault key. A second create is a
@@ -357,6 +359,9 @@ type Querier interface {
 	// DeleteExpiredAuthPendingCodes removes expired codes of one kind.
 	DeleteExpiredAuthPendingCodes(ctx context.Context, arg DeleteExpiredAuthPendingCodesParams) error
 	DeleteExpiredSessions(ctx context.Context) error
+	// DeleteExpiredShareLinks removes links whose expiry passed before cutoff,
+	// returning each removed row so the sweeper can notify affected accounts.
+	DeleteExpiredShareLinks(ctx context.Context, cutoff sql.NullTime) ([]DeleteExpiredShareLinksRow, error)
 	// DeleteExpiredUploadGroupReservations removes expired group reservations.
 	DeleteExpiredUploadGroupReservations(ctx context.Context, now time.Time) error
 	// DeleteFavoritesUnder drops the favorite for a deleted path, and every
@@ -455,6 +460,9 @@ type Querier interface {
 	// so a '%' or '_' in a name is not a wildcard.
 	DeleteReadingStateUnder(ctx context.Context, arg DeleteReadingStateUnderParams) error
 	DeleteSession(ctx context.Context, token string) error
+	DeleteShareLink(ctx context.Context, id int64) (int64, error)
+	// DeleteShareLinksUnder removes share links at or beneath a deleted path.
+	DeleteShareLinksUnder(ctx context.Context, arg DeleteShareLinksUnderParams) (int64, error)
 	// DeleteSharedPhotoKeyFrames drops the shared choice for a photo, so the one
 	// a writer makes next is the only one.
 	DeleteSharedPhotoKeyFrames(ctx context.Context, arg DeleteSharedPhotoKeyFramesParams) error
@@ -703,6 +711,8 @@ type Querier interface {
 	// never been approved, and a disabled one was turned off.
 	GetSession(ctx context.Context, token string) (GetSessionRow, error)
 	GetSetting(ctx context.Context, key string) (string, error)
+	GetShareLinkByID(ctx context.Context, id int64) (GetShareLinkByIDRow, error)
+	GetShareLinkByToken(ctx context.Context, token string) (ShareLink, error)
 	// GetUploadGroupReservation returns an active group reservation if present.
 	GetUploadGroupReservation(ctx context.Context, arg GetUploadGroupReservationParams) (UploadGroupReservation, error)
 	GetUserByID(ctx context.Context, id int64) (User, error)
@@ -817,6 +827,7 @@ type Querier interface {
 	// ListAllReadingDays returns every local YYYY-MM-DD day on which an account
 	// recorded any positive reading time, ascending, for streak calculations.
 	ListAllReadingDays(ctx context.Context, userID int64) ([]string, error)
+	ListAllShareLinks(ctx context.Context) ([]ListAllShareLinksRow, error)
 	ListAllUserAppGrants(ctx context.Context) ([]UserAppGrant, error)
 	// ListAnonymousChatPollIDs is every anonymous poll, for removing a deleted
 	// account's answers by their voter tags.
@@ -1194,9 +1205,10 @@ type Querier interface {
 	// theater library (#4709) can mark each tile watched or in progress with one
 	// query rather than one per tile.
 	ListPlaybackStates(ctx context.Context, userID int64) ([]PlaybackState, error)
-	// ListPrivatePhotosUnder names every photo beneath a folder that any account
-	// keeps in its private collection. A published folder (#1754) serves none of
-	// them, because its visitors are nobody in particular.
+	// ListPrivatePhotosUnder names a photo itself (when rel_path is a file) and
+	// every photo beneath a folder that any account keeps in its private
+	// collection. A published folder (#1754) or public share link (#1338) serves
+	// none of them, because its visitors are nobody in particular.
 	ListPrivatePhotosUnder(ctx context.Context, arg ListPrivatePhotosUnderParams) ([]string, error)
 	// ListProjectedPhotos returns every photo known to be a panorama or a 360
 	// photo, with its kind, for the listing to badge.
@@ -1216,6 +1228,8 @@ type Querier interface {
 	ListRecentReading(ctx context.Context, arg ListRecentReadingParams) ([]ReadingState, error)
 	ListRootAlbums(ctx context.Context, userID int64) ([]PhotoAlbum, error)
 	ListSettings(ctx context.Context) ([]Setting, error)
+	ListShareLinksByPath(ctx context.Context, arg ListShareLinksByPathParams) ([]ListShareLinksByPathRow, error)
+	ListShareLinksByUser(ctx context.Context, createdBy int64) ([]ListShareLinksByUserRow, error)
 	// ListStaleIndexedChildren names what directly in dir a rescan did not write.
 	ListStaleIndexedChildren(ctx context.Context, arg ListStaleIndexedChildrenParams) ([]string, error)
 	// ListUnboundChatAttachmentsBefore lists attachments no message claims that
@@ -1403,6 +1417,9 @@ type Querier interface {
 	// A row whose account already has a place at the destination is skipped;
 	// DeleteReadingStateUnder on the old path clears those leftovers.
 	MoveReadingState(ctx context.Context, arg MoveReadingStateParams) error
+	// MoveShareLinks points share links at or beneath a moved path to its new
+	// location, in the same transaction as MovePathAccessTree.
+	MoveShareLinks(ctx context.Context, arg MoveShareLinksParams) error
 	// NeedsSecondAdmin is whether the Quark has exactly one active admin and at
 	// least one other active account created at or before created_before: the
 	// one_admin notification (#5223). Pending and disabled accounts do not count.
@@ -1470,6 +1487,7 @@ type Querier interface {
 	RecordFollowedCalendarSuccess(ctx context.Context, arg RecordFollowedCalendarSuccessParams) error
 	// Play history (#3284): per-user counts and timestamps of played tracks.
 	RecordMusicPlay(ctx context.Context, arg RecordMusicPlayParams) error
+	RecordShareLinkAccess(ctx context.Context, id int64) error
 	// RedeemAuthPendingCode atomically consumes a live connect code and returns
 	// the session id that issued it.
 	RedeemAuthPendingCode(ctx context.Context, arg RedeemAuthPendingCodeParams) (string, error)
@@ -1722,6 +1740,7 @@ type Querier interface {
 	// The owner guard keeps an instance whose job was reclaimed from writing to a
 	// run that is no longer its own.
 	UpdateJobProgress(ctx context.Context, arg UpdateJobProgressParams) (int64, error)
+	UpdateShareLinkExpiry(ctx context.Context, arg UpdateShareLinkExpiryParams) (ShareLink, error)
 	// UpdateUploadSessionOffset advances a session's committed byte offset after
 	// appending a chunk.
 	UpdateUploadSessionOffset(ctx context.Context, arg UpdateUploadSessionOffsetParams) error

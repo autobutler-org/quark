@@ -17648,6 +17648,219 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/shares',
+    inSwagger: true,
+    tags: ['shares'],
+    summary: 'List expiring public share links',
+    description: 'Returns public share links, newest first. When relPath is set, returns the links for that exact path and requires ownership of the path or admin access. When relPath is omitted, returns every link created by the signed-in account, or every link on the Quark for an admin.',
+    parameters: [
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial; empty is the internal device',
+      ),
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Optional file or folder path to filter by',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/shares_ListResult.json"],"format":"uri","readOnly":true,"type":"string"},"items":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/shares_ShareLink.json"],"format":"uri","readOnly":true,"type":"string"},"accessCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"createdByUsername":{"type":"string"},"deviceSerial":{"type":"string"},"expired":{"type":"boolean"},"expiresAt":{"format":"date-time","type":["string","null"]},"hasPassword":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDir":{"type":"boolean"},"lastAccessedAt":{"format":"date-time","type":["string","null"]},"name":{"type":"string"},"path":{"type":"string"},"relPath":{"type":"string"}},"required":["id","path","deviceSerial","relPath","name","isDir","hasPassword","expiresAt","expired","createdAt","lastAccessedAt","accessCount","createdBy","createdByUsername"],"type":"object"},"type":["array","null"]}},"required":["items"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ShareLinksService.list'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/shares',
+    inSwagger: true,
+    tags: ['shares'],
+    summary: 'Create an expiring public share link',
+    description: 'Creates a read-only public share link for a file or folder, served without sign-in at /s/<token>. Defaults to expiring after 7 days when expiresInSeconds is omitted; pass 0 for a link that never expires. Only an owner of the path or an admin may create a link. Whole devices, home roots, group roots, and the users and groups folders are refused. Publishes share_links_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The file or folder, expiry duration, and optional password',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/shares_CreateShareBody.json"],"format":"uri","readOnly":true,"type":"string"},"deviceSerial":{"type":"string"},"expiresInSeconds":{"format":"int64","type":"integer"},"password":{"type":"string"},"relPath":{"type":"string"}},"required":["deviceSerial","relPath"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/shares_ShareLink.json"],"format":"uri","readOnly":true,"type":"string"},"accessCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"createdByUsername":{"type":"string"},"deviceSerial":{"type":"string"},"expired":{"type":"boolean"},"expiresAt":{"format":"date-time","type":["string","null"]},"hasPassword":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDir":{"type":"boolean"},"lastAccessedAt":{"format":"date-time","type":["string","null"]},"name":{"type":"string"},"path":{"type":"string"},"relPath":{"type":"string"}},"required":["id","path","deviceSerial","relPath","name","isDir","hasPassword","expiresAt","expired","createdAt","lastAccessedAt","accessCount","createdBy","createdByUsername"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ShareLinksService.create'],
+  ),
+  ApiEndpoint(
+    method: 'PATCH',
+    path: '/api/v0/shares/{id}',
+    inSwagger: true,
+    tags: ['shares'],
+    summary: 'Change or extend a share link\'s expiry',
+    description: 'Sets a new expiry on an existing share link, including reviving an expired link before cleanup removes it. Pass positive expiresInSeconds for a new deadline from now, or 0 for a link that never expires. Allowed for the link\'s creator, an owner of its target path, or an admin. Publishes share_links_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Share link id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The new expiry duration in seconds (0 for never)',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/shares_UpdateShareBody.json"],"format":"uri","readOnly":true,"type":"string"},"expiresInSeconds":{"format":"int64","type":["integer","null"]}},"required":["expiresInSeconds"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/shares_ShareLink.json"],"format":"uri","readOnly":true,"type":"string"},"accessCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"createdByUsername":{"type":"string"},"deviceSerial":{"type":"string"},"expired":{"type":"boolean"},"expiresAt":{"format":"date-time","type":["string","null"]},"hasPassword":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDir":{"type":"boolean"},"lastAccessedAt":{"format":"date-time","type":["string","null"]},"name":{"type":"string"},"path":{"type":"string"},"relPath":{"type":"string"}},"required":["id","path","deviceSerial","relPath","name","isDir","hasPassword","expiresAt","expired","createdAt","lastAccessedAt","accessCount","createdBy","createdByUsername"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ShareLinksService.updateExpiry'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/shares/{id}',
+    inSwagger: true,
+    tags: ['shares'],
+    summary: 'Revoke a public share link',
+    description: 'Deletes a public share link immediately so it stops working at once. Allowed for the link\'s creator, an owner of its target path, or an admin. Publishes share_links_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Share link id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ShareLinksService.revoke'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/sites',
     inSwagger: true,
     tags: ['sites'],

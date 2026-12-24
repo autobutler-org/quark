@@ -1254,3 +1254,23 @@ is downloaded: Settings › Maintenance › Updates (`/settings/maintenance/upda
 
 **Notes:** Admin-only; `/api/v0/updates/restart-device` answers other accounts 403. How updates are staged and undone is
 in [nixos-ota.md](../architecture/nixos-ota.md).
+
+---
+
+### JN-ST-052: Review, extend, or remove share links
+
+**Preconditions:** Logged in (JN-AUTH-002), with at least one expiring public share link created from Files (JN-FB-065).
+
+**Steps:**
+
+1. Open Settings › Account and scroll to **Share links**.
+2. Inspect each link's item name, location, expiry status (for example "Expires in 6 days", "Never expires", or "Expired"), password indicator, and open count.
+3. Tap **Copy** on an active link.
+4. Open **Extend** (or **Renew** on an expired link) and pick **7 days**, **30 days**, or **Never expire**.
+5. Tap **Remove** on a link and confirm **Remove**.
+
+**Expected result:**
+
+- Each account sees the share links it created; an admin sees all share links on the Quark with who created each one.
+- Extending or removing a link updates the list immediately and syncs to any other open session via `share_links_changed`.
+- Removing a link stops it from working at once.
