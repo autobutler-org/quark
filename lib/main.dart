@@ -28,6 +28,7 @@ import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/vault_autofill_controller.dart';
 import 'package:quark/controllers/vault_autofill_quicktype_controller.dart';
+import 'package:quark/controllers/vault_autofill_save_controller.dart';
 import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -68,6 +69,20 @@ void phoneBackupBackgroundMain() => AppLog.instance.guard(() async {
   await AppSettings.instance.load();
   installLocalTrustHttpOverrides();
   PhoneBackupController.instance.listenForWakes();
+});
+
+/// Headless Android entrypoint started by `VaultAutofillSaveBridge.kt` when
+/// the user saves a new login from Android autofill while Quark is closed
+/// (#3602). Loads saved settings, trusts the local Quark's certificate, and
+/// handles the save through the existing Dart vault crypto and
+/// `POST /api/v0/vault/items` path.
+@pragma('vm:entry-point')
+void vaultAutofillSaveBackgroundMain() => AppLog.instance.guard(() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  await AppSettings.instance.load();
+  installLocalTrustHttpOverrides();
+  VaultAutofillSaveController.startHeadless();
 });
 
 /// Loads the saved settings, trusts the local Quark's self-signed certificate, starts the jobs and notifications
@@ -160,6 +175,12 @@ Future<void> _startServices() async {
   // Keeps opt-in iOS QuickType login suggestions in sync with the vault and
   // clears them on opt-out, sign-out, lockout, or deletion (#3599).
   VaultAutofillQuickTypeController.instance.start(
+    vault: VaultController.instance,
+    autofill: VaultAutofillController.instance,
+  );
+  // Handles "save a new login" requests bridged from Android autofill (#3602).
+  // Does nothing off Android.
+  VaultAutofillSaveController.instance.start(
     vault: VaultController.instance,
     autofill: VaultAutofillController.instance,
   );
