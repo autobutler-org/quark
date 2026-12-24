@@ -138,6 +138,7 @@ type CalendarEvent struct {
 	DeletedAt       sql.NullTime
 	DeletedBy       sql.NullInt64
 	Private         bool
+	SyncVersion     int64
 }
 
 type CalendarEventPerson struct {
@@ -151,6 +152,15 @@ type CalendarLinkKey struct {
 	SecretHash []byte
 	CreatedAt  time.Time
 	LastUsedAt sql.NullTime
+}
+
+type CalendarSyncTombstone struct {
+	ID                 int64
+	EventID            int64
+	SyncVersion        int64
+	HiddenFromNonOwner bool
+	OwnerID            sql.NullInt64
+	RecordedAt         time.Time
 }
 
 type ChatAttachment struct {

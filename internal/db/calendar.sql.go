@@ -112,7 +112,7 @@ VALUES
         $20,
         $21
     )
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind, deleted_at, deleted_by, private
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind, deleted_at, deleted_by, private, sync_version
 `
 
 type CreateCalendarEventParams struct {
@@ -191,6 +191,7 @@ func (q *Queries) CreateCalendarEvent(ctx context.Context, arg CreateCalendarEve
 		&i.DeletedAt,
 		&i.DeletedBy,
 		&i.Private,
+		&i.SyncVersion,
 	)
 	return i, err
 }
@@ -287,7 +288,7 @@ func (q *Queries) DeleteFollowedCalendar(ctx context.Context, id int64) (int64, 
 
 const getCalendarEvent = `-- name: GetCalendarEvent :one
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private, calendar_events.sync_version,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -372,11 +373,176 @@ func (q *Queries) GetCalendarEvent(ctx context.Context, arg GetCalendarEventPara
 		&i.CalendarEvent.DeletedAt,
 		&i.CalendarEvent.DeletedBy,
 		&i.CalendarEvent.Private,
+		&i.CalendarEvent.SyncVersion,
 		&i.OwnerName,
 		&i.People,
 		&i.Followed,
 	)
 	return i, err
+}
+
+const getCalendarEventByExternalUID = `-- name: GetCalendarEventByExternalUID :one
+SELECT
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private, calendar_events.sync_version,
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people,
+    CAST(calendars.url <> '' AS BOOLEAN) AS followed
+FROM
+    calendar_events
+    JOIN calendars ON calendars.id = calendar_events.calendar_id
+    LEFT JOIN users ON users.id = calendar_events.created_by
+WHERE
+    calendar_events.calendar_id = $1
+    AND calendar_events.external_uid = $2
+    AND calendar_events.deleted_at IS NULL
+    AND (
+        NOT calendar_events.private
+        OR (
+            CAST($3 AS BIGINT) > 0
+            AND calendar_events.created_by = CAST($3 AS BIGINT)
+        )
+    )
+LIMIT
+    1
+`
+
+type GetCalendarEventByExternalUIDParams struct {
+	CalendarID  int64
+	ExternalUid string
+	ViewerID    int64
+}
+
+type GetCalendarEventByExternalUIDRow struct {
+	CalendarEvent CalendarEvent
+	OwnerName     string
+	People        string
+	Followed      bool
+}
+
+// Looks up a live household event by its namespaced external_uid for
+// idempotent client creates (#4890).
+func (q *Queries) GetCalendarEventByExternalUID(ctx context.Context, arg GetCalendarEventByExternalUIDParams) (GetCalendarEventByExternalUIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getCalendarEventByExternalUID, arg.CalendarID, arg.ExternalUid, arg.ViewerID)
+	var i GetCalendarEventByExternalUIDRow
+	err := row.Scan(
+		&i.CalendarEvent.ID,
+		&i.CalendarEvent.CalendarID,
+		&i.CalendarEvent.Title,
+		&i.CalendarEvent.Notes,
+		&i.CalendarEvent.Location,
+		&i.CalendarEvent.StartsAt,
+		&i.CalendarEvent.EndsAt,
+		&i.CalendarEvent.AllDay,
+		&i.CalendarEvent.TimeZone,
+		&i.CalendarEvent.Repeat,
+		&i.CalendarEvent.ReminderMinutes,
+		&i.CalendarEvent.ColorIndex,
+		&i.CalendarEvent.CreatedAt,
+		&i.CalendarEvent.UpdatedAt,
+		&i.CalendarEvent.CreatedBy,
+		&i.CalendarEvent.RepeatUntil,
+		&i.CalendarEvent.ExcludedStarts,
+		&i.CalendarEvent.ExternalUid,
+		&i.CalendarEvent.ForHousehold,
+		&i.CalendarEvent.RepeatInterval,
+		&i.CalendarEvent.RepeatWeekdays,
+		&i.CalendarEvent.RepeatMonthlyBy,
+		&i.CalendarEvent.Kind,
+		&i.CalendarEvent.DeletedAt,
+		&i.CalendarEvent.DeletedBy,
+		&i.CalendarEvent.Private,
+		&i.CalendarEvent.SyncVersion,
+		&i.OwnerName,
+		&i.People,
+		&i.Followed,
+	)
+	return i, err
+}
+
+const getCalendarSyncWatermark = `-- name: GetCalendarSyncWatermark :one
+SELECT
+    CAST(
+        GREATEST(
+            COALESCE(
+                (
+                    SELECT
+                        MAX(sync_version)
+                    FROM
+                        calendar_events
+                    WHERE
+                        calendar_id = $1
+                        AND (
+                            NOT private
+                            OR (
+                                CAST($2 AS BIGINT) > 0
+                                AND created_by = CAST($2 AS BIGINT)
+                            )
+                        )
+                ),
+                0
+            ),
+            COALESCE(
+                (
+                    SELECT
+                        MAX(sync_version)
+                    FROM
+                        calendar_sync_tombstones
+                    WHERE
+                        (
+                            hidden_from_non_owner
+                            AND (
+                                owner_id IS NULL
+                                OR owner_id != CAST($2 AS BIGINT)
+                            )
+                        )
+                        OR (
+                            NOT hidden_from_non_owner
+                            AND (
+                                owner_id IS NULL
+                                OR (
+                                    CAST($2 AS BIGINT) > 0
+                                    AND owner_id = CAST($2 AS BIGINT)
+                                )
+                            )
+                        )
+                ),
+                0
+            )
+        ) AS BIGINT
+    ) AS max_visible_version
+`
+
+type GetCalendarSyncWatermarkParams struct {
+	CalendarID int64
+	ViewerID   int64
+}
+
+// Highest sync_version visible to viewer_id across the default calendar (live
+// and soft-deleted) and visible tombstones, so an initial sync or empty delta
+// tracks the right watermark without revealing another account's private
+// activity (#4890).
+func (q *Queries) GetCalendarSyncWatermark(ctx context.Context, arg GetCalendarSyncWatermarkParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getCalendarSyncWatermark, arg.CalendarID, arg.ViewerID)
+	var max_visible_version int64
+	err := row.Scan(&max_visible_version)
+	return max_visible_version, err
 }
 
 const getDefaultCalendar = `-- name: GetDefaultCalendar :one
@@ -454,7 +620,7 @@ func (q *Queries) GetFollowedCalendar(ctx context.Context, id int64) (GetFollowe
 
 const listCalendarEvents = `-- name: ListCalendarEvents :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private, calendar_events.sync_version,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -541,6 +707,7 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, arg ListCalendarEvents
 			&i.CalendarEvent.DeletedAt,
 			&i.CalendarEvent.DeletedBy,
 			&i.CalendarEvent.Private,
+			&i.CalendarEvent.SyncVersion,
 			&i.OwnerName,
 			&i.People,
 		); err != nil {
@@ -559,7 +726,7 @@ func (q *Queries) ListCalendarEvents(ctx context.Context, arg ListCalendarEvents
 
 const listCalendarEventsInRange = `-- name: ListCalendarEventsInRange :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private, calendar_events.sync_version,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -667,9 +834,128 @@ func (q *Queries) ListCalendarEventsInRange(ctx context.Context, arg ListCalenda
 			&i.CalendarEvent.DeletedAt,
 			&i.CalendarEvent.DeletedBy,
 			&i.CalendarEvent.Private,
+			&i.CalendarEvent.SyncVersion,
 			&i.OwnerName,
 			&i.People,
 			&i.Followed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCalendarEventsSinceSyncVersion = `-- name: ListCalendarEventsSinceSyncVersion :many
+SELECT
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private, calendar_events.sync_version,
+    CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
+    CAST(
+        COALESCE(
+            (
+                SELECT
+                    jsonb_agg(
+                        jsonb_build_object('id', people.id, 'username', people.username)
+                        ORDER BY
+                            people.username
+                    )
+                FROM
+                    calendar_event_people AS event_people
+                    JOIN users AS people ON people.id = event_people.user_id
+                WHERE
+                    event_people.event_id = calendar_events.id
+            ),
+            '[]'::JSONB
+        ) AS TEXT
+    ) AS people
+FROM
+    calendar_events
+    LEFT JOIN users ON users.id = calendar_events.created_by
+WHERE
+    calendar_events.calendar_id = $1
+    AND calendar_events.sync_version > $2
+    AND (
+        CAST($3 AS BOOLEAN)
+        OR calendar_events.deleted_at IS NULL
+    )
+    AND (
+        NOT calendar_events.private
+        OR (
+            CAST($4 AS BIGINT) > 0
+            AND calendar_events.created_by = CAST($4 AS BIGINT)
+        )
+    )
+ORDER BY
+    calendar_events.sync_version,
+    calendar_events.id
+`
+
+type ListCalendarEventsSinceSyncVersionParams struct {
+	CalendarID     int64
+	SinceVersion   int64
+	IncludeDeleted bool
+	ViewerID       int64
+}
+
+type ListCalendarEventsSinceSyncVersionRow struct {
+	CalendarEvent CalendarEvent
+	OwnerName     string
+	People        string
+}
+
+// Household calendar events visible to viewer_id whose sync_version moved past
+// since_version, including soft-deleted rows when include_deleted is true
+// (#4890). Never reads followed calendars (caller passes default calendar id).
+func (q *Queries) ListCalendarEventsSinceSyncVersion(ctx context.Context, arg ListCalendarEventsSinceSyncVersionParams) ([]ListCalendarEventsSinceSyncVersionRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCalendarEventsSinceSyncVersion,
+		arg.CalendarID,
+		arg.SinceVersion,
+		arg.IncludeDeleted,
+		arg.ViewerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCalendarEventsSinceSyncVersionRow
+	for rows.Next() {
+		var i ListCalendarEventsSinceSyncVersionRow
+		if err := rows.Scan(
+			&i.CalendarEvent.ID,
+			&i.CalendarEvent.CalendarID,
+			&i.CalendarEvent.Title,
+			&i.CalendarEvent.Notes,
+			&i.CalendarEvent.Location,
+			&i.CalendarEvent.StartsAt,
+			&i.CalendarEvent.EndsAt,
+			&i.CalendarEvent.AllDay,
+			&i.CalendarEvent.TimeZone,
+			&i.CalendarEvent.Repeat,
+			&i.CalendarEvent.ReminderMinutes,
+			&i.CalendarEvent.ColorIndex,
+			&i.CalendarEvent.CreatedAt,
+			&i.CalendarEvent.UpdatedAt,
+			&i.CalendarEvent.CreatedBy,
+			&i.CalendarEvent.RepeatUntil,
+			&i.CalendarEvent.ExcludedStarts,
+			&i.CalendarEvent.ExternalUid,
+			&i.CalendarEvent.ForHousehold,
+			&i.CalendarEvent.RepeatInterval,
+			&i.CalendarEvent.RepeatWeekdays,
+			&i.CalendarEvent.RepeatMonthlyBy,
+			&i.CalendarEvent.Kind,
+			&i.CalendarEvent.DeletedAt,
+			&i.CalendarEvent.DeletedBy,
+			&i.CalendarEvent.Private,
+			&i.CalendarEvent.SyncVersion,
+			&i.OwnerName,
+			&i.People,
 		); err != nil {
 			return nil, err
 		}
@@ -743,9 +1029,75 @@ func (q *Queries) ListCalendarPersonColors(ctx context.Context) ([]ListCalendarP
 	return items, nil
 }
 
+const listCalendarSyncTombstonesSince = `-- name: ListCalendarSyncTombstonesSince :many
+SELECT
+    event_id,
+    sync_version
+FROM
+    calendar_sync_tombstones
+WHERE
+    sync_version > $1
+    AND (
+        (
+            hidden_from_non_owner
+            AND (
+                owner_id IS NULL
+                OR owner_id != CAST($2 AS BIGINT)
+            )
+        )
+        OR (
+            NOT hidden_from_non_owner
+            AND (
+                owner_id IS NULL
+                OR (
+                    CAST($2 AS BIGINT) > 0
+                    AND owner_id = CAST($2 AS BIGINT)
+                )
+            )
+        )
+    )
+ORDER BY
+    sync_version,
+    event_id
+`
+
+type ListCalendarSyncTombstonesSinceParams struct {
+	SinceVersion int64
+	ViewerID     int64
+}
+
+type ListCalendarSyncTombstonesSinceRow struct {
+	EventID     int64
+	SyncVersion int64
+}
+
+// Sync tombstones visible to viewer_id after since_version (#4890).
+func (q *Queries) ListCalendarSyncTombstonesSince(ctx context.Context, arg ListCalendarSyncTombstonesSinceParams) ([]ListCalendarSyncTombstonesSinceRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCalendarSyncTombstonesSince, arg.SinceVersion, arg.ViewerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCalendarSyncTombstonesSinceRow
+	for rows.Next() {
+		var i ListCalendarSyncTombstonesSinceRow
+		if err := rows.Scan(&i.EventID, &i.SyncVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDeletedCalendarEvents = `-- name: ListDeletedCalendarEvents :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private, calendar_events.sync_version,
     CAST(COALESCE(owner_user.username, '') AS TEXT) AS owner_name,
     CAST(COALESCE(deleted_by_user.username, '') AS TEXT) AS deleted_by_name,
     CAST(
@@ -831,6 +1183,7 @@ func (q *Queries) ListDeletedCalendarEvents(ctx context.Context, viewerID int64)
 			&i.CalendarEvent.DeletedAt,
 			&i.CalendarEvent.DeletedBy,
 			&i.CalendarEvent.Private,
+			&i.CalendarEvent.SyncVersion,
 			&i.OwnerName,
 			&i.DeletedByName,
 			&i.People,
@@ -1008,6 +1361,22 @@ func (q *Queries) ListHiddenCalendarExternalUIDs(ctx context.Context, arg ListHi
 	return items, nil
 }
 
+const purgeCalendarSyncTombstones = `-- name: PurgeCalendarSyncTombstones :execrows
+DELETE FROM calendar_sync_tombstones
+WHERE
+    recorded_at < CAST($1 AS TIMESTAMPTZ)
+`
+
+// Permanently removes calendar sync tombstones older than cutoff (30 days)
+// alongside PurgeDeletedCalendarEvents (#4890).
+func (q *Queries) PurgeCalendarSyncTombstones(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.ExecContext(ctx, purgeCalendarSyncTombstones, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const purgeDeletedCalendarEvents = `-- name: PurgeDeletedCalendarEvents :execrows
 DELETE FROM calendar_events
 WHERE
@@ -1022,6 +1391,46 @@ func (q *Queries) PurgeDeletedCalendarEvents(ctx context.Context, cutoff time.Ti
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const recordCalendarSyncTombstone = `-- name: RecordCalendarSyncTombstone :exec
+INSERT INTO
+    calendar_sync_tombstones (
+        event_id,
+        sync_version,
+        hidden_from_non_owner,
+        owner_id
+    )
+VALUES
+    (
+        $1,
+        COALESCE(
+            NULLIF(CAST($2 AS BIGINT), 0),
+            nextval('calendar_events_sync_version_seq')
+        ),
+        $3,
+        $4
+    )
+`
+
+type RecordCalendarSyncTombstoneParams struct {
+	EventID            int64
+	SyncVersion        int64
+	HiddenFromNonOwner bool
+	OwnerID            sql.NullInt64
+}
+
+// Records a sync tombstone for a hard-deleted household event or an event that
+// flipped from public to private (#4890). Passing sync_version = 0 allocates
+// the next value from calendar_events_sync_version_seq.
+func (q *Queries) RecordCalendarSyncTombstone(ctx context.Context, arg RecordCalendarSyncTombstoneParams) error {
+	_, err := q.db.ExecContext(ctx, recordCalendarSyncTombstone,
+		arg.EventID,
+		arg.SyncVersion,
+		arg.HiddenFromNonOwner,
+		arg.OwnerID,
+	)
+	return err
 }
 
 const recordFollowedCalendarFailure = `-- name: RecordFollowedCalendarFailure :exec
@@ -1134,6 +1543,7 @@ UPDATE calendar_events AS target
 SET
     deleted_at = NULL,
     deleted_by = NULL,
+    sync_version = nextval('calendar_events_sync_version_seq'),
     external_uid = CASE
         WHEN target.external_uid <> ''
         AND EXISTS (
@@ -1179,7 +1589,7 @@ func (q *Queries) RestoreCalendarEvent(ctx context.Context, arg RestoreCalendarE
 
 const searchCalendarEvents = `-- name: SearchCalendarEvents :many
 SELECT
-    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private,
+    calendar_events.id, calendar_events.calendar_id, calendar_events.title, calendar_events.notes, calendar_events.location, calendar_events.starts_at, calendar_events.ends_at, calendar_events.all_day, calendar_events.time_zone, calendar_events.repeat, calendar_events.reminder_minutes, calendar_events.color_index, calendar_events.created_at, calendar_events.updated_at, calendar_events.created_by, calendar_events.repeat_until, calendar_events.excluded_starts, calendar_events.external_uid, calendar_events.for_household, calendar_events.repeat_interval, calendar_events.repeat_weekdays, calendar_events.repeat_monthly_by, calendar_events.kind, calendar_events.deleted_at, calendar_events.deleted_by, calendar_events.private, calendar_events.sync_version,
     CAST(COALESCE(users.username, '') AS TEXT) AS owner_name,
     CAST(
         COALESCE(
@@ -1292,6 +1702,7 @@ func (q *Queries) SearchCalendarEvents(ctx context.Context, arg SearchCalendarEv
 			&i.CalendarEvent.DeletedAt,
 			&i.CalendarEvent.DeletedBy,
 			&i.CalendarEvent.Private,
+			&i.CalendarEvent.SyncVersion,
 			&i.OwnerName,
 			&i.People,
 			&i.Followed,
@@ -1332,7 +1743,8 @@ const softDeleteCalendarEvent = `-- name: SoftDeleteCalendarEvent :execrows
 UPDATE calendar_events
 SET
     deleted_at = CURRENT_TIMESTAMP,
-    deleted_by = $1
+    deleted_by = $1,
+    sync_version = nextval('calendar_events_sync_version_seq')
 WHERE
     id = $2
     AND deleted_at IS NULL
@@ -1382,6 +1794,7 @@ SET
     for_household = $16,
     kind = $17,
     private = $18,
+    sync_version = nextval('calendar_events_sync_version_seq'),
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = $19
@@ -1393,30 +1806,36 @@ WHERE
             AND created_by = CAST($20 AS BIGINT)
         )
     )
-RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind, deleted_at, deleted_by, private
+    AND (
+        NOT CAST($21 AS BOOLEAN)
+        OR sync_version = CAST($22 AS BIGINT)
+    )
+RETURNING id, calendar_id, title, notes, location, starts_at, ends_at, all_day, time_zone, repeat, reminder_minutes, color_index, created_at, updated_at, created_by, repeat_until, excluded_starts, external_uid, for_household, repeat_interval, repeat_weekdays, repeat_monthly_by, kind, deleted_at, deleted_by, private, sync_version
 `
 
 type UpdateCalendarEventParams struct {
-	Title           string
-	Notes           string
-	Location        string
-	StartsAt        string
-	EndsAt          string
-	AllDay          int64
-	TimeZone        string
-	Repeat          string
-	RepeatInterval  int64
-	RepeatWeekdays  sql.NullString
-	RepeatMonthlyBy string
-	ReminderMinutes sql.NullInt64
-	ColorIndex      sql.NullInt64
-	RepeatUntil     sql.NullString
-	ExcludedStarts  sql.NullString
-	ForHousehold    bool
-	Kind            string
-	Private         bool
-	ID              int64
-	ViewerID        int64
+	Title               string
+	Notes               string
+	Location            string
+	StartsAt            string
+	EndsAt              string
+	AllDay              int64
+	TimeZone            string
+	Repeat              string
+	RepeatInterval      int64
+	RepeatWeekdays      sql.NullString
+	RepeatMonthlyBy     string
+	ReminderMinutes     sql.NullInt64
+	ColorIndex          sql.NullInt64
+	RepeatUntil         sql.NullString
+	ExcludedStarts      sql.NullString
+	ForHousehold        bool
+	Kind                string
+	Private             bool
+	ID                  int64
+	ViewerID            int64
+	CheckSyncVersion    bool
+	ExpectedSyncVersion int64
 }
 
 func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEventParams) (CalendarEvent, error) {
@@ -1441,6 +1860,8 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 		arg.Private,
 		arg.ID,
 		arg.ViewerID,
+		arg.CheckSyncVersion,
+		arg.ExpectedSyncVersion,
 	)
 	var i CalendarEvent
 	err := row.Scan(
@@ -1470,6 +1891,7 @@ func (q *Queries) UpdateCalendarEvent(ctx context.Context, arg UpdateCalendarEve
 		&i.DeletedAt,
 		&i.DeletedBy,
 		&i.Private,
+		&i.SyncVersion,
 	)
 	return i, err
 }
@@ -1491,6 +1913,7 @@ SET
     repeat_until = $12,
     excluded_starts = $13,
     external_uid = $14,
+    sync_version = nextval('calendar_events_sync_version_seq'),
     updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now')
 WHERE
     id = $15

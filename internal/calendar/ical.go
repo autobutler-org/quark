@@ -908,6 +908,8 @@ type icalContent struct {
 type icalStored struct {
 	id      int64
 	key     string
+	private bool
+	ownerID int64
 	content icalContent
 }
 
@@ -962,8 +964,10 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 	for _, row := range rows {
 		e := row.CalendarEvent
 		remember(icalStored{
-			id:  e.ID,
-			key: e.ExternalUid,
+			id:      e.ID,
+			key:     e.ExternalUid,
+			private: e.Private,
+			ownerID: e.CreatedBy.Int64,
 			content: icalContent{
 				title: e.Title, notes: e.Notes, location: e.Location, startsAt: e.StartsAt, endsAt: e.EndsAt,
 				timeZone: e.TimeZone, repeat: e.Repeat, repeatInterval: e.RepeatInterval,
@@ -985,11 +989,17 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 		stored, found := byKey[key]
 		found = found && hasKey
 		if event.skip == SkipCancelled && found {
-			if _, err := q.DeleteCalendarEvent(ctx, db.DeleteCalendarEventParams{
+			n, err := q.DeleteCalendarEvent(ctx, db.DeleteCalendarEventParams{
 				ID:       stored.id,
 				ViewerID: createdBy,
-			}); err != nil {
+			})
+			if err != nil {
 				return result, err
+			}
+			if n > 0 {
+				if err := recordHardDeleteTombstone(ctx, q, stored.id, stored.private, stored.ownerID); err != nil {
+					return result, err
+				}
 			}
 			delete(byKey, key)
 			result.Removed++
@@ -1069,11 +1079,17 @@ func storeICalEvents(ctx context.Context, q db.Querier, events []icalEvent, crea
 		if recurrenceID == nil || !series[uid] || inFile[key] {
 			continue
 		}
-		if _, err := q.DeleteCalendarEvent(ctx, db.DeleteCalendarEventParams{
+		n, err := q.DeleteCalendarEvent(ctx, db.DeleteCalendarEventParams{
 			ID:       stored.id,
 			ViewerID: createdBy,
-		}); err != nil {
+		})
+		if err != nil {
 			return result, err
+		}
+		if n > 0 {
+			if err := recordHardDeleteTombstone(ctx, q, stored.id, stored.private, stored.ownerID); err != nil {
+				return result, err
+			}
 		}
 		result.Removed++
 	}

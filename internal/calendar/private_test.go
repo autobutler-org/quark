@@ -27,6 +27,7 @@ import (
 // declares how it treats private events (#4840).
 func TestEveryCalendarRouteDeclaresPrivatePolicy(t *testing.T) {
 	policies := map[string]string{
+		"GET /calendar/sync":                     "filters out private events not owned by the caller (admins included), includes caller's own private events only when includePrivate=true, and notifies non-owners via hidden_from_non_owner tombstones on public-to-private flips without revealing private-only event IDs",
 		"GET /calendar/events":                   "filters out private events not owned by the caller, admins and display sessions included",
 		"GET /calendar/events/search":            "filters out private events not owned by the caller, admins included",
 		"GET /calendar/events/deleted":           "filters out soft-deleted private events not owned by the caller, admins included",
