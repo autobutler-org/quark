@@ -811,7 +811,8 @@ lib/widgets/
                                 at its position, seeking it to the handle
                                 dragged (#4930)
     play_queue_sheet.dart       hosts MusicQueueList in a bottom sheet over
-                                the PlayQueueController (#2983)
+                                PlayQueueController and
+                                MusicQueueSheetController (#2983, #3000)
   file_type_search_bar.dart     the Docs, Sheets and Slides filter field, keyed
                                 by its keyPrefix; a package candidate, it only
                                 needs QuarkTokens

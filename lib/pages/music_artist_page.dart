@@ -4,6 +4,7 @@ import 'package:quark/controllers/music_controller.dart';
 import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_album.dart';
+import 'package:quark/models/music_queue_models.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
@@ -59,7 +60,15 @@ class _MusicArtistPageState extends State<MusicArtistPage>
 
   /// Plays [track] with the rest of the page's songs queued after it.
   void _play(MusicTrack track) {
-    PlayQueueController.instance.playFrom(_controller.tracks, track);
+    PlayQueueController.instance.playFrom(
+      _controller.tracks,
+      track,
+      source: MusicQueueSource(
+        kind: MusicQueueContextKind.artist,
+        title: widget.name,
+        id: widget.name,
+      ),
+    );
     context.go(
       AppRoutes.viewFilePath(
         track.relPath,

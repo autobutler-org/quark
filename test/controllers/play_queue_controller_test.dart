@@ -101,14 +101,18 @@ void main() {
     expect(queue.queued, isEmpty);
   });
 
-  test('previous from a queued track returns to the context track', () {
-    queue.playFrom(tracks, b);
-    queue.addToQueue(d);
-    queue.next();
+  test(
+    'previous from a queued track returns to the context track and restores it to queue (#3000 T-11)',
+    () {
+      queue.playFrom(tracks, b);
+      queue.addToQueue(d);
+      queue.next();
 
-    expect(queue.previous(), b);
-    expect(queue.next(), c);
-  });
+      expect(queue.previous(), b);
+      expect(queue.next(), d);
+      expect(queue.next(), c);
+    },
+  );
 
   test('queued tracks survive a new context, and can be removed', () {
     queue.playFrom(tracks, a);
