@@ -179,23 +179,41 @@ func Save(ctx context.Context, params SaveParams) (SaveResult, error) {
 	}
 	serverNow := now()
 	effectiveNow := serverNow
-	if params.ClientUpdatedAt != nil && !params.ClientUpdatedAt.IsZero() {
+	hasClientTime := params.ClientUpdatedAt != nil && !params.ClientUpdatedAt.IsZero()
+	if hasClientTime {
 		clientTime := params.ClientUpdatedAt.UTC().Truncate(time.Second)
 		if clientTime.Before(serverNow) {
 			effectiveNow = clientTime
 		}
 	}
 	relPath := accessutil.Canonical(params.RelPath)
-	row, err := params.Queries.SaveReadingPlace(ctx, db.SaveReadingPlaceParams{
-		UserID:       params.UserID,
-		DeviceSerial: params.DeviceSerial,
-		RelPath:      relPath,
-		Locator:      params.Locator,
-		Progress:     params.Progress,
-		Finished:     params.Progress == 1,
-		DeviceName:   params.DeviceName,
-		Now:          effectiveNow,
-	})
+	var (
+		row db.ReadingState
+		err error
+	)
+	if hasClientTime {
+		row, err = params.Queries.SaveReadingPlaceIfNewer(ctx, db.SaveReadingPlaceIfNewerParams{
+			UserID:       params.UserID,
+			DeviceSerial: params.DeviceSerial,
+			RelPath:      relPath,
+			Locator:      params.Locator,
+			Progress:     params.Progress,
+			Finished:     params.Progress == 1,
+			DeviceName:   params.DeviceName,
+			Now:          effectiveNow,
+		})
+	} else {
+		row, err = params.Queries.SaveReadingPlace(ctx, db.SaveReadingPlaceParams{
+			UserID:       params.UserID,
+			DeviceSerial: params.DeviceSerial,
+			RelPath:      relPath,
+			Locator:      params.Locator,
+			Progress:     params.Progress,
+			Finished:     params.Progress == 1,
+			DeviceName:   params.DeviceName,
+			Now:          effectiveNow,
+		})
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		existing, getErr := params.Queries.GetReadingState(ctx, db.GetReadingStateParams{
 			UserID:       params.UserID,

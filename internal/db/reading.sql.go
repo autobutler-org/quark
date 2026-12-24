@@ -1161,8 +1161,6 @@ ON CONFLICT (user_id, device_serial, rel_path) DO UPDATE SET
     device_name = excluded.device_name,
     finished_at = COALESCE(reading_state.finished_at, excluded.finished_at),
     updated_at = excluded.updated_at
-WHERE
-    reading_state.updated_at <= excluded.updated_at
 RETURNING
     user_id, device_serial, rel_path, locator, progress, finished, device_name, started_at, finished_at, updated_at
 `
@@ -1180,12 +1178,74 @@ type SaveReadingPlaceParams struct {
 
 // SaveReadingPlace stores where an account is in a book. finished is sticky:
 // a save with it false keeps a finished book finished, and finished_at keeps
-// the first time it was finished. started_at is the first save's. An update
-// whose timestamp is strictly older than the stored updated_at is ignored
-// (last-write-wins) and returns no row so the caller can return the winning
-// state.
+// the first time it was finished. started_at is the first save's.
 func (q *Queries) SaveReadingPlace(ctx context.Context, arg SaveReadingPlaceParams) (ReadingState, error) {
 	row := q.db.QueryRowContext(ctx, saveReadingPlace,
+		arg.UserID,
+		arg.DeviceSerial,
+		arg.RelPath,
+		arg.Locator,
+		arg.Progress,
+		arg.Finished,
+		arg.DeviceName,
+		arg.Now,
+	)
+	var i ReadingState
+	err := row.Scan(
+		&i.UserID,
+		&i.DeviceSerial,
+		&i.RelPath,
+		&i.Locator,
+		&i.Progress,
+		&i.Finished,
+		&i.DeviceName,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const saveReadingPlaceIfNewer = `-- name: SaveReadingPlaceIfNewer :one
+INSERT INTO
+    reading_state (user_id, device_serial, rel_path, locator, progress, finished, device_name, started_at, finished_at, updated_at)
+VALUES
+    (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8,
+        CASE WHEN CAST($6 AS BOOLEAN) THEN CAST($8 AS TIMESTAMPTZ) END,
+        $8
+    )
+ON CONFLICT (user_id, device_serial, rel_path) DO UPDATE SET
+    locator = excluded.locator,
+    progress = excluded.progress,
+    finished = reading_state.finished OR excluded.finished,
+    device_name = excluded.device_name,
+    finished_at = COALESCE(reading_state.finished_at, excluded.finished_at),
+    updated_at = excluded.updated_at
+WHERE
+    reading_state.updated_at <= excluded.updated_at
+RETURNING
+    user_id, device_serial, rel_path, locator, progress, finished, device_name, started_at, finished_at, updated_at
+`
+
+type SaveReadingPlaceIfNewerParams struct {
+	UserID       int64
+	DeviceSerial string
+	RelPath      string
+	Locator      string
+	Progress     float64
+	Finished     bool
+	DeviceName   string
+	Now          time.Time
+}
+
+// SaveReadingPlaceIfNewer is SaveReadingPlace with last-write-wins conflict
+// protection for offline reading-position sync (#4920): an update whose
+// timestamp is strictly older than the stored updated_at is ignored and
+// returns no row so the caller can return the winning state.
+func (q *Queries) SaveReadingPlaceIfNewer(ctx context.Context, arg SaveReadingPlaceIfNewerParams) (ReadingState, error) {
+	row := q.db.QueryRowContext(ctx, saveReadingPlaceIfNewer,
 		arg.UserID,
 		arg.DeviceSerial,
 		arg.RelPath,
