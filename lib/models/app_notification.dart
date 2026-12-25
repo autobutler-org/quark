@@ -26,7 +26,13 @@ enum NotificationType {
 
   /// This account is the Quark's only admin while someone else has used it
   /// for a week: name a second adult (#5223).
-  oneAdmin('one_admin');
+  oneAdmin('one_admin'),
+
+  /// The off-site copy has stopped and needs a person (#5387).
+  offsiteBackupFailed('offsite_backup_failed'),
+
+  /// The off-site copy has not finished for a long time (#5387).
+  offsiteBackupStale('offsite_backup_stale');
 
   const NotificationType(this.wire);
 
@@ -69,6 +75,7 @@ class AppNotification {
     this.eventTitle = '',
     this.startsAt,
     this.allDay = false,
+    this.failure = '',
   });
 
   /// What kind of notification this is.
@@ -77,8 +84,9 @@ class AppNotification {
   /// The app route to open when the notification is tapped.
   final String link;
 
-  /// When the last snapshot backup completed. Only
-  /// [NotificationType.backupStale] carries it.
+  /// When the last snapshot backup completed, for
+  /// [NotificationType.backupStale], or the last off-site copy, for
+  /// [NotificationType.offsiteBackupStale].
   final DateTime? lastBackupAt;
 
   /// The camera card's serial for [NotificationType.cameraCard], which also
@@ -127,6 +135,11 @@ class AppNotification {
   /// whole dates.
   final bool allDay;
 
+  /// Why the off-site copy stopped, as the Quark names it. Only
+  /// [NotificationType.offsiteBackupFailed] carries it, with [checkedAt] the
+  /// time it failed.
+  final String failure;
+
   /// The notification in [json], or null when its type is one this app does
   /// not know or it has no link, so a newer Quark's entry is skipped rather
   /// than breaking the list.
@@ -168,6 +181,7 @@ class AppNotification {
           ? DateTime(startsAt.year, startsAt.month, startsAt.day)
           : startsAt.toLocal(),
       allDay: allDay,
+      failure: json['failure'] as String? ?? '',
     );
   }
 }

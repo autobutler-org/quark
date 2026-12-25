@@ -688,3 +688,62 @@ for example from a schedule (JN-SD-019).
 
 Retired by #5327: the drawer no longer shows a line about backups. An admin reads the backup status in Settings'
 Storage section (JN-SD-012).
+
+---
+
+### JN-SD-024: Keep a locked copy away from home
+
+**Preconditions:** User is signed in as an admin. The household has an account with a storage provider that works
+with S3, such as Backblaze B2 or Cloudflare R2, a private bucket there, and a key that can use only that bucket.
+
+**Steps:**
+
+1. Navigate to `/settings/storage`.
+2. On the **A copy away from home** card, tap **Set up**.
+3. Choose the provider, read its three steps, and enter the storage address, the bucket name, the key ID and the
+   key. Choose when to copy and how much of the internet connection it may use, then tap **Continue**.
+4. Write the 16 words of the **Backup Recovery Key** on paper, tap **I wrote it down**, type the three words asked
+   for, then tap **Finish**.
+5. Enter the login password and tap **Save**.
+
+**Expected result:**
+
+- Before step 2 the card says "Not set up" and offers only **Set up**.
+- The form says, before anything else, that Quark locks everything before it leaves home, that the provider only
+  holds a locked copy, and that the household pays the provider directly. **Continue** is off until the address,
+  the bucket and both keys are filled in. The key is hidden as it is typed.
+- The schedule offers **Every night (recommended)**, between 1 and 6 in the morning, **Once a day, at any time**
+  and **Once a week**. The speed offers **Gentle**, **Faster** and **No limit**; it follows the schedule until one
+  is picked by hand.
+- The words are shown once, numbered, with where to keep them. A wrong word at the check says which one, such as
+  "Word 8 does not match. Check your paper and try again.", and goes no further.
+- After **Save** the Quark signs in to the bucket, which can take a minute. When the provider refuses, the dialog
+  says why in a sentence, such as "Your storage provider did not accept those keys.", and **Back** returns to the
+  form with what was typed still there. A wrong login password says so and saves nothing.
+- Once saved, the card says "No copy yet" and when the first copy starts, then "Making the first copy", then
+  "Last copy: today at 3:12 AM" with the next copy's time under it.
+
+**Notes:**
+
+- The copy is encrypted on the Quark before upload. The provider cannot read it, and neither can Autobutler.
+- The Backup Recovery Key is made in the app, sent to the Quark once to be added to the copy, and stored by
+  neither. Without the Quark, those words are the only way to open the copy. It is not the account recovery phrase.
+- The bucket's keys are kept sealed on the Quark and are never sent back to the app: **Change** shows the bucket
+  and the schedule, with both key boxes empty to keep the saved keys.
+- The first copy sends everything and can take days or weeks on a home connection. An **Every night** copy stops
+  when its window closes and picks up the next night: the card says "The first copy is partly done".
+- **Back up now** starts a copy at once, whatever the schedule. **Turn off** asks first, then forgets the bucket
+  and its keys; what is already in the bucket stays until it is deleted with the provider.
+- A copy that fails says why and what to do: the keys were not accepted, the bucket is gone, the storage is full,
+  or the provider could not be reached. One the Quark can retry reads "The last copy did not finish"; one that
+  needs a person reads "The copy has stopped", and admins are told (JN-NT-010).
+- Changing only the schedule or the speed of a saved bucket asks for the login password and no new key. A
+  different bucket gets a new Backup Recovery Key.
+- Restoring from the off-site copy inside the app is not built yet (#5387 lists what is left).
+- Only admins see the card. It is hidden on a Quark that shares its storage with other instances.
+- Keys: `offsite_backup_card`, `offsite_backup_headline`, `offsite_backup_detail`, `offsite_backup_set_up`,
+  `offsite_backup_back_up_now`, `offsite_backup_change`, `offsite_backup_turn_off`,
+  `offsite_setup_provider_<name>`, `offsite_setup_endpoint`, `offsite_setup_bucket`, `offsite_setup_key_id`,
+  `offsite_setup_key`, `offsite_setup_schedule_<name>`, `offsite_setup_speed_<name>`, `offsite_setup_submit`,
+  `backup_recovery_key_word_<n>`, `backup_recovery_key_continue`, `backup_recovery_key_check_<n>`,
+  `backup_recovery_key_confirm`, `offsite_setup_password`, `offsite_setup_save`, `offsite_turn_off_confirm`.

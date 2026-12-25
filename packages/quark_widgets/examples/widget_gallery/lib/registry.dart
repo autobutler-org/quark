@@ -11052,6 +11052,94 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'OffsiteBackupCard',
+    group: 'System',
+    build: (context, log) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        OffsiteBackupCard(
+          headline: 'Not set up',
+          detail:
+              'Keep a locked copy of everything somewhere other than your home.',
+          onSetUp: () => log('OffsiteBackupCard.onSetUp'),
+        ),
+        OffsiteBackupCard(
+          headline: 'Last copy: today at 3:12 AM',
+          detail: 'Next copy tonight, between 1 and 6 in the morning.',
+          tone: OffsiteBackupTone.good,
+          onBackUpNow: () => log('OffsiteBackupCard.onBackUpNow'),
+          onChange: () => log('OffsiteBackupCard.onChange'),
+          onTurnOff: () => log('OffsiteBackupCard.onTurnOff'),
+        ),
+        OffsiteBackupCard(
+          headline: 'The copy has stopped',
+          detail:
+              'Your storage provider did not accept the keys. Choose Change and enter them again.',
+          tone: OffsiteBackupTone.problem,
+          onBackUpNow: () => log('OffsiteBackupCard.onBackUpNow'),
+          onChange: () => log('OffsiteBackupCard.onChange'),
+          onTurnOff: () => log('OffsiteBackupCard.onTurnOff'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
+    name: 'OffsiteBackupSetupForm',
+    group: 'System',
+    build: (context, log) => SingleChildScrollView(
+      child: OffsiteBackupSetupForm(
+        onSubmit: (values) => log(
+          'OffsiteBackupSetupForm.onSubmit(${values.provider.name}, '
+          '${values.bucket}, ${values.schedule.name}, ${values.speed.name})',
+        ),
+        onCancel: () => log('OffsiteBackupSetupForm.onCancel'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'BackupRecoveryKeyStep',
+    group: 'System',
+    build: (context, log) {
+      var confirming = false;
+      return StatefulBuilder(
+        builder: (context, setState) => BackupRecoveryKeyStep(
+          words: const [
+            'amber',
+            'basket',
+            'candle',
+            'daisy',
+            'ember',
+            'fabric',
+            'garden',
+            'harbor',
+            'island',
+            'jacket',
+            'kettle',
+            'ladder',
+            'marble',
+            'needle',
+            'orchard',
+            'pebble',
+          ],
+          checkIndexes: const [2, 7, 13],
+          confirming: confirming,
+          onContinue: () {
+            log('BackupRecoveryKeyStep.onContinue');
+            setState(() => confirming = true);
+          },
+          onBack: () {
+            log('BackupRecoveryKeyStep.onBack');
+            setState(() => confirming = false);
+          },
+          onConfirm: (typed) =>
+              log('BackupRecoveryKeyStep.onConfirm(${typed.join(', ')})'),
+        ),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'DataProtectionExplainerSheet',
     group: 'System',
     build: (context, log) => QuarkSheet(
