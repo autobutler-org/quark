@@ -7,6 +7,7 @@ import 'package:quark/models/calendar_link.dart';
 import 'package:quark/models/calendar_move.dart';
 import 'package:quark/models/calendar_person.dart';
 import 'package:quark/models/calendar_search_result.dart';
+import 'package:quark/models/calendar_sync_delta.dart';
 import 'package:quark/models/deleted_calendar_event.dart';
 import 'package:quark/models/followed_calendar.dart';
 import 'package:quark/models/ical_import_result.dart';
@@ -29,6 +30,38 @@ class CalendarService with AuthenticatedService {
 
   /// api: none
   static Uri _apiUri(String path) => apiBaseUri.replace(path: '/api/v0$path');
+
+  /// Fetches the initial full in-scope household calendar snapshot or the
+  /// incremental delta since [cursor] for two-way phone calendar sync
+  /// (#4890, #5484).
+  ///
+  /// Omit [cursor] (and [sinceSyncVersion]) on the first sync; pass the
+  /// previous [CalendarSyncDelta.cursor] on subsequent syncs.
+  ///
+  /// api: GET /api/v0/calendar/sync
+  static Future<CalendarSyncDelta> fetchSyncDelta({
+    String? cursor,
+    int? sinceSyncVersion,
+    bool includeEveryone = false,
+    bool includePrivate = false,
+  }) async {
+    final query = <String, String>{
+      if (cursor != null && cursor.isNotEmpty)
+        'cursor': cursor
+      else if (sinceSyncVersion != null)
+        'sinceSyncVersion': '$sinceSyncVersion',
+      'includeEveryone': '$includeEveryone',
+      'includePrivate': '$includePrivate',
+    };
+    final uri = _apiUri('/calendar/sync').replace(queryParameters: query);
+    final response = await instance.authenticatedGet(uri);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'sync calendar events');
+    }
+    return CalendarSyncDelta.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
 
   /// The events with an occurrence that may fall in [from, to): one-off events
   /// overlapping it, and every repeating series that starts before [to].
@@ -128,8 +161,41 @@ class CalendarService with AuthenticatedService {
         .toList();
   }
 
+  /// Creates a new household calendar event from [draft], with an optional
+  /// idempotency [clientUid] for offline mobile retries (#4890, #5484).
+  ///
+  /// api: POST /api/v0/calendar/events
+  static Future<CalendarEvent> createEvent(
+    CalendarEventDraft draft, {
+    List<DateTime> excludedStarts = const [],
+    String? clientUid,
+  }) => saveEvent(draft, excludedStarts: excludedStarts, clientUid: clientUid);
+
+  /// Replaces event [id]'s fields from [draft], guarding against concurrent
+  /// edits with [expectedSyncVersion] when provided (#4890, #5484).
+  ///
+  /// Throws [CalendarSyncConflictException] when the server responds `409`.
+  ///
+  /// api: PUT /api/v0/calendar/events/{id}
+  static Future<CalendarEvent> updateEvent(
+    int id,
+    CalendarEventDraft draft, {
+    List<DateTime> excludedStarts = const [],
+    int? expectedSyncVersion,
+  }) => saveEvent(
+    draft,
+    id: id,
+    excludedStarts: excludedStarts,
+    expectedSyncVersion: expectedSyncVersion,
+  );
+
   /// Saves [draft]: creates an event, or with [id] replaces that event's
   /// fields (every occurrence of a repeating one).
+  ///
+  /// When [clientUid] is provided on create, a deduplicated retry returning
+  /// `200 OK` succeeds alongside `201 Created`. When [expectedSyncVersion] is
+  /// provided on update, a `409 Conflict` throws
+  /// [CalendarSyncConflictException] (#4890, #5484).
   ///
   /// api: POST /api/v0/calendar/events
   /// api: PUT /api/v0/calendar/events/{id}
@@ -137,14 +203,21 @@ class CalendarService with AuthenticatedService {
     CalendarEventDraft draft, {
     int? id,
     List<DateTime> excludedStarts = const [],
+    String? clientUid,
+    int? expectedSyncVersion,
   }) async {
-    final body = json.encode(
-      CalendarEvent.requestBody(
-        draft,
-        timeZone: await localTimeZoneName(),
-        excludedStarts: excludedStarts,
-      ),
+    final payload = CalendarEvent.requestBody(
+      draft,
+      timeZone: await localTimeZoneName(),
+      excludedStarts: excludedStarts,
     );
+    if (id == null && clientUid != null && clientUid.trim().isNotEmpty) {
+      payload['clientUid'] = clientUid.trim();
+    }
+    if (id != null && expectedSyncVersion != null) {
+      payload['expectedSyncVersion'] = expectedSyncVersion;
+    }
+    final body = json.encode(payload);
     const headers = {'Content-Type': 'application/json'};
     final response = id == null
         ? await instance.authenticatedPost(
@@ -157,10 +230,108 @@ class CalendarService with AuthenticatedService {
             headers: headers,
             body: body,
           );
-    if (response.statusCode != (id == null ? 201 : 200)) {
+    if (response.statusCode == 409) {
+      throw CalendarSyncConflictException.fromResponseBody(response.body);
+    }
+    final ok = id == null
+        ? (response.statusCode == 201 || response.statusCode == 200)
+        : response.statusCode == 200;
+    if (!ok) {
       throw ApiException(response.statusCode, 'save calendar event');
     }
     return CalendarEvent.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Creates a synced UTC [CalendarEvent] directly without local-clock
+  /// conversion, using optional [clientUid] for idempotent retries (#5484).
+  ///
+  /// api: POST /api/v0/calendar/events
+  static Future<CalendarEvent> createSyncedEvent(
+    CalendarEvent event, {
+    String? clientUid,
+  }) async {
+    final response = await instance.authenticatedPost(
+      _apiUri('/calendar/events'),
+      headers: const {'Content-Type': 'application/json'},
+      body: json.encode(event.toSyncRequestBody(clientUid: clientUid)),
+    );
+    if (response.statusCode == 409) {
+      throw CalendarSyncConflictException.fromResponseBody(response.body);
+    }
+    if (response.statusCode != 201 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'save calendar event');
+    }
+    return CalendarEvent.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Updates synced UTC [event] directly without local-clock conversion,
+  /// checking [expectedSyncVersion] when provided (#5484).
+  ///
+  /// Throws [CalendarSyncConflictException] on `409 Conflict`.
+  ///
+  /// api: PUT /api/v0/calendar/events/{id}
+  static Future<CalendarEvent> updateSyncedEvent(
+    CalendarEvent event, {
+    int? expectedSyncVersion,
+  }) async {
+    final response = await instance.authenticatedPut(
+      _apiUri('/calendar/events/${event.id}'),
+      headers: const {'Content-Type': 'application/json'},
+      body: json.encode(
+        event.toSyncRequestBody(expectedSyncVersion: expectedSyncVersion),
+      ),
+    );
+    if (response.statusCode == 409) {
+      throw CalendarSyncConflictException.fromResponseBody(response.body);
+    }
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'save calendar event');
+    }
+    return CalendarEvent.fromJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Updates a single occurrence or following occurrences of series [id] from a
+  /// synced UTC [replacement] event, checking [expectedSyncVersion] when
+  /// provided (#5484).
+  ///
+  /// api: PUT /api/v0/calendar/events/{id}/occurrence
+  static Future<CalendarOccurrenceChange> updateSyncedEventOccurrence({
+    required int id,
+    required CalendarSeriesScope scope,
+    required DateTime occurrenceStart,
+    required CalendarEvent replacement,
+    bool occurrenceAllDay = false,
+    int? expectedSyncVersion,
+  }) async {
+    final uri = _apiUri('/calendar/events/$id/occurrence').replace(
+      queryParameters: {
+        'scope': scope.name,
+        'occurrenceStart': _occurrenceStartWire(
+          occurrenceStart,
+          allDay: occurrenceAllDay,
+        ),
+      },
+    );
+    final response = await instance.authenticatedPut(
+      uri,
+      headers: const {'Content-Type': 'application/json'},
+      body: json.encode(
+        replacement.toSyncRequestBody(expectedSyncVersion: expectedSyncVersion),
+      ),
+    );
+    if (response.statusCode == 409) {
+      throw CalendarSyncConflictException.fromResponseBody(response.body);
+    }
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'save calendar event');
+    }
+    return CalendarOccurrenceChange.fromJson(
       json.decode(response.body) as Map<String, dynamic>,
     );
   }
@@ -203,11 +374,21 @@ class CalendarService with AuthenticatedService {
 
   /// Deletes event [id], every occurrence of it included.
   ///
+  /// When [expectedSyncVersion] is provided, passes it to the server and throws
+  /// [CalendarSyncConflictException] if the server answers `409` (#5484).
+  ///
   /// api: DELETE /api/v0/calendar/events/{id}
-  static Future<void> deleteEvent(int id) async {
-    final response = await instance.authenticatedDelete(
-      _apiUri('/calendar/events/$id'),
-    );
+  static Future<void> deleteEvent(int id, {int? expectedSyncVersion}) async {
+    final base = _apiUri('/calendar/events/$id');
+    final uri = expectedSyncVersion == null
+        ? base
+        : base.replace(
+            queryParameters: {'expectedSyncVersion': '$expectedSyncVersion'},
+          );
+    final response = await instance.authenticatedDelete(uri);
+    if (response.statusCode == 409) {
+      throw CalendarSyncConflictException.fromResponseBody(response.body);
+    }
     if (response.statusCode != 204) {
       throw ApiException(response.statusCode, 'delete calendar event');
     }
@@ -251,6 +432,7 @@ class CalendarService with AuthenticatedService {
     required CalendarEventDraft draft,
     bool occurrenceAllDay = false,
     List<DateTime> excludedStarts = const [],
+    int? expectedSyncVersion,
   }) async {
     final uri = _apiUri('/calendar/events/$id/occurrence').replace(
       queryParameters: {
@@ -261,18 +443,23 @@ class CalendarService with AuthenticatedService {
         ),
       },
     );
-    final body = json.encode(
-      CalendarEvent.requestBody(
-        draft,
-        timeZone: await localTimeZoneName(),
-        excludedStarts: excludedStarts,
-      ),
+    final payload = CalendarEvent.requestBody(
+      draft,
+      timeZone: await localTimeZoneName(),
+      excludedStarts: excludedStarts,
     );
+    if (expectedSyncVersion != null) {
+      payload['expectedSyncVersion'] = expectedSyncVersion;
+    }
+    final body = json.encode(payload);
     final response = await instance.authenticatedPut(
       uri,
       headers: const {'Content-Type': 'application/json'},
       body: body,
     );
+    if (response.statusCode == 409) {
+      throw CalendarSyncConflictException.fromResponseBody(response.body);
+    }
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, 'save calendar event');
     }
@@ -291,6 +478,7 @@ class CalendarService with AuthenticatedService {
     required CalendarSeriesScope scope,
     required DateTime occurrenceStart,
     bool occurrenceAllDay = false,
+    int? expectedSyncVersion,
   }) async {
     final uri = _apiUri('/calendar/events/$id/occurrence').replace(
       queryParameters: {
@@ -299,9 +487,14 @@ class CalendarService with AuthenticatedService {
           occurrenceStart,
           allDay: occurrenceAllDay,
         ),
+        if (expectedSyncVersion != null)
+          'expectedSyncVersion': '$expectedSyncVersion',
       },
     );
     final response = await instance.authenticatedDelete(uri);
+    if (response.statusCode == 409) {
+      throw CalendarSyncConflictException.fromResponseBody(response.body);
+    }
     if (response.statusCode != 200) {
       throw ApiException(response.statusCode, 'delete calendar event');
     }
