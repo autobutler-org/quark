@@ -43,6 +43,7 @@ import 'package:quark/widgets/chat/show_chat_nickname_dialog.dart';
 import 'package:quark/widgets/chat/show_chat_poll_editor.dart';
 import 'package:quark/widgets/chat/show_chat_poll_export.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
+import 'package:quark/widgets/chat/show_reaction_emoji_picker.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/recovery_phrase_wrap_banner.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
@@ -425,6 +426,14 @@ class _ChatPageState extends State<ChatPage>
   }
 
   void _addEmoji() => unawaited(showAddHouseholdEmoji(context, emoji: _emoji));
+
+  Future<String?> _pickReaction(BuildContext context, String messageId) =>
+      showReactionEmojiPicker(
+        context,
+        messageId: messageId,
+        emoji: _emoji,
+        onAddEmoji: _emoji.isSupported ? _addEmoji : null,
+      );
 
   Future<void> _removeEmoji(String name) async {
     final confirmed = await confirmDestructive(
@@ -1525,6 +1534,7 @@ class _ChatPageState extends State<ChatPage>
                                       ),
                                       messages: c.messageItems,
                                       householdEmoji: _emoji.emoji,
+                                      pickMoreEmoji: _pickReaction,
                                       isLoading:
                                           c.isLoadingMessages ||
                                           (channel == null &&
@@ -1898,6 +1908,7 @@ class _ChatPageState extends State<ChatPage>
                                 onCopyCode: _copyCode,
                                 avatarBuilder: _messageAvatar,
                                 householdEmoji: _emoji.emoji,
+                                pickMoreEmoji: _pickReaction,
                                 onAddEmoji: onAddEmoji,
                                 onRemoveEmoji: onRemoveEmoji,
                                 composerEpoch: _composerEpoch,

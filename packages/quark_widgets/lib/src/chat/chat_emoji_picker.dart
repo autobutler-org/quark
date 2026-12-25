@@ -82,7 +82,8 @@ Future<String?> showChatEmojiPicker(
 /// `:name:`. With [onAddEmoji] set their heading has "Add emoji", and with
 /// [onRemoveEmoji] a "Remove" that turns taps on them into [onRemoveEmoji]
 /// until "Done". Asking for the picture and for confirmation is the caller's.
-/// The composer sets both; a reaction's picker only offers the emoji.
+/// The composer sets both, and Quark's own reaction picker the first;
+/// [showChatEmojiPicker] only offers the emoji.
 ///
 /// It does not close itself: [onPick], [onPickSticker] and [onClose] fire,
 /// and the caller that pushed the dialog pops it (or leaves it open so
