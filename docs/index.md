@@ -22,6 +22,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 
 - [Accounts and sharing](./guides/accounts-and-sharing.md) — members vs admins, homes and groups, sharing, sessions, account requests
 - [Admin access to other accounts](./design/admin-access-to-accounts.md) — proposed: privacy by default for family accounts, consent-based help, audited break-glass, and keeping `#1912`
+- [One account key hierarchy](./design/account-key-hierarchy.md) — proposed: one identity per account for chat and the vault, a separate device key for files, and no escrow
 - [Household handover](./design/household-handover.md) — proposed: how a family gets in when the admin cannot
 - [Off-site backup](./design/offsite-backup.md) — proposed: encrypted off-site copies (rotated away USB drive, bring-your-own S3/Backblaze B2, or a friend's Quark), portable recovery key, restore steps, cost, and alerts
 - [Opening a backup drive on a replacement Quark](./design/backup-drive-restore.md) — proposed: how a replacement Quark recognizes and restores a backup drive when the old Quark is gone
