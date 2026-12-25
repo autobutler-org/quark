@@ -3,6 +3,7 @@ package admin
 import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -125,7 +126,7 @@ func (r *router) addGroupMember(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 	if result.Added {
-		return r.memberChanged(c, groupID, userID)
+		return r.memberChanged(c, groupID, userID, audit.ActionGroupMemberAdded)
 	}
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
@@ -150,13 +151,18 @@ func (r *router) removeGroupMember(c *gin.Context) *serverutil.Response {
 	}); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	return r.memberChanged(c, groupID, userID)
+	return r.memberChanged(c, groupID, userID, audit.ActionGroupMemberRemoved)
 }
 
-// memberChanged answers a membership change: access_changed for everyone,
-// and feed_changed for the account when the group has a published feed, so
-// its Feeds reload (#5175).
-func (r *router) memberChanged(c *gin.Context, groupID, userID int64) *serverutil.Response {
+// memberChanged answers a membership change: the action in the audit log,
+// access_changed for everyone, and feed_changed for the account when the
+// group has a published feed, so its Feeds reload (#5175).
+func (r *router) memberChanged(c *gin.Context, groupID, userID int64, action string) *serverutil.Response {
+	scope := ""
+	if group, err := r.deps.Database.Queries.GetGroup(c.Request.Context(), groupID); err == nil {
+		scope = "group:" + group.Name
+	}
+	r.recordAudit(c, action, audit.AccountWithID(c.Request.Context(), r.deps.Database.Queries, userID), scope, nil)
 	readers, err := GroupFeedReaders(c.Request.Context(), r.deps.Database, groupID)
 	if err != nil {
 		return serverutil.InternalServerError(err)

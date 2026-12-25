@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/internal/vault"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
@@ -99,8 +100,15 @@ func (r *router) changePassword(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
+	r.recordOwnAction(c, audit.Caller(c), audit.ActionPasswordChanged)
 	announce()
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
+}
+
+// recordOwnAction adds something an account did to itself to the audit log
+// (#5416), so its owner can see it happened.
+func (r *router) recordOwnAction(c *gin.Context, account audit.Account, action string) {
+	audit.Log(c.Request.Context(), r.deps.Database.Queries, audit.Entry{Actor: account, Target: account, Action: action})
 }
 
 func (r *router) deleteAccount(c *gin.Context) *serverutil.Response {
@@ -312,6 +320,7 @@ func (r *router) setRecoveryKey(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 
+	r.recordOwnAction(c, audit.Caller(c), audit.ActionRecoveryKeyRotated)
 	announce()
 	return serverutil.NewResponse().WithStatusCode(http.StatusNoContent)
 }
@@ -351,6 +360,8 @@ func (r *router) recoverAccount(c *gin.Context) *serverutil.Response {
 		return serverutil.BadRequest(err)
 	}
 
+	// Nobody is signed in on this request: the account is the one recovered.
+	r.recordOwnAction(c, audit.AccountNamed(c.Request.Context(), r.deps.Database.Queries, req.Username), audit.ActionRecoveryCompleted)
 	announce()
 	setSessionCookie(c, result.SessionToken)
 	return serverutil.Ok().WithData(gin.H{"token": result.SessionToken})

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/chat"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
 	"github.com/autobutler-org/quark/pkg/util/avatarutil"
@@ -88,6 +89,7 @@ func (r *router) createUser(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 	r.copyCallerSettings(c, result.UserID)
+	r.recordAudit(c, audit.ActionAccountCreated, audit.AccountWithID(c.Request.Context(), r.deps.Database.Queries, result.UserID), "", nil)
 
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
@@ -122,6 +124,10 @@ func (r *router) deleteUser(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
+	// The account is gone, so the event keeps its name and no id.
+	r.recordAudit(c, audit.ActionAccountDeleted, audit.Account{Username: c.Param("username")}, "", map[string]any{
+		"ownerRowsReassigned": result.OwnerRowsReassigned,
+	})
 	// After the account: SQLite can hand its id out again, and the next
 	// account must not inherit its picture. Its settings went with its row.
 	// Its anonymous poll answers name no account, so no cascade finds them
@@ -169,6 +175,7 @@ func (r *router) approveUser(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 	r.recordDecision(c, c.Param("username"), OutcomeApproved)
+	r.recordAudit(c, audit.ActionAccountApproved, audit.AccountWithID(c.Request.Context(), r.deps.Database.Queries, result.UserID), "", nil)
 	r.copyCallerSettings(c, result.UserID)
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
@@ -208,7 +215,7 @@ func (r *router) setUserApps(c *gin.Context) *serverutil.Response {
 		SetPinnedApps: req.PinnedApps.Set,
 		PinnedApps:    req.PinnedApps.Value,
 	})
-	return r.userAppsChanged(result, err)
+	return r.userAppsChanged(c, result, err)
 }
 
 func (r *router) resetUserApps(c *gin.Context) *serverutil.Response {
@@ -216,14 +223,18 @@ func (r *router) resetUserApps(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 	result, err := authutil.ResetUserApps(c.Request.Context(), r.deps.Database, c.Param("username"))
-	return r.userAppsChanged(result, err)
+	return r.userAppsChanged(c, result, err)
 }
 
 // userAppsChanged answers a change to one account's apps.
-func (r *router) userAppsChanged(result authutil.SetUserAppsResult, err error) *serverutil.Response {
+func (r *router) userAppsChanged(c *gin.Context, result authutil.SetUserAppsResult, err error) *serverutil.Response {
 	if err != nil {
 		return serverutil.ErrorResponse(err)
 	}
+	r.recordAudit(c, audit.ActionAccountAppsChanged, audit.AccountWithID(c.Request.Context(), r.deps.Database.Queries, result.UserID), "", map[string]any{
+		"apps":           result.Apps,
+		"appsCustomized": result.AppsCustomized,
+	})
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
@@ -278,6 +289,8 @@ func (r *router) denyUser(c *gin.Context) *serverutil.Response {
 		return serverutil.ErrorResponse(err)
 	}
 	r.recordDecision(c, c.Param("username"), OutcomeDenied)
+	// The request is deleted, so the event keeps its name and no id.
+	r.recordAudit(c, audit.ActionAccountDenied, audit.Account{Username: c.Param("username")}, "", nil)
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
@@ -296,7 +309,7 @@ func (r *router) promoteUser(c *gin.Context) *serverutil.Response {
 	if err := authutil.PromoteToAdmin(c.Request.Context(), r.deps.Database.Queries, target); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	return r.adminChanged(c, target)
+	return r.adminChanged(c, target, audit.ActionAccountPromotedAdmin)
 }
 
 func (r *router) demoteUser(c *gin.Context) *serverutil.Response {
@@ -311,7 +324,7 @@ func (r *router) demoteUser(c *gin.Context) *serverutil.Response {
 	if err := authutil.DemoteFromAdmin(c.Request.Context(), r.deps.Database, target); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	return r.adminChanged(c, target)
+	return r.adminChanged(c, target, audit.ActionAccountDemotedAdmin)
 }
 
 func (r *router) enableUser(c *gin.Context) *serverutil.Response {
@@ -324,10 +337,7 @@ func (r *router) enableUser(c *gin.Context) *serverutil.Response {
 	}); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
-	if r.deps.EventBus != nil {
-		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
-	}
-	return serverutil.Ok()
+	return r.statusChanged(c, audit.ActionAccountEnabled)
 }
 
 func (r *router) disableUser(c *gin.Context) *serverutil.Response {
@@ -346,6 +356,13 @@ func (r *router) disableUser(c *gin.Context) *serverutil.Response {
 	}); err != nil {
 		return serverutil.ErrorResponse(err)
 	}
+	return r.statusChanged(c, audit.ActionAccountDisabled)
+}
+
+// statusChanged answers turning an account off or on: the action in the audit
+// log, and account_changed for everyone.
+func (r *router) statusChanged(c *gin.Context, action string) *serverutil.Response {
+	r.recordAudit(c, action, audit.AccountNamed(c.Request.Context(), r.deps.Database.Queries, c.Param("username")), "", nil)
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventAccountChanged})
 	}
@@ -363,10 +380,12 @@ func (r *router) listAccountRequestHistory(c *gin.Context) *serverutil.Response 
 	return serverutil.Ok().WithData(result.Entries)
 }
 
-// adminChanged answers a promote or demote: account_changed for everyone, and
-// feed_changed for the account when a feed is published, so its Feeds reload
-// with or without every published feed (#5175).
-func (r *router) adminChanged(c *gin.Context, username string) *serverutil.Response {
+// adminChanged answers a promote or demote: the action in the audit log,
+// account_changed for everyone, and feed_changed for the account when a feed
+// is published, so its Feeds reload with or without every published feed
+// (#5175).
+func (r *router) adminChanged(c *gin.Context, username, action string) *serverutil.Response {
+	r.recordAudit(c, action, audit.AccountNamed(c.Request.Context(), r.deps.Database.Queries, username), "", nil)
 	reader, err := AdminFeedReader(c.Request.Context(), r.deps.Database, username)
 	if err != nil {
 		return serverutil.InternalServerError(err)

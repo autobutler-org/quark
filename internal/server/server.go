@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/albums"
+	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/server/middleware"
@@ -405,6 +406,22 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			}
 		}
 		runPeriodically(ctx, deps.Database.Queries, "device-password-purge", 24*time.Hour, purge)
+	})
+
+	// Trim audit log events past their year of retention, daily (#5416).
+	rt.goLoop(func() {
+		sweep := func() {
+			taskCtx, taskCancel := context.WithTimeout(ctx, time.Minute)
+			defer taskCancel()
+			n, err := audit.Sweep(taskCtx, deps.Database.Queries, time.Now())
+			if err != nil && ctx.Err() == nil {
+				log.Printf("[audit] retention sweep failed: %v", err)
+			}
+			if n > 0 {
+				log.Printf("[audit] removed %d old event(s)", n)
+			}
+		}
+		runPeriodically(ctx, deps.Database.Queries, "audit-retention", 24*time.Hour, sweep)
 	})
 
 	// Delete chat messages older than their channel's auto-delete period,

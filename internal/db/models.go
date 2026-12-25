@@ -6,6 +6,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"time"
 )
 
@@ -15,6 +16,19 @@ type AccountRequestHistory struct {
 	Outcome   string
 	DecidedBy string
 	DecidedAt time.Time
+}
+
+type AuditEvent struct {
+	ID             int64
+	OccurredAt     time.Time
+	ActorUserID    sql.NullInt64
+	ActorUsername  string
+	TargetUserID   sql.NullInt64
+	TargetUsername string
+	Action         string
+	Scope          string
+	Reason         string
+	MetadataJson   json.RawMessage
 }
 
 type AuthPendingCode struct {

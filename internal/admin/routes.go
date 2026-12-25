@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"github.com/autobutler-org/quark/internal/apiutil"
+	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
@@ -426,6 +427,18 @@ func (r *router) recordDecision(c *gin.Context, username, outcome string) {
 	if err != nil {
 		slog.Error("admin: could not record account request decision", "username", username, "outcome", outcome, "err", err)
 	}
+}
+
+// recordAudit adds what the acting admin did to target to the audit log
+// (#5416).
+func (r *router) recordAudit(c *gin.Context, action string, target audit.Account, scope string, metadata map[string]any) {
+	audit.Log(c.Request.Context(), r.deps.Database.Queries, audit.Entry{
+		Actor:    audit.Caller(c),
+		Target:   target,
+		Action:   action,
+		Scope:    scope,
+		Metadata: metadata,
+	})
 }
 
 // copyCallerSettings starts a new account from the acting admin's settings
