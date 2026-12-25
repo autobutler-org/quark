@@ -277,6 +277,7 @@ export 'src/music/album_grid_tile.dart';
 export 'src/music/artist_list_tile.dart';
 export 'src/music/classical_breadcrumb.dart';
 export 'src/music/classical_composer_tile.dart';
+export 'src/music/classical_person_recording_tile.dart';
 export 'src/music/classical_recording_card.dart';
 export 'src/music/classical_work_group_header.dart';
 export 'src/music/classical_work_tile.dart';

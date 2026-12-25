@@ -1,4 +1,4 @@
-// cspell:ignore Karajan Berliner Philharmoniker moto Frédéric
+// cspell:ignore Karajan Berliner Philharmoniker moto Frédéric Mutter Mahler
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -206,5 +206,164 @@ void main() {
     expect(played, 1);
     expect(opened, 1);
     expect(tester.takeException(), isNull);
+  });
+
+  testBothViewports(
+    'ClassicalRecordingCard links each performer once and reports the name',
+    (tester, size) async {
+      final tapped = <String>[];
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: ClassicalRecordingCard(
+            recording: const ClassicalRecordingItem(
+              recordingKey: 'rec-1',
+              soloist: 'Anne-Sophie Mutter; Herbert von Karajan',
+              ensemble: 'Berliner Philharmoniker',
+              conductor: 'Herbert von Karajan',
+              movements: [
+                ClassicalMovementItem(path: 'c/1.flac', title: 'Allegro'),
+              ],
+            ),
+            onPlayWork: () {},
+            onMovementTap: (_) {},
+            onPerformerTap: tapped.add,
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.text('More from'), findsOneWidget);
+      expect(
+        find.byKey(
+          const ValueKey(
+            'classical_recording_performer_rec-1_Herbert von Karajan',
+          ),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(
+          const ValueKey(
+            'classical_recording_performer_rec-1_Berliner Philharmoniker',
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tapped, ['Berliner Philharmoniker']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testBothViewports(
+    'ClassicalRecordingCard shows no performer links without a handler or tags',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: Column(
+            children: [
+              ClassicalRecordingCard(
+                recording: const ClassicalRecordingItem(
+                  recordingKey: 'rec-1',
+                  conductor: 'Herbert von Karajan',
+                  movements: [],
+                ),
+                onPlayWork: () {},
+                onMovementTap: (_) {},
+              ),
+              ClassicalRecordingCard(
+                recording: const ClassicalRecordingItem(
+                  recordingKey: 'rec-2',
+                  albumArtist: 'Various Artists',
+                  movements: [],
+                ),
+                onPlayWork: () {},
+                onMovementTap: (_) {},
+                onPerformerTap: (_) {},
+              ),
+            ],
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.text('More from'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testBothViewports(
+    'ClassicalPersonRecordingTile names the part, composer, year and album',
+    (tester, size) async {
+      final tapped = <String>[];
+      await pumpAt(
+        tester,
+        ClassicalPersonRecordingTile(
+          item: const ClassicalPersonRecordingItem(
+            recordingKey: 'rec-mahler5',
+            role: 'conductor',
+            workKey: 'mb:mahler5',
+            workTitle: 'Symphony No. 5',
+            composer: 'Gustav Mahler',
+            albumTitle: 'Mahler: Symphony No. 5',
+            year: 1987,
+          ),
+          onTap: (item) => tapped.add(item.workKey),
+        ),
+        size: size,
+      );
+
+      expect(find.text('Symphony No. 5'), findsOneWidget);
+      expect(
+        find.text(
+          'Conductor · Gustav Mahler · 1987 · From "Mahler: Symphony No. 5"',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(
+          const ValueKey('classical_person_recording_conductor_rec-mahler5'),
+        ),
+      );
+      await tester.pump();
+      expect(tapped, ['mb:mahler5']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testBothViewports(
+    'ClassicalPersonRecordingTile prefers the instrument and drops a repeated album',
+    (tester, size) async {
+      await pumpAt(
+        tester,
+        ClassicalPersonRecordingTile(
+          item: const ClassicalPersonRecordingItem(
+            recordingKey: 'alb-recital',
+            role: 'soloist',
+            instrument: 'piano',
+            workTitle: 'Recital',
+            albumTitle: 'Recital',
+          ),
+          onTap: (_) {},
+        ),
+        size: size,
+      );
+
+      expect(find.text('Piano'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  test('ClassicalPersonRecordingItem labels each role in plain words', () {
+    String label(String role) => ClassicalPersonRecordingItem(
+      recordingKey: 'r',
+      role: role,
+      workTitle: 'w',
+    ).roleLabel;
+    expect(label('conductor'), 'Conductor');
+    expect(label('ensemble'), 'Ensemble');
+    expect(label('soloist'), 'Soloist');
+    expect(label('performer'), 'Performer');
   });
 }

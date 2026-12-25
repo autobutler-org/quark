@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/classical_music_controller.dart';
 import 'package:quark/controllers/music_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_album.dart';
@@ -143,6 +144,16 @@ void main() {
     return c;
   }
 
+  ClassicalPersonController personController(String name) {
+    final c = ClassicalPersonController(
+      name: name,
+      getPerson: (name) async => throw const ApiException(404),
+      events: events.stream,
+    );
+    addTearDown(c.dispose);
+    return c;
+  }
+
   Future<GoRouter> visit(
     WidgetTester tester,
     String location, {
@@ -164,6 +175,7 @@ void main() {
           builder: (_, state) => MusicArtistPage(
             name: state.pathParameters['name']!,
             controller: controller(artist: state.pathParameters['name']),
+            personController: personController(state.pathParameters['name']!),
           ),
         ),
         GoRoute(

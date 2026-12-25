@@ -21,7 +21,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Key prefixes: `music_back`, `classical_breadcrumb`,
 /// `classical_recording_<recordingKey>`,
-/// `classical_recording_play_<recordingKey>`, and `classical_movement_<path>`.
+/// `classical_recording_play_<recordingKey>`,
+/// `classical_recording_performer_<recordingKey>_<name>` on each performer's
+/// link to their own page, and `classical_movement_<path>`.
 class ClassicalWorkPage extends StatefulWidget {
   /// Creates the page for [workKey]. [controller] and [queue] are injectable
   /// for tests.
@@ -255,6 +257,8 @@ class _ClassicalWorkPageState extends State<ClassicalWorkPage>
                                     startTrack: track,
                                   );
                                 },
+                                onPerformerTap: (name) =>
+                                    context.go(AppRoutes.musicArtist(name)),
                                 onOpenAlbum:
                                     detail.recordings[i].albumKey.isNotEmpty
                                     ? () => context.go(
