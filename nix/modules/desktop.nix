@@ -104,6 +104,90 @@ in
           pulse.enable = true;
         };
         security.rtkit.enable = true;
+
+        # Bluetooth speakers (#5464, docs/design/frame-bluetooth-audio.md Decisions 2, 5 and 9).
+        # The kiosk never advertises itself or accepts pairing on its own: the Quark backend
+        # opens a short pairing window over D-Bus when an admin asks for one.
+        hardware.bluetooth = {
+          enable = true;
+          powerOnBoot = true;
+          settings = {
+            General = {
+              Discoverable = false;
+              Pairable = false;
+              JustWorksRepairing = "never";
+            };
+            Policy = {
+              AutoEnable = true;
+              ReconnectIntervals = "1,2,4,8,16,32,64";
+            };
+          };
+        };
+
+        # A2DP output only, patent-free codecs (SBC, SBC-XQ, Opus; no aptX or LDAC), no
+        # headset profile, and no built-in HDMI or 3.5 mm output to fall back to when a
+        # speaker disconnects.
+        services.pipewire.wireplumber.extraConfig."51-quark-bluetooth" = {
+          "monitor.bluez.properties" = {
+            "bluez5.enable-sbc-xq" = true;
+            "bluez5.roles" = [ "a2dp_sink" ];
+            "bluez5.codecs" = [
+              "sbc"
+              "sbc_xq"
+              "opus_05"
+              "opus_g"
+            ];
+          };
+          "wireplumber.settings" = {
+            "bluetooth.autoswitch-to-headset-profile" = false;
+          };
+          "monitor.alsa.rules" = [
+            {
+              matches = [ { "node.name" = "~alsa_output.*"; } ];
+              actions.update-props."node.disabled" = true;
+            }
+          ];
+        };
+
+        # With the ALSA outputs gone, streams park on this silent sink while no speaker is
+        # connected instead of failing to open an audio device.
+        services.pipewire.extraConfig.pipewire."51-quark-silent-sink"."context.objects" = [
+          {
+            factory = "adapter";
+            args = {
+              "factory.name" = "support.null-audio-sink";
+              "node.name" = "quark-silent";
+              "node.description" = "No speaker connected";
+              "media.class" = "Audio/Sink";
+              "audio.position" = "FL,FR";
+              "priority.session" = 1;
+            };
+          }
+        ];
+
+        # BlueZ lets every user send to org.bluez by default. Scope the quark service user to
+        # what adapter, device and agent management needs.
+        services.dbus.packages = [
+          (pkgs.writeTextFile {
+            name = "quark-bluetooth-dbus-policy";
+            destination = "/share/dbus-1/system.d/quark-bluetooth.conf";
+            text = ''
+              <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+               "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+              <busconfig>
+                <policy user="quark">
+                  <deny send_destination="org.bluez"/>
+                  <allow send_destination="org.bluez" send_interface="org.bluez.Adapter1"/>
+                  <allow send_destination="org.bluez" send_interface="org.bluez.Device1"/>
+                  <allow send_destination="org.bluez" send_interface="org.bluez.AgentManager1"/>
+                  <allow send_destination="org.bluez" send_interface="org.freedesktop.DBus.ObjectManager"/>
+                  <allow send_destination="org.bluez" send_interface="org.freedesktop.DBus.Properties"/>
+                  <allow send_destination="org.bluez" send_interface="org.freedesktop.DBus.Introspectable"/>
+                </policy>
+              </busconfig>
+            '';
+          })
+        ];
       }
 
       (lib.mkIf (cfg.gpuProfile == "vc4") {

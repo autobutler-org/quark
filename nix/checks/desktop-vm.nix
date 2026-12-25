@@ -23,6 +23,10 @@ pkgs.testers.runNixOSTest {
 
       environment.systemPackages = [ pkgs.curl ];
 
+      # A VM has no Bluetooth hardware; the core module creates /sys/class/bluetooth,
+      # which bluetooth.service needs before it starts.
+      boot.kernelModules = [ "bluetooth" ];
+
       system.stateVersion = "27.05";
     };
 
@@ -38,6 +42,7 @@ pkgs.testers.runNixOSTest {
         "postgresql.service",
         "quark.service",
         "greetd.service",
+        "bluetooth.service",
     ]:
         machine.wait_for_unit(unit)
 
@@ -96,5 +101,32 @@ pkgs.testers.runNixOSTest {
         assert re.search(rf"^ok\s+{re.escape(want)}(\s|$)", check_output, re.MULTILINE), (
             f"quark-de --check did not report ok for {want}:\n{check_output}"
         )
+
+    # Hardened BlueZ main.conf (#5464).
+    bluez_conf = machine.succeed("cat /etc/bluetooth/main.conf")
+    for want in [
+        "Discoverable=false",
+        "Pairable=false",
+        "JustWorksRepairing=never",
+        "AutoEnable=true",
+        "ReconnectIntervals=1,2,4,8,16,32,64",
+    ]:
+        assert want in bluez_conf, f"main.conf missing {want}:\n{bluez_conf}"
+
+    # The quark user reaches org.bluez object and adapter management, and nothing else there.
+    machine.succeed(
+        "runuser -u quark -- busctl call org.bluez / org.freedesktop.DBus.ObjectManager GetManagedObjects"
+    )
+    status, denied = machine.execute(
+        "runuser -u quark -- busctl call org.bluez /org/bluez org.bluez.ProfileManager1"
+        " UnregisterProfile o /quark 2>&1"
+    )
+    assert status != 0 and ("denied" in denied.lower() or "rejected" in denied.lower()), denied
+    # Other users keep BlueZ's default access, which the kiosk's WirePlumber needs.
+    _, kiosk = machine.execute(
+        "runuser -u kiosk -- busctl call org.bluez /org/bluez org.bluez.ProfileManager1"
+        " UnregisterProfile o /quark 2>&1"
+    )
+    assert "denied" not in kiosk.lower() and "rejected" not in kiosk.lower(), kiosk
   '';
 }

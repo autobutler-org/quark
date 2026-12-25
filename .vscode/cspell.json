@@ -1312,7 +1312,14 @@
     "OPFS",
     "reflowable",
     "Wiktextract",
-    "zzznomatch"
+    "zzznomatch",
+    "aptx",
+    "bluez",
+    "busconfig",
+    "Introspectable",
+    "ldac",
+    "Pairable",
+    "wireplumber"
   ],
   "flagWords": []
 }
