@@ -39,6 +39,7 @@ import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_search_results.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
 import 'package:quark/widgets/chat/show_add_household_emoji.dart';
+import 'package:quark/widgets/chat/show_chat_deliver_later_sheet.dart';
 import 'package:quark/widgets/chat/show_chat_nickname_dialog.dart';
 import 'package:quark/widgets/chat/show_chat_poll_editor.dart';
 import 'package:quark/widgets/chat/show_chat_poll_export.dart';
@@ -344,6 +345,37 @@ class _ChatPageState extends State<ChatPage>
     _controller.clearOutboxEnqueueError();
     showMessage(context, Errors.message(error, 'send the message'));
     setState(() => _composerEpoch++);
+  }
+
+  /// Asks when to deliver [text] (or the staged file with [text] as its
+  /// caption) on this device (#5499). Returns whether it was scheduled so the
+  /// composer clears only after durable queuing succeeds.
+  Future<bool> _scheduleMessage(String text, {required bool hasStaged}) async {
+    final scheduledFor = await showChatDeliverLaterSheet(context);
+    if (scheduledFor == null || !mounted) return false;
+    if (hasStaged) {
+      final error = await _controller.sendStagedAttachment(
+        text,
+        scheduledFor: scheduledFor,
+      );
+      if (error != null) {
+        if (mounted) {
+          showMessage(context, Errors.message(error, 'schedule the file'));
+        }
+        return false;
+      }
+      return true;
+    }
+    await _controller.send(text, scheduledFor: scheduledFor);
+    final error = _controller.outboxEnqueueError;
+    if (error != null) {
+      _controller.clearOutboxEnqueueError();
+      if (mounted) {
+        showMessage(context, Errors.message(error, 'schedule the message'));
+      }
+      return false;
+    }
+    return true;
   }
 
   /// Opens the side conversation suggested for repeated quote-replies (#4435),
@@ -1652,6 +1684,11 @@ class _ChatPageState extends State<ChatPage>
                               ChatOutboxRow(
                                 householdEmoji: _emoji.emoji,
                                 item: item,
+                                onSendNow: item.canSendNow
+                                    ? () => unawaited(
+                                        c.sendScheduledOutboxNow(item.id),
+                                      )
+                                    : null,
                                 onRetry: item.canRetry
                                     ? () => unawaited(c.retry(item.id))
                                     : null,
@@ -1777,6 +1814,13 @@ class _ChatPageState extends State<ChatPage>
                                           : staged != null
                                           ? _sendStaged
                                           : _sendMessage,
+                                      onScheduleSend:
+                                          channel == null || isEditingAny
+                                          ? null
+                                          : (text) => _scheduleMessage(
+                                              text,
+                                              hasStaged: staged != null,
+                                            ),
                                       attachment: staged,
                                       isSendingAttachment:
                                           channel != null &&

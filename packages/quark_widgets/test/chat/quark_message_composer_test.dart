@@ -1650,4 +1650,63 @@ void main() {
       expect(sent, ['ask @ann']);
     });
   });
+
+  group('deliver later (#5499)', () {
+    const scheduleButton = ValueKey('message_composer_deliver_later');
+
+    testBothViewports(
+      'enables Deliver later with draft, keeps text on cancel, and clears on schedule',
+      (tester, size) async {
+        final scheduled = <String>[];
+        var shouldConfirm = false;
+        await pumpAt(
+          tester,
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: QuarkMessageComposer(
+              onSend: (_) {},
+              onScheduleSend: (text) {
+                scheduled.add(text);
+                return shouldConfirm;
+              },
+            ),
+          ),
+          size: size,
+        );
+
+        // Disabled while blank.
+        final emptyBtn = tester.widget<IconButton>(
+          find.descendant(
+            of: find.byKey(scheduleButton),
+            matching: find.byType(IconButton),
+          ),
+        );
+        expect(emptyBtn.onPressed, isNull);
+
+        await tester.enterText(find.byKey(field), '  Good morning!  ');
+        await tester.pump();
+
+        // Dismissed sheet (returns false) keeps text in the field.
+        await tester.tap(find.byKey(scheduleButton));
+        await tester.pump();
+        expect(scheduled, ['Good morning!']);
+        expect(
+          tester.widget<TextField>(find.byKey(field)).controller!.text,
+          '  Good morning!  ',
+        );
+
+        // Confirmed schedule (returns true) clears the field.
+        shouldConfirm = true;
+        await tester.tap(find.byKey(scheduleButton));
+        await tester.pump();
+        expect(scheduled, ['Good morning!', 'Good morning!']);
+        expect(
+          tester.widget<TextField>(find.byKey(field)).controller!.text,
+          isEmpty,
+        );
+        expect(tester.takeException(), isNull);
+        await expectTapTargetGuidelines(tester);
+      },
+    );
+  });
 }

@@ -11,6 +11,9 @@ import 'chat_preview_text.dart';
 /// Drawn above the composer — never inside `QuarkMessageList` — so queued,
 /// sending, paused, and failed messages stay visibly distinct from stored
 /// history:
+/// - [ChatOutboxItemState.scheduled]: schedule icon,
+///   [ChatOutboxItem.statusLabel] (e.g. `"Scheduled for 20:00"`), and
+///   **Send now** / **Edit** / **Copy to draft** / **Cancel** (#5499).
 /// - [ChatOutboxItemState.queued]: schedule icon, [ChatOutboxItem.statusLabel]
 ///   (e.g. `"Waiting to send"`), optional [ChatOutboxItem.writtenLabel],
 ///   staged attachment badges, and **Edit** / **Copy to draft** / **Cancel**
@@ -28,13 +31,15 @@ import 'chat_preview_text.dart';
 ///   **Copy to draft** / **Cancel** (or **Discard**).
 ///
 /// Key prefixes: `chat_outbox_row_<id>` on the container,
-/// `chat_outbox_queued_<id>`, `chat_outbox_paused_<id>`,
-/// `chat_outbox_sending_<id>`, `chat_outbox_sent_<id>`, and
-/// `chat_outbox_failed_<id>` on the leading indicator,
+/// `chat_outbox_scheduled_<id>`, `chat_outbox_queued_<id>`,
+/// `chat_outbox_paused_<id>`, `chat_outbox_sending_<id>`,
+/// `chat_outbox_sent_<id>`, and `chat_outbox_failed_<id>` on the leading
+/// indicator,
 /// `chat_outbox_tap_retry_<id>` on the tap-to-retry surface of a failed row,
 /// `chat_outbox_progress_<id>` on the attachment upload progress bar,
 /// `chat_outbox_attachment_<attachmentId>` on each staged attachment chip, and
-/// `chat_outbox_retry_<id>`, `chat_outbox_edit_<id>`, `chat_outbox_draft_<id>`,
+/// `chat_outbox_send_now_<id>`, `chat_outbox_retry_<id>`,
+/// `chat_outbox_edit_<id>`, `chat_outbox_draft_<id>`,
 /// `chat_outbox_cancel_<id>`, and `chat_outbox_discard_<id>` on the action
 /// buttons.
 ///
@@ -54,6 +59,7 @@ class ChatOutboxRow extends StatelessWidget {
   /// Creates a row for [item].
   const ChatOutboxRow({
     required this.item,
+    this.onSendNow,
     this.onRetry,
     this.onEdit,
     this.onCopyToDraft,
@@ -65,6 +71,10 @@ class ChatOutboxRow extends StatelessWidget {
 
   /// The outbound message to render.
   final ChatOutboxItem item;
+
+  /// Called when **Send now** is tapped on a [ChatOutboxItemState.scheduled]
+  /// row whose [ChatOutboxItem.canSendNow] is true (#5499).
+  final VoidCallback? onSendNow;
 
   /// Called when **Retry** (or the failed row itself) is tapped on a
   /// [ChatOutboxItemState.failed] row whose [ChatOutboxItem.canRetry] is true.
@@ -112,6 +122,10 @@ class ChatOutboxRow extends StatelessWidget {
     };
     final canTapRetry =
         state == ChatOutboxItemState.failed && item.canRetry && onRetry != null;
+    final showSendNow =
+        state == ChatOutboxItemState.scheduled &&
+        item.canSendNow &&
+        onSendNow != null;
     final showRetry = canTapRetry;
     final showEdit =
         state != ChatOutboxItemState.sending &&
@@ -137,6 +151,12 @@ class ChatOutboxRow extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: 2),
           child: switch (state) {
+            ChatOutboxItemState.scheduled => Icon(
+              QuarkIcons.schedule_rounded,
+              key: ValueKey('chat_outbox_scheduled_${item.id}'),
+              size: 18,
+              color: accent,
+            ),
             ChatOutboxItemState.queued => Icon(
               QuarkIcons.schedule_rounded,
               key: ValueKey('chat_outbox_queued_${item.id}'),
@@ -282,7 +302,8 @@ class ChatOutboxRow extends StatelessWidget {
               )
             else
               headerContent,
-            if (showRetry ||
+            if (showSendNow ||
+                showRetry ||
                 showEdit ||
                 showCopyToDraft ||
                 showCancel ||
@@ -292,6 +313,13 @@ class ChatOutboxRow extends StatelessWidget {
                 runSpacing: 0,
                 alignment: WrapAlignment.end,
                 children: [
+                  if (showSendNow)
+                    TextButton(
+                      key: ValueKey('chat_outbox_send_now_${item.id}'),
+                      style: _buttonStyle,
+                      onPressed: onSendNow,
+                      child: const Text('Send now'),
+                    ),
                   if (showRetry)
                     TextButton(
                       key: ValueKey('chat_outbox_retry_${item.id}'),

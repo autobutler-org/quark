@@ -2304,6 +2304,18 @@ abstract final class Errors {
   static String chatOutboxSentDelayed(String writtenClock, String sentClock) =>
       'Written $writtenClock · Sent $sentClock';
 
+  /// Status label for a chat message scheduled on-device to deliver at [when]
+  /// (#5499).
+  static String chatOutboxScheduledFor(String when) => 'Scheduled for $when';
+
+  /// Delivery mark shown when a scheduled message could not send at its
+  /// scheduled time (for example while the device was offline) and sent at the
+  /// next opportunity (#5499).
+  static String chatScheduledSentLate(
+    String scheduledClock,
+    String sentClock,
+  ) => 'Scheduled $scheduledClock · Sent $sentClock';
+
   /// Summary badge shown on the offline banner when [count] messages are
   /// waiting to send (#3702).
   static String chatOutboxPendingSummary(int count) =>

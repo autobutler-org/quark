@@ -174,12 +174,14 @@ abstract final class ChatOutboxCodec {
     int? replyTo,
     ChatLinkPreview? preview,
     ChatStickerItem? sticker,
+    DateTime? scheduledFor,
   }) {
     final encoded =
         attachments.isEmpty &&
             replyTo == null &&
             preview == null &&
-            sticker == null
+            sticker == null &&
+            scheduledFor == null
         ? Uint8List.fromList(utf8.encode(text))
         : encodeAttachmentMessage(
             text,
@@ -187,6 +189,7 @@ abstract final class ChatOutboxCodec {
             replyTo: replyTo,
             preview: preview,
             sticker: sticker,
+            scheduledFor: scheduledFor,
           );
     if (encoded.length > chatAttachmentPlaintextMaxBytes) {
       encoded.fillRange(0, encoded.length, 0);
@@ -203,6 +206,7 @@ abstract final class ChatOutboxCodec {
     List<AttachmentDescriptor> attachments, {
     int? replyTo,
     ChatLinkPreview? preview,
+    DateTime? scheduledFor,
   }) {
     final current = List<AttachmentDescriptor>.of(attachments);
     while (true) {
@@ -211,6 +215,7 @@ abstract final class ChatOutboxCodec {
         current,
         replyTo: replyTo,
         preview: preview,
+        scheduledFor: scheduledFor,
       );
       if (encoded.length <= chatAttachmentPlaintextMaxBytes) return encoded;
       encoded.fillRange(0, encoded.length, 0);
@@ -265,7 +270,48 @@ abstract final class ChatOutboxCodec {
       replyTo: decoded.replyTo,
       preview: preview,
       sticker: decoded.sticker,
+      scheduledFor: decoded.scheduledFor,
     );
+  }
+
+  /// Stamps [scheduledFor] into [currentPlaintext]'s encrypted v1 JSON payload
+  /// when a scheduled message is delivered late (#5499), preserving all
+  /// existing fields while falling back untouched if the stamped payload would
+  /// exceed [chatAttachmentPlaintextMaxBytes].
+  static Uint8List withScheduledFor(
+    Uint8List currentPlaintext,
+    DateTime scheduledFor,
+  ) {
+    final utcTarget = scheduledFor.toUtc();
+    DecodedAttachmentMessage? decoded;
+    try {
+      decoded = decodeAttachmentMessage(currentPlaintext);
+    } on FormatException {
+      decoded = null;
+    }
+    if (decoded?.scheduledFor != null) {
+      return Uint8List.fromList(currentPlaintext);
+    }
+    final encoded = decoded == null
+        ? encodeAttachmentMessage(
+            utf8.decode(currentPlaintext, allowMalformed: true),
+            const [],
+            scheduledFor: utcTarget,
+          )
+        : encodeAttachmentMessage(
+            decoded.text,
+            decoded.attachments,
+            replyTo: decoded.replyTo,
+            preview: decoded.preview,
+            forwarded: decoded.forwarded,
+            sticker: decoded.sticker,
+            scheduledFor: utcTarget,
+          );
+    if (encoded.length > chatAttachmentPlaintextMaxBytes) {
+      encoded.fillRange(0, encoded.length, 0);
+      return Uint8List.fromList(currentPlaintext);
+    }
+    return encoded;
   }
 
   /// Decodes plaintext bytes into a [ChatOutboxPreview] for displaying a
@@ -296,8 +342,18 @@ abstract final class ChatOutboxCodec {
     Uint8List branchPlaintext,
     int rootId,
   ) {
+    DateTime? scheduledFor;
+    try {
+      scheduledFor = decodeAttachmentMessage(branchPlaintext)?.scheduledFor;
+    } on FormatException {
+      scheduledFor = null;
+    }
     final preview = decodeMessagePreview(branchPlaintext);
-    return encodeMessagePlaintext(preview.text, replyTo: rootId);
+    return encodeMessagePlaintext(
+      preview.text,
+      replyTo: rootId,
+      scheduledFor: scheduledFor,
+    );
   }
 
   /// Extracts text suitable for returning to the channel composer draft;

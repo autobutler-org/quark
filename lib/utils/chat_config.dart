@@ -165,4 +165,8 @@ abstract final class ChatConfig {
   /// Maximum in-memory delivery receipts retained per session for showing
   /// plain-word "Sent" marks on recently flushed messages (#3702).
   static const int outboxMaxDeliveryReceipts = 200;
+
+  /// Delay past a message's scheduled time after which sending stamps both the
+  /// scheduled and actual send times inside the encrypted message (#5499).
+  static const Duration scheduledLateThreshold = Duration(minutes: 2);
 }

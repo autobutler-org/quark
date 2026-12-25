@@ -1491,6 +1491,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
         linkPreview: held.linkPreview,
         forwarded: held.forwarded,
         sticker: held.sticker,
+        scheduledFor: held.scheduledFor,
       );
 
   /// [message] in the timeline as [state], with [text], its [attachments],
@@ -1506,6 +1507,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     ChatLinkPreview? linkPreview,
     bool forwarded = false,
     ChatStickerItem? sticker,
+    DateTime? scheduledFor,
   }) {
     final poll = message.poll;
     final question = poll == null || text == null
@@ -1521,6 +1523,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
       linkPreview: linkPreview,
       forwarded: forwarded,
       sticker: sticker,
+      scheduledFor: scheduledFor,
       question: question,
       pollAnswers: poll == null || question == null
           ? const []
@@ -1704,6 +1707,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           replyTo: decoded.replyTo,
           forwarded: decoded.forwarded,
           sticker: decoded.sticker,
+          scheduledFor: decoded.scheduledFor,
           linkPreview: previewFor(decoded.text, decoded.preview),
           attachments: [
             for (final file in decoded.attachments)

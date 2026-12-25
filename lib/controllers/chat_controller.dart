@@ -1936,7 +1936,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// keeps the file and puts [caption] back in the draft, ahead of anything
   /// typed since, for a retry. Null on success or when the file is already
   /// uploading, otherwise the failure, for `Errors.message`.
-  Future<Object?> sendStagedAttachment(String caption) async {
+  Future<Object?> sendStagedAttachment(
+    String caption, {
+    DateTime? scheduledFor,
+  }) async {
     final channelId = _selected?.id;
     final staged = channelId == null ? null : _stagedAttachments[channelId];
     if (channelId == null || staged == null) return StateError('no file');
@@ -1948,6 +1951,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       mime: staged.mime,
       bytes: staged.bytes,
       caption: caption,
+      scheduledFor: scheduledFor,
     );
     _sendingAttachments.remove(channelId);
     if (error == null) {
@@ -1999,7 +2003,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// A reply begun with [startReply] quotes its message and ends here, and
   /// so does the composer's link preview, which goes with it when it is for
   /// [text]'s first web address (#4637).
-  Future<void> send(String text) async {
+  Future<void> send(String text, {DateTime? scheduledFor}) async {
     final channel = _selected;
     if (channel == null) return;
     setDraft(channel.id, '');
@@ -2007,7 +2011,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _replyingTo = null;
     final preview = ChatMessagesController.previewFor(text, _composerPreview);
     _resetLinkPreview();
-    await _queue(channel.id, text, replyTo: replyTo, preview: preview);
+    await _queue(
+      channel.id,
+      text,
+      replyTo: replyTo,
+      preview: preview,
+      scheduledFor: scheduledFor,
+    );
   }
 
   /// Sends bundled [sticker] to the open channel as a message of its own
@@ -2137,7 +2147,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// send of its own, with its own client message id, so a failure there
   /// waits in [outboundSends] for retry or discard and never sends the reply
   /// twice.
-  Future<void> sendInBranch(String text) async {
+  Future<void> sendInBranch(String text, {DateTime? scheduledFor}) async {
     final channel = _selected;
     final rootId = _branch?.rootId;
     if (channel == null || rootId == null) return;
@@ -2152,6 +2162,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       text,
       rootId: rootId,
       alsoToChannel: alsoToChannel,
+      scheduledFor: scheduledFor,
     );
   }
 
@@ -2165,6 +2176,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     bool alsoToChannel = false,
     ChatLinkPreview? preview,
     ChatStickerItem? sticker,
+    DateTime? scheduledFor,
   }) async {
     final outbox = _outbox;
     if (outbox != null) {
@@ -2178,6 +2190,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           alsoToChannel: alsoToChannel,
           preview: preview,
           sticker: sticker,
+          scheduledFor: scheduledFor,
         );
       } catch (e) {
         _outboxEnqueueError = e;
@@ -2281,6 +2294,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     required String mime,
     required Uint8List bytes,
     String caption = '',
+    DateTime? scheduledFor,
   }) async {
     final channel = _selected;
     final outbox = _outbox;
@@ -2289,11 +2303,14 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         await outbox.enqueueAttachments(
           channelId: channel.id,
           caption: caption,
+          scheduledFor: scheduledFor,
           files: [
             ChatOutboxAttachmentInput(name: name, mime: mime, bytes: bytes),
           ],
         );
-        _postedAt[channel.id] = _now();
+        if (scheduledFor == null) {
+          _postedAt[channel.id] = _now();
+        }
         return null;
       } catch (e) {
         return e;
@@ -2516,6 +2533,15 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     }
     discard(pendingId);
     return true;
+  }
+
+  /// Sends scheduled outbox message [pendingId] right away (#5499).
+  Future<bool> sendScheduledOutboxNow(String pendingId) async {
+    final outbox = _outbox;
+    if (outbox == null) return false;
+    final sent = await outbox.sendScheduledNow(pendingId);
+    notifyListeners();
+    return sent;
   }
 
   /// Whether [pendingId] can currently be canceled (queued, failed, or still
@@ -3281,7 +3307,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         ),
         isSaved: isSaved?.call(message.id) ?? false,
         sticker: state == ChatMessageState.ready ? sticker : null,
-        deliveryLabel: state == ChatMessageState.ready ? deliveryLabel : null,
+        deliveryLabel: state == ChatMessageState.ready
+            ? (_lateScheduledLabel(entry.scheduledFor, message.createdAt) ??
+                  deliveryLabel)
+            : null,
       ),
     ChatTimelineSystem(:final event, :final isUnverified) => ChatMessageItem(
       id: 'event_${event.id}',
@@ -3294,6 +3323,18 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       isEncryptionEvent: event.kind == ChatChannelEvent.keyCreated,
     ),
   };
+
+  static String? _lateScheduledLabel(DateTime? scheduledFor, DateTime sentAt) {
+    if (scheduledFor == null) return null;
+    if (sentAt.toUtc().difference(scheduledFor.toUtc()) <
+        ChatConfig.scheduledLateThreshold) {
+      return null;
+    }
+    return Errors.chatScheduledSentLate(
+      _clock(scheduledFor.toLocal()),
+      _clock(sentAt.toLocal()),
+    );
+  }
 
   /// The chip of a message's side conversation [branch], or null when it has
   /// no live reply (#4346). It is unread when unread replies there concern

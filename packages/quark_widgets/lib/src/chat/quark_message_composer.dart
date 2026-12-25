@@ -134,6 +134,8 @@ import 'quark_mention_suggestions.dart';
 /// `message_composer_attach_media` on its menu's entries when
 /// [onAttachMedia] is set,
 /// `message_composer_emoji` on the emoji button,
+/// `message_composer_deliver_later` on the schedule button when
+/// [onScheduleSend] is set (#5499),
 /// `message_composer_send` on the send button,
 /// `message_composer_remove_attachment` on the x beside [attachment], whose
 /// `ChatAttachmentTile` keys use its id,
@@ -157,6 +159,7 @@ class QuarkMessageComposer extends StatefulWidget {
   /// Creates a composer that hands what is written to [onSend].
   const QuarkMessageComposer({
     required this.onSend,
+    this.onScheduleSend,
     this.initialText = '',
     this.onChanged,
     this.hintText = 'Message',
@@ -190,6 +193,12 @@ class QuarkMessageComposer extends StatefulWidget {
   /// Called with the trimmed text when the user sends a message that is not
   /// blank, or, with [attachment] set, with whatever is typed, blank included.
   final ValueChanged<String> onSend;
+
+  /// Called with the trimmed text when the user taps **Deliver later** (#5499).
+  /// Returning `true` clears the field once the caller has scheduled the
+  /// message; returning `false` (for example when the schedule sheet is
+  /// dismissed) keeps what was typed in place. Null hides the button.
+  final FutureOr<bool> Function(String text)? onScheduleSend;
 
   /// Text already written, shown when the composer is created. A later
   /// change to this value does not replace what is in the field; the caller
@@ -757,6 +766,19 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
     _focus.requestFocus();
   }
 
+  Future<void> _scheduleSend() async {
+    final onScheduleSend = widget.onScheduleSend;
+    if (onScheduleSend == null) return;
+    final message = _plain(_text.text.trim(), widget.mentionLabels);
+    if (message.isEmpty && widget.attachment == null) return;
+    if (widget.isSendingAttachment || (_overBy(message) ?? 0) > 0) return;
+    final scheduled = await onScheduleSend(message);
+    if (scheduled && mounted) {
+      _text.clear();
+      _focus.requestFocus();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -844,6 +866,13 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
               : over
               ? QuarkMessageComposer.tooLongText
               : slowMode;
+          final scheduleReason = widget.isSendingAttachment
+              ? 'Sending the file'
+              : message.isEmpty && widget.attachment == null
+              ? QuarkMessageComposer.blankHint
+              : over
+              ? QuarkMessageComposer.tooLongText
+              : null;
 
           final mentionSuggestions = _suggestions();
           final emojiSuggestions = mentionSuggestions == null
@@ -1130,7 +1159,19 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                         ),
                       ),
                     ),
-                    SizedBox(width: tokens.spacingSm),
+                    if (widget.onScheduleSend != null) ...[
+                      SizedBox(width: tokens.spacingXs),
+                      QuarkBarIconButton(
+                        key: const ValueKey('message_composer_deliver_later'),
+                        icon: QuarkIcons.schedule_rounded,
+                        tooltip: scheduleReason ?? 'Deliver later',
+                        onPressed: scheduleReason == null
+                            ? _scheduleSend
+                            : null,
+                      ),
+                      SizedBox(width: tokens.spacingXs),
+                    ] else
+                      SizedBox(width: tokens.spacingSm),
                     IconButton.filled(
                       key: const ValueKey('message_composer_send'),
                       tooltip: sendReason ?? 'Send',

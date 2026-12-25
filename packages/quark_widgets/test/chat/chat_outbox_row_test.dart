@@ -315,4 +315,56 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testBothViewports(
+    'scheduled row shows Scheduled for <time> with Send now, Edit, and Cancel (#5499)',
+    (tester, size) async {
+      final log = <String>[];
+      await pumpAt(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: ChatOutboxRow(
+            item: const ChatOutboxItem(
+              id: 'scheduled-1',
+              text: 'Morning coffee is ready',
+              state: ChatOutboxItemState.scheduled,
+              statusLabel: 'Scheduled for tomorrow, 08:00',
+              canSendNow: true,
+              canEdit: true,
+              canCopyToDraft: true,
+            ),
+            onSendNow: () => log.add('send_now'),
+            onEdit: () => log.add('edit'),
+            onCopyToDraft: () => log.add('draft'),
+            onCancel: () => log.add('cancel'),
+          ),
+        ),
+        size: size,
+      );
+
+      expect(
+        find.byKey(const ValueKey('chat_outbox_scheduled_scheduled-1')),
+        findsOneWidget,
+      );
+      expect(find.text('Morning coffee is ready'), findsOneWidget);
+      expect(find.text('Scheduled for tomorrow, 08:00'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('chat_outbox_send_now_scheduled-1')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('chat_outbox_edit_scheduled-1')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('chat_outbox_draft_scheduled-1')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('chat_outbox_cancel_scheduled-1')),
+      );
+      expect(log, ['send_now', 'edit', 'draft', 'cancel']);
+      expect(tester.takeException(), isNull);
+      await expectTapTargetGuidelines(tester);
+    },
+  );
 }

@@ -220,6 +220,7 @@ class ChatOutboxController extends ChangeNotifier
       saveEntries: _savePersistedEntries,
       buildFollowUpPlaintext: _buildFollowUpPlaintext,
       extractDraftText: _extractDraftText,
+      stampScheduledPlaintext: ChatOutboxCodec.withScheduledFor,
       isChannelWaiting: _isChannelWaiting,
       hasKeyMismatch: _hasKeyMismatch,
       isOnline: () => _connectionMode() != ConnectionMode.offline,
@@ -286,9 +287,13 @@ class ChatOutboxController extends ChangeNotifier
       StreamController<ChatMessage>.broadcast();
 
   /// Bounded in-memory receipts for messages stored by this outbox during the
-  /// current session (`messageId -> (writtenAt, sentAt)`), used to show the
-  /// plain-word `"Sent"` (or delayed `"Written ... · Sent ..."`) delivery mark.
-  final LinkedHashMap<int, ({DateTime writtenAt, DateTime sentAt})>
+  /// current session (`messageId -> (writtenAt, sentAt, scheduledFor)`), used
+  /// to show the plain-word `"Sent"` (or delayed / late-scheduled) delivery
+  /// mark.
+  final LinkedHashMap<
+    int,
+    ({DateTime writtenAt, DateTime sentAt, DateTime? scheduledFor})
+  >
   _deliveryReceipts = LinkedHashMap();
 
   /// In-memory fallback attachment store used only when durable storage is
@@ -335,12 +340,24 @@ class ChatOutboxController extends ChangeNotifier
   List<ChatOutboxEntry> entriesFor(int channelId, {int? rootId}) =>
       _engine.entriesFor(channelId, rootId: rootId);
 
-  /// Plain-word delivery mark for stored [messageId] (`"Sent"`, or
-  /// `"Written 2:14 PM · Sent 3:02 PM"` when delayed > 1 minute), or null if
-  /// not delivered by this session's outbox.
+  /// Plain-word delivery mark for stored [messageId] (`"Sent"`,
+  /// `"Written 2:14 PM · Sent 3:02 PM"` when delayed > 1 minute, or
+  /// `"Scheduled 21:00 · Sent 07:10"` when a scheduled message sent late), or
+  /// null if not delivered by this session's outbox.
   String? deliveryLabelFor(int messageId) {
     final receipt = _deliveryReceipts[messageId];
     if (receipt == null) return null;
+    final scheduledFor = receipt.scheduledFor;
+    if (scheduledFor != null) {
+      if (receipt.sentAt.difference(scheduledFor) >=
+          ChatConfig.scheduledLateThreshold) {
+        return Errors.chatScheduledSentLate(
+          _format24Clock(scheduledFor.toLocal()),
+          _format24Clock(receipt.sentAt.toLocal()),
+        );
+      }
+      return Errors.chatOutboxSent;
+    }
     if (receipt.sentAt.difference(receipt.writtenAt) >
         const Duration(minutes: 1)) {
       return Errors.chatOutboxSentDelayed(
@@ -393,6 +410,7 @@ class ChatOutboxController extends ChangeNotifier
     bool alsoToChannel = false,
     ChatLinkPreview? preview,
     ChatStickerItem? sticker,
+    DateTime? scheduledFor,
   }) async {
     await _hydrating;
     // Ensure the channel key is loaded when online and not yet cached in
@@ -413,6 +431,7 @@ class ChatOutboxController extends ChangeNotifier
         plaintext: plaintext,
         rootId: rootId,
         alsoToChannel: alsoToChannel,
+        scheduledFor: scheduledFor,
       );
     } finally {
       plaintext.fillRange(0, plaintext.length, 0);
@@ -431,6 +450,7 @@ class ChatOutboxController extends ChangeNotifier
     int? rootId,
     bool alsoToChannel = false,
     ChatLinkPreview? preview,
+    DateTime? scheduledFor,
   }) async {
     if (files.isEmpty) {
       return enqueueText(
@@ -440,6 +460,7 @@ class ChatOutboxController extends ChangeNotifier
         rootId: rootId,
         alsoToChannel: alsoToChannel,
         preview: preview,
+        scheduledFor: scheduledFor,
       );
     }
     await _hydrating;
@@ -495,6 +516,7 @@ class ChatOutboxController extends ChangeNotifier
           plaintext: plaintext,
           rootId: rootId,
           alsoToChannel: alsoToChannel,
+          scheduledFor: scheduledFor,
           attachments: [
             for (final sealed in sealedList)
               ChatOutboxStagedAttachment(
@@ -534,6 +556,11 @@ class ChatOutboxController extends ChangeNotifier
   /// and deletes any staged attachment files from app storage.
   Future<bool> cancel(String clientMessageId) =>
       _engine.cancel(clientMessageId);
+
+  /// Clears a scheduled entry's future delivery time and flushes it now
+  /// (#5499).
+  Future<bool> sendScheduledNow(String clientMessageId) =>
+      _engine.sendScheduledNow(clientMessageId);
 
   /// Discards queued or failed entry [clientMessageId] without sending it and
   /// deletes any staged attachment files.
@@ -593,10 +620,22 @@ class ChatOutboxController extends ChangeNotifier
     final canCopyToDraft =
         preview != null && !preview.isSticker && !entry.hasAttachments;
     final canEdit = preview != null && !preview.isSticker;
-    final age = _now().difference(entry.writtenAt);
-    final writtenLabel = age > const Duration(minutes: 1)
-        ? 'Written ${_formatLocalClock(entry.writtenAt.toLocal())}'
-        : null;
+    final currentNow = _now();
+    final scheduledFor = entry.scheduledFor;
+    final scheduledLabel = scheduledFor == null
+        ? null
+        : Errors.chatOutboxScheduledFor(
+            QuarkChatScheduleSheet.formatTarget(
+              scheduledFor.toLocal(),
+              now: currentNow.toLocal(),
+            ),
+          );
+    final age = currentNow.difference(entry.writtenAt);
+    final writtenLabel =
+        scheduledLabel ??
+        (age > const Duration(minutes: 1)
+            ? 'Written ${_formatLocalClock(entry.writtenAt.toLocal())}'
+            : null);
     final attachmentBadges = [
       for (final att in entry.attachments)
         ChatOutboxAttachmentBadge(
@@ -685,6 +724,18 @@ class ChatOutboxController extends ChangeNotifier
         writtenLabel: writtenLabel,
         canCopyToDraft: false,
         canEdit: false,
+        attachments: attachmentBadges,
+      );
+    }
+    if (scheduledFor != null && currentNow.isBefore(scheduledFor)) {
+      return ChatOutboxItem(
+        id: entry.clientMessageId,
+        text: text,
+        state: ChatOutboxItemState.scheduled,
+        statusLabel: scheduledLabel!,
+        canSendNow: true,
+        canCopyToDraft: canCopyToDraft,
+        canEdit: canEdit,
         attachments: attachmentBadges,
       );
     }
@@ -1183,6 +1234,7 @@ class ChatOutboxController extends ChangeNotifier
         stored.id,
         writtenAt: entry.writtenAt,
         sentAt: stored.createdAt.toUtc(),
+        scheduledFor: entry.scheduledFor,
       );
       if (!_storedController.isClosed) {
         _storedController.add(stored);
@@ -1194,9 +1246,14 @@ class ChatOutboxController extends ChangeNotifier
     int messageId, {
     required DateTime writtenAt,
     required DateTime sentAt,
+    DateTime? scheduledFor,
   }) {
     _deliveryReceipts.remove(messageId);
-    _deliveryReceipts[messageId] = (writtenAt: writtenAt, sentAt: sentAt);
+    _deliveryReceipts[messageId] = (
+      writtenAt: writtenAt,
+      sentAt: sentAt,
+      scheduledFor: scheduledFor,
+    );
     while (_deliveryReceipts.length > ChatConfig.outboxMaxDeliveryReceipts) {
       _deliveryReceipts.remove(_deliveryReceipts.keys.first);
     }
@@ -1312,6 +1369,10 @@ class ChatOutboxController extends ChangeNotifier
       unawaited(_storage.forget(host, userId));
     }
   }
+
+  static String _format24Clock(DateTime local) =>
+      '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
 
   static String _formatLocalClock(DateTime local) {
     final hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;

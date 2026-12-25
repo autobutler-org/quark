@@ -180,6 +180,7 @@ class ChatOutboxEntry {
     required this.keyVersion,
     required this.ciphertext,
     required this.writtenAt,
+    this.scheduledFor,
     this.rootId,
     this.alsoToChannel = false,
     this.followUpClientMessageId,
@@ -224,6 +225,10 @@ class ChatOutboxEntry {
   /// 7-day expiry only.
   final DateTime writtenAt;
 
+  /// Optional device UTC timestamp before which this entry stays waiting on the
+  /// device without flushing to the Quark (#5499).
+  final DateTime? scheduledFor;
+
   /// Current lifecycle state of this entry.
   final ChatOutboxState state;
 
@@ -245,6 +250,9 @@ class ChatOutboxEntry {
 
   /// Whether this entry carries one or more staged attachments.
   bool get hasAttachments => attachments.isNotEmpty;
+
+  /// Whether this entry was scheduled to deliver later (#5499).
+  bool get isScheduled => scheduledFor != null;
 
   /// Attachment ids in message order for `POST .../messages` `attachmentIds`.
   List<String> get attachmentIds => [for (final a in attachments) a.id];
@@ -268,6 +276,8 @@ class ChatOutboxEntry {
     int? keyVersion,
     Uint8List? ciphertext,
     DateTime? writtenAt,
+    DateTime? scheduledFor,
+    bool clearScheduledFor = false,
     List<ChatOutboxAttachment>? attachments,
     ChatOutboxState? state,
     ChatOutboxFailureKind? failureKind,
@@ -285,6 +295,9 @@ class ChatOutboxEntry {
     keyVersion: keyVersion ?? this.keyVersion,
     ciphertext: ciphertext ?? this.ciphertext,
     writtenAt: writtenAt ?? this.writtenAt,
+    scheduledFor: clearScheduledFor
+        ? null
+        : (scheduledFor ?? this.scheduledFor),
     state: state ?? this.state,
     failureKind: clearFailureKind ? null : (failureKind ?? this.failureKind),
     attempts: attempts ?? this.attempts,
@@ -306,6 +319,8 @@ class ChatOutboxEntry {
     'keyVersion': keyVersion,
     'ciphertext': base64Encode(ciphertext),
     'writtenAt': writtenAt.toUtc().toIso8601String(),
+    if (scheduledFor != null)
+      'scheduledFor': scheduledFor!.toUtc().toIso8601String(),
     'state': state.name,
     if (failureKind != null) 'failureKind': failureKind!.name,
     if (attempts > 0) 'attempts': attempts,
@@ -329,6 +344,7 @@ class ChatOutboxEntry {
       throw const FormatException('invalid chat outbox entry');
     }
     final nextAttemptRaw = json['nextAttemptAt'];
+    final scheduledForRaw = json['scheduledFor'];
     final rawAttachments = json['attachments'];
     final attachments = <ChatOutboxAttachment>[];
     if (rawAttachments != null) {
@@ -354,6 +370,9 @@ class ChatOutboxEntry {
       keyVersion: keyVersion.toInt(),
       ciphertext: base64Decode(ciphertext),
       writtenAt: DateTime.parse(writtenAt).toUtc(),
+      scheduledFor: scheduledForRaw is String
+          ? DateTime.parse(scheduledForRaw).toUtc()
+          : null,
       state: ChatOutboxState.parse(json['state']),
       failureKind: ChatOutboxFailureKind.parse(json['failureKind']),
       attempts: (json['attempts'] as num?)?.toInt() ?? 0,

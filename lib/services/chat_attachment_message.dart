@@ -125,6 +125,7 @@ class DecodedAttachmentMessage {
     this.preview,
     this.forwarded = false,
     this.sticker,
+    this.scheduledFor,
   });
 
   /// Caption. Empty when the JSON had no `text` field.
@@ -147,6 +148,11 @@ class DecodedAttachmentMessage {
   /// The bundled sticker the message is (#4410), by pack, id and name, or
   /// null. [text] then holds the caption an older app shows in its place.
   final ChatStickerItem? sticker;
+
+  /// When this message was originally scheduled to deliver on the sender's
+  /// device, carried only when it was sent late because the device was offline
+  /// or asleep at the scheduled time (#5499).
+  final DateTime? scheduledFor;
 }
 
 /// One opened file: the descriptor from the message and its plaintext.
@@ -385,6 +391,10 @@ DecodedAttachmentMessage _readMessage(Map<String, dynamic> json) {
   if (forwarded != null && forwarded is! bool) {
     throw const FormatException('A forwarded mark must be true or false.');
   }
+  final scheduledRaw = json['scheduledFor'];
+  final scheduledFor = scheduledRaw is String
+      ? DateTime.tryParse(scheduledRaw)?.toUtc()
+      : null;
   return DecodedAttachmentMessage(
     text: text ?? '',
     attachments: [for (final item in raw) _readAttachment(item)],
@@ -392,6 +402,7 @@ DecodedAttachmentMessage _readMessage(Map<String, dynamic> json) {
     preview: ChatLinkPreview.fromJson(json['preview']),
     forwarded: forwarded == true,
     sticker: _readSticker(json['sticker']),
+    scheduledFor: scheduledFor,
   );
 }
 
@@ -635,6 +646,7 @@ Uint8List encodeAttachmentMessage(
   ChatLinkPreview? preview,
   bool forwarded = false,
   ChatStickerItem? sticker,
+  DateTime? scheduledFor,
 }) {
   final image = preview?.image;
   final tries = [
@@ -653,6 +665,7 @@ Uint8List encodeAttachmentMessage(
           preview: attempt,
           forwarded: forwarded,
           sticker: sticker,
+          scheduledFor: scheduledFor,
         ),
       ),
     );
@@ -672,6 +685,7 @@ Map<String, Object> _describedMap(
   ChatLinkPreview? preview,
   bool forwarded = false,
   ChatStickerItem? sticker,
+  DateTime? scheduledFor,
 }) => {
   'v': 1,
   if (text.isNotEmpty) 'text': text,
@@ -681,6 +695,8 @@ Map<String, Object> _describedMap(
   if (forwarded) 'forwarded': true,
   if (sticker != null)
     'sticker': {'pack': sticker.pack, 'id': sticker.id, 'name': sticker.name},
+  if (scheduledFor != null)
+    'scheduledFor': scheduledFor.toUtc().toIso8601String(),
 };
 
 Map<String, Object> _attachmentMap(AttachmentDescriptor file) {
