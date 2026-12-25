@@ -70,12 +70,10 @@ func (r *router) getThumbnail(c *gin.Context) *serverutil.Response {
 	filePath := c.Param("filePath")
 	serial := c.Query("serial")
 	nowPlaying := r.deps.NowPlaying.Playing(apiutil.OptionalCallerID(c), serial, filePath)
-	// A frame shows the cover of the track its account is playing (#4720),
-	// and no other music.
-	if !nowPlaying {
-		if resp := apiutil.RefuseForDisplay(c, filePath); resp != nil {
-			return resp
-		}
+	// A frame shows photos and the covers of tracks its account can read
+	// (#5463).
+	if resp := apiutil.RefuseForDisplay(c, filePath); resp != nil {
+		return resp
 	}
 	if resp := apiutil.RequireApp(c, r.deps.Database, thumbnailApps(filePath, nowPlaying)...); resp != nil {
 		return resp
