@@ -64,6 +64,7 @@ import 'package:quark/pages/privacy_page.dart';
 import 'package:quark/pages/recover_page.dart';
 import 'package:quark/pages/request_account_page.dart';
 import 'package:quark/pages/settings_page.dart';
+import 'package:quark/pages/drive_restore_page.dart';
 import 'package:quark/pages/setup_page.dart';
 import 'package:quark/pages/sheets_page.dart';
 import 'package:quark/pages/slide_editor_page.dart';
@@ -424,6 +425,13 @@ class AppRoutes {
   /// backend hosts are managed.
   static String settingsTab(SettingsTab tab) => '$settings/${tab.slug}';
   static const setup = '/setup';
+
+  /// The wizard that restores a Quark with no account from a backup drive
+  /// (#5393). Under [setup], so it needs no session either.
+  static const driveRestore = '/setup/restore';
+
+  /// The query parameter on [login] that says the Quark was just restored.
+  static const loginRestoredParam = 'restored';
   static const login = '/login';
 
   /// The query parameter on [login] carrying the location a signed-out
@@ -1458,6 +1466,11 @@ final router = GoRouter(
       ),
     ),
     GoRoute(
+      path: AppRoutes.driveRestore,
+      builder: (context, state) =>
+          DriveRestorePage(serial: state.uri.queryParameters['drive']),
+    ),
+    GoRoute(
       path: AppRoutes.login,
       builder: (context, state) {
         final params = state.uri.queryParameters;
@@ -1471,6 +1484,8 @@ final router = GoRouter(
           // survives the reload a browser may do on the way.
           notice: params['reset'] == '1'
               ? 'Password updated. Sign in with your new password.'
+              : params[AppRoutes.loginRestoredParam] == '1'
+              ? Errors.driveRestoreSignIn
               : null,
         );
       },

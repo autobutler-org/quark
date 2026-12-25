@@ -747,3 +747,86 @@ with S3, such as Backblaze B2 or Cloudflare R2, a private bucket there, and a ke
   `offsite_setup_key`, `offsite_setup_schedule_<name>`, `offsite_setup_speed_<name>`, `offsite_setup_submit`,
   `backup_recovery_key_word_<n>`, `backup_recovery_key_continue`, `backup_recovery_key_check_<n>`,
   `backup_recovery_key_confirm`, `offsite_setup_password`, `offsite_setup_save`, `offsite_turn_off_confirm`.
+
+---
+
+### JN-SD-025: Write down the Backup Key
+
+**Preconditions:** Signed in as an admin.
+
+**Steps:**
+
+1. Navigate to `/settings/storage`.
+2. Tap **Backup Key**.
+3. Type your password and tap **Show Backup Key**.
+4. Write the 16 numbered words down on paper, then tap **Done**.
+
+**Expected result:**
+
+- After step 2, a dialog says what the Backup Key is for and asks for your password. No words show yet.
+- After step 3, the dialog lists 16 numbered words and says to keep the paper somewhere safe, away from the Quark.
+- A wrong password shows "That password is not right. Try again." and no words.
+- The same 16 words show every time. Every backup that finishes makes sure the backup drive opens with them.
+
+**Notes:**
+
+- The words open a backup drive on a new Quark if this one is lost (JN-SD-026). Anyone who has both the words and
+  a backup drive can read the backup.
+- The app keeps the words only while the dialog is open.
+- Someone who is not an admin has no **Backup Key** row.
+- A drive whose last backup finished before this feature has no Backup Key on it until its next backup finishes.
+
+---
+
+### JN-SD-026: Restore a lost Quark from a backup drive onto a new one
+
+**Preconditions:** A new Quark that nobody has set up. A backup drive the old Quark backed up onto (JN-SD-008)
+after its Backup Key existed, and the 16 words written down (JN-SD-025).
+
+**Steps:**
+
+1. Plug the backup drive into the new Quark and open the app on its setup page, `/setup`.
+2. On the card "We found a backup drive", tap **Restore everything from this drive**.
+3. Type the 16 words of the Backup Key, with a space between each, and tap **Continue**.
+4. Read "This is what comes back". If a drive in the backup is not plugged in, choose with the switch whether its
+   files are copied onto this Quark.
+5. Tap **Restore everything from this drive** and wait.
+6. On the sign-in page, sign in with the name and password you used on the old Quark.
+7. Navigate to `/settings/storage` and watch "Copying your files back" until it reads "Your files are back".
+
+**Expected result:**
+
+- After step 1, the card appears within a few seconds of plugging the drive in, names the drive and says when it
+  was last backed up onto. The form to set up a new Quark stays below it.
+- During step 3, the page counts the words ("3 of 16 words") and names any word that is not one of the list.
+  **Continue** works only once all 16 are words of the list.
+- After step 3, the page says how many accounts and how much the backup holds, lists the drives in it, and marks
+  one that is not plugged in. Nothing has been changed yet, on the Quark or the drive.
+- During step 5, the page says "Bringing your Quark back" and to keep the drive plugged in.
+- After step 5, the sign-in page says "Your Quark is back. Sign in with the name and password you used before.
+  Your files are still being copied."
+- After step 6, every account, album, vault, chat and setting is as it was when the backup was made. Everyone signs
+  in again: the old Quark's sign-ins do not come back.
+- During step 7, the card shows how far the copy is. The Quark can be used meanwhile, and files appear as they are
+  copied.
+- When the copy is done, the card says how many files came back, names any drive whose files were left on the
+  backup drive, and says that backups are paused. **Got it** puts the card away.
+
+**Notes:**
+
+- The backup drive is never written to: not when it is plugged in, not when it is checked, and not by the restore.
+- Words that do not open the drive show "Those words do not open this drive. Check each word against your written
+  copy and try again. Nothing on the drive was changed." Nothing is restored.
+- A backup made by a newer Quark is refused with the version that made it and "Update this Quark, then try again."
+- When the newest backup on the drive is damaged, the page says so and offers **Try the backup from …** for each
+  earlier one.
+- A drive with no finished backup, a drive from before Backup Keys, and a Quark without room for the files are each
+  refused in a sentence, before anything is changed.
+- If the drive is unplugged while files are copied, the card reads "Copying your files stopped". Plug it back in
+  and tap **Carry on copying**: files already copied are kept and none is copied twice or overwritten.
+- Backups onto the old Quark's drives do not run until an admin chooses a schedule again (JN-SD-019), so the backup
+  that was restored from is not written over.
+- **Set up as a brand-new Quark instead** leaves the wizard with nothing changed. Once any account exists, the
+  Quark refuses to restore over it.
+- A missing drive's files can be copied to built-in storage or left on the backup drive. Putting them on a
+  different USB drive is not offered yet.

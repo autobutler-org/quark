@@ -22,6 +22,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/quark_widget.dart';
+import 'package:quark/widgets/system/drive_restore_panel.dart';
 import 'package:quark/widgets/photos/export/export_folder_dialog.dart';
 import 'package:quark/widgets/storage_devices/backup_schedule_dialog.dart';
 import 'package:quark/widgets/storage_devices/camera_import_dialog.dart';
@@ -792,6 +793,7 @@ class _StorageTabState extends State<StorageTab>
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    DriveRestorePanel(isAdmin: isAdmin),
                     if (_multiInstance)
                       Card(
                         key: const ValueKey('storage_multi_instance_note'),
