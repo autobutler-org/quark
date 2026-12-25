@@ -1,5 +1,7 @@
 // cspell:ignore unmuting unleveled
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,8 @@ import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playback_position.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark/services/kiosk_speaker.dart';
 import 'package:quark/services/media_session.dart';
 import 'package:quark/services/music_engine.dart';
 import 'package:quark/services/now_playing_reporter.dart';
@@ -47,8 +51,12 @@ void main() {
     ValueNotifier<double>? longAudioSpeed,
     ValueListenable<EqualizerSettings>? equalizer,
     FakeMusicEngine? withEngine,
+    KioskSpeaker? speaker,
+    Stream<FileEvent>? events,
   }) => MusicPlayerController(
     queue: queue,
+    speaker: speaker,
+    events: events,
     longAudioSpeed: longAudioSpeed ?? ValueNotifier(1.0),
     setLongAudioSpeed: (speed) async => longAudioSpeed?.value = speed,
     gainOf: gainOf,
@@ -1171,6 +1179,101 @@ void main() {
       },
     );
   });
+
+  group('display kiosk speaker (#5466)', () {
+    late FakeKioskSpeaker speaker;
+
+    setUp(() {
+      speaker = FakeKioskSpeaker(SpeakerOutput.connected);
+      player.dispose();
+      player = makePlayer(speaker: speaker);
+    });
+
+    testWidgets('play is refused while no speaker is connected', (
+      tester,
+    ) async {
+      speaker.output.value = SpeakerOutput.none;
+      canAutoplay = true;
+      queue.playFrom([one, two], one);
+
+      player.togglePlay();
+      await settle(tester);
+
+      expect(engine.playCalls, 0);
+      expect(player.isPlaying, isFalse);
+      expect(player.error, Errors.noSpeaker);
+    });
+
+    testWidgets('an ordinary device is never guarded', (tester) async {
+      speaker.output.value = SpeakerOutput.unguarded;
+      canAutoplay = true;
+      queue.playFrom([one, two], one);
+
+      player.togglePlay();
+      await settle(tester);
+
+      expect(engine.playCalls, 1);
+      expect(player.error, isNull);
+    });
+
+    testWidgets('the speaker going away pauses, and coming back does not '
+        'resume', (tester) async {
+      canAutoplay = true;
+      queue.playFrom([one, two], one);
+      player.togglePlay();
+      await settle(tester);
+      expect(player.isPlaying, isTrue);
+
+      speaker.output.value = SpeakerOutput.none;
+      await settle(tester);
+      expect(player.isPlaying, isFalse);
+      expect(player.error, Errors.speakerDisconnected);
+
+      final plays = engine.playCalls;
+      speaker.output.value = SpeakerOutput.connected;
+      await settle(tester);
+      expect(player.isPlaying, isFalse);
+      expect(engine.playCalls, plays);
+
+      player.togglePlay();
+      await settle(tester);
+      expect(player.isPlaying, isTrue);
+      expect(player.error, isNull);
+    });
+
+    testWidgets('the chime event plays the chime on a kiosk only', (
+      tester,
+    ) async {
+      final events = StreamController<FileEvent>.broadcast();
+      addTearDown(events.close);
+      player.dispose();
+      player = makePlayer(speaker: speaker, events: events.stream);
+      await player.start();
+      const chime = FileEvent(kind: 'bluetooth_chime', path: '');
+
+      events.add(chime);
+      await tester.pump();
+      expect(speaker.chimes, 1);
+
+      speaker.output.value = SpeakerOutput.unguarded;
+      events.add(chime);
+      await tester.pump();
+      expect(speaker.chimes, 1);
+    });
+  });
+}
+
+/// A [KioskSpeaker] whose output a test sets.
+class FakeKioskSpeaker implements KioskSpeaker {
+  FakeKioskSpeaker(SpeakerOutput initial) : output = ValueNotifier(initial);
+
+  @override
+  final ValueNotifier<SpeakerOutput> output;
+
+  int chimes = 0;
+
+  @override
+  Future<void> chime() async => chimes++;
 }
 
 /// Records what the player tells the system's now-playing session.

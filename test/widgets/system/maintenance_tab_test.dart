@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/feature_flags_controller.dart';
+import 'package:quark/models/bluetooth_status.dart';
 import 'package:quark/models/feature_flag.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/utils/error_text.dart';
@@ -63,6 +64,7 @@ void main() {
     WidgetTester tester, {
     FeatureFlagsController? featureFlags,
     bool multiInstance = false,
+    Future<BluetoothStatus> Function()? getBluetoothStatus,
   }) async {
     setViewport(tester, const Size(1280, 2400));
     await tester.pumpWidget(
@@ -77,6 +79,9 @@ void main() {
               'multiInstance': multiInstance,
               'updatesDisabled': multiInstance,
             },
+            getBluetoothStatus:
+                getBluetoothStatus ??
+                () async => const BluetoothStatus(available: false),
           ),
         ),
       ),
@@ -100,6 +105,52 @@ void main() {
       find.byKey(const ValueKey('maintenance_open_updates')),
       findsOneWidget,
     );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('hides Display speaker when the Quark has no Bluetooth', (
+    tester,
+  ) async {
+    await pumpTab(tester);
+
+    expect(
+      find.byKey(const ValueKey('maintenance_open_display_speaker')),
+      findsNothing,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('hides Display speaker when Bluetooth status fails', (
+    tester,
+  ) async {
+    await pumpTab(
+      tester,
+      getBluetoothStatus: () async => throw ApiException(403, 'forbidden'),
+    );
+
+    expect(
+      find.byKey(const ValueKey('maintenance_open_display_speaker')),
+      findsNothing,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('shows Display speaker when the Quark has Bluetooth', (
+    tester,
+  ) async {
+    await pumpTab(
+      tester,
+      getBluetoothStatus: () async => const BluetoothStatus(available: true),
+    );
+
+    expect(
+      find.byKey(const ValueKey('maintenance_open_display_speaker')),
+      findsOneWidget,
+    );
+    expect(find.text('Display speaker'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });

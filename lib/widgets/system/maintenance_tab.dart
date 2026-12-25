@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/feature_flags_controller.dart';
 import 'package:quark/pages/settings_page.dart'
     show buildVersionLabel, releaseNotesUrl, shortGitSha;
 import 'package:quark/router.dart';
+import 'package:quark/models/bluetooth_status.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/bluetooth_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/connection_error.dart';
@@ -28,6 +32,7 @@ class MaintenanceTab extends StatefulWidget {
     this.onRefreshingChanged,
     this.featureFlags,
     this.getInstalledVersion,
+    this.getBluetoothStatus,
     super.key,
   });
 
@@ -42,6 +47,10 @@ class MaintenanceTab extends StatefulWidget {
   /// Reads the installed version. Null calls [FilesService.getInstalledVersion].
   /// A test passes a fake.
   final Future<Map<String, dynamic>> Function()? getInstalledVersion;
+
+  /// Reads whether the Quark can manage a display speaker (#5466). Null
+  /// calls [BluetoothService.status]. A test passes a fake.
+  final Future<BluetoothStatus> Function()? getBluetoothStatus;
 
   @override
   State<MaintenanceTab> createState() => _MaintenanceTabState();
@@ -63,6 +72,10 @@ class _MaintenanceTabState extends State<MaintenanceTab>
 
   /// Whether the last read failed to reach the Quark at all (#1637).
   bool _disconnected = false;
+
+  /// Whether the Quark has a Bluetooth adapter, which shows the Display
+  /// speaker row (#5466). A failed read hides it.
+  bool _bluetoothAvailable = false;
 
   @override
   void initState() {
@@ -86,9 +99,11 @@ class _MaintenanceTabState extends State<MaintenanceTab>
         _versionError = null;
         _multiInstance = false;
         _disconnected = false;
+        _bluetoothAvailable = false;
       });
       return;
     }
+    unawaited(_readBluetooth());
     try {
       final installed =
           await (widget.getInstalledVersion ??
@@ -121,6 +136,18 @@ class _MaintenanceTabState extends State<MaintenanceTab>
         _disconnected = isQuarkUnreachableError(e);
       });
     }
+  }
+
+  Future<void> _readBluetooth() async {
+    bool available;
+    try {
+      available =
+          (await (widget.getBluetoothStatus ?? BluetoothService.status)())
+              .available;
+    } catch (_) {
+      available = false;
+    }
+    if (mounted) setState(() => _bluetoothAvailable = available);
   }
 
   Future<void> _openReleaseNotes(String url) =>
@@ -163,6 +190,9 @@ class _MaintenanceTabState extends State<MaintenanceTab>
         versionError: _versionError,
         onOpenReleaseNotes: _openReleaseNotes,
         onOpenUpdates: () => context.push(AppRoutes.settingsUpdates),
+        onOpenDisplaySpeaker: _bluetoothAvailable
+            ? () => context.push(AppRoutes.displaySpeaker)
+            : null,
         betaFeatures: _features.flags.isEmpty
             ? null
             : BetaFeaturesList(

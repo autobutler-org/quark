@@ -28,6 +28,7 @@ class SettingsUpdatesTab extends StatelessWidget {
     required this.versionError,
     required this.onOpenReleaseNotes,
     this.onOpenUpdates,
+    this.onOpenDisplaySpeaker,
     this.multiInstance = false,
     this.betaFeatures,
     this.header,
@@ -61,6 +62,10 @@ class SettingsUpdatesTab extends StatelessWidget {
   /// Opens the Settings > Maintenance > Updates screen (#3113). Null hides the
   /// drill-down row.
   final VoidCallback? onOpenUpdates;
+
+  /// Opens the Settings > Maintenance > Display speaker screen (#5466). Null
+  /// hides the row, as on a Quark with no Bluetooth adapter.
+  final VoidCallback? onOpenDisplaySpeaker;
 
   /// Whether the Quark is running in multi-instance mode, where updates are
   /// managed by deploying a newer container image (#2969).
@@ -166,6 +171,21 @@ class SettingsUpdatesTab extends StatelessWidget {
                       ),
                       chevron: true,
                       onTap: onOpenUpdates,
+                    ),
+                  ],
+                  if (hasHost && isAdmin && onOpenDisplaySpeaker != null) ...[
+                    SizedBox(height: tokens.spacingSm),
+                    Divider(height: 1, color: tokens.border),
+                    SettingsRow(
+                      key: const ValueKey('maintenance_open_display_speaker'),
+                      leading: const Icon(QuarkIcons.speaker),
+                      title: const Text('Display speaker'),
+                      subtitle: const Text(
+                        'Pair the Bluetooth speaker your display plays '
+                        'music through',
+                      ),
+                      chevron: true,
+                      onTap: onOpenDisplaySpeaker,
                     ),
                   ],
                 ],
