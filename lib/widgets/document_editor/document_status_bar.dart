@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/document_save.dart';
+import 'package:quark/widgets/document_editor/document_save_status_item.dart';
 import 'package:quark/widgets/document_editor/document_status_item.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -10,14 +12,20 @@ class DocumentStatusBar extends StatelessWidget {
   final VoidCallback onToggleDarkPage;
   final int wordCount;
   final bool isReadOnly;
-  final bool dirty;
+
+  /// Where the document's edits stand.
+  final DocumentSaveStatus saveStatus;
+
+  /// Why the last save did not land. Null when it did.
+  final String? saveProblem;
 
   const DocumentStatusBar({
     required this.darkPage,
     required this.onToggleDarkPage,
     required this.wordCount,
     required this.isReadOnly,
-    required this.dirty,
+    required this.saveStatus,
+    this.saveProblem,
     super.key,
   });
 
@@ -80,24 +88,11 @@ class DocumentStatusBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 16),
-          if (isReadOnly)
-            DocumentStatusItem(
-              icon: QuarkIcons.visibility,
-              label: 'Read-only',
-              color: muted,
-            )
-          else if (dirty)
-            DocumentStatusItem(
-              icon: QuarkIcons.circle,
-              label: 'Unsaved',
-              color: tokens.warning,
-            )
-          else
-            DocumentStatusItem(
-              icon: QuarkIcons.check_circle_outline,
-              label: 'Saved',
-              color: tokens.success,
-            ),
+          DocumentSaveStatusItem(
+            isReadOnly: isReadOnly,
+            status: saveStatus,
+            problem: saveProblem,
+          ),
         ],
       ),
     );

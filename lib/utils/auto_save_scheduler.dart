@@ -13,13 +13,20 @@ import 'package:quark/utils/file_browser_dialog_utils.dart';
 /// so the answer is about the edit as it stands rather than one that saves
 /// itself behind the dialog.
 class AutoSaveScheduler {
-  AutoSaveScheduler({required this.delay, required this.onFire});
+  AutoSaveScheduler({
+    required this.delay,
+    required this.onFire,
+    this.createTimer = Timer.new,
+  });
 
   /// How long after the last edit the save runs.
   final Duration delay;
 
   /// The save, run when the countdown ends.
   final VoidCallback onFire;
+
+  /// Starts the countdown's timer. A test passes its own.
+  final Timer Function(Duration, void Function()) createTimer;
 
   Timer? _timer;
   final Set<Future<void>> _inFlight = {};
@@ -32,7 +39,7 @@ class AutoSaveScheduler {
   void schedule() {
     cancel();
     if (_held) return;
-    _timer = Timer(delay, onFire);
+    _timer = createTimer(delay, onFire);
   }
 
   /// Stops the countdown without saving.
