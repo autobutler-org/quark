@@ -104,14 +104,46 @@ abstract final class ChatMentions {
     return query.contains(RegExp(r'\s')) ? null : (start: start, query: query);
   }
 
-  /// The first [limit] of [names] that start with [query], without regard to
-  /// case, in the order given.
+  /// [text] with the name in each mention of a key of [names] replaced by its
+  /// value: usernames by the nicknames shown for them (#5386), or back.
+  ///
+  /// [others] are names that stay as they are, so a longer one that starts
+  /// like a key is not taken for it.
+  static String rename(
+    String text,
+    Map<String, String> names, {
+    Iterable<String> others = const [],
+  }) {
+    if (names.isEmpty) return text;
+    final byName = {
+      for (final MapEntry(:key, :value) in names.entries)
+        key.toLowerCase(): value,
+    };
+    final out = StringBuffer();
+    var at = 0;
+    for (final mention in mentionsIn(text, names.keys.followedBy(others))) {
+      final name = byName[mention.name.toLowerCase()];
+      if (name == null) continue;
+      out.write('${text.substring(at, mention.start)}@$name');
+      at = mention.end;
+    }
+    return '$out${text.substring(at)}';
+  }
+
+  /// The first [limit] of [names] that start with [query], or whose name in
+  /// [labels] does, without regard to case, in the order given.
   static List<String> matching(
     Iterable<String> names,
     String query, {
     int limit = suggestionLimit,
+    Map<String, String> labels = const {},
   }) => names
-      .where((name) => name.toLowerCase().startsWith(query.toLowerCase()))
+      .where(
+        (name) => [
+          name,
+          ?labels[name],
+        ].any((n) => n.toLowerCase().startsWith(query.toLowerCase())),
+      )
       .take(limit)
       .toList();
 

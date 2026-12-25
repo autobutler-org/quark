@@ -101,4 +101,47 @@ void main() {
     expect(ChatMentions.matching(names, 'an', limit: 1), ['ann']);
     expect(ChatMentions.matching(names, 'z'), isEmpty);
   });
+
+  // #5386: a mention travels as the username and is drawn as the nickname.
+  group('rename', () {
+    const nicknames = {'ann': 'Annie Lee', 'bob': 'Bobby'};
+
+    test('swaps each name that has another, whatever its case', () {
+      expect(
+        ChatMentions.rename('@ann and @BOB, see @cy', nicknames),
+        '@Annie Lee and @Bobby, see @cy',
+      );
+      expect(
+        ChatMentions.rename('mail a@ann, @annette', nicknames),
+        contains('@annette'),
+      );
+      expect(ChatMentions.rename('no mention', nicknames), 'no mention');
+      expect(ChatMentions.rename('@ann', const {}), '@ann');
+    });
+
+    test('and back', () {
+      expect(
+        ChatMentions.rename('hey @annie lee!', const {'Annie Lee': 'ann'}),
+        'hey @ann!',
+      );
+    });
+
+    test('leaves a longer name that starts the same', () {
+      expect(
+        ChatMentions.rename(
+          '@ann.b and @ann.',
+          nicknames,
+          others: const ['ann.b'],
+        ),
+        '@ann.b and @Annie Lee.',
+      );
+    });
+  });
+
+  test('offers a member by nickname or username', () {
+    const labels = {'ann': 'Zed'};
+    expect(ChatMentions.matching(['ann', 'bob'], 'z', labels: labels), ['ann']);
+    expect(ChatMentions.matching(['ann', 'bob'], 'a', labels: labels), ['ann']);
+    expect(ChatMentions.matching(['ann', 'bob'], 'b', labels: labels), ['bob']);
+  });
 }

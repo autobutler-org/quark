@@ -390,4 +390,43 @@ void main() {
     expect(tester.takeException(), isNull);
     await expectTapTargetGuidelines(tester);
   });
+
+  // #5386: an admin can clear a nickname, on the rows that show one.
+  testBothViewports('clears a nickname from the row menu', (
+    tester,
+    size,
+  ) async {
+    final cleared = <String>[];
+    await pumpAt(
+      tester,
+      QuarkMemberList(
+        members: const [
+          ChatMemberItem(id: '7', name: 'Annie', accountName: 'ann'),
+          ChatMemberItem(id: '8', name: 'bob'),
+        ],
+        permissions: ChatPermissionPreset.moderator.permissions,
+        onMessage: (_) {},
+        onVerifyMember: (_) {},
+        onRemove: (_) {},
+        onClearNickname: cleared.add,
+      ),
+      size: size,
+    );
+
+    expect(find.text('ann'), findsOneWidget);
+    expect(find.byKey(const ValueKey('member_more_8')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('member_more_7')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear nickname'));
+    await tester.pumpAndSettle();
+    expect(cleared, ['7']);
+
+    // The menu takes Remove in, so the name keeps its room.
+    expect(find.byKey(const ValueKey('member_remove_7')), findsNothing);
+    expect(find.byKey(const ValueKey('member_remove_8')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('member_more_7')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('member_remove_7')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

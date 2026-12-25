@@ -37,7 +37,8 @@ import 'chat_message_body/chat_inline_emoji.dart';
 ///
 /// Each `@name` in [text] that names one of [mentionNames] is drawn as a
 /// mention (see [ChatMentions]), and more heavily when it reaches
-/// [selfName], the reader: names them, or is `@everyone`. A mention is not
+/// [selfName], the reader: names them, or is `@everyone`. One of a member with
+/// a nickname in [mentionLabels] reads `@nickname` (#5386). A mention is not
 /// tappable. Neither mentions nor addresses are found inside code, and one
 /// inside a link stays part of the link.
 ///
@@ -70,6 +71,7 @@ class ChatMessageBody extends StatefulWidget {
     this.onOpenLink,
     this.onCopyCode,
     this.mentionNames = const [],
+    this.mentionLabels = const {},
     this.selfName,
     this.householdEmoji = const {},
     super.key,
@@ -91,6 +93,9 @@ class ChatMessageBody extends StatefulWidget {
 
   /// The names an `@mention` in [text] can resolve to. Empty draws none.
   final List<String> mentionNames;
+
+  /// The nickname drawn for each of [mentionNames] that has one.
+  final Map<String, String> mentionLabels;
 
   /// The reader's own name, whose mentions stand out from the rest. Null
   /// draws every mention alike.
@@ -262,7 +267,11 @@ class _ChatMessageBodyState extends State<ChatMessageBody> {
     ) => switch (element.tag) {
       ChatMarkdown.mentionTag => [
         TextSpan(
-          text: element.textContent,
+          text: switch (widget.mentionLabels[element.attributes[ChatMarkdown
+              .nameAttribute]]) {
+            null => element.textContent,
+            final label => '@$label',
+          },
           style: style.merge(
             ChatMentions.styleOf(
               tokens,

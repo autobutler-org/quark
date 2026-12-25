@@ -2133,6 +2133,18 @@ abstract final class Errors {
       ? chatAliasTaken
       : message(error, action);
 
+  /// A nickname that is somebody's username, nickname or alias (#5386). The
+  /// Quark does not say which, and neither does this.
+  static const String chatNicknameTaken =
+      'That name is already in use. Pick another one.';
+
+  /// A failed nickname change. A 409 gets [chatNicknameTaken]; anything else is
+  /// as [message] words it for [action].
+  static String chatNickname(Object? error, String action) =>
+      error is ApiException && error.statusCode == 409
+      ? chatNicknameTaken
+      : message(error, action);
+
   /// A chat message too long to fit the Quark's 16 KiB cap once encrypted.
   static const String chatMessageTooLong =
       'That message is too long. Split it into shorter ones.';

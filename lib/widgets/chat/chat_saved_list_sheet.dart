@@ -15,6 +15,7 @@ class ChatSavedListSheet extends StatelessWidget {
   const ChatSavedListSheet({
     required this.saved,
     required this.channelName,
+    required this.shownLine,
     required this.onOpen,
     required this.onRemove,
     required this.emoji,
@@ -26,6 +27,10 @@ class ChatSavedListSheet extends StatelessWidget {
 
   /// What a channel is called in a sentence, by id.
   final String Function(int channelId) channelName;
+
+  /// A message's line as it is shown: with nicknames for the people it
+  /// mentions, given its channel.
+  final String Function(int channelId, String line) shownLine;
 
   /// Goes to the message where it was posted.
   final ValueChanged<ChatSavedItem> onOpen;
@@ -42,7 +47,7 @@ class ChatSavedListSheet extends StatelessWidget {
     builder: (context, _) {
       final error = saved.error;
       return QuarkSavedMessageList(
-        saved: saved.items(channelName),
+        saved: saved.items(channelName, shown: shownLine),
         isLoading: saved.isLoading,
         error: error == null
             ? null

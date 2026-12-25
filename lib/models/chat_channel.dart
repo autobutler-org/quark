@@ -1,3 +1,4 @@
+import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// A chat channel the signed-in account can see, as
@@ -152,13 +153,13 @@ class ChatChannel {
   /// A channel listed without it is one the caller only manages.
   bool get canRead => permissions.contains(ChatPermission.readMessages);
 
-  /// What a direct message is called, for account [me]: the other people's
-  /// usernames, as `bob, cy`. `Only you` once everyone else's account is
+  /// What a direct message is called, for account [me]: the other people as
+  /// [nicknames] names them, as `bob, cy`. `Only you` once everyone else's account is
   /// gone.
-  String directName(int? me) {
+  String directName(int? me, ChatNicknames nicknames) {
     final others = [
       for (final m in members)
-        if (m.id != me) m.username,
+        if (m.id != me) nicknames.nameOf(m),
     ];
     return others.isEmpty ? 'Only you' : others.join(', ');
   }
@@ -283,8 +284,8 @@ class ChatMember {
   /// pseudonym is negative, so the two never collide.
   bool isAccount(int? id) => id != null && (userId == id || pseudonymId == id);
 
-  /// The name this row is shown and mentioned by: its [alias] in an
-  /// anonymous channel, [name] elsewhere.
+  /// The name this row is mentioned by: its [alias] in an anonymous channel,
+  /// [name] elsewhere. What an account is shown as is [ChatNicknames.nameOf].
   String get shownName => alias ?? name;
 
   /// The username behind [alias], for a caller who sees the real account in

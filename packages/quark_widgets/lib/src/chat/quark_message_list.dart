@@ -228,6 +228,7 @@ class QuarkMessageList extends StatefulWidget {
     this.permissions,
     this.currentUserId,
     this.mentionNames = const [],
+    this.mentionLabels = const {},
     this.currentUserName,
     this.mentionEveryoneAuthorIds = const {},
     this.householdEmoji = const {},
@@ -317,6 +318,10 @@ class QuarkMessageList extends StatefulWidget {
   /// The names an `@mention` can resolve to, usually the channel's members.
   /// Empty draws no mentions.
   final List<String> mentionNames;
+
+  /// The nickname to draw for each of [mentionNames] that has one (#5386). A
+  /// mention is still found by the name in [mentionNames].
+  final Map<String, String> mentionLabels;
 
   /// The signed-in account's name as it is in [mentionNames]. A message that
   /// mentions it is highlighted. Null highlights nothing.
@@ -913,6 +918,7 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                         message.authorId,
                       ),
                     ),
+                    mentionLabels: widget.mentionLabels,
                     selfName: widget.currentUserName,
                     householdEmoji: widget.householdEmoji,
                     avatar: !QuarkMessageList.startsGroup(message, older)

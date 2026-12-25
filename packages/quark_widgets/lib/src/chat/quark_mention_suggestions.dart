@@ -13,6 +13,10 @@ import '../theme/quark_tokens.dart';
 /// typed, and which is highlighted, are the caller's: `QuarkMessageComposer`
 /// shows this above its field while the caret is in an `@mention`.
 ///
+/// A member with a nickname in [labels] (#5386) is offered as `@nickname`,
+/// with the name in [names] muted after it; keys and callbacks still carry
+/// the name.
+///
 /// The list is as tall as its rows up to [maxHeight], then scrolls. With no
 /// [names] it takes no space. Nothing animates.
 ///
@@ -31,6 +35,7 @@ class QuarkMentionSuggestions extends StatelessWidget {
   const QuarkMentionSuggestions({
     required this.names,
     required this.onSelect,
+    this.labels = const {},
     this.highlighted,
     this.maxHeight = 240,
     super.key,
@@ -41,6 +46,9 @@ class QuarkMentionSuggestions extends StatelessWidget {
 
   /// The members to offer, in the order to show them.
   final List<String> names;
+
+  /// The nickname to show for each of [names] that has one.
+  final Map<String, String> labels;
 
   /// Called with the name of the row that was tapped.
   final ValueChanged<String> onSelect;
@@ -86,12 +94,23 @@ class QuarkMentionSuggestions extends StatelessWidget {
                       SizedBox(width: tokens.spacingSm),
                       Expanded(
                         child: Text(
-                          '@$name',
+                          '@${labels[name] ?? name}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: tokens.cardForeground),
                         ),
                       ),
+                      if (labels.containsKey(name)) ...[
+                        SizedBox(width: tokens.spacingSm),
+                        Flexible(
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: tokens.mutedForeground),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

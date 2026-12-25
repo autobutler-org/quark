@@ -106,4 +106,26 @@ void main() {
     expectNoClippedText(tester);
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports('shows a nickname with the username beside it', (
+    tester,
+    size,
+  ) async {
+    final picked = <String>[];
+    await pumpAt(
+      tester,
+      QuarkMentionSuggestions(
+        names: names,
+        labels: const {'ann': 'Annie Lee-Montgomery of the North'},
+        onSelect: picked.add,
+      ),
+      size: size,
+    );
+
+    expect(find.text('@Annie Lee-Montgomery of the North'), findsOneWidget);
+    expect(find.text('ann'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('mention_suggestion_ann')));
+    expect(picked, ['ann']);
+    expect(tester.takeException(), isNull);
+  });
 }

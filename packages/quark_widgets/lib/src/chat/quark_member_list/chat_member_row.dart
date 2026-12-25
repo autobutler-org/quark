@@ -2,14 +2,17 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../../core/quark_avatar.dart';
+import '../../core/quark_menu_button.dart';
 import '../../models/chat_member_item.dart';
 import '../../models/chat_permission_preset.dart';
+import '../../models/quark_menu_entry.dart';
 import '../../theme/quark_tokens.dart';
 import '../quark_presence_badge.dart';
 
 /// One row of a `QuarkMemberList`: an account with its avatar, or a group
 /// with a chevron that shows whether its accounts are listed under it, and
-/// under the name, the account behind an alias when the viewer may see it,
+/// under the name, the account behind a nickname, or behind an alias when the
+/// viewer may see it,
 /// and the row's permission preset or Custom. An account that
 /// [ChatMemberItem.isOnline] gets a [QuarkPresenceBadge] on its avatar.
 ///
@@ -18,8 +21,9 @@ import '../quark_presence_badge.dart';
 /// Key prefixes: `member_online_<id>` on an online account's badge,
 /// `member_verify_<id>` on the identity verification button,
 /// `member_remove_<id>` on the remove button,
-/// `member_message_<id>` on the Message button and `member_alias_<id>` on
-/// the alias button.
+/// `member_message_<id>` on the Message button, `member_alias_<id>` on
+/// the alias button, and `member_more_<id>` on the menu, whose rows are
+/// `member_clear_nickname_<id>` and `member_remove_<id>`.
 class ChatMemberRow extends StatelessWidget {
   /// Creates the row for [member].
   const ChatMemberRow({
@@ -32,6 +36,7 @@ class ChatMemberRow extends StatelessWidget {
     this.onRemove,
     this.onMessage,
     this.onEditAlias,
+    this.onClearNickname,
     this.onVerify,
     super.key,
   });
@@ -65,6 +70,10 @@ class ChatMemberRow extends StatelessWidget {
   /// leaves the button out.
   final VoidCallback? onEditAlias;
 
+  /// Clears the account's nickname (#5386), from a menu [onRemove] then moves
+  /// into, so the name keeps its room. Null leaves the menu out.
+  final VoidCallback? onClearNickname;
+
   /// Opens identity key verification for this account (#2748). Null leaves
   /// the button out.
   final VoidCallback? onVerify;
@@ -77,6 +86,7 @@ class ChatMemberRow extends StatelessWidget {
     final onRemove = this.onRemove;
     final onMessage = this.onMessage;
     final onEditAlias = this.onEditAlias;
+    final onClearNickname = this.onClearNickname;
     final onVerify = this.onVerify;
     final (
       verifyIcon,
@@ -149,6 +159,7 @@ class ChatMemberRow extends StatelessWidget {
           onRemove == null &&
               onMessage == null &&
               onEditAlias == null &&
+              onClearNickname == null &&
               onVerify == null
           ? chevron
           : Row(
@@ -183,7 +194,29 @@ class ChatMemberRow extends StatelessWidget {
                     ),
                     onPressed: onMessage,
                   ),
-                if (onRemove != null)
+                if (onClearNickname != null)
+                  QuarkMenuButton(
+                    key: ValueKey('member_more_${member.id}'),
+                    tooltip: 'More for ${member.name}',
+                    iconSize: 18,
+                    entries: [
+                      QuarkMenuEntry(
+                        key: ValueKey('member_clear_nickname_${member.id}'),
+                        label: 'Clear nickname',
+                        icon: QuarkIcons.edit_outlined,
+                        onSelected: onClearNickname,
+                      ),
+                      if (onRemove != null)
+                        QuarkMenuEntry(
+                          key: ValueKey('member_remove_${member.id}'),
+                          label: 'Remove',
+                          icon: QuarkIcons.close,
+                          destructive: true,
+                          onSelected: onRemove,
+                        ),
+                    ],
+                  )
+                else if (onRemove != null)
                   IconButton(
                     key: ValueKey('member_remove_${member.id}'),
                     tooltip: 'Remove ${member.name}',

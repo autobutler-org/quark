@@ -27,6 +27,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/fake_chat.dart';
 import '../support/fake_chat_alerts.dart';
 import '../support/fake_chat_emoji.dart';
+import '../support/fake_chat_nicknames.dart';
 import '../support/fake_search_index.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
@@ -3154,6 +3155,75 @@ void main() {
     await choose('Unmute alerts');
     expect(alerts.settings.containsKey('mutedChatChannels'), isFalse);
   });
+
+  // #5386: the nickname is what is read; the username is what is checked and
+  // what is sent.
+  for (final size in [narrow, wide]) {
+    testWidgets('nicknames show, and an admin can clear one, at $size', (
+      tester,
+    ) async {
+      final chat = FakeChat(
+        isAdmin: true,
+        members: [
+          ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+          const ChatMember(userId: 8, name: 'bob', permissions: memberSet),
+        ],
+        nicknames: FakeChatNicknames({8: 'Bobby'}),
+      );
+      chat.entries[1] = [
+        ChatTimelineMessage(
+          message: ChatMessage(
+            id: 4,
+            channelId: 1,
+            authorId: 8,
+            keyVersion: 1,
+            ciphertext: null,
+            createdAt: DateTime.utc(2026, 9, 25, 10),
+          ),
+          state: ChatMessageState.ready,
+          text: 'call me @bob',
+        ),
+      ];
+      await pumpChat(tester, size, chat: chat);
+      expect(find.text('Bobby'), findsWidgets);
+      expect(
+        find.textContaining('call me @Bobby', findRichText: true),
+        findsOneWidget,
+      );
+
+      await tester.enterText(find.byKey(field), 'hi @bobby');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('mention_suggestion_bob')));
+      await tester.pump();
+      expect(fieldText(tester), 'hi @Bobby ');
+      await tester.tap(find.byKey(const ValueKey('message_composer_send')));
+      await tester.pumpAndSettle();
+      expect(chat.opened[1]!.sent, ['hi @bob']);
+
+      if (size == narrow) {
+        chat.controller.toggleMemberList();
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('member_verify_8')));
+      await tester.pumpAndSettle();
+      final dialog = tester.widget<QuarkIdentityVerifyDialog>(
+        find.byType(QuarkIdentityVerifyDialog),
+      );
+      expect(dialog.memberName, 'bob');
+      dialog.onCancel();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('member_more_8')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('member_clear_nickname_8')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('clear_nickname_confirm')));
+      await tester.pumpAndSettle();
+      expect(chat.nicknames.requests, contains('clear 8'));
+      expect(find.text('Bobby'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }
 
 /// A file picker whose every pick is canceled, recording the type asked for.

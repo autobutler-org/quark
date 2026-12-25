@@ -1562,4 +1562,92 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  // #5386: people read and type nicknames; what leaves is the username.
+  group('nicknames', () {
+    const labels = {'ann': 'Annie Lee'};
+
+    Future<void> pumpNamed(
+      WidgetTester tester, {
+      required ValueChanged<String> onSend,
+      ValueChanged<String>? onChanged,
+      String initialText = '',
+      Map<String, String> labels = labels,
+      int? maxLength,
+    }) => pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.bottomCenter,
+        child: QuarkMessageComposer(
+          onSend: onSend,
+          onChanged: onChanged,
+          initialText: initialText,
+          mentionNames: const ['ann', 'bob'],
+          mentionLabels: labels,
+          maxLength: maxLength,
+        ),
+      ),
+    );
+
+    String text(WidgetTester tester) =>
+        tester.widget<TextField>(find.byKey(field)).controller!.text;
+
+    for (final typed in ['hi @ann', 'hi @Annie']) {
+      testWidgets('$typed picks the nickname and sends the username', (
+        tester,
+      ) async {
+        final sent = <String>[];
+        final drafts = <String>[];
+        await pumpNamed(tester, onSend: sent.add, onChanged: drafts.add);
+
+        await tester.enterText(find.byKey(field), typed);
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('mention_suggestion_ann')));
+        await tester.pump();
+        expect(text(tester), 'hi @Annie Lee ');
+        expect(drafts.last, 'hi @ann ');
+
+        await tester.tap(find.byKey(send));
+        await tester.pump();
+        expect(sent, ['hi @ann']);
+      });
+    }
+
+    testWidgets('text already written shows the nickname', (tester) async {
+      final sent = <String>[];
+      await pumpNamed(tester, onSend: sent.add, initialText: 'ask @ann');
+      expect(text(tester), 'ask @Annie Lee');
+
+      await tester.tap(find.byKey(send));
+      expect(sent, ['ask @ann']);
+    });
+
+    testWidgets('a nickname changed meanwhile keeps the mention', (
+      tester,
+    ) async {
+      final sent = <String>[];
+      await pumpNamed(tester, onSend: sent.add, initialText: 'ask @ann now');
+      await pumpNamed(tester, onSend: sent.add, labels: const {'ann': 'Nan'});
+      await tester.pump();
+      expect(text(tester), 'ask @Nan now');
+
+      await pumpNamed(tester, onSend: sent.add, labels: const {});
+      await tester.pump();
+      expect(text(tester), 'ask @ann now');
+      await tester.tap(find.byKey(send));
+      expect(sent, ['ask @ann now']);
+    });
+
+    testWidgets('the limit counts what is sent', (tester) async {
+      final sent = <String>[];
+      await pumpNamed(
+        tester,
+        onSend: sent.add,
+        initialText: 'ask @ann',
+        maxLength: 8,
+      );
+      await tester.tap(find.byKey(send));
+      expect(sent, ['ask @ann']);
+    });
+  });
 }

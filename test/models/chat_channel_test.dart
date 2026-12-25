@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The channel list's wire shape, with the unread count #2424 added.
@@ -51,8 +52,8 @@ void main() {
     });
 
     expect(dm.isDirect, isTrue);
-    expect(dm.directName(1), 'bob, cy');
-    expect(dm.directName(2), 'ada, cy');
+    expect(dm.directName(1, ChatNicknames.none), 'bob, cy');
+    expect(dm.directName(2, ChatNicknames.none), 'ada, cy');
     expect(
       ChatChannel.fromJson({
         'id': 9,
@@ -60,7 +61,7 @@ void main() {
         'members': [
           {'id': 1, 'username': 'ada'},
         ],
-      }).directName(1),
+      }).directName(1, ChatNicknames.none),
       'Only you',
     );
     expect(ChatChannel.fromJson({'id': 4, 'name': 'family'}).isDirect, isFalse);

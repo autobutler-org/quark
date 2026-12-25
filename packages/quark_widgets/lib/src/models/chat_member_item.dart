@@ -37,12 +37,12 @@ class ChatMemberItem {
   /// callbacks and the avatar builder carry.
   final String id;
 
-  /// The account or group name; in an anonymous channel, the account's
-  /// alias.
+  /// The account or group name: the account's nickname when it has one
+  /// (#5386), or in an anonymous channel its alias.
   final String name;
 
-  /// The username behind an anonymous channel's alias, for a viewer allowed
-  /// to see it, shown beside the alias. Null shows nothing.
+  /// The username behind a nickname, or behind an anonymous channel's alias
+  /// for a viewer allowed to see it, shown beside [name]. Null shows nothing.
   final String? accountName;
 
   /// Whether the account has Quark open right now (#4636), drawn as a dot

@@ -394,4 +394,24 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  // #5386: matched by username, drawn as the nickname, and never in code.
+  testWidgets('a mention shows the nickname', (tester) async {
+    await pumpAt(
+      tester,
+      const ChatMessageBody(
+        text: 'ask @ANN, not `@ann` or @bob',
+        mentionNames: ['ann', 'bob'],
+        mentionLabels: {'ann': 'Annie Lee'},
+        selfName: 'ann',
+      ),
+    );
+
+    expect(
+      find.textContaining('ask @Annie Lee, not', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.textContaining('@ann', findRichText: true), findsOneWidget);
+    expect(find.textContaining('@bob', findRichText: true), findsOneWidget);
+  });
 }

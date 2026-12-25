@@ -524,6 +524,10 @@ lib/widgets/
                                 ChatAlertsSetting fed from
                                 ChatAlertsController, which talks to the
                                 phone and the Quark (#2427)
+    chat_nickname_setting_section.dart
+                                the account's chat nickname (#5386): a row,
+                                and a QuarkNameDialog saving through
+                                ChatNicknamesController
     calendar_color_setting.dart hosts CalendarPersonColors around
                                 CalendarColorsController (#4838): the
                                 account's calendar color, and everyone's for

@@ -69,6 +69,11 @@ import 'quark_mention_suggestions.dart';
 /// `@everyone` is drawn as a mention too (#4293); readers decide for
 /// themselves whether to honor it, so leaving it out is a convenience.
 ///
+/// A member with a nickname in [mentionLabels] (#5386) is offered, written and
+/// drawn by it, and typing either name finds them. Only the field shows it:
+/// [initialText], [onChanged] and [onSend] all carry the name in
+/// [mentionNames], and [maxLength] counts that text.
+///
 /// Beside the attach button sits an emoji button on every platform (#4409),
 /// opening `ChatEmojiPicker` to insert an emoji at the cursor and return
 /// focus to the field; on desktop platforms the picker stays open so several
@@ -161,6 +166,7 @@ class QuarkMessageComposer extends StatefulWidget {
     this.maxLines = 6,
     this.maxLength,
     this.mentionNames = const [],
+    this.mentionLabels = const {},
     this.onAttach,
     this.onAttachMedia,
     this.alsoToChannel,
@@ -239,6 +245,9 @@ class QuarkMessageComposer extends StatefulWidget {
   /// The names an `@mention` can resolve to, usually the channel's members,
   /// in the order to suggest them. Empty suggests and styles nothing.
   final List<String> mentionNames;
+
+  /// The nickname to show for each of [mentionNames] that has one.
+  final Map<String, String> mentionLabels;
 
   /// Called when the attach button is pressed. The button does not pick a
   /// file; the caller does. Null hides the button. A non-null callback still
@@ -353,7 +362,7 @@ class QuarkMessageComposer extends StatefulWidget {
 
 class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   late final _MentionTextController _text = _MentionTextController()
-    ..names = _mentionNames;
+    ..names = _drawnNames;
   final FocusNode _focus = FocusNode();
 
   /// Whether Enter was pressed on a blank message; typing anything clears it.
@@ -418,7 +427,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   void initState() {
     super.initState();
     _syncSlowModeTicker();
-    final initial = widget.initialText;
+    final initial = _shown(widget.initialText, widget.mentionLabels);
     if (initial.isNotEmpty) {
       _text.value = TextEditingValue(
         text: initial,
@@ -436,7 +445,14 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   @override
   void didUpdateWidget(QuarkMessageComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _text.names = _mentionNames;
+    _text.names = _drawnNames;
+    final old = oldWidget.mentionLabels;
+    if (!mapEquals(old, widget.mentionLabels)) {
+      // After the frame, for the same reason as the picker's below.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _relabel(old, widget.mentionLabels);
+      });
+    }
     if (!mapEquals(_household.value, widget.householdEmoji)) {
       // After the frame: the picker can't be marked dirty mid-build.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -453,6 +469,44 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
     allowed:
         widget.permissions?.contains(ChatPermission.mentionEveryone) ?? false,
   );
+
+  /// The names drawn as a mention: [_mentionNames] and the nicknames.
+  List<String> get _drawnNames => [
+    ..._mentionNames,
+    ...widget.mentionLabels.values,
+  ];
+
+  /// [text], with members named as in [QuarkMessageComposer.mentionNames], as
+  /// the field shows it under [labels].
+  String _shown(String text, Map<String, String> labels) =>
+      ChatMentions.rename(text, labels, others: _mentionNames);
+
+  /// The reverse of [_shown]: the field's [text] as it leaves the composer.
+  String _plain(String text, Map<String, String> labels) => ChatMentions.rename(
+    text,
+    {for (final MapEntry(:key, :value) in labels.entries) value: key},
+    others: _mentionNames,
+  );
+
+  /// Shows what is in the field under [now] instead of [old], since a nickname
+  /// nobody has any more would send as plain text.
+  void _relabel(Map<String, String> old, Map<String, String> now) {
+    String again(String text) => _shown(_plain(text, old), now);
+    final text = again(_text.text);
+    if (text == _text.text) return;
+    final caret = _text.selection.baseOffset;
+    _lastText = text;
+    _text.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(
+        offset: caret < 0
+            ? text.length
+            : again(
+                _text.text.substring(0, caret),
+              ).length.clamp(0, text.length),
+      ),
+    );
+  }
 
   ChatEmojiShortcodeMatch? _completedShortcode(
     String previous,
@@ -497,7 +551,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
         );
       }
       _highlight = 0;
-      widget.onChanged?.call(next);
+      widget.onChanged?.call(_plain(next, widget.mentionLabels));
       _reportLink();
     }
     if (ChatMentions.queryAt(_text.text, _text.selection.baseOffset) == null) {
@@ -515,12 +569,16 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   /// null when there is nothing to suggest.
   ({int start, List<String> names})? _suggestions() {
     final selection = _text.selection;
-    if (_text.names.isEmpty || !selection.isValid || !selection.isCollapsed) {
+    if (_mentionNames.isEmpty || !selection.isValid || !selection.isCollapsed) {
       return null;
     }
     final query = ChatMentions.queryAt(_text.text, selection.baseOffset);
     if (query == null || query.start == _dismissedAt) return null;
-    final names = ChatMentions.matching(_text.names, query.query);
+    final names = ChatMentions.matching(
+      _mentionNames,
+      query.query,
+      labels: widget.mentionLabels,
+    );
     return names.isEmpty ? null : (start: query.start, names: names);
   }
 
@@ -539,10 +597,11 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   }
 
   /// Replaces the mention being typed, from the `@` at [start] to the caret,
-  /// with `@name` and a space.
+  /// with `@name`, or its nickname, and a space.
   void _mention(int start, String name) {
     final text = _text.text;
-    final head = '${text.substring(0, start)}@$name ';
+    final shown = widget.mentionLabels[name] ?? name;
+    final head = '${text.substring(0, start)}@$shown ';
     _text.value = TextEditingValue(
       text: '$head${text.substring(_text.selection.baseOffset)}',
       selection: TextSelection.collapsed(offset: head.length),
@@ -608,8 +667,8 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
     if (mounted) _focus.requestFocus();
   }
 
-  /// How many code units the trimmed text is over [maxLength], negative
-  /// when under, and null with no limit.
+  /// How many code units [message], as it would be sent, is over [maxLength],
+  /// negative when under, and null with no limit.
   int? _overBy(String message) {
     final max = widget.maxLength;
     return max == null ? null : message.length - max;
@@ -685,7 +744,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
   }
 
   void _send() {
-    final message = _text.text.trim();
+    final message = _plain(_text.text.trim(), widget.mentionLabels);
     if (message.isEmpty && widget.attachment == null) {
       // Enter on a blank message used to do nothing at all (#2502).
       setState(() => _showBlankHint = true);
@@ -750,7 +809,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
       child: ListenableBuilder(
         listenable: _text,
         builder: (context, _) {
-          final message = _text.text.trim();
+          final message = _plain(_text.text.trim(), widget.mentionLabels);
           final overBy = _overBy(message);
           final max = widget.maxLength;
           // One line under the field: on a phone, an error beside a counter
@@ -855,6 +914,7 @@ class _QuarkMessageComposerState extends State<QuarkMessageComposer> {
                     padding: EdgeInsets.only(bottom: tokens.spacingSm),
                     child: QuarkMentionSuggestions(
                       names: mentionSuggestions.names,
+                      labels: widget.mentionLabels,
                       highlighted: highlightedMention,
                       onSelect: (name) =>
                           _mention(mentionSuggestions.start, name),

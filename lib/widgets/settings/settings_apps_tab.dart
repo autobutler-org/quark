@@ -23,6 +23,7 @@ class SettingsAppsTab extends StatelessWidget {
     this.calendarColor,
     this.calendarAlerts,
     this.calendarHolidays,
+    this.chatNickname,
     this.chatAlerts,
     this.photoDownloadFormat = PhotoDownloadFormat.original,
     this.onPhotoDownloadFormatChanged,
@@ -66,6 +67,9 @@ class SettingsAppsTab extends StatelessWidget {
 
   /// Household public holidays picker and personal show/hide toggle (#4887).
   final Widget? calendarHolidays;
+
+  /// The nickname the account goes by in chat (#5386).
+  final Widget? chatNickname;
 
   /// On-device chat alerts settings (#2427).
   final Widget? chatAlerts;
@@ -171,6 +175,7 @@ class SettingsAppsTab extends StatelessWidget {
       ?calendarColor,
       ?calendarAlerts,
       ?calendarHolidays,
+      ?chatNickname,
       ?chatAlerts,
       if (onPhotoDownloadFormatChanged != null)
         PhotoDownloadFormatSetting(

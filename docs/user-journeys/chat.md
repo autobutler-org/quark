@@ -477,6 +477,8 @@ on two devices or browsers, one with `general` open and one on **Files**.
 - The `@` has to start a word, so an email address is not a mention.
 - Chat is end-to-end encrypted, so a mention is only the text `@name` inside the message. The app finds it after
   decrypting; the Quark is never told who was mentioned ([`docs/chat-security.md`](../chat-security.md)).
+- A member with a nickname (JN-CHAT-064) is offered, typed and drawn by it, and typing the start of their username
+  finds them too. The message still carries the username, so an app from before nicknames shows `@username`.
 - A mention sends no alert of its own (any new message may, JN-CHAT-058) and adds no badge to a channel that isn't open.
 
 ---
@@ -597,6 +599,7 @@ channel open.
 - An anonymous poll's export has no `Name` column: nobody is named, the exporter included.
 - A poll with several questions has one column per question, in the poll's order (JN-CHAT-025). The file is
   named after the first question. Two questions worded the same get a number on the later column.
+- Someone with a nickname (JN-CHAT-064) is named by it, as on screen.
 - The export is a snapshot of the answers this device has opened. Nothing tracks the file afterward.
 - The saved copy is a plain file on the Quark ([`docs/chat-security.md`](../chat-security.md)).
 
@@ -929,6 +932,7 @@ open.
 
 - The same people always get the same conversation. Adding someone means starting a new conversation with
   everyone, so a newcomer never reads what was said before they were in it.
+- Someone with a nickname (JN-CHAT-064) is called by it in the conversation's name and first line.
 - A conversation's only setting is **Add people**: no name, no members to change, and no leaving or deleting
   it.
 - **Message** is offered on every account but your own, and on Settings › People in each account's menu.
@@ -1904,3 +1908,71 @@ taken with location on. The Quark has an emoji called `:grandma:`.
 **Notes:**
 
 - Keys: `household_emoji_remove` to start and stop removing, `household_emoji_remove_<name>`, `remove_emoji_confirm`.
+
+---
+
+### JN-CHAT-064: Choose a chat nickname
+
+**Preconditions:** `ada` and `bob` are in `general`, and share a direct message. Each has Chat open on their own
+device. `whispers` is an anonymous channel both are in. `bob` has posted in all three.
+
+**Steps:**
+
+1. As `bob`, open **Settings** › **Apps and notifications** and tap **Choose a nickname** under **Chat nickname**.
+2. Type `Ada` and tap **Save**.
+3. Type `Bobby Lee` instead and tap **Save**.
+4. As `ada`, look at `general`, its member list, and the direct message.
+5. As `ada`, type `lunch @bobby` in `general`, tap the suggestion, and send.
+6. As `ada`, open `whispers`.
+7. As `bob`, tap the nickname in Settings, empty the field and tap **Save**.
+
+**Expected result:**
+
+- In step 1 the section says where a nickname shows and that it is stored on the Quark unencrypted.
+- In step 2 the dialog stays open and says that name is already in use, since it is `ada`'s username.
+- In step 3 the dialog closes and the section shows `Bobby Lee`.
+- In step 4, without a reload, `ada` sees `Bobby Lee` on `bob`'s messages, old ones included, on quotes of them, in
+  the direct message's name, and when `bob` types. The member list shows `Bobby Lee` with `bob` under it.
+- In step 5 the suggestion reads `@Bobby Lee`, with `bob` beside it, and the message shows `lunch @Bobby Lee`. It
+  stands out for `bob`, as any mention of him does.
+- In step 6 `bob` still goes by his alias, and nothing there shows `Bobby Lee`, not even to an admin.
+- In step 7 everyone sees `bob` again.
+
+**Notes:**
+
+- A nickname has up to 32 letters, numbers, spaces, and `.`, `'`, `-` and `_`. It can't be anyone else's username or
+  nickname, ignoring case, or a word chat uses, such as `everyone`. An alias somebody goes by in an anonymous channel
+  is refused with the same words, which don't say whose the name is
+  ([`docs/chat-security.md`](../chat-security.md)).
+- A person's own username is allowed, so `bob` can go by `Bob`.
+- Nobody can create an account whose username is somebody's nickname.
+- A search finds a mention by `@nickname` once the whole nickname is typed.
+- Picking who to message shows `Bobby Lee (bob)`. A chat alert for a direct message names the person by nickname.
+- The safety number and the warning that somebody's identity key changed always say the username. So does the sheet
+  that adds and removes a channel's members, which every kind of sharing uses.
+- Keys: `settings_chat_nickname`, then `name_dialog_field` and `name_dialog_submit`.
+
+---
+
+### JN-CHAT-065: Clear someone's nickname as an admin
+
+**Preconditions:** `ada` is an admin and `carol` is not. `bob`'s nickname is `Bobby Lee` (JN-CHAT-064). All are in
+`general`.
+
+**Steps:**
+
+1. As `carol`, open `general`'s member list and look at `bob`'s row.
+2. As `ada`, open the menu on `bob`'s row, then **Clear nickname**, and tap **Clear**.
+
+**Expected result:**
+
+- In step 1 there is no **Clear nickname**.
+- In step 2 a dialog says `bob` goes by their username until they choose another nickname. After **Clear**, everyone
+  sees `bob`, without a reload.
+
+**Notes:**
+
+- An admin can't choose a nickname for anyone else, and `bob` can choose another one, or the same one, at any time.
+- On a row with the menu, **Remove** is in it.
+- An anonymous channel's member list never offers it, since it shows no nickname.
+- Keys: `member_more_<id>`, `member_clear_nickname_<id>`, `clear_nickname_confirm`.
