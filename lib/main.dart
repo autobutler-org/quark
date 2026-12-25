@@ -17,6 +17,7 @@ import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
+import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/albums_cache.dart';
@@ -187,6 +188,8 @@ Future<void> _startServices() async {
   // Persists and flushes offline chat messages across restarts and reconnects
   // (#3702).
   ChatOutboxController.instance.start();
+  // Tracks private on-device chat message reminders across sessions (#5500).
+  unawaited(ChatRemindersController.instance.start());
   // Keeps the encrypted vault ciphertext cache current for native autofill
   // on iOS and Android (#3596).
   VaultAutofillController.instance.start(vault: VaultController.instance);

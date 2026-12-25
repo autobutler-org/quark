@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), and getting alerts for new messages on a phone while the app is open (#2427).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), and asking to be brought back to a message with a private on-device reminder (#5500).
 
 ---
 
@@ -2049,3 +2049,57 @@ messages from `bob`. She has never opened `garden` on this device.
 - The web app saves nothing: offline, a browser tab shows only the messages it had already loaded.
 - After more than 500 new messages, the channel opens at its newest messages and older ones load on scrolling up.
 - Messages past a channel's auto-delete period are not shown offline.
+
+---
+
+### JN-CHAT-069: Schedule a chat message to deliver later
+
+**Preconditions:** Signed in with `family` open (JN-CHAT-001) and `send_messages` permission. The device holds the channel's key.
+
+**Steps:**
+
+1. Type `Don't forget your keys` in the composer and tap **Deliver later** (the schedule button beside Send).
+2. In the **Deliver later** sheet, review the household presets (**In 1 hour**, **Tonight at 20:00** when before 20:00, **Tomorrow morning at 08:00**) and tap **Pick date and time…**.
+3. Pick a time earlier today (in the past), then pick a future date and time (or tap **Tomorrow morning at 08:00**).
+4. Above the composer, inspect the scheduled outbox row, tap **Edit**, update the text to `Don't forget your keys and lunch`, and save.
+5. Schedule a second message, then tap **Send now** on the first scheduled row and **Cancel** on the second.
+6. Schedule a third message for `21:00`, take the device offline until `07:10` the next morning, and reconnect.
+
+**Expected result:**
+
+- In step 1 the **Deliver later** sheet notes that the message stays on this device until it sends and the Quark never sees it early. Dismissing the sheet leaves the draft untouched in the composer.
+- In step 3 choosing a past time shows `Pick a time in the future.` and keeps **Schedule** disabled; confirming a future time seals the message under the channel key into the encrypted on-device outbox, clears the composer, and sends nothing to the Quark yet.
+- In step 4 the row above the composer shows `Scheduled for tomorrow, 08:00` with **Send now**, **Edit**, **Copy to draft**, and **Cancel**, and editing updates the sealed draft in place without sending early or blocking immediate messages in the channel.
+- In step 5 **Send now** clears the scheduled wait and delivers the first message right away; **Cancel** deletes the second from the outbox without sending it.
+- In step 6 when the device reconnects at `07:10`, the overdue scheduled message flushes automatically and carries its original scheduled time inside the end-to-end encrypted payload so channel readers see `Scheduled 21:00 · Sent 07:10`, while the Quark sees only ciphertext and the `07:10` send time.
+
+**Notes:**
+
+- Scheduled messages live strictly on the sender's device inside `outbox.bin` (or `sessionStorage` while the browser tab stays open on web) until delivery time ([`docs/chat-security.md`](../chat-security.md)).
+- Keys: `message_composer_deliver_later`, `chat_schedule_subtitle`, `chat_schedule_preset_<id>`, `chat_schedule_custom_toggle`, `chat_schedule_custom_date`, `chat_schedule_custom_time`, `chat_schedule_custom_submit`, `chat_schedule_error`, `chat_outbox_scheduled_<id>`, `chat_outbox_send_now_<id>`.
+
+---
+
+### JN-CHAT-070: Ask to be brought back to a chat message
+
+**Preconditions:** Signed in with `family` open (JN-CHAT-001) and at least one message on screen.
+
+**Steps:**
+
+1. Open the menu on a message and choose **Remind me…**.
+2. In the **Remind me** sheet, pick **In 30 minutes** (or **In 2 hours**, **Tonight at 20:00**, **Tomorrow morning at 08:00**, or **Pick date and time…**).
+3. Open the same message's menu again while the reminder is waiting.
+4. Wait until the reminder time arrives (or open the phone's local notification when Quark is in the background).
+5. On the due-reminder banner at the top of Chat, tap **Open message** (or **Dismiss** on another reminder).
+
+**Expected result:**
+
+- In step 2 the reminder is saved locally on this device for the active Quark and account, storing only `(id, channelId, messageId, remindAt, createdAt)` with zero message text. On iOS and Android, the phone schedules a local alert with generic privacy-preserving copy (`Chat reminder` / `Open Quark to view the message you asked to come back to`) and no sender, channel, or message text on the lock screen.
+- In step 3 the message's menu shows **Cancel reminder**; choosing it removes the reminder and cancels the phone's scheduled alert.
+- In step 4 when the reminder comes due while Quark is open (on phone, desktop, or web), a calm banner appears at the top of Chat reading `You asked to come back to a message in #family.` with **Open message** and **Dismiss**.
+- In step 5 tapping **Open message** (or tapping the phone notification, which deep-links to `/chat?channel=<channelId>&message=<messageId>`) opens `#family`, scrolls directly to that message (loading older history if needed), highlights it, and clears the reminder.
+
+**Notes:**
+
+- Reminders are scoped strictly per `(normalizedHost, accountId)` on the device and are wiped (with any scheduled local alerts canceled) on sign-out or when removing the Quark ([`docs/chat-security.md`](../chat-security.md)).
+- Keys: `message_remind_<id>`, `chat_due_reminder_banner`, `chat_due_reminder_open`, `chat_due_reminder_dismiss`.

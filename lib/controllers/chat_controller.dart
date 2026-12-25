@@ -11,6 +11,7 @@ import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
+import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
@@ -331,6 +332,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatPublicKeys? Function()? selfPublicKeys,
     ChatCrypto? Function()? crypto,
     ChatOutboxController? outbox,
+    ChatRemindersController? reminders,
     ChatReadCacheController? readCache,
     ConnectionMode? Function()? connectionMode,
     Listenable? connectionChanges,
@@ -407,6 +409,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _outbox =
            outbox ??
            (messagesFor == null ? ChatOutboxController.instance : null),
+       _reminders = reminders ?? ChatRemindersController.instance,
        _readCache = readCache ?? ChatReadCacheController.instance,
        _connectionMode =
            connectionMode ?? (() => ConnectionController.instance.mode),
@@ -430,6 +433,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       activeOutbox.addListener(notifyListeners);
       _outboxStoredSub = activeOutbox.storedMessages.listen(_onOutboxStored);
     }
+    _reminders.addListener(notifyListeners);
     _events = (events ?? EventsService.instance.events).listen(_onEvent);
   }
 
@@ -462,6 +466,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   final ChatPublicKeys? Function() _selfPublicKeys;
   final ChatCrypto? Function() _crypto;
   final ChatOutboxController? _outbox;
+  final ChatRemindersController _reminders;
 
   /// What this device keeps of the channels, members and messages it has
   /// read, shown when the Quark is out of reach (#5430).
@@ -895,6 +900,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// first.
   List<ChatMessageItem> get branchItems {
     final me = _selfId;
+    final channelId = _selected?.id;
     return [
       for (final entry in (_branch?.entries ?? const []).reversed)
         itemFor(
@@ -904,6 +910,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           nicknames: _nicknames,
           labelOf: labelOf,
           isSaved: _branch?.isSaved,
+          hasReminder: channelId == null
+              ? null
+              : (id) => _reminders.hasReminder(channelId, id),
           deliveryLabel: entry is ChatTimelineMessage
               ? _outbox?.deliveryLabelFor(entry.message.id)
               : null,
@@ -1371,6 +1380,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           nicknames: _nicknames,
           labelOf: labelOf,
           isSaved: messages.isSaved,
+          hasReminder: (id) => _reminders.hasReminder(channel.id, id),
           quoted: (id) => byId[id],
           mentionsMeIn: (rootId) =>
               _unreadMentions.mentionsInBranch(rootId) > 0,
@@ -1652,10 +1662,20 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// opens nothing and sets [isChannelMissing]. [branchId] is the side conversation the URL
   /// names, opened beside it (#4348); null, or one that isn't a message id,
   /// opens none.
-  void select(String? channelId, {String? branchId}) {
+  void select(String? channelId, {String? branchId, String? messageId}) {
     _requested = channelId;
     _requestedBranch = int.tryParse(branchId ?? '');
-    if ('${_jumpTo?.channelId}' != channelId) _jumpTo = null;
+    final targetChannel = int.tryParse(channelId ?? '');
+    final targetMessage = int.tryParse(messageId ?? '');
+    if (targetChannel != null && targetMessage != null) {
+      _jumpTo = (
+        channelId: targetChannel,
+        messageId: targetMessage,
+        rootId: _requestedBranch,
+      );
+    } else if ('${_jumpTo?.channelId}' != channelId) {
+      _jumpTo = null;
+    }
     _applySelection();
     notifyListeners();
   }
@@ -3238,6 +3258,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     int? me,
     DateTime? now,
     bool Function(int messageId)? isSaved,
+    bool Function(int messageId)? hasReminder,
     ChatTimelineMessage? Function(int messageId)? quoted,
     bool Function(int rootId)? mentionsMeIn,
     String? deliveryLabel,
@@ -3306,6 +3327,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           mentionsMe: mentionsMeIn?.call(message.id) ?? false,
         ),
         isSaved: isSaved?.call(message.id) ?? false,
+        hasReminder: hasReminder?.call(message.id) ?? false,
         sticker: state == ChatMessageState.ready ? sticker : null,
         deliveryLabel: state == ChatMessageState.ready
             ? (_lateScheduledLabel(entry.scheduledFor, message.createdAt) ??
@@ -3478,6 +3500,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _connectionChanges.removeListener(_onConnectionChanged);
     _outbox?.removeListener(notifyListeners);
     _outboxStoredSub?.cancel();
+    _reminders.removeListener(notifyListeners);
     _closeMessages();
     _resetLinkPreview();
     super.dispose();

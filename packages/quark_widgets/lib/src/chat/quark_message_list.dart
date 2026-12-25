@@ -168,7 +168,7 @@ import 'quark_message_list/chat_system_line.dart';
 /// text message's body (a link is reached by its text inside it),
 /// `message_menu_<id>` on its menu button, `message_copy_<id>`,
 /// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
-/// `message_start_branch_<id>`,
+/// `message_remind_<id>`, `message_start_branch_<id>`,
 /// `message_menu_react_<id>`, `message_edit_<id>` and
 /// `message_delete_<id>` on the menu's entries, `message_forwarded_<id>` on
 /// a forwarded copy's mark, `message_edited_<id>` on the "(edited)" marker, `message_quote_<id>` on a reply's quote,
@@ -236,6 +236,7 @@ class QuarkMessageList extends StatefulWidget {
     this.onReply,
     this.onForward,
     this.onToggleSaved,
+    this.onRemind,
     this.jumpToId,
     this.onJumped,
     this.onOpenBranch,
@@ -355,6 +356,11 @@ class QuarkMessageList extends StatefulWidget {
   /// list, or take it off when [ChatMessageItem.isSaved] (#3562). Null
   /// leaves "Save" out of every menu.
   final ValueChanged<String>? onToggleSaved;
+
+  /// Called with a text message's id to set an on-device reminder for it, or
+  /// cancel the reminder when [ChatMessageItem.hasReminder] (#5500). Null
+  /// leaves "Remind me…" out of every menu.
+  final ValueChanged<String>? onRemind;
 
   /// A message to go to and tint, as a tap on a quote does. Null goes
   /// nowhere. A new id goes again; the same one is gone to once.
@@ -841,6 +847,12 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                             message.isUnverified
                         ? null
                         : () => widget.onToggleSaved!(message.id),
+                    onRemind:
+                        widget.onRemind == null ||
+                            message.kind != ChatMessageKind.text ||
+                            message.isUnverified
+                        ? null
+                        : () => widget.onRemind!(message.id),
                     onStartBranch:
                         onOpenBranch == null ||
                             !sends ||

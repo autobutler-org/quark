@@ -59,6 +59,7 @@ class ChatMessageItem {
     this.linkPreview,
     this.isForwarded = false,
     this.isSaved = false,
+    this.hasReminder = false,
     this.sticker,
     this.deliveryLabel,
   });
@@ -134,6 +135,10 @@ class ChatMessageItem {
   /// which turns its menu's "Save" into "Remove from saved".
   final bool isSaved;
 
+  /// Whether this device holds an active reminder for this message (#5500),
+  /// which turns its menu's "Remind me…" into "Cancel reminder".
+  final bool hasReminder;
+
   /// The sticker a [ChatMessageKind.text] message is (#4410), drawn as the
   /// picture itself, about 140dp square, in place of its [body], which holds
   /// the caption an older app shows instead. Null for any other message.
@@ -166,6 +171,7 @@ class ChatMessageItem {
           other.linkPreview == linkPreview &&
           other.isForwarded == isForwarded &&
           other.isSaved == isSaved &&
+          other.hasReminder == hasReminder &&
           other.sticker == sticker &&
           other.deliveryLabel == deliveryLabel;
 
@@ -188,6 +194,7 @@ class ChatMessageItem {
     linkPreview,
     isForwarded,
     isSaved,
+    hasReminder,
     sticker,
     deliveryLabel,
   );
