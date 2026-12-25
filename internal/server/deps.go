@@ -19,6 +19,7 @@ import (
 	"github.com/autobutler-org/quark/internal/feeds"
 	"github.com/autobutler-org/quark/internal/gdrive"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/push"
 	"github.com/autobutler-org/quark/internal/server/middleware"
 	"github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/system"
@@ -110,6 +111,9 @@ type Deps struct {
 	PhotoIndex            *photos.IndexControl
 	PhotoPresets          *photos.PresetStore
 	PhotoUnlocks          *visibilityutil.UnlockStore
+	// PushRelayURL is the stateless zero-knowledge APNs wake relay URL
+	// (#5523). Empty disables outbound wakes.
+	PushRelayURL string
 	// Ready gates GET /api/v0/health/ready (#2970): false during startup and
 	// once graceful shutdown begins. Nil skips the lifecycle gate in unit tests.
 	Ready  *atomic.Bool
@@ -190,6 +194,8 @@ func NewDeps() *Deps {
 type DepsOptions struct {
 	// MultiInstance disables single-host hardware probing and host controls.
 	MultiInstance bool
+	// PushRelayURL overrides the default push wake relay URL ("off" disables).
+	PushRelayURL string
 }
 
 // DefaultDeps builds the production server dependency bundle connected to the
@@ -202,6 +208,7 @@ func DefaultDeps() (*Deps, error) {
 // optional mode configuration.
 func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	deps := NewDeps()
+	deps.PushRelayURL = push.ResolveRelayURL(opts.PushRelayURL)
 	if opts.MultiInstance {
 		deps.WithMultiInstance()
 	}

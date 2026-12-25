@@ -38,6 +38,7 @@ import (
 	"github.com/autobutler-org/quark/internal/feeds"
 	"github.com/autobutler-org/quark/internal/gdrive"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/push"
 	"github.com/autobutler-org/quark/internal/settings"
 	"github.com/autobutler-org/quark/internal/shares"
 	"github.com/autobutler-org/quark/internal/system"
@@ -375,6 +376,16 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			Ctx: ctx, Database: deps.Database, EventBus: deps.EventBus,
 		})
 	})
+
+	// Deliver zero-knowledge iOS APNs wake pings on new chat messages (#5523).
+	// Sends zero outbound traffic when no iOS device has registered a token.
+	if pushDispatcher := push.NewDispatcher(push.DispatcherConfig{
+		Database: deps.Database,
+		EventBus: deps.EventBus,
+		RelayURL: deps.PushRelayURL,
+	}); pushDispatcher != nil {
+		rt.goLoop(func() { pushDispatcher.Run(ctx) })
+	}
 
 	if !deps.MultiInstance {
 		rt.goLoop(func() { watchUsbDevices(ctx, deps) })
@@ -1036,6 +1047,9 @@ type StartOptions struct {
 	// dir. The pair is reloaded when it changes on disk.
 	TLSCert string
 	TLSKey  string
+	// PushRelayURL overrides the default zero-knowledge APNs wake relay URL.
+	// Set to "off" to disable outbound wakes (#5523).
+	PushRelayURL string
 }
 
 // ValidateStartOptions rejects invalid combinations of TLS and mode flags
@@ -1220,7 +1234,10 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	clearDataTmp("startup")
 
 	if deps == nil {
-		deps, err = DefaultDepsWithOptions(DepsOptions{MultiInstance: opts.MultiInstance})
+		deps, err = DefaultDepsWithOptions(DepsOptions{
+			MultiInstance: opts.MultiInstance,
+			PushRelayURL:  opts.PushRelayURL,
+		})
 		if err != nil {
 			closeListener()
 			return fmt.Errorf("failed to initialize dependencies: %w", err)
