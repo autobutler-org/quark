@@ -15,6 +15,7 @@ import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/media_session.dart';
 import 'package:quark/services/media_session_coordinator.dart';
+import 'package:quark/services/kiosk_speaker.dart';
 import 'package:quark/services/music_engine.dart';
 import 'package:quark/services/music_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
@@ -101,8 +102,8 @@ class MusicPlayerController extends ChangeNotifier {
   /// a long file's resume position, and [longAudioSpeed] and
   /// [setLongAudioSpeed] read and keep the speed long audio plays at on this
   /// device, [equalizer] is the equalizer Settings holds for the account
-  /// (#4766), and [engine] makes the audio engine; a test passes its own of
-  /// each.
+  /// (#4766), [engine] makes the audio engine, and [speaker] is the display
+  /// kiosk's Bluetooth speaker (#5466); a test passes its own of each.
   MusicPlayerController({
     PlayQueueController? queue,
     NowPlayingReporter Function(String? serial, String relPath)?
@@ -121,7 +122,9 @@ class MusicPlayerController extends ChangeNotifier {
     Future<void> Function(double speed)? setLongAudioSpeed,
     ValueListenable<EqualizerSettings>? equalizer,
     MusicEngine Function()? engine,
+    KioskSpeaker? speaker,
   }) : _events = events,
+       _speaker = speaker ?? createKioskSpeaker(),
        _equalizer = equalizer ?? AppSettings.instance.musicEqualizer,
        _longAudioSpeed = longAudioSpeed ?? AppSettings.instance.longAudioSpeed,
        _setLongAudioSpeed =
@@ -141,6 +144,8 @@ class MusicPlayerController extends ChangeNotifier {
     _replayGainMode.addListener(_onReplayGainModeChanged);
     _longAudioSpeed.addListener(_onLongAudioSpeedChanged);
     _equalizer.addListener(_onEqualizerChanged);
+    _speakerOutput = _speaker.output.value;
+    _speaker.output.addListener(_onSpeakerChanged);
   }
 
   /// The app's one player.
@@ -218,6 +223,10 @@ class MusicPlayerController extends ChangeNotifier {
   final Future<void> Function(double speed) _setLongAudioSpeed;
   final ValueListenable<EqualizerSettings> _equalizer;
   final MusicEngine Function() _newEngine;
+  final KioskSpeaker _speaker;
+
+  /// The speaker output last seen, to tell a disconnect from a reconnect.
+  late SpeakerOutput _speakerOutput;
   StreamSubscription<FileEvent>? _commands;
 
   /// How much playing time the sleep timer has left, while it counts down.
@@ -411,6 +420,13 @@ class MusicPlayerController extends ChangeNotifier {
   /// track loaded here; a command for another track, another device's or one
   /// this player moved on from, is left alone.
   void _onEvent(FileEvent event) {
+    // An admin testing the display kiosk's speaker from Settings (#5466).
+    if (event.kind == 'bluetooth_chime') {
+      if (_speaker.output.value != SpeakerOutput.unguarded) {
+        unawaited(_speaker.chime());
+      }
+      return;
+    }
     final command = MusicCommand.fromEvent(event.kind, event.data);
     final track = _loaded;
     if (command == null ||
@@ -794,6 +810,23 @@ class MusicPlayerController extends ChangeNotifier {
     await nowPlaying?.stop();
   }
 
+  /// Pauses at once when the display kiosk's speaker goes away, rather than
+  /// play to nobody (#5466). A speaker coming back does not resume: someone
+  /// presses play.
+  void _onSpeakerChanged() {
+    final was = _speakerOutput;
+    _speakerOutput = _speaker.output.value;
+    if (was != SpeakerOutput.connected ||
+        _speakerOutput == SpeakerOutput.connected) {
+      return;
+    }
+    unawaited(_engine?.pause());
+    if (_loaded != null) {
+      _error = Errors.speakerDisconnected;
+      notifyListeners();
+    }
+  }
+
   /// Lets go of the loaded track's resume keeper; the engine stays, for the
   /// next track.
   void _releasePlayer() {
@@ -1017,6 +1050,16 @@ class MusicPlayerController extends ChangeNotifier {
   /// Plays [engine]'s track; one the platform refuses to start stays
   /// paused.
   Future<void> _start(MusicEngine engine) async {
+    // A display kiosk with no speaker has nothing to play through (#5466).
+    if (_speaker.output.value == SpeakerOutput.none) {
+      _error = Errors.noSpeaker;
+      notifyListeners();
+      return;
+    }
+    if (_error == Errors.noSpeaker || _error == Errors.speakerDisconnected) {
+      _error = null;
+      notifyListeners();
+    }
     try {
       await engine.play();
     } catch (_) {
@@ -1216,6 +1259,7 @@ class MusicPlayerController extends ChangeNotifier {
     _replayGainMode.removeListener(_onReplayGainModeChanged);
     _longAudioSpeed.removeListener(_onLongAudioSpeedChanged);
     _equalizer.removeListener(_onEqualizerChanged);
+    _speaker.output.removeListener(_onSpeakerChanged);
     _cancelSleep();
     final settings = AppSettings.instance;
     settings.activeHostNotifier.removeListener(_onSignInChanged);

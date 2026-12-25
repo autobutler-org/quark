@@ -7,9 +7,9 @@ holds, as a grid of covers or a list, in the order the reader picks (#1678, #488
 `/read/<path>`, where an EPUB is read (#4842) and moved around in (#4846), the audiobook player at `/listen/<path>`,
 the books by author and by series (#4893), and the collections the reader makes to keep books together (#4895).
 
-The page has five tabs with their own URLs: **Library** (`/books/library`), which `/books` opens, **Authors**
-(`/books/authors`), **Series** (`/books/series`), **Collections** (`/books/collections`), and **Insights**
-(`/books/insights`, #4918). An unknown tab opens the Library, keeping anything after `?`. Each author has a page at
+The page has six tabs with their own URLs: **Library** (`/books/library`), which `/books` opens, **Authors**
+(`/books/authors`), **Series** (`/books/series`), **Collections** (`/books/collections`), **Notes** (`/books/notes`,
+#5454), and **Insights** (`/books/insights`, #4918). An unknown tab opens the Library, keeping anything after `?`. Each author has a page at
 `/books/authors/<name>`, each series at `/books/series/<name>`, and each collection at `/books/collections/<id>`.
 
 ---
@@ -2583,3 +2583,37 @@ components `OpdsSetupSectionCard`, `OpdsSetupCreateDialog`, and `OpdsSetupReveal
 **Notes:** Phase 2 of [docs/design/read-aloud.md](../design/read-aloud.md) (#5429). `MediaSessionCoordinator` shares
 the one `audio_service` handler between `MusicPlayerController` and `ReadAloudController`, which both report a
 `MediaSessionItem` to their own `MediaSession`.
+
+---
+
+### JN-BK-086: Find the books you have marked
+
+**Preconditions:** JN-BK-048 and JN-BK-049 pass. The account has bookmarked or highlighted in at least one EPUB and
+one PDF.
+
+**Steps:**
+
+1. Open Books and tap **Notes**.
+2. Tap an EPUB in the list.
+3. Close the book.
+4. Tap a PDF in the list.
+5. Sign in as an account that has marked nothing and open **Notes**.
+
+**Expected result:**
+
+- Step 1 lists every book the account has bookmarked, highlighted or written a note in, the one marked most recently
+  first. Each row shows the cover, title and author, and how many marks it holds, such as "12 highlights · 3 notes ·
+  1 bookmark"; a count at zero is left out, and "notes" counts the marks that carry a note. A phone pulls the list to
+  refresh.
+- Step 2 opens the book in the reader with its notebook already showing (JN-BK-051), so a mark is one tap away.
+- Step 3 returns to the Notes tab.
+- Step 4 opens the PDF in the PDF viewer with its notebook showing.
+- Step 5 reads "No notes yet" and says how a mark is made.
+- A book that was deleted, is on a drive that is not attached, or that the account can no longer read is left out of
+  the list. Its marks are kept and the book returns to the list when it can be read again.
+- Another account's marks are never counted, an admin's included.
+
+**Notes:** `GET /api/v0/reading/annotations/books` (`ReadingAnnotationsService.listMarkedBooks`, #5454) answers at
+most 200 books with `bookmarks`, `highlights`, `notes` and `lastMarkedAt`. The tab is `BookNotesBody` over
+`BookNotesController`; rows are `QuarkBookListRow` (`book_tile_<id>`), and the empty state is `book_notes_empty`. A
+book opens at `/read/<path>?notebook=1`, a PDF at `/view/<path>?notebook=1`, both with `from=/books/notes`.

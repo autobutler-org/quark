@@ -84,6 +84,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: []Annotation{},
 		Errors:   []int{400, 404, 500},
 	},
+	"GET /reading/annotations/books": {
+		Summary:     "List the books the caller has marked",
+		Description: "Returns the books the caller holds bookmarks or highlights in, the one marked most recently first, each with its title in the library, how many bookmarks and highlights it holds, how many of those carry a note, and when one was last made or changed. At most 200 books. Books that are gone, on a device that is not attached, or that the caller can no longer read are left out; their marks are kept. Another account's marks are never counted.",
+		Tags:        []string{"reading"},
+		Response:    []MarkedBook{},
+		Errors:      []int{500},
+	},
 	"PUT /reading/annotations/{id}": {
 		Summary:     "Create or replace one of the caller's bookmarks or highlights",
 		Description: "Stores a mark under the UUID the client made for it, so a mark made with no connection keeps its id. A bookmark needs a start locator and a highlight a start and an end; both are the reader's own spelling, up to 512 bytes each. The excerpt holds at most 1,000 characters and the note 10,000. The color is yellow, green, blue or pink, yellow when absent. An id already used by another account, or for a mark in another book, is a 409, as is a new mark in a book already holding 10,000 of the caller's. Needs read access on the book.",
@@ -148,6 +155,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/reading", r.saveState),
 		serverutil.ApiRoute("PUT", "/reading/finished", r.setFinished),
 		serverutil.ApiRoute("GET", "/reading/annotations", r.listAnnotations),
+		serverutil.ApiRoute("GET", "/reading/annotations/books", r.listMarkedBooks),
 		serverutil.ApiRoute("PUT", "/reading/annotations/:id", r.upsertAnnotation),
 		serverutil.ApiRoute("DELETE", "/reading/annotations/:id", r.deleteAnnotation),
 		serverutil.ApiRoute("POST", "/reading/time", r.recordTime),
@@ -237,6 +245,17 @@ func (r *router) exists(c *gin.Context, deviceSerial, relPath string) (bool, err
 		return false, nil
 	}
 	return err == nil && !info.IsDir, err
+}
+
+// keeper reports whether a stored book is still there for the caller to
+// read, for the listings that leave out the ones that are not.
+func (r *router) keeper(c *gin.Context, who caller) func(deviceSerial, relPath string) (bool, error) {
+	return func(deviceSerial, relPath string) (bool, error) {
+		if !who.readable(deviceSerial, relPath) {
+			return false, nil
+		}
+		return r.exists(c, deviceSerial, relPath)
+	}
 }
 
 // resolveBook checks that the caller may read the book a request names and
@@ -345,12 +364,6 @@ func (r *router) listRecent(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	keep := func(deviceSerial, relPath string) (bool, error) {
-		if !who.readable(deviceSerial, relPath) {
-			return false, nil
-		}
-		return r.exists(c, deviceSerial, relPath)
-	}
 	limit := apiutil.ParseLimit(c)
 	if limit <= 0 || limit > MaxRecent {
 		limit = MaxRecent
@@ -359,7 +372,7 @@ func (r *router) listRecent(c *gin.Context) *serverutil.Response {
 		Queries: r.deps.Database.Queries,
 		UserID:  who.userID,
 		Limit:   int(limit),
-		Keep:    keep,
+		Keep:    r.keeper(c, who),
 	})
 	if err != nil {
 		return serverutil.InternalServerError(err)
@@ -383,6 +396,22 @@ func (r *router) listAnnotations(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(result.Annotations)
+}
+
+func (r *router) listMarkedBooks(c *gin.Context) *serverutil.Response {
+	who, resp := r.loadCaller(c)
+	if resp != nil {
+		return resp
+	}
+	books, err := ListMarkedBooks(c.Request.Context(), ListMarkedBooksParams{
+		Queries: r.deps.Database.Queries,
+		UserID:  who.userID,
+		Keep:    r.keeper(c, who),
+	})
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(books)
 }
 
 func (r *router) upsertAnnotation(c *gin.Context) *serverutil.Response {
@@ -466,19 +495,13 @@ func (r *router) getStats(c *gin.Context) *serverutil.Response {
 	if resp != nil {
 		return resp
 	}
-	keepFinished := func(deviceSerial, relPath string) (bool, error) {
-		if !who.readable(deviceSerial, relPath) {
-			return false, nil
-		}
-		return r.exists(c, deviceSerial, relPath)
-	}
 	result, err := GetStats(c.Request.Context(), GetStatsParams{
 		Queries:      r.deps.Database.Queries,
 		UserID:       who.userID,
 		From:         c.Query("from"),
 		To:           c.Query("to"),
 		CanRead:      who.readable,
-		KeepFinished: keepFinished,
+		KeepFinished: r.keeper(c, who),
 	})
 	if errors.Is(err, ErrInvalid) {
 		return serverutil.BadRequest(err)

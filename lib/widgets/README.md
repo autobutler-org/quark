@@ -58,6 +58,8 @@ lib/widgets/
                                 states: reuses SlidesErrorView
     book_groups_body.dart       the Authors or Series tab's list, empty and
                                 error states: reuses SlidesErrorView
+    book_notes_body.dart        the Notes tab's list of marked books, empty
+                                and error states: reuses SlidesErrorView
     book_cover_image.dart       a book's cover from the thumbnail cache, for
                                 QuarkBookCover's coverBuilder
     book_details_sheet.dart     About this book: QuarkBookDetails over the

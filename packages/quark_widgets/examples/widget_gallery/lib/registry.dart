@@ -11709,6 +11709,45 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'BluetoothSpeakerCard',
+    group: 'System',
+    build: (context, log) => BluetoothSpeakerCard(
+      speaker: const BluetoothSpeakerItem(
+        id: 'AA:BB:CC:DD:EE:FF',
+        name: 'Kitchen Speaker',
+        connected: true,
+        battery: 80,
+      ),
+      onTestSound: () => log('BluetoothSpeakerCard.onTestSound'),
+      onForget: () => log('BluetoothSpeakerCard.onForget'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'BluetoothSpeakerScanList',
+    group: 'System',
+    build: (context, log) => BluetoothSpeakerScanList(
+      speakers: const [
+        BluetoothSpeakerItem(id: 'A1', name: 'Kitchen Speaker'),
+        BluetoothSpeakerItem(id: 'B2', name: 'JBL Flip 6 (EE:FF)'),
+      ],
+      isScanning: true,
+      hasScanned: true,
+      onFindSpeakers: () => log('BluetoothSpeakerScanList.onFindSpeakers'),
+      onPair: (speaker) =>
+          log('BluetoothSpeakerScanList.onPair(${speaker.name})'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'SpeakerChimePrompt',
+    group: 'System',
+    build: (context, log) => SpeakerChimePrompt(
+      speakerName: 'Kitchen Speaker',
+      onKeep: () => log('SpeakerChimePrompt.onKeep'),
+      onForget: () => log('SpeakerChimePrompt.onForget'),
+      onPlayAgain: () => log('SpeakerChimePrompt.onPlayAgain'),
+    ),
+  ),
+  GalleryEntry(
     name: 'QuarkAutoUpdateSettingsCard',
     group: 'System',
     build: (context, log) {

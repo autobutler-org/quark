@@ -1,12 +1,14 @@
 import 'dart:convert';
 
+import 'package:quark/models/marked_book.dart';
 import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/error_text.dart';
 
 /// The reading annotations API, `/api/v0/reading/annotations` (#4868, #4870):
-/// per-account bookmarks, highlights, and notes for one book.
+/// per-account bookmarks, highlights, and notes for one book, and the list of
+/// the books that hold any (#5454).
 ///
 /// Every mark carries a client-generated UUID so optimistic updates and retries
 /// are idempotent. A refusal throws an [ApiException].
@@ -39,6 +41,25 @@ class ReadingAnnotationsService with AuthenticatedService {
     return [
       for (final item in decoded)
         if (item is Map<String, dynamic>) ReadingAnnotation.fromJson(item),
+    ];
+  }
+
+  /// Lists the books the signed-in reader has marked, the one marked most
+  /// recently first, each with its counts (#5454).
+  ///
+  /// api: GET /api/v0/reading/annotations/books
+  static Future<List<MarkedBook>> listMarkedBooks() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.replace(path: '$_path/books'),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'load your marked books');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! List) return const [];
+    return [
+      for (final item in decoded)
+        if (item is Map<String, dynamic>) MarkedBook.fromJson(item),
     ];
   }
 

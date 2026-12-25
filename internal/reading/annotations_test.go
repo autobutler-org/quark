@@ -16,6 +16,7 @@ import (
 	"github.com/autobutler-org/quark/internal/reading"
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/google/uuid"
 )
 
 const (
@@ -311,5 +312,108 @@ func TestAnnotations_GoWithADeletedBook(t *testing.T) {
 	}
 	if n := count("shared/manual.pdf"); n != 1 {
 		t.Errorf("the other book has %d marks, want 1", n)
+	}
+}
+
+// markedBooks lists the caller's marked books.
+func (h harness) markedBooks(t *testing.T) []reading.MarkedBook {
+	t.Helper()
+	w := h.do(http.MethodGet, "/api/v0/reading/annotations/books", "")
+	var list []reading.MarkedBook
+	if err := json.Unmarshal(w.Body.Bytes(), &list); w.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET marked books = %d %s: %v", w.Code, w.Body.String(), err)
+	}
+	return list
+}
+
+func TestMarkedBooks_CountsEachBookNewestFirst(t *testing.T) {
+	h := newHarness(t)
+	if w := h.do(http.MethodGet, "/api/v0/reading/annotations/books", ""); w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatalf("marked books with nothing stored = %d %s, want an empty list", w.Code, w.Body.String())
+	}
+
+	h.mark(t, highlightID, markBody("shared/novel.epub", 0.5, "Ominous"))
+	h.mark(t, "6f1c2a40-0d2b-4c55-9a51-0b7c1d6e2f03", markBody("shared/novel.epub", 0.7, ""))
+	h.mark(t, bookmarkID, bookmarkBody)
+	// Another account's marks are not counted.
+	*h.principal = h.bob
+	h.mark(t, "6f1c2a40-0d2b-4c55-9a51-0b7c1d6e2f05", markBody("shared/novel.epub", 0.1, "bob's"))
+	*h.principal = h.founder
+	// The manual is marked a minute later, so it lists first.
+	later := time.Now().UTC().Add(time.Minute).Truncate(time.Second)
+	h.markAt(t, "shared/manual.pdf", later)
+
+	got := h.markedBooks(t)
+	if len(got) != 2 {
+		t.Fatalf("marked books = %+v, want the manual and the novel", got)
+	}
+	want := reading.MarkedBook{
+		RelPath: "shared/manual.pdf", Name: "manual.pdf", Bookmarks: 1, LastMarkedAt: later.Format(time.RFC3339),
+	}
+	if got[0] != want {
+		t.Errorf("first marked book = %+v, want %+v", got[0], want)
+	}
+	novel := got[1]
+	if novel.RelPath != "shared/novel.epub" || novel.Bookmarks != 1 || novel.Highlights != 2 || novel.Notes != 1 {
+		t.Errorf("the novel = %+v, want 1 bookmark, 2 highlights and 1 note", novel)
+	}
+
+	// Marking the novel again moves it to the front.
+	h.markAt(t, "shared/novel.epub", later.Add(time.Minute))
+	if got := h.markedBooks(t); len(got) != 2 || got[0].RelPath != "shared/novel.epub" || got[0].Bookmarks != 2 {
+		t.Errorf("marked books after marking the novel again = %+v, want the novel first", got)
+	}
+}
+
+// markAt stores a bookmark of the caller's in a book as of a time, past the
+// handler's checks, so a test can order marks and mark files it cannot reach.
+func (h harness) markAt(t *testing.T, relPath string, at time.Time) {
+	t.Helper()
+	if _, err := h.database.Queries.UpsertBookAnnotation(context.Background(), db.UpsertBookAnnotationParams{
+		ID: uuid.NewString(), UserID: h.principal.UserID, RelPath: relPath,
+		Kind: reading.KindBookmark, StartLocator: "x", Color: "yellow", Now: at,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A book the caller can no longer read, or that is gone, is left out, and
+// its marks are kept for when it is back.
+func TestMarkedBooks_LeaveOutBooksTheCallerCannotRead(t *testing.T) {
+	h := newHarness(t)
+	h.mark(t, highlightID, markBody("private/diary.epub", 0.5, ""))
+	h.mark(t, bookmarkID, bookmarkBody)
+	// Marks on a file that is not there, and on one a Books-only account does
+	// not reach, each
+	// later than the last so the order is known.
+	at := time.Now().UTC().Add(time.Minute)
+	for _, relPath := range []string{"shared/gone.epub", "shared/notes.txt"} {
+		for _, who := range []accessutil.Principal{h.founder, h.bob, h.carol} {
+			*h.principal = who
+			h.markAt(t, relPath, at)
+		}
+		at = at.Add(time.Minute)
+	}
+	*h.principal = h.founder
+	h.markAt(t, "private/diary.epub", at)
+	paths := func() string {
+		out := []string{}
+		for _, b := range h.markedBooks(t) {
+			out = append(out, b.RelPath)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := paths(); got != "private/diary.epub,shared/notes.txt,shared/novel.epub" {
+		t.Errorf("the founder's marked books = %q, want every file that is there", got)
+	}
+	// Bob reads shared but not private; Carol, with Books alone, reaches no
+	// text file (#4121).
+	*h.principal = h.bob
+	if got := paths(); got != "shared/notes.txt" {
+		t.Errorf("bob's marked books = %q, want only the note file he marked", got)
+	}
+	*h.principal = h.carol
+	if got := paths(); got != "" {
+		t.Errorf("a Books-only account's marked books = %q, want none", got)
 	}
 }

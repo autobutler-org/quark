@@ -83,10 +83,15 @@ class FileViewerPage extends StatefulWidget {
   /// generic viewer can show file size immediately (#3242).
   final FileNode? initialNode;
 
+  /// Whether a PDF opens with its notebook of marks showing (#5454). Other
+  /// kinds have no notebook and ignore it.
+  final bool openNotebook;
+
   const FileViewerPage({
     super.key,
     required this.filePath,
     this.serial = '',
+    this.openNotebook = false,
     this.downloadBytes = FilesService.downloadFileBytes,
     this.downloadPreview = PhotoPreviewService.downloadPreviewBytes,
     this.listFiles = FilesService.getFiles,
@@ -323,6 +328,7 @@ class _FileViewerPageState extends State<FileViewerPage> {
           filePath: widget.filePath,
           serial: _serial,
           name: _name,
+          openNotebook: widget.openNotebook,
           onClose: _close,
         ),
         _ => GenericFileViewerPage(

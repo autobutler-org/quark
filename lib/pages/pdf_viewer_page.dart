@@ -159,6 +159,10 @@ class PdfViewerPage extends StatefulWidget {
   /// [PdfPageView]. A test passes a placeholder to avoid native rendering.
   final BookPageThumbnailBuilder? thumbnailBuilder;
 
+  /// Whether the PDF opens with its notebook showing, as it does from the
+  /// Books page's Notes tab (#5454).
+  final bool openNotebook;
+
   /// Controls app-window screen brightness on iOS and Android; defaults to
   /// [ReaderBrightnessService.instance] (#5482).
   final ReaderBrightnessService? brightnessService;
@@ -168,6 +172,7 @@ class PdfViewerPage extends StatefulWidget {
     required this.filePath,
     required this.name,
     this.serial,
+    this.openNotebook = false,
     this.onClose,
     this.controller,
     this.lookupController,
@@ -187,6 +192,7 @@ class PdfViewerPage extends StatefulWidget {
     this.brightnessService,
   }) : filePath = '',
        serial = null,
+       openNotebook = false,
        controller = null,
        lookupController = null,
        openInBrowser = _launch,
@@ -296,6 +302,10 @@ class _PdfViewerPageState extends State<PdfViewerPage>
       jumpToLocator: _jumpToLocator,
       jumpToMatch: _jumpToMatch,
     );
+    final reader = _reader;
+    if (widget.openNotebook && reader != null && !reader.notebookOpen) {
+      reader.toggleNotebook();
+    }
     _reader?.addListener(_onReaderChanged);
     _reader?.load();
     _reader?.addListener(_onViewChanged);

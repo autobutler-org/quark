@@ -4,6 +4,7 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/book_collections_controller.dart';
+import 'package:quark/controllers/book_notes_controller.dart';
 import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/file_browser_events_controller.dart';
@@ -27,6 +28,7 @@ import 'package:quark/widgets/books/book_cover_image.dart';
 import 'package:quark/widgets/books/book_details_sheet.dart';
 import 'package:quark/widgets/books/book_edit_dialog.dart';
 import 'package:quark/widgets/books/book_groups_body.dart';
+import 'package:quark/widgets/books/book_notes_body.dart';
 import 'package:quark/widgets/books/books_body.dart';
 import 'package:quark/widgets/books/books_insights_body.dart';
 import 'package:quark/widgets/books/books_insights_menu.dart';
@@ -45,12 +47,15 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// list, in the order the reader picks, each opening in the file viewer Files
 /// uses, on the drive the book is on (#1678, #3712, #4889).
 ///
-/// It has five tabs with their own URLs (#4893, #4895, #4918): Library, every
-/// book; Authors, each author with how many books they wrote, and "Unknown
-/// author" for the books that name none; Series, each series with its first
-/// cover; Collections, the shelves the reader made; and Insights, the reader's
-/// weekly reading bars, streaks, books finished this year, and current-book
-/// reading time. An author, a series or a collection opens its own page.
+/// It has six tabs with their own URLs (#4893, #4895, #4918, #5454):
+/// Library, every book; Authors, each author with how many books they wrote,
+/// and "Unknown author" for the books that name none; Series, each series
+/// with its first cover; Collections, the shelves the reader made; Notes,
+/// the books the reader has bookmarked, highlighted or written a note in,
+/// the latest marked first; and Insights, the reader's weekly reading bars,
+/// streaks, books finished this year, and current-book reading time. An
+/// author, a series or a collection opens its own page, and a book in Notes
+/// opens with its notebook showing.
 /// **New collection** in the Collections tab's bar makes one; **Settings** in
 /// the Insights tab's bar toggles or clears reading history.
 ///
@@ -89,14 +94,15 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// empty library's, and `books_selection_add_to_collection` on the
 /// selection bar's Add to collection.
 class BooksPage extends StatefulWidget {
-  /// Creates the page on [tab]; [controller], [collections], and [insights]
-  /// are for tests, which pass ones with fake services. [events] is the
+  /// Creates the page on [tab]; [controller], [collections], [notes], and
+  /// [insights] are for tests, which pass ones with fake services. [events] is the
   /// file-tree stream; null listens to the Quark's.
   const BooksPage({
     this.tab = BooksTab.library,
     this.onTabSelected,
     this.controller,
     this.collections,
+    this.notes,
     this.insights,
     this.offlineBooks,
     this.events,
@@ -115,6 +121,9 @@ class BooksPage extends StatefulWidget {
 
   /// The collections' state; the real service when null.
   final BookCollectionsController? collections;
+
+  /// The marked books' state; the real service when null.
+  final BookNotesController? notes;
 
   /// The reading insights state; the real service when null.
   final ReadingInsightsController? insights;
@@ -139,6 +148,7 @@ class _BooksPageState extends State<BooksPage>
       widget.controller ?? BooksController(offlineBooks: _offline);
   late final BookCollectionsController _collections =
       widget.collections ?? BookCollectionsController();
+  late final BookNotesController _notes = widget.notes ?? BookNotesController();
   late final ReadingInsightsController _insights =
       widget.insights ?? ReadingInsightsController();
   late final FileBrowserEventsController _events;
@@ -198,6 +208,7 @@ class _BooksPageState extends State<BooksPage>
     _search.dispose();
     if (widget.controller == null) _controller.dispose();
     if (widget.collections == null) _collections.dispose();
+    if (widget.notes == null) _notes.dispose();
     if (widget.insights == null) _insights.dispose();
     super.dispose();
   }
@@ -208,6 +219,7 @@ class _BooksPageState extends State<BooksPage>
       _controller.refresh(),
       _controller.refreshGroups(),
       _collections.refresh(),
+      _notes.refresh(),
       _insights.refresh(),
     ]);
   }
@@ -567,6 +579,29 @@ class _BooksPageState extends State<BooksPage>
     _search.clear();
   }
 
+  /// Opens a book from the Notes tab with its notebook showing; closing it
+  /// comes back to the tab.
+  void _openNotebook(BookItem item) {
+    final marked = _notes.bookFor(item);
+    if (marked == null) return;
+    final from = AppRoutes.booksTab(BooksTab.notes);
+    context.go(
+      marked.isPdf
+          ? AppRoutes.viewFilePath(
+              marked.relPath,
+              serial: marked.deviceSerial,
+              from: from,
+              notebook: true,
+            )
+          : AppRoutes.bookReaderPath(
+              marked.relPath,
+              serial: marked.deviceSerial,
+              from: from,
+              notebook: true,
+            ),
+    );
+  }
+
   Widget _cover(BuildContext context, BookItem item) {
     final book = _controller.bookFor(item);
     if (book != null) {
@@ -599,6 +634,7 @@ class _BooksPageState extends State<BooksPage>
       listenable: Listenable.merge([
         _controller,
         _collections,
+        _notes,
         _insights,
         _offline,
       ]),
@@ -678,7 +714,7 @@ class _BooksPageState extends State<BooksPage>
                 onSort: _controller.setSort,
               ),
             ],
-            BooksTab.authors || BooksTab.series => const [],
+            BooksTab.authors || BooksTab.series || BooksTab.notes => const [],
             BooksTab.collections => [
               QuarkBarChip(
                 key: const ValueKey('books_new_collection'),
@@ -864,6 +900,21 @@ class _BooksPageState extends State<BooksPage>
                     onOpen: _openCollection,
                     onNewCollection: _newCollection,
                     coverBuilder: _collectionCover,
+                  ),
+                ),
+              ),
+              QuarkTab(
+                label: 'Notes',
+                child: RefreshIndicator(
+                  onRefresh: manualRefresh,
+                  child: BookNotesBody(
+                    loading: !_notes.loaded,
+                    error: _notes.error,
+                    books: _notes.items(_controller.books),
+                    summaryFor: _notes.summaryFor,
+                    onRetry: manualRefresh,
+                    onOpen: _openNotebook,
+                    coverBuilder: _cover,
                   ),
                 ),
               ),

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path"
 	"slices"
 	"unicode/utf8"
 
@@ -85,6 +86,43 @@ type ListAnnotationsResult struct {
 	Annotations []Annotation
 }
 
+// MarkedBook is one book an account has marked, with how many marks of each
+// sort it holds (#5454).
+type MarkedBook struct {
+	// DeviceSerial is the drive the book is on, empty for the internal drive.
+	DeviceSerial string `json:"deviceSerial"`
+	// RelPath is the book's files-relative path.
+	RelPath string `json:"relPath"`
+	// Name is the last element of RelPath.
+	Name string `json:"name"`
+	// Title is the book's title in the library, empty when it has none there.
+	Title string `json:"title"`
+	// Bookmarks and Highlights count the account's marks of each kind.
+	Bookmarks  int64 `json:"bookmarks"`
+	Highlights int64 `json:"highlights"`
+	// Notes counts the marks that carry a note, of either kind.
+	Notes int64 `json:"notes"`
+	// LastMarkedAt is when a mark in the book was last made or changed, RFC
+	// 3339 in UTC.
+	LastMarkedAt string `json:"lastMarkedAt"`
+}
+
+// MaxMarkedBooks is the most books ListMarkedBooks returns, and markedScan
+// how many stored books it reads to find them: books whose file is gone or
+// unreadable are skipped, and the scan stops there.
+const (
+	MaxMarkedBooks = 200
+	markedScan     = 500
+)
+
+// ListMarkedBooksParams names the account whose marked books to list.
+type ListMarkedBooksParams struct {
+	Queries db.Querier
+	UserID  int64
+	// Keep reports whether a book is still there for the account to read.
+	Keep func(deviceSerial, relPath string) (bool, error)
+}
+
 // UpsertAnnotationParams is a mark to create, or to replace when the account
 // already holds one under ID on the same book.
 type UpsertAnnotationParams struct {
@@ -123,6 +161,38 @@ func ListAnnotations(ctx context.Context, params ListAnnotationsParams) (ListAnn
 		annotations = append(annotations, annotationFromRow(row))
 	}
 	return ListAnnotationsResult{Annotations: annotations}, nil
+}
+
+// ListMarkedBooks returns the books an account has marked, the one marked
+// most recently first, each with its counts. A book Keep refuses is left out.
+func ListMarkedBooks(ctx context.Context, params ListMarkedBooksParams) ([]MarkedBook, error) {
+	rows, err := params.Queries.ListMarkedBooks(ctx, db.ListMarkedBooksParams{UserID: params.UserID, Limit: markedScan})
+	if err != nil {
+		return nil, err
+	}
+	books := []MarkedBook{}
+	for _, row := range rows {
+		if len(books) == MaxMarkedBooks {
+			break
+		}
+		ok, err := params.Keep(row.DeviceSerial, row.RelPath)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			books = append(books, MarkedBook{
+				DeviceSerial: row.DeviceSerial,
+				RelPath:      row.RelPath,
+				Name:         path.Base(row.RelPath),
+				Title:        row.Title,
+				Bookmarks:    row.Bookmarks,
+				Highlights:   row.Highlights,
+				Notes:        row.Notes,
+				LastMarkedAt: formatTime(row.LastMarkedAt),
+			})
+		}
+	}
+	return books, nil
 }
 
 // UpsertAnnotation stores a mark under the id the client made. A malformed

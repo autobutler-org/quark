@@ -765,4 +765,27 @@ void main() {
           'thrown object into text a user reads.',
     );
   });
+
+  group('Errors.bluetooth (#5466)', () {
+    test('409 says Bluetooth is busy or off, not that it changed', () {
+      final text = Errors.bluetooth(ApiException(409, 'x'), 'pair the speaker');
+      expect(text, startsWith("Couldn't pair the speaker."));
+      expect(text, contains('Bluetooth is busy or off'));
+    });
+
+    test('404 says how to put the speaker back in pairing mode', () {
+      expect(
+        Errors.bluetooth(ApiException(404, 'x'), 'pair the speaker'),
+        contains('hold its Bluetooth button'),
+      );
+    });
+
+    test('other statuses fall back to Errors.message', () {
+      final error = ApiException(429, 'x');
+      expect(
+        Errors.bluetooth(error, 'find speakers'),
+        Errors.message(error, 'find speakers'),
+      );
+    });
+  });
 }

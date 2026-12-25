@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/book_collections_controller.dart';
+import 'package:quark/controllers/book_notes_controller.dart';
 import 'package:quark/controllers/books_controller.dart';
 import 'package:quark/controllers/reading_insights_controller.dart';
 import 'package:quark/models/book.dart';
@@ -17,6 +18,7 @@ import 'package:quark/models/book_edit.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/book_sort.dart';
+import 'package:quark/models/marked_book.dart';
 import 'package:quark/models/reading_goals.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/models/reading_stats.dart';
@@ -98,8 +100,13 @@ void main() {
   late int clearHistoryCalls;
   late List<bool> savedKeepHistory;
   late List<ReadingGoals> savedReadingGoals;
+  // The books the reader has marked on the fake Quark (#5454).
+  late List<MarkedBook> markedBooks;
+  late Object? notesFailure;
 
   setUp(() {
+    markedBooks = [];
+    notesFailure = null;
     picked = [];
     folders = [];
     sent = [];
@@ -167,6 +174,14 @@ void main() {
       },
     );
     addTearDown(collections.dispose);
+    final notes = BookNotesController(
+      listMarkedBooks: () async {
+        final err = notesFailure;
+        if (err != null) throw err;
+        return markedBooks;
+      },
+    );
+    addTearDown(notes.dispose);
     final insights = ReadingInsightsController(
       now: () => DateTime(2026, 12, 16, 12),
       loadStats: ({required from, required to}) async {
@@ -353,6 +368,7 @@ void main() {
             onTabSelected: onTabSelected,
             controller: controller,
             collections: collections,
+            notes: notes,
             insights: insights,
             events: events,
           ),
@@ -372,11 +388,17 @@ void main() {
         ),
         GoRoute(
           path: '${AppRoutes.viewFile}/:path(.*)',
-          builder: (_, state) => Text('viewer ${state.pathParameters['path']}'),
+          builder: (_, state) => Text(
+            'viewer ${state.pathParameters['path']}'
+            '${state.uri.queryParameters.containsKey(AppRoutes.notebookParam) ? ' at its notebook' : ''}',
+          ),
         ),
         GoRoute(
           path: '${AppRoutes.bookReader}/:path(.*)',
-          builder: (_, state) => Text('reader ${state.pathParameters['path']}'),
+          builder: (_, state) => Text(
+            'reader ${state.pathParameters['path']}'
+            '${state.uri.queryParameters.containsKey(AppRoutes.notebookParam) ? ' at its notebook' : ''}',
+          ),
         ),
         GoRoute(
           path: '${AppRoutes.audiobook}/:path(.*)',
@@ -1145,6 +1167,131 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Read'), findsOneWidget);
+  });
+
+  group('notes (#5454)', () {
+    for (final (name, size) in [
+      ('narrow', tap.narrowViewport),
+      ('wide', tap.wideViewport),
+    ]) {
+      testWidgets('the Notes tab lists each marked book with its counts '
+          '($name)', (tester) async {
+        tap.setViewport(tester, size);
+        listing = [_node('Emma.epub', title: 'Emma', author: 'Jane Austen')];
+        markedBooks = const [
+          MarkedBook(
+            relPath: 'papers/manual.pdf',
+            name: 'manual.pdf',
+            bookmarks: 1,
+          ),
+          MarkedBook(
+            relPath: 'Emma.epub',
+            name: 'Emma.epub',
+            highlights: 12,
+            notes: 3,
+          ),
+        ];
+        await visit(
+          tester,
+          initialLocation: AppRoutes.booksTab(BooksTab.notes),
+        );
+
+        // The latest marked first; a book in the library goes by its title
+        // and author, one that is not by its file name.
+        expect(
+          tester
+              .getTopLeft(
+                find.byKey(const ValueKey('book_tile_papers/manual.pdf')),
+              )
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(find.byKey(const ValueKey('book_tile_Emma.epub')))
+                .dy,
+          ),
+        );
+        expect(find.text('manual.pdf'), findsOneWidget);
+        expect(find.text('PDF · 1 bookmark'), findsOneWidget);
+        expect(find.text('Emma'), findsOneWidget);
+        expect(find.text('Jane Austen'), findsOneWidget);
+        expect(find.text('12 highlights · 3 notes'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tap.expectTapTargetGuidelines(tester);
+      });
+    }
+
+    testWidgets('a book opens at its notebook, and a PDF in the viewer', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.wideViewport);
+      markedBooks = const [
+        MarkedBook(
+          relPath: 'papers/manual.pdf',
+          deviceSerial: 'LAB-USB-STICK',
+          name: 'manual.pdf',
+          bookmarks: 1,
+        ),
+        MarkedBook(relPath: 'Emma.epub', name: 'Emma.epub', highlights: 1),
+      ];
+      final router = await visit(
+        tester,
+        initialLocation: AppRoutes.booksTab(BooksTab.notes),
+      );
+
+      await tester.tap(find.byKey(const ValueKey('book_tile_Emma.epub')));
+      await tester.pumpAndSettle();
+      expect(find.text('reader Emma.epub at its notebook'), findsOneWidget);
+      expect(
+        router.routerDelegate.currentConfiguration.uri.toString(),
+        '/read/Emma.epub?notebook=1&from=/books/notes',
+      );
+
+      router.go(AppRoutes.booksTab(BooksTab.notes));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('book_tile_LAB-USB-STICK_papers/manual.pdf')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('viewer papers/manual.pdf at its notebook'),
+        findsOneWidget,
+      );
+      expect(
+        router.routerDelegate.currentConfiguration.uri.toString(),
+        '/view/papers/manual.pdf?serial=LAB-USB-STICK&notebook=1'
+        '&from=/books/notes',
+      );
+    });
+
+    testWidgets('with nothing marked, it says how marks are made', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      await visit(tester, initialLocation: AppRoutes.booksTab(BooksTab.notes));
+
+      expect(find.byKey(const ValueKey('book_notes_empty')), findsOneWidget);
+      expect(find.text('No notes yet'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a failed listing offers to try again', (tester) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      notesFailure = ApiException(500, 'load your marked books');
+      await visit(tester, initialLocation: AppRoutes.booksTab(BooksTab.notes));
+      expect(find.byKey(const ValueKey('slides_retry')), findsOneWidget);
+
+      notesFailure = null;
+      markedBooks = const [
+        MarkedBook(relPath: 'Emma.epub', name: 'Emma.epub', highlights: 1),
+      ];
+      // The mixin debounces on the wall clock, which the fake one does not move.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+      );
+      await tester.tap(find.byKey(const ValueKey('slides_retry')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 highlight'), findsOneWidget);
+    });
   });
 
   group('collections (#4895)', () {

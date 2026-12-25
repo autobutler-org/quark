@@ -663,6 +663,81 @@ func (q *Queries) ListFinishedBooksInRange(ctx context.Context, arg ListFinished
 	return items, nil
 }
 
+const listMarkedBooks = `-- name: ListMarkedBooks :many
+SELECT
+    ba.device_serial,
+    ba.rel_path,
+    CAST(COUNT(*) FILTER (WHERE ba.kind = 'bookmark') AS BIGINT) AS bookmarks,
+    CAST(COUNT(*) FILTER (WHERE ba.kind = 'highlight') AS BIGINT) AS highlights,
+    CAST(COUNT(*) FILTER (WHERE ba.note <> '') AS BIGINT) AS notes,
+    CAST(MAX(ba.updated_at) AS TIMESTAMPTZ) AS last_marked_at,
+    CAST(COALESCE(MAX(bl.title), '') AS TEXT) AS title
+FROM
+    book_annotations AS ba
+    LEFT JOIN book_library AS bl ON bl.device_serial = ba.device_serial
+    AND bl.rel_path = ba.rel_path
+WHERE
+    ba.user_id = $1
+GROUP BY
+    ba.device_serial,
+    ba.rel_path
+ORDER BY
+    last_marked_at DESC,
+    ba.device_serial,
+    ba.rel_path
+LIMIT $2
+`
+
+type ListMarkedBooksParams struct {
+	UserID int64
+	Limit  int32
+}
+
+type ListMarkedBooksRow struct {
+	DeviceSerial string
+	RelPath      string
+	Bookmarks    int64
+	Highlights   int64
+	Notes        int64
+	LastMarkedAt time.Time
+	Title        string
+}
+
+// ListMarkedBooks counts an account's marks in each book it has marked
+// (#5454), the book marked most recently first. notes counts the marks that
+// carry a note, bookmarks and highlights alike. The title is the library's,
+// empty for a book it has not indexed.
+func (q *Queries) ListMarkedBooks(ctx context.Context, arg ListMarkedBooksParams) ([]ListMarkedBooksRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMarkedBooks, arg.UserID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarkedBooksRow
+	for rows.Next() {
+		var i ListMarkedBooksRow
+		if err := rows.Scan(
+			&i.DeviceSerial,
+			&i.RelPath,
+			&i.Bookmarks,
+			&i.Highlights,
+			&i.Notes,
+			&i.LastMarkedAt,
+			&i.Title,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReadingBookTotals = `-- name: ListReadingBookTotals :many
 WITH grouped AS (
     SELECT
