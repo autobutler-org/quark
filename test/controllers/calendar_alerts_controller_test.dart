@@ -171,6 +171,7 @@ void main() {
   group('controller', () {
     late StreamController<FileEvent> events;
     late ValueNotifier<String?> session;
+    late ValueNotifier<String?> activeHost;
     late List<CalendarEvent> served;
     // What the phone holds, by id.
     late Map<int, LocalAlert> pending;
@@ -209,6 +210,7 @@ void main() {
         saveState: (state) async => stored = state,
         events: () => events.stream,
         session: () => session,
+        activeHost: () => activeHost,
         use24Hour: () => false,
         username: () => 'ada',
         loadRemindEveryone: () async => remindEveryone,
@@ -225,6 +227,7 @@ void main() {
     setUp(() {
       events = StreamController<FileEvent>.broadcast();
       session = ValueNotifier('token');
+      activeHost = ValueNotifier('https://quark.local');
       served = [_timed(1, DateTime(2026, 12, 16, 15))];
       pending = {};
       schedules = 0;
@@ -396,6 +399,18 @@ void main() {
 
       expect(alerts.phoneAlerts, CalendarPhoneAlerts.blocked);
       expect(pending, isEmpty);
+    });
+
+    test('resyncs when active host changes', () async {
+      final alerts = build();
+      await alerts.start();
+      expect(listCalls, 1);
+
+      served = [_timed(2, DateTime(2026, 12, 16, 17), title: 'Other Quark')];
+      activeHost.value = 'https://other.local';
+      await pumpEventQueue();
+      expect(listCalls, 2);
+      expect(titles(), ['Other Quark · 5:00 PM']);
     });
 
     test('does nothing where there are no phone alerts', () async {

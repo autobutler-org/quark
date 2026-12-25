@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/models/calendar_event.dart';
+import 'package:quark/services/events_service.dart';
 import 'package:quark/services/local_alerts.dart';
 import 'package:quark/services/morning_summary_prefs.dart';
 
@@ -326,5 +329,39 @@ void main() {
       phone.scheduled[_today]!.body,
       'Today: A at 9:00 AM, B at 10:00 AM and C at 11:00 AM.',
     );
+  });
+
+  test('replans when a resync event arrives', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final eventStream = StreamController<FileEvent>.broadcast();
+    addTearDown(eventStream.close);
+
+    final summary = MorningSummaryController(
+      listEvents: (from, to) async => events,
+      loadMySettings: () async => const {},
+      username: () => 'ada',
+      scheduleAlert: phone.schedule,
+      cancelAlert: phone.cancel,
+      areAllowed: () async => true,
+      requestPermission: phone.request,
+      loadSettings: () async => stored,
+      saveSettings: (settings) async => stored = settings,
+      isSignedIn: () => true,
+      use24Hour: () => false,
+      isSupported: () => true,
+      events: () => eventStream.stream,
+      clock: () => now,
+    );
+    addTearDown(summary.dispose);
+
+    summary.start();
+    await pumpEventQueue();
+    expect(phone.scheduled, isEmpty);
+
+    events = [_timed(1, 'Dentist', DateTime(2026, 12, 16, 15))];
+    eventStream.add(const FileEvent(kind: 'resync', path: ''));
+    await pumpEventQueue();
+
+    expect(phone.scheduled[_today]?.body, 'Today: Dentist at 3:00 PM.');
   });
 }

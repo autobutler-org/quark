@@ -11,6 +11,7 @@ import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/change_password_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/jobs_controller.dart';
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/new_recovery_phrase_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
@@ -58,6 +59,7 @@ import 'package:quark/widgets/settings/look_back_setting_section.dart';
 import 'package:quark/widgets/settings/lyrics_lookup_setting_section.dart';
 import 'package:quark/widgets/settings/new_event_reminder_setting_section.dart';
 import 'package:quark/widgets/settings/morning_summary_section.dart';
+import 'package:quark/widgets/settings/phone_alerts_permission_banner_section.dart';
 import 'package:quark/widgets/settings/photo_folders_setting.dart';
 import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
@@ -627,13 +629,24 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             SettingsTab.apps => SettingsAppsTab(
               header: banner,
-              // Every signed-in account can configure feed notifications and
-              // quiet hours; admin-only backup reminders stay hidden for
-              // non-admins (#3717).
+              // One shared OS notification permission banner for all phone
+              // alert features (#5469).
+              phoneAlertsPermission:
+                  LocalAlertsPermissionController.instance.isSupported &&
+                      hasHost &&
+                      signedIn
+                  ? const PhoneAlertsPermissionBannerSection()
+                  : null,
+              // Every signed-in account configures bell notifications for its
+              // granted apps; admin operational alerts stay hidden for
+              // non-admins (#3717, #5469).
               notifications: hasHost && signedIn
                   ? NotificationPreferencesCard(
                       controller: NotificationsController.instance,
                       isAdmin: isAdmin,
+                      hasCalendar: settings.hasApp(AppId.calendar),
+                      hasFeeds: settings.hasApp(AppId.feeds),
+                      hasPhotos: settings.hasApp(AppId.photos),
                     )
                   : null,
               defaultCalendarView: settings.defaultCalendarView.value,
@@ -646,8 +659,9 @@ class _SettingsPageState extends State<SettingsPage> {
               morningSummary:
                   MorningSummaryController.instance.isSupported &&
                       hasHost &&
-                      signedIn
-                  ? const MorningSummarySection()
+                      signedIn &&
+                      settings.hasApp(AppId.calendar)
+                  ? const MorningSummarySection(showPermissionStatus: false)
                   : null,
               // The calendar color belongs to the account (#4838).
               calendarColor: hasHost && signedIn
@@ -658,8 +672,11 @@ class _SettingsPageState extends State<SettingsPage> {
               calendarAlerts:
                   CalendarAlertsController.instance.isSupported &&
                       hasHost &&
-                      signedIn
-                  ? const CalendarAlertsSettingSection()
+                      signedIn &&
+                      settings.hasApp(AppId.calendar)
+                  ? const CalendarAlertsSettingSection(
+                      showPermissionStatus: false,
+                    )
                   : null,
               // Household public holidays selection and personal visibility
               // toggle (#4887).
@@ -670,14 +687,10 @@ class _SettingsPageState extends State<SettingsPage> {
               chatNickname: hasHost && signedIn && settings.hasApp(AppId.chat)
                   ? const ChatNicknameSettingSection()
                   : null,
-              // Chat alerts show on phones (#2427), so iOS and Android only,
-              // and only for an account that has Chat.
-              chatAlerts:
-                  ChatAlertsController.instance.isSupported &&
-                      hasHost &&
-                      signedIn &&
-                      settings.hasApp(AppId.chat)
-                  ? const ChatAlertsSettingSection()
+              // Account-wide Chat Do Not Disturb works on every platform;
+              // phone-only alert copy appears only on iOS and Android (#5469).
+              chatAlerts: hasHost && signedIn && settings.hasApp(AppId.chat)
+                  ? const ChatAlertsSettingSection(showPermissionStatus: false)
                   : null,
               photoDownloadFormat: settings.photoDownloadFormat.value,
               // Only a device that can convert HEIC acts on the choice.

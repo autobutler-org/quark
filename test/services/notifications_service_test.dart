@@ -205,5 +205,33 @@ void main() {
         ),
       );
     });
+
+    test('setGroupEnabled toggles all backup types in one PUT and keeps '
+        'other types and settings', () async {
+      final stored = <String, dynamic>{
+        'themeColor': 'violet',
+        'disabledNotifications': ['newer_type'],
+      };
+      serveSettings(stored);
+      final disabled = await NotificationsService.setGroupEnabled(
+        NotificationType.backupTypes,
+        false,
+      );
+      expect(requests.map((r) => r.method), ['GET', 'PUT']);
+      expect(
+        disabled,
+        equals({
+          'newer_type',
+          for (final t in NotificationType.backupTypes) t.wire,
+        }),
+      );
+      expect(stored['themeColor'], 'violet');
+
+      final reenabled = await NotificationsService.setGroupEnabled(
+        NotificationType.backupTypes,
+        true,
+      );
+      expect(reenabled, {'newer_type'});
+    });
   });
 }

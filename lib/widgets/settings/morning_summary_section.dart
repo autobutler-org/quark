@@ -17,10 +17,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// ```
 class MorningSummarySection extends StatefulWidget {
   /// Creates the section. A test passes its own [controller].
-  const MorningSummarySection({this.controller, super.key});
+  const MorningSummarySection({
+    this.controller,
+    this.showPermissionStatus = true,
+    super.key,
+  });
 
   /// The summary; [MorningSummaryController.instance] when null.
   final MorningSummaryController? controller;
+
+  /// Whether to show the per-section blocked note under the switch. False when
+  /// a shared [PhoneAlertsPermissionBannerSection] sits above it.
+  final bool showPermissionStatus;
 
   @override
   State<MorningSummarySection> createState() => MorningSummarySectionState();
@@ -69,7 +77,9 @@ class MorningSummarySectionState extends State<MorningSummarySection> {
           ),
           onChanged: busy ? null : c.setEnabled,
           onPickTime: busy ? null : _pickTime,
-          note: c.alertsBlocked ? blockedNote : null,
+          note: widget.showPermissionStatus && c.alertsBlocked
+              ? blockedNote
+              : null,
         );
       },
     );

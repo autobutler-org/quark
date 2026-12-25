@@ -7,18 +7,16 @@ import 'package:quark/widgets/notifications/notification_copy.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Settings control for which notifications the account receives
-/// (#2493, #3717): a heading over one switch per eligible [NotificationType]
-/// plus a Quiet Hours toggle and time-range picker for feed notifications.
+/// The Settings controls for which in-app bell notifications the account
+/// receives (#2493, #3717, #5469).
 ///
-/// It asks [controller] to read the account's choices when it first shows.
-/// Until they arrive it shows a loader, or the failure with a way to try
-/// again. A switch flips at once and flips back, with the reason under the
-/// switches, if the Quark refuses the save. The controls are disabled while a
-/// save is in flight.
+/// Groups personal app switches and Quiet Hours under **In-app notifications**
+/// (gated to apps granted to the account), and admin operational alerts under
+/// **Admin alerts** with the five backup types consolidated behind a single
+/// **Backup alerts** switch while preserving the server's per-type wire format.
 ///
-/// Keys: `notification_toggle_<type>` on each switch, where `<type>` is
-/// the type as the API spells it (`notification_toggle_backup_due`),
+/// Keys: `notification_toggle_<type>` on individual switches,
+/// `notification_toggle_backups` on the consolidated backup alerts switch,
 /// `notification_quiet_hours_toggle`, `notification_quiet_hours_start`,
 /// `notification_quiet_hours_end`, and `notification_preferences_retry`.
 class NotificationPreferencesCard extends StatefulWidget {
@@ -26,6 +24,9 @@ class NotificationPreferencesCard extends StatefulWidget {
   const NotificationPreferencesCard({
     required this.controller,
     this.isAdmin = true,
+    this.hasCalendar = true,
+    this.hasFeeds = true,
+    this.hasPhotos = true,
     super.key,
   });
 
@@ -35,6 +36,15 @@ class NotificationPreferencesCard extends StatefulWidget {
   /// Whether the signed-in account is an admin (admin-only notification toggles
   /// stay hidden for non-admin accounts).
   final bool isAdmin;
+
+  /// Whether the signed-in account has access to Calendar.
+  final bool hasCalendar;
+
+  /// Whether the signed-in account has access to Feeds.
+  final bool hasFeeds;
+
+  /// Whether the signed-in account has access to Photos.
+  final bool hasPhotos;
 
   @override
   State<NotificationPreferencesCard> createState() =>
@@ -102,17 +112,35 @@ class _NotificationPreferencesCardState
     );
   }
 
+  Widget _dividedColumn(List<Widget> rows) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (var i = 0; i < rows.length; i++) ...[
+        if (i > 0) const Divider(height: 1),
+        rows[i],
+      ],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final visibleTypes = [
-      for (final type in NotificationType.values)
-        if (widget.isAdmin || !type.adminOnly) type,
+    final personalTypes = [
+      if (widget.hasCalendar) NotificationType.calendarReminder,
+      if (widget.hasFeeds) NotificationType.feedNewEntries,
+      if (widget.hasPhotos) NotificationType.photoComments,
     ];
+    final showQuietHours = widget.hasFeeds || widget.hasPhotos;
+    final hasInAppSection = personalTypes.isNotEmpty || showQuietHours;
+    if (!hasInAppSection && !widget.isAdmin) {
+      return const SizedBox.shrink();
+    }
+
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
         final theme = Theme.of(context);
+        final tokens = QuarkTokens.of(context);
         final error = controller.preferencesError;
         final quietHours = controller.quietHours;
         final localizations = MaterialLocalizations.of(context);
@@ -122,95 +150,135 @@ class _NotificationPreferencesCardState
         );
         final endLabel = formatQuietMinute(quietHours.endMinute, localizations);
 
-        return QuarkSection(
-          title: 'Notifications',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (controller.preferencesLoaded)
-                Column(
-                  children: [
-                    for (var i = 0; i < visibleTypes.length; i++) ...[
-                      if (i > 0) const Divider(height: 1),
-                      SettingsRow.toggle(
-                        key: ValueKey(
-                          'notification_toggle_${visibleTypes[i].wire}',
-                        ),
-                        title: Text(visibleTypes[i].settingTitle),
-                        subtitle: Text(visibleTypes[i].settingDescription),
-                        value: controller.isEnabled(visibleTypes[i]),
-                        onChanged: controller.isSaving
-                            ? null
-                            : (enabled) => controller.setEnabled(
-                                visibleTypes[i],
-                                enabled,
-                              ),
-                      ),
-                    ],
-                    if (visibleTypes.isNotEmpty) const Divider(height: 1),
-                    SettingsRow.toggle(
-                      key: const ValueKey('notification_quiet_hours_toggle'),
-                      title: const Text('Quiet hours'),
-                      subtitle: Text(
-                        quietHours.enabled
-                            ? 'Silence feed notifications from $startLabel to $endLabel.'
-                            : 'Silence new feed notifications during set hours.',
-                      ),
-                      value: quietHours.enabled,
-                      onChanged: controller.isSaving ? null : _toggleQuietHours,
-                    ),
-                    if (quietHours.enabled) ...[
-                      const Divider(height: 1),
-                      SettingsRow(
-                        key: const ValueKey('notification_quiet_hours_start'),
-                        leading: const Icon(QuarkIcons.access_time_outlined),
-                        title: const Text('Quiet hours start'),
-                        subtitle: Text(startLabel),
-                        chevron: true,
-                        onTap: controller.isSaving
-                            ? null
-                            : () => _pickQuietTime(
-                                current: quietHours,
-                                isStart: true,
-                              ),
-                      ),
-                      const Divider(height: 1),
-                      SettingsRow(
-                        key: const ValueKey('notification_quiet_hours_end'),
-                        leading: const Icon(QuarkIcons.access_time_outlined),
-                        title: const Text('Quiet hours end'),
-                        subtitle: Text(endLabel),
-                        chevron: true,
-                        onTap: controller.isSaving
-                            ? null
-                            : () => _pickQuietTime(
-                                current: quietHours,
-                                isStart: false,
-                              ),
-                      ),
-                    ],
-                  ],
-                )
-              else if (error == null)
-                const Center(child: QuarkLoader(size: 20)),
-              if (error != null) ...[
-                const SizedBox(height: 8),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error,
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                ),
-                if (!controller.preferencesLoaded)
-                  TextButton(
-                    key: const ValueKey('notification_preferences_retry'),
-                    onPressed: controller.loadPreferences,
-                    child: const Text('Try again'),
-                  ),
+        final errorWidgets = <Widget>[
+          if (error != null) ...[
+            const SizedBox(height: 8),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ),
+            if (!controller.preferencesLoaded)
+              TextButton(
+                key: const ValueKey('notification_preferences_retry'),
+                onPressed: controller.loadPreferences,
+                child: const Text('Try again'),
+              ),
+          ],
+        ];
+
+        if (!controller.preferencesLoaded) {
+          return QuarkSection(
+            title: hasInAppSection ? 'In-app notifications' : 'Admin alerts',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (error == null) const Center(child: QuarkLoader(size: 20)),
+                ...errorWidgets,
               ],
-            ],
-          ),
+            ),
+          );
+        }
+
+        final inAppRows = <Widget>[
+          for (final type in personalTypes)
+            SettingsRow.toggle(
+              key: ValueKey('notification_toggle_${type.wire}'),
+              title: Text(type.settingTitle),
+              subtitle: Text(type.settingDescription),
+              value: controller.isEnabled(type),
+              onChanged: controller.isSaving
+                  ? null
+                  : (enabled) => controller.setEnabled(type, enabled),
+            ),
+          if (showQuietHours)
+            SettingsRow.toggle(
+              key: const ValueKey('notification_quiet_hours_toggle'),
+              title: const Text('Quiet hours'),
+              subtitle: Text(
+                quietHours.enabled
+                    ? 'Pauses feed and photo comment alerts from '
+                          '$startLabel to $endLabel.'
+                    : 'Pause feed and photo comment alerts during set hours.',
+              ),
+              value: quietHours.enabled,
+              onChanged: controller.isSaving ? null : _toggleQuietHours,
+            ),
+          if (showQuietHours && quietHours.enabled) ...[
+            SettingsRow(
+              key: const ValueKey('notification_quiet_hours_start'),
+              leading: const Icon(QuarkIcons.access_time_outlined),
+              title: const Text('Quiet hours start'),
+              subtitle: Text(startLabel),
+              chevron: true,
+              onTap: controller.isSaving
+                  ? null
+                  : () => _pickQuietTime(current: quietHours, isStart: true),
+            ),
+            SettingsRow(
+              key: const ValueKey('notification_quiet_hours_end'),
+              leading: const Icon(QuarkIcons.access_time_outlined),
+              title: const Text('Quiet hours end'),
+              subtitle: Text(endLabel),
+              chevron: true,
+              onTap: controller.isSaving
+                  ? null
+                  : () => _pickQuietTime(current: quietHours, isStart: false),
+            ),
+          ],
+        ];
+
+        final adminRows = <Widget>[
+          if (widget.isAdmin) ...[
+            SettingsRow.toggle(
+              key: const ValueKey('notification_toggle_backups'),
+              title: const Text('Backup alerts'),
+              subtitle: const Text(
+                'Missing, outdated, failed, or damaged backups.',
+              ),
+              value: controller.isGroupEnabled(NotificationType.backupTypes),
+              onChanged: controller.isSaving
+                  ? null
+                  : (enabled) => controller.setGroupEnabled(
+                      NotificationType.backupTypes,
+                      enabled,
+                    ),
+            ),
+            for (final type in const [
+              NotificationType.cameraCard,
+              NotificationType.oneAdmin,
+            ])
+              SettingsRow.toggle(
+                key: ValueKey('notification_toggle_${type.wire}'),
+                title: Text(type.settingTitle),
+                subtitle: Text(type.settingDescription),
+                value: controller.isEnabled(type),
+                onChanged: controller.isSaving
+                    ? null
+                    : (enabled) => controller.setEnabled(type, enabled),
+              ),
+          ],
+        ];
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (hasInAppSection)
+              QuarkSection(
+                title: 'In-app notifications',
+                child: _dividedColumn(inAppRows),
+              ),
+            if (hasInAppSection && adminRows.isNotEmpty)
+              SizedBox(height: tokens.spacingMd),
+            if (adminRows.isNotEmpty)
+              QuarkSection(
+                title: 'Admin alerts',
+                child: _dividedColumn(adminRows),
+              ),
+            ...errorWidgets,
+          ],
         );
       },
     );

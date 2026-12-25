@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart'
     show LoadMySettingsFn, UpdateMySettingsFn;
+import 'package:quark/controllers/morning_summary_controller.dart';
+import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/models/new_event_reminders.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -21,10 +26,23 @@ class NewEventRemindersController extends ChangeNotifier with SafeNotifier {
   NewEventRemindersController({
     this.loadMySettings = SettingsService.getMySettings,
     this.updateMySettings = SettingsService.updateMySettings,
-  });
+    VoidCallback? onRemindEveryoneChanged,
+  }) : _onRemindEveryoneChanged =
+           onRemindEveryoneChanged ?? _defaultOnRemindEveryoneChanged;
 
   final LoadMySettingsFn loadMySettings;
   final UpdateMySettingsFn updateMySettings;
+  final VoidCallback _onRemindEveryoneChanged;
+
+  static void _defaultOnRemindEveryoneChanged() {
+    unawaited(CalendarAlertsController.instance.sync());
+    if (MorningSummaryController.instance.isStarted) {
+      MorningSummaryController.instance.replan();
+    }
+    if (NotificationsController.instance.isSignedIn) {
+      unawaited(NotificationsController.instance.load());
+    }
+  }
 
   /// The key in the account's settings of [remindEveryone].
   static const String remindEveryoneKey = 'calendarRemindEveryone';
@@ -90,6 +108,7 @@ class NewEventRemindersController extends ChangeNotifier with SafeNotifier {
         settings.remove(remindEveryoneKey);
       }
     },
+    onSaved: _onRemindEveryoneChanged,
   );
 
   Future<void> _saveReminders(NewEventReminders next) => _save(
@@ -104,11 +123,13 @@ class NewEventRemindersController extends ChangeNotifier with SafeNotifier {
   Future<void> _save({
     required void Function() show,
     required void Function(Map<String, dynamic> settings) write,
+    VoidCallback? onSaved,
   }) async {
     final (value, remindEveryone) = (_value, _remindEveryone);
     show();
     _isSaving = true;
     notifyListeners();
+    var saved = false;
     try {
       await updateMySettings((current) {
         final settings = {...current};
@@ -116,6 +137,7 @@ class NewEventRemindersController extends ChangeNotifier with SafeNotifier {
         return settings;
       });
       _error = null;
+      saved = true;
     } catch (e) {
       _value = value;
       _remindEveryone = remindEveryone;
@@ -123,5 +145,6 @@ class NewEventRemindersController extends ChangeNotifier with SafeNotifier {
     }
     _isSaving = false;
     notifyListeners();
+    if (saved) onSaved?.call();
   }
 }

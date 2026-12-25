@@ -49,6 +49,17 @@ enum NotificationType {
       this != calendarReminder &&
       this != photoComments;
 
+  /// All backup-related notification types managed by the single Backup alerts
+  /// switch in Settings (#5469), preserving wire compatibility with the five
+  /// server keys.
+  static const List<NotificationType> backupTypes = [
+    backupDue,
+    backupStale,
+    backupCheckFailed,
+    offsiteBackupFailed,
+    offsiteBackupStale,
+  ];
+
   /// The type the API spells [wire], or null for one this app does not know,
   /// such as a type a newer Quark added.
   static NotificationType? tryParse(Object? wire) {

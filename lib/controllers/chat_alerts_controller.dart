@@ -6,6 +6,7 @@ import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart'
     show LoadMySettingsFn, UpdateMySettingsFn;
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_nicknames.dart';
 import 'package:quark/router.dart' show AppRoutes;
@@ -49,13 +50,14 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   /// Creates a controller talking to the real services unless overridden.
   ChatAlertsController({
     bool Function()? isSupported,
+    LocalAlertsPermissionController? permission,
     LoadMySettingsFn loadMySettings = SettingsService.getMySettings,
     UpdateMySettingsFn updateMySettings = SettingsService.updateMySettings,
     Future<List<ChatChannel>> Function() listChannels =
         ChatChannelsService.listChannels,
     Future<void> Function(LocalAlert alert) showAlert = LocalAlerts.showChat,
-    Future<bool> Function() areAllowed = LocalAlerts.areAllowed,
-    Future<bool> Function() askPermission = LocalAlerts.requestPermission,
+    Future<bool> Function()? areAllowed,
+    Future<bool> Function()? askPermission,
     Future<bool> Function() loadAsked = ChatAlertsPrefs.asked,
     Future<void> Function() saveAsked = ChatAlertsPrefs.setAsked,
     Future<ChatNicknames> Function() loadNicknames = _appNicknames,
@@ -64,13 +66,18 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
     ValueListenable<String?> Function() session = _appSession,
     int? Function() userId = _appUserId,
     DateTime Function() clock = DateTime.now,
-  }) : _isSupported = isSupported ?? (() => LocalAlerts.isSupported),
+  }) : _permission =
+           permission ??
+           (areAllowed == null && askPermission == null && isSupported == null
+               ? LocalAlertsPermissionController.instance
+               : null),
+       _isSupported = isSupported ?? (() => LocalAlerts.isSupported),
        _loadMySettings = loadMySettings,
        _updateMySettings = updateMySettings,
        _listChannels = listChannels,
        _showAlert = showAlert,
-       _areAllowed = areAllowed,
-       _askPermission = askPermission,
+       _areAllowed = areAllowed ?? LocalAlerts.areAllowed,
+       _askPermission = askPermission ?? LocalAlerts.requestPermission,
        _loadAsked = loadAsked,
        _saveAsked = saveAsked,
        _loadNicknames = loadNicknames,
@@ -97,6 +104,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   /// How many ids chat uses, which keeps them within Android's 32 bits.
   static const int _idCount = 1000000000;
 
+  final LocalAlertsPermissionController? _permission;
   final bool Function() _isSupported;
   final LoadMySettingsFn _loadMySettings;
   final UpdateMySettingsFn _updateMySettings;
@@ -116,7 +124,8 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   StreamSubscription<FileEvent>? _subscription;
   ValueListenable<String?>? _sessionToken;
   AppLifecycleListener? _lifecycle;
-  bool _started = false;
+  bool _accountStarted = false;
+  bool _phoneAlertsStarted = false;
   bool _permissionKnown = false;
   bool _allowed = false;
   bool _asked = false;
@@ -128,19 +137,26 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   String? _error;
 
   /// Whether this device alerts at all: iOS and Android.
-  bool get isSupported => _isSupported();
+  bool get isSupported => _permission?.isSupported ?? _isSupported();
 
   /// Whether the phone lets the app show alerts.
-  bool get isAllowed => _allowed;
+  bool get isAllowed => _permission?.isAllowed ?? _allowed;
 
   /// Whether the phone refused to let the app show alerts when it was last
-  /// asked, so only its own settings can allow them.
-  bool get isBlocked => _refused && !_allowed;
+  /// asked, so only its own settings can allow them. Persists across restarts
+  /// through [LocalAlertsPermissionController].
+  bool get isBlocked =>
+      _permission != null ? _permission.isBlocked : (_refused && !_allowed);
 
   /// Whether opening Chat should ask the person about alerts: this phone
   /// does not allow them yet, and the app has not asked about chat's.
   bool get shouldAsk =>
-      isSupported && _permissionKnown && _signedIn && !_allowed && !_asked;
+      isSupported &&
+      _permissionKnown &&
+      _signedIn &&
+      !isAllowed &&
+      !_asked &&
+      !(_permission?.hasAsked ?? false);
 
   /// Whether the account stopped every chat alert.
   bool get doNotDisturb => _doNotDisturb;
@@ -160,24 +176,43 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
 
   bool get _signedIn => _sessionToken?.value != null;
 
-  /// Reads whether the phone allows alerts and what the account chose, and
-  /// follows the events stream, the session and the app's lifecycle. Does
-  /// nothing off iOS and Android. Safe to call more than once.
+  /// Tracks the signed-in account's chat alert preferences on every platform
+  /// (so Do Not Disturb and mutes stay in sync on web and desktop too), and
+  /// starts phone alert delivery on iOS and Android. Safe to call more than
+  /// once.
   Future<void> start() async {
-    if (_started || !isSupported) return;
-    _started = true;
-    _sessionToken = _session()..addListener(_onSessionChanged);
-    _subscription = _events().listen((event) => unawaited(_onEvent(event)));
-    _lifecycle = AppLifecycleListener(onResume: _onResume);
-    try {
-      _asked = await _loadAsked();
-      _allowed = await _areAllowed();
-      _permissionKnown = true;
-    } catch (e) {
-      debugPrint('[chat_alerts_controller.dart] Failed to read state: $e');
+    if (!_accountStarted) {
+      _accountStarted = true;
+      _sessionToken = _session()..addListener(_onSessionChanged);
     }
-    notifyListeners();
+    if (isSupported && !_phoneAlertsStarted) {
+      _phoneAlertsStarted = true;
+      _subscription = _events().listen((event) => unawaited(_onEvent(event)));
+      _lifecycle = AppLifecycleListener(onResume: _onResume);
+      _permission?.addListener(_onPermissionChanged);
+      try {
+        _asked = await _loadAsked();
+        if (_permission != null) {
+          await _permission.start();
+          _allowed = _permission.isAllowed;
+        } else {
+          _allowed = await _areAllowed();
+        }
+        _permissionKnown = true;
+      } catch (e) {
+        debugPrint('[chat_alerts_controller.dart] Failed to read state: $e');
+      }
+      notifyListeners();
+    }
     if (_signedIn) await load();
+  }
+
+  void _onPermissionChanged() {
+    final permission = _permission;
+    if (permission == null) return;
+    _allowed = permission.isAllowed;
+    _permissionKnown = permission.hasLoaded;
+    notifyListeners();
   }
 
   /// Reads the account's choices.
@@ -212,7 +247,9 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
   /// notification setting, or the account's choices on another device.
   Future<void> _onResume() async {
     try {
-      _allowed = await _areAllowed();
+      _allowed = _permission != null
+          ? await _permission.refresh()
+          : await _areAllowed();
       notifyListeners();
     } catch (e) {
       debugPrint('[chat_alerts_controller.dart] Failed to read: $e');
@@ -237,7 +274,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
     final data = event.data;
     if (event.kind != 'chat_message_created' || data is! Map) return;
     final channelId = (data['channelId'] as num?)?.toInt();
-    if (channelId == null || !_signedIn || !_allowed) return;
+    if (channelId == null || !_signedIn || !isAllowed) return;
     if (_unread.isViewing(channelId)) return;
     final message = data['message'];
     final messageId =
@@ -299,14 +336,19 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
     _asked = true;
     try {
       await _saveAsked();
-      await _askPermission();
-      _allowed = await _areAllowed();
-      _refused = !_allowed;
+      if (_permission != null) {
+        _allowed = await _permission.requestPermission();
+        _permissionKnown = _permission.hasLoaded;
+      } else {
+        await _askPermission();
+        _allowed = await _areAllowed();
+        _refused = !_allowed;
+      }
     } catch (e) {
       debugPrint('[chat_alerts_controller.dart] Failed to ask: $e');
     }
     notifyListeners();
-    return _allowed;
+    return isAllowed;
   }
 
   /// Remembers that the person said not now, so Chat does not ask again.
@@ -388,6 +430,7 @@ class ChatAlertsController extends ChangeNotifier with SafeNotifier {
     unawaited(_subscription?.cancel());
     _lifecycle?.dispose();
     _sessionToken?.removeListener(_onSessionChanged);
+    _permission?.removeListener(_onPermissionChanged);
     super.dispose();
   }
 }

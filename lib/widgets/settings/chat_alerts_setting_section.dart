@@ -17,10 +17,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// ```
 class ChatAlertsSettingSection extends StatefulWidget {
   /// Creates the section. A test passes its own [controller].
-  const ChatAlertsSettingSection({this.controller, super.key});
+  const ChatAlertsSettingSection({
+    this.controller,
+    this.showPermissionStatus = true,
+    super.key,
+  });
 
   /// The alerts; the app's [ChatAlertsController] when null.
   final ChatAlertsController? controller;
+
+  /// Whether to render the per-section phone permission prompt/blocked line.
+  /// False when a shared [PhoneAlertsPermissionBannerSection] sits above it.
+  final bool showPermissionStatus;
 
   @override
   State<ChatAlertsSettingSection> createState() =>
@@ -44,11 +52,14 @@ class ChatAlertsSettingSectionState extends State<ChatAlertsSettingSection> {
       listenable: _alerts,
       builder: (context, _) => ChatAlertsSetting(
         doNotDisturb: _alerts.doNotDisturb,
+        showPhoneAlerts: _alerts.isSupported,
         onDoNotDisturbChanged: _alerts.hasLoaded && !_alerts.isSaving
             ? _alerts.setDoNotDisturb
             : null,
-        blocked: _alerts.isBlocked,
-        onAllow: _alerts.isAllowed ? null : _alerts.requestPermission,
+        blocked: widget.showPermissionStatus && _alerts.isBlocked,
+        onAllow: widget.showPermissionStatus && !_alerts.isAllowed
+            ? _alerts.requestPermission
+            : null,
         error: _alerts.error,
       ),
     );

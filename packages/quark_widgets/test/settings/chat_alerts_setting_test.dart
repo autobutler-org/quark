@@ -72,4 +72,32 @@ void main() {
     expect(tester.widget<SettingsRow>(find.byKey(_switch)).value, isTrue);
     expect(find.text("Couldn't save your settings."), findsOneWidget);
   });
+
+  testWidgets('hides phone-only copy when showPhoneAlerts is false', (
+    tester,
+  ) async {
+    final changes = <bool>[];
+    await pumpAt(
+      tester,
+      ChatAlertsSetting(
+        doNotDisturb: false,
+        showPhoneAlerts: false,
+        blocked: true,
+        onAllow: () {},
+        onDoNotDisturbChanged: changes.add,
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('settings_chat_alerts_note')),
+      findsNothing,
+    );
+    expect(find.byKey(_blocked), findsNothing);
+    expect(find.byKey(_allow), findsNothing);
+    expect(find.byKey(_switch), findsOneWidget);
+
+    await tester.tap(find.byKey(_switch));
+    await tester.pump();
+    expect(changes, [true]);
+  });
 }

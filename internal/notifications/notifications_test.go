@@ -494,3 +494,108 @@ func TestListNotifications_OffsiteBackup(t *testing.T) {
 		t.Errorf("with the type turned off = %+v, want none", got)
 	}
 }
+
+// TestListNotifications_RevokedAppsAreOmitted checks that an account without
+// Feeds, Calendar, or Photos never receives notifications linking to apps it
+// cannot open (#5469).
+func TestListNotifications_RevokedAppsAreOmitted(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	// Seed a feed notification batch for member.
+	feed, err := h.queries.CreateFeed(ctx, db.CreateFeedParams{
+		UserID: h.memberID,
+		Url:    "https://203.0.113.10/feed.xml",
+		Title:  "Member Feed",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.queries.CreateFeedNotificationBatch(ctx, db.CreateFeedNotificationBatchParams{
+		UserID:     h.memberID,
+		Mode:       "all",
+		EntryCount: 2,
+		FeedCount:  1,
+		FeedID:     sql.NullInt64{Int64: feed.ID, Valid: true},
+		FeedName:   "Member Feed",
+		CreatedAt:  time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed a due calendar reminder for member.
+	start := time.Now().Add(10 * time.Minute)
+	reminder := 30
+	if _, err := calendar.CreateEvent(ctx, calendar.CreateEventParams{
+		Queries: h.queries, CreatedBy: h.memberID,
+		Input: calendar.EventInput{
+			Title: "Checkup", Start: start, End: start.Add(time.Hour), ReminderMinutes: &reminder,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed an unseen photo comment from admin on member's album.
+	album, err := h.queries.CreateAlbum(ctx, db.CreateAlbumParams{
+		Name:   "Trip",
+		UserID: h.memberID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := h.queries.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{
+		AlbumID:      album.ID,
+		DeviceSerial: "DEV",
+		RelPath:      "trip/a.jpg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.queries.CreatePhotoComment(ctx, db.CreatePhotoCommentParams{
+		AlbumItemID: item.ID,
+		UserID:      h.adminID,
+		Body:        "Great shot",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	typesOf := func(list []notifications.Notification) []notifications.Type {
+		out := make([]notifications.Type, 0, len(list))
+		for _, n := range list {
+			out = append(out, n.Type)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	// With default grants (all apps), member sees all three.
+	got := typesOf(h.list(t, "member"))
+	wantAll := []notifications.Type{
+		notifications.TypeCalendarReminder,
+		notifications.TypeFeedNewEntries,
+		notifications.TypePhotoComments,
+	}
+	if !slices.Equal(got, wantAll) {
+		t.Fatalf("with all apps granted = %v, want %v", got, wantAll)
+	}
+
+	// Revoking all apps removes all three notifications.
+	if err := h.queries.DeleteUserAppGrants(ctx, h.memberID); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.list(t, "member"); len(got) != 0 {
+		t.Fatalf("with no apps granted = %+v, want none", got)
+	}
+
+	// Re-granting only Photos returns only photo_comments.
+	if err := h.queries.InsertUserAppGrant(ctx, db.InsertUserAppGrantParams{
+		UserID: h.memberID,
+		AppID:  "photos",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got = typesOf(h.list(t, "member"))
+	if !slices.Equal(got, []notifications.Type{notifications.TypePhotoComments}) {
+		t.Fatalf("with only photos granted = %v, want [photo_comments]", got)
+	}
+}

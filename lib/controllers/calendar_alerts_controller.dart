@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/new_event_reminders_controller.dart';
 import 'package:quark/controllers/phone_calendar_sync_controller.dart';
 import 'package:quark/models/calendar_event.dart';
@@ -48,11 +49,12 @@ class CalendarAlertsController extends ChangeNotifier {
   /// Creates a controller talking to the real services unless overridden.
   CalendarAlertsController({
     bool Function()? isSupported,
+    LocalAlertsPermissionController? permission,
     Future<List<CalendarEvent>> Function(DateTime from, DateTime to)
         listEvents =
         CalendarService.listEvents,
-    Future<bool> Function() areAllowed = LocalAlerts.areAllowed,
-    Future<bool> Function() askPermission = LocalAlerts.requestPermission,
+    Future<bool> Function()? areAllowed,
+    Future<bool> Function()? askPermission,
     Future<void> Function(LocalAlert alert) scheduleAlert =
         LocalAlerts.schedule,
     Future<void> Function(int id) cancelAlert = LocalAlerts.cancel,
@@ -61,22 +63,29 @@ class CalendarAlertsController extends ChangeNotifier {
         CalendarAlertsPrefs.save,
     Stream<FileEvent> Function() events = _appEvents,
     ValueListenable<String?> Function() session = _appSession,
+    ValueListenable<String?> Function() activeHost = _appActiveHost,
     bool Function() use24Hour = _defaultUse24Hour,
     String? Function() username = _appUsername,
     Future<bool> Function() loadRemindEveryone = _appRemindEveryone,
     DateTime Function() clock = DateTime.now,
     bool Function()? isPhoneSyncHealthy,
     Listenable? phoneSyncListenable,
-  }) : _isSupported = isSupported ?? (() => LocalAlerts.isSupported),
+  }) : _permission =
+           permission ??
+           (areAllowed == null && askPermission == null && isSupported == null
+               ? LocalAlertsPermissionController.instance
+               : null),
+       _isSupported = isSupported ?? (() => LocalAlerts.isSupported),
        _listEvents = listEvents,
-       _areAllowed = areAllowed,
-       _askPermission = askPermission,
+       _areAllowed = areAllowed ?? LocalAlerts.areAllowed,
+       _askPermission = askPermission ?? LocalAlerts.requestPermission,
        _scheduleAlert = scheduleAlert,
        _cancelAlert = cancelAlert,
        _loadState = loadState,
        _saveState = saveState,
        _events = events,
        _session = session,
+       _activeHostSource = activeHost,
        _use24Hour = use24Hour,
        _username = username,
        _loadRemindEveryone = loadRemindEveryone,
@@ -103,6 +112,7 @@ class CalendarAlertsController extends ChangeNotifier {
   /// Quark's limit.
   static const int _longestLeadDays = 7;
 
+  final LocalAlertsPermissionController? _permission;
   final bool Function() _isSupported;
   final Future<List<CalendarEvent>> Function(DateTime from, DateTime to)
   _listEvents;
@@ -114,6 +124,7 @@ class CalendarAlertsController extends ChangeNotifier {
   final Future<void> Function(CalendarAlertsState state) _saveState;
   final Stream<FileEvent> Function() _events;
   final ValueListenable<String?> Function() _session;
+  final ValueListenable<String?> Function() _activeHostSource;
   final bool Function() _use24Hour;
   final String? Function() _username;
   final Future<bool> Function() _loadRemindEveryone;
@@ -124,6 +135,7 @@ class CalendarAlertsController extends ChangeNotifier {
 
   StreamSubscription<FileEvent>? _subscription;
   ValueListenable<String?>? _sessionToken;
+  ValueListenable<String?>? _activeHost;
   AppLifecycleListener? _lifecycle;
   bool _started = false;
   bool _loaded = false;
@@ -138,13 +150,16 @@ class CalendarAlertsController extends ChangeNotifier {
   bool _syncAgain = false;
 
   /// Whether this device alerts at all: iOS and Android.
-  bool get isSupported => _isSupported();
+  bool get isSupported => _permission?.isSupported ?? _isSupported();
 
   /// Whether calendar alerts are on for this device. On until turned off.
   bool get enabled => _state.enabled;
 
   /// Whether the phone does not let the app show alerts, after asking.
-  bool get isBlocked => _loaded && !_allowed && _state.asked;
+  bool get isBlocked =>
+      _loaded &&
+      !_allowed &&
+      (_state.asked || (_permission?.isBlocked ?? false));
 
   /// What the event form says under its reminder choices.
   CalendarPhoneAlerts get phoneAlerts {
@@ -168,7 +183,8 @@ class CalendarAlertsController extends ChangeNotifier {
       enabled &&
       !pausedForPhoneSync &&
       !_allowed &&
-      !_state.asked;
+      !_state.asked &&
+      !(_permission?.hasAsked ?? false);
 
   bool get _signedIn => _sessionToken?.value != null;
 
@@ -181,19 +197,36 @@ class CalendarAlertsController extends ChangeNotifier {
     _subscription = _events().listen(_onEvent);
     _lifecycle = AppLifecycleListener(onResume: _onResume);
     _sessionToken = _session()..addListener(_onSessionChanged);
+    _activeHost = _activeHostSource()..addListener(_onSessionChanged);
+    _permission?.addListener(_onPermissionChanged);
     _lastPausedForPhoneSync = pausedForPhoneSync;
     _phoneSyncListenable =
         _providedPhoneSyncListenable ?? PhoneCalendarSyncController.instance;
     _phoneSyncListenable?.addListener(_onPhoneSyncChanged);
     try {
       _state = await _loadState();
-      _allowed = await _areAllowed();
+      if (_permission != null) {
+        await _permission.start();
+        _allowed = _permission.isAllowed;
+      } else {
+        _allowed = await _areAllowed();
+      }
       _loaded = true;
     } catch (e) {
       debugPrint('[calendar_alerts_controller.dart] Failed to read state: $e');
     }
     notifyListeners();
     await sync();
+  }
+
+  void _onPermissionChanged() {
+    final permission = _permission;
+    if (permission == null) return;
+    final allowed = permission.isAllowed;
+    final changed = allowed != _allowed;
+    _allowed = allowed;
+    notifyListeners();
+    if (changed) unawaited(sync());
   }
 
   void _onEvent(FileEvent event) {
@@ -206,7 +239,9 @@ class CalendarAlertsController extends ChangeNotifier {
   /// notification setting, and others the calendar.
   Future<void> _onResume() async {
     try {
-      final allowed = await _areAllowed();
+      final allowed = _permission != null
+          ? await _permission.refresh()
+          : await _areAllowed();
       if (allowed != _allowed) {
         _allowed = allowed;
         notifyListeners();
@@ -319,8 +354,12 @@ class CalendarAlertsController extends ChangeNotifier {
     _state = (enabled: _state.enabled, asked: true, ids: _state.ids);
     try {
       await _saveState(_state);
-      await _askPermission();
-      _allowed = await _areAllowed();
+      if (_permission != null) {
+        _allowed = await _permission.requestPermission();
+      } else {
+        await _askPermission();
+        _allowed = await _areAllowed();
+      }
     } catch (e) {
       debugPrint('[calendar_alerts_controller.dart] Failed to ask: $e');
     }
@@ -446,6 +485,9 @@ class CalendarAlertsController extends ChangeNotifier {
   static ValueListenable<String?> _appSession() =>
       AppSettings.instance.sessionTokenNotifier;
 
+  static ValueListenable<String?> _appActiveHost() =>
+      AppSettings.instance.activeHostNotifier;
+
   static Stream<FileEvent> _appEvents() {
     EventsService.instance.start();
     return EventsService.instance.events;
@@ -456,6 +498,8 @@ class CalendarAlertsController extends ChangeNotifier {
     unawaited(_subscription?.cancel());
     _lifecycle?.dispose();
     _sessionToken?.removeListener(_onSessionChanged);
+    _activeHost?.removeListener(_onSessionChanged);
+    _permission?.removeListener(_onPermissionChanged);
     _phoneSyncListenable?.removeListener(_onPhoneSyncChanged);
     super.dispose();
   }

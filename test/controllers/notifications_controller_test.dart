@@ -34,6 +34,7 @@ void main() {
     Future<Set<String>> Function()? readDisabled,
     Future<NotificationQuietHours> Function()? readQuietHours,
     DateTime Function()? clock,
+    int Function()? utcOffsetMinutes,
   }) {
     final controller = NotificationsController(
       listNotifications: () async {
@@ -63,6 +64,14 @@ void main() {
             : storedDisabled.add(type.wire);
         return {...storedDisabled};
       },
+      saveGroupEnabled: (types, enabled) async {
+        if (saveError != null) throw saveError!;
+        final wires = {for (final t in types) t.wire};
+        enabled
+            ? storedDisabled.removeAll(wires)
+            : storedDisabled.addAll(wires);
+        return {...storedDisabled};
+      },
       saveQuietHours: (hours) async {
         if (saveError != null) throw saveError!;
         storedQuietHours = hours;
@@ -74,6 +83,7 @@ void main() {
       events: () => events.stream,
       session: () => session,
       clock: clock ?? DateTime.now,
+      utcOffsetMinutes: utcOffsetMinutes ?? () => 0,
     );
     built.add(controller);
     return controller;
@@ -461,4 +471,60 @@ void main() {
       expect(controller.notifications, isEmpty);
     },
   );
+
+  test('setGroupEnabled toggles all backup types atomically and rolls back '
+      'on error', () async {
+    final controller = build();
+    await controller.loadPreferences();
+    expect(controller.isGroupEnabled(NotificationType.backupTypes), isTrue);
+
+    await controller.setGroupEnabled(NotificationType.backupTypes, false);
+    expect(controller.isGroupEnabled(NotificationType.backupTypes), isFalse);
+    expect(
+      storedDisabled,
+      equals({for (final t in NotificationType.backupTypes) t.wire}),
+    );
+
+    saveError = const ApiException(500);
+    await controller.setGroupEnabled(NotificationType.backupTypes, true);
+    expect(controller.isGroupEnabled(NotificationType.backupTypes), isFalse);
+    expect(controller.preferencesError, isNotNull);
+
+    saveError = null;
+    await controller.setGroupEnabled(NotificationType.backupTypes, true);
+    expect(controller.isGroupEnabled(NotificationType.backupTypes), isTrue);
+    expect(storedDisabled, isEmpty);
+  });
+
+  test('auto-refreshes quiet hours UTC offset across DST/timezone changes on '
+      'load and resume', () async {
+    var currentOffset = -420;
+    storedQuietHours = const NotificationQuietHours(
+      enabled: true,
+      startMinute: 22 * 60,
+      endMinute: 7 * 60,
+      utcOffsetMinutes: -480,
+    );
+    session.value = 'token';
+    final controller = build(utcOffsetMinutes: () => currentOffset)..start();
+    await pumpEventQueue();
+    expect(controller.quietHours.utcOffsetMinutes, -420);
+    expect(storedQuietHours.utcOffsetMinutes, -420);
+
+    // DST shift occurs while in the background; resuming refreshes the offset.
+    currentOffset = -300;
+    for (final state in const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(state);
+    }
+    await pumpEventQueue();
+    expect(controller.quietHours.utcOffsetMinutes, -300);
+    expect(storedQuietHours.utcOffsetMinutes, -300);
+  });
 }

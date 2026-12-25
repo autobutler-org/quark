@@ -32,9 +32,13 @@ class NotificationsController extends ChangeNotifier {
     Future<NotificationList> Function() listNotifications =
         NotificationsService.list,
     Future<Set<String>> Function()? readDisabled,
-    Future<Set<String>> Function(NotificationType type, bool enabled)
-        saveEnabled =
-        NotificationsService.setEnabled,
+    Future<Set<String>> Function(NotificationType type, bool enabled)?
+    saveEnabled,
+    Future<Set<String>> Function(
+      Iterable<NotificationType> types,
+      bool enabled,
+    )?
+    saveGroupEnabled,
     Future<NotificationQuietHours> Function()? readQuietHours,
     Future<NotificationQuietHours> Function(NotificationQuietHours hours)
         saveQuietHours =
@@ -46,16 +50,29 @@ class NotificationsController extends ChangeNotifier {
     Stream<FileEvent> Function() events = _appEvents,
     ValueListenable<String?> Function() session = _appSession,
     DateTime Function() clock = DateTime.now,
+    int Function() utcOffsetMinutes = _defaultUtcOffsetMinutes,
   }) : _listNotifications = listNotifications,
        _readDisabled = readDisabled,
-       _saveEnabled = saveEnabled,
+       _saveEnabled = saveEnabled ?? NotificationsService.setEnabled,
+       _saveGroupEnabled =
+           saveGroupEnabled ??
+           (saveEnabled != null
+               ? (types, enabled) async {
+                   var result = const <String>{};
+                   for (final type in types) {
+                     result = await saveEnabled(type, enabled);
+                   }
+                   return result;
+                 }
+               : NotificationsService.setGroupEnabled),
        _readQuietHours = readQuietHours,
        _saveQuietHours = saveQuietHours,
        _readPreferences = readPreferences,
        _dismissFeedNotifications = dismissFeedNotifications,
        _events = events,
        _session = session,
-       _clock = clock;
+       _clock = clock,
+       _utcOffsetMinutes = utcOffsetMinutes;
 
   /// The app's one controller.
   static final NotificationsController instance = NotificationsController();
@@ -64,6 +81,11 @@ class NotificationsController extends ChangeNotifier {
   final Future<Set<String>> Function()? _readDisabled;
   final Future<Set<String>> Function(NotificationType type, bool enabled)
   _saveEnabled;
+  final Future<Set<String>> Function(
+    Iterable<NotificationType> types,
+    bool enabled,
+  )
+  _saveGroupEnabled;
   final Future<NotificationQuietHours> Function()? _readQuietHours;
   final Future<NotificationQuietHours> Function(NotificationQuietHours hours)
   _saveQuietHours;
@@ -72,6 +94,7 @@ class NotificationsController extends ChangeNotifier {
   final Stream<FileEvent> Function() _events;
   final ValueListenable<String?> Function() _session;
   final DateTime Function() _clock;
+  final int Function() _utcOffsetMinutes;
 
   /// The least wait before fetching again at a `refreshAt`, so a clock
   /// running ahead of the Quark's cannot fetch in a loop.
@@ -135,7 +158,11 @@ class NotificationsController extends ChangeNotifier {
   /// Whether the account receives notifications of [type].
   bool isEnabled(NotificationType type) => !_disabled.contains(type.wire);
 
-  /// Current quiet hours setting for suppressing feed notifications.
+  /// Whether at least one notification type in [types] is enabled.
+  bool isGroupEnabled(Iterable<NotificationType> types) => types.any(isEnabled);
+
+  /// Current quiet hours setting for suppressing feed and photo comment
+  /// notifications.
   NotificationQuietHours get quietHours => _quietHours;
 
   /// Subscribes to the events stream, the session and the app's lifecycle,
@@ -144,7 +171,7 @@ class NotificationsController extends ChangeNotifier {
   void start() {
     if (_subscription != null) return;
     _subscription = _events().listen(_onEvent);
-    _lifecycle = AppLifecycleListener(onResume: _refetch);
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
     final session = _sessionToken = _session()..addListener(_onSessionChanged);
     if (session.value != null) {
       unawaited(load());
@@ -201,6 +228,11 @@ class NotificationsController extends ChangeNotifier {
         }.contains(event.kind)) {
       _refetch();
     }
+  }
+
+  void _onResume() {
+    _refetch();
+    unawaited(_syncQuietHoursOffsetIfNeeded());
   }
 
   void _refetch() {
@@ -282,6 +314,29 @@ class NotificationsController extends ChangeNotifier {
       _preferencesError = Errors.message(e, 'load your notification settings');
     }
     notifyListeners();
+    unawaited(_syncQuietHoursOffsetIfNeeded());
+  }
+
+  /// Keeps the server's saved quiet-hours UTC offset aligned with this
+  /// device's current local offset across daylight-saving changes and travel
+  /// (#5469). Runs quietly in the background without surfacing save errors.
+  Future<void> _syncQuietHoursOffsetIfNeeded() async {
+    if (!_preferencesLoaded || !_quietHours.enabled || _isSaving) return;
+    final currentOffset = _utcOffsetMinutes().clamp(-720, 840);
+    if (_quietHours.utcOffsetMinutes == currentOffset) return;
+    final account = _account;
+    final updated = _quietHours.copyWith(utcOffsetMinutes: currentOffset);
+    try {
+      final persisted = await _saveQuietHours(updated);
+      if (account != _account || !_quietHours.enabled) return;
+      _quietHours = persisted;
+      notifyListeners();
+      if (isSignedIn) unawaited(load());
+    } catch (e) {
+      debugPrint(
+        '[notifications_controller.dart] Failed to refresh quiet-hours offset: $e',
+      );
+    }
   }
 
   /// Updates [quietHours] optimistically and rolls back on failure.
@@ -370,6 +425,42 @@ class NotificationsController extends ChangeNotifier {
     if (saved) await load();
   }
 
+  /// Turns every type in [types] on or off together in one optimistic update
+  /// and atomic save (#5469).
+  Future<void> setGroupEnabled(
+    Iterable<NotificationType> types,
+    bool enabled,
+  ) async {
+    final typeList = types.toList(growable: false);
+    if (typeList.isEmpty || _isSaving) return;
+    final wires = {for (final type in typeList) type.wire};
+    final nextDisabled = enabled
+        ? _disabled.difference(wires)
+        : {..._disabled, ...wires};
+    if (setEquals(_disabled, nextDisabled)) return;
+    final account = _account;
+    final before = _disabled;
+    _disabled = nextDisabled;
+    _isSaving = true;
+    _preferencesError = null;
+    notifyListeners();
+    var saved = false;
+    try {
+      final disabled = await _saveGroupEnabled(typeList, enabled);
+      if (account != _account) return;
+      _disabled = disabled;
+      saved = true;
+    } catch (e) {
+      if (account != _account) return;
+      debugPrint('[notifications_controller.dart] Failed to save prefs: $e');
+      _disabled = before;
+      _preferencesError = Errors.message(e, 'save the setting');
+    }
+    _isSaving = false;
+    notifyListeners();
+    if (saved) await load();
+  }
+
   @override
   void dispose() {
     _refreshTimer?.cancel();
@@ -382,6 +473,9 @@ class NotificationsController extends ChangeNotifier {
 
   static ValueListenable<String?> _appSession() =>
       AppSettings.instance.sessionTokenNotifier;
+
+  static int _defaultUtcOffsetMinutes() =>
+      DateTime.now().timeZoneOffset.inMinutes.clamp(-720, 840);
 
   static Stream<FileEvent> _appEvents() {
     EventsService.instance.start();

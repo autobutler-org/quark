@@ -212,25 +212,43 @@ void main() {
   testWidgets('a theme color save keeps a notification type turned off', (
     tester,
   ) async {
-    const dueToggle = ValueKey('notification_toggle_backup_due');
+    const backupsToggle = ValueKey('notification_toggle_backups');
     await pumpSettings(tester, isAdmin: true, tab: SettingsTab.apps);
-    expect(tester.widget<SettingsRow>(find.byKey(dueToggle)).value, isTrue);
+    expect(tester.widget<SettingsRow>(find.byKey(backupsToggle)).value, isTrue);
 
-    await tester.tap(find.byKey(dueToggle));
+    await tester.tap(find.byKey(backupsToggle));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(jsonDecode(saves.last.body), {
-      'disabledNotifications': ['backup_due'],
-    });
-    expect(tester.widget<SettingsRow>(find.byKey(dueToggle)).value, isFalse);
+    expect(
+      (jsonDecode(saves.last.body)['disabledNotifications'] as List),
+      unorderedEquals([
+        'backup_due',
+        'backup_stale',
+        'backup_check_failed',
+        'offsite_backup_failed',
+        'offsite_backup_stale',
+      ]),
+    );
+    expect(
+      tester.widget<SettingsRow>(find.byKey(backupsToggle)).value,
+      isFalse,
+    );
 
     await pumpSettings(tester, isAdmin: true, tab: SettingsTab.appearance);
     await tester.tap(within(userPicker, 'theme_color_swatch_violet'));
     await tester.pump(const Duration(milliseconds: 200));
     expect(saves.last.url.path, '/api/v0/settings/me');
-    expect(jsonDecode(saves.last.body), {
-      'themeColor': 'violet',
-      'disabledNotifications': ['backup_due'],
-    });
+    final savedBody = jsonDecode(saves.last.body) as Map<String, dynamic>;
+    expect(savedBody['themeColor'], 'violet');
+    expect(
+      savedBody['disabledNotifications'],
+      unorderedEquals([
+        'backup_due',
+        'backup_stale',
+        'backup_check_failed',
+        'offsite_backup_failed',
+        'offsite_backup_stale',
+      ]),
+    );
   });
 
   testWidgets(
@@ -239,7 +257,7 @@ void main() {
       await pumpSettings(tester, tab: SettingsTab.apps);
       expect(find.byType(SwitchListTile), findsWidgets);
       expect(
-        find.byKey(const ValueKey('notification_toggle_backup_due')),
+        find.byKey(const ValueKey('notification_toggle_backups')),
         findsNothing,
       );
       expect(

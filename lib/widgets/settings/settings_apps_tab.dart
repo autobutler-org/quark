@@ -15,6 +15,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 class SettingsAppsTab extends StatelessWidget {
   /// Creates the Apps and notifications section.
   const SettingsAppsTab({
+    this.phoneAlertsPermission,
     this.notifications,
     this.defaultCalendarView,
     this.onDefaultCalendarViewChanged,
@@ -42,6 +43,9 @@ class SettingsAppsTab extends StatelessWidget {
     this.header,
     super.key,
   });
+
+  /// Shared OS notification permission status banner on mobile; null hides it.
+  final Widget? phoneAlertsPermission;
 
   /// Notification switches and quiet hours; null hides the section.
   final Widget? notifications;
@@ -164,6 +168,7 @@ class SettingsAppsTab extends StatelessWidget {
 
     final sections = <Widget>[
       ?header,
+      ?phoneAlertsPermission,
       ?notifications,
       if (onDefaultCalendarViewChanged != null)
         CalendarViewSetting(
