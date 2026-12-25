@@ -205,6 +205,13 @@ lib/widgets/
     show_chat_deliver_later_sheet.dart
                                 opens QuarkChatScheduleSheet for Deliver later
                                 presets and custom date/time (#5499)
+    show_chat_remind_me_sheet.dart
+                                opens QuarkChatScheduleSheet for private
+                                on-device message reminders (#5500)
+    chat_due_reminder_banner.dart
+                                top-of-Chat banner when an on-device message
+                                reminder comes due, with Open message and
+                                Dismiss (#5500)
   code_viewer/
     code_viewer_body.dart       QuarkCodeViewer fed from a
                                 CodeViewerController; reads AppSettings for

@@ -50,7 +50,9 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// [onReply], "Forward" with [onForward], "Save" with [onToggleSaved]
 /// ("Remove from saved" once [ChatMessageItem.isSaved]), "Pin message" with
 /// [onTogglePinned] ("Unpin message" once [ChatMessageItem.isPinned]),
-/// "Start side conversation" with [onStartBranch] ("Open side conversation" once it has one), "Add
+/// "Remind me…" with [onRemind] ("Cancel reminder" once
+/// [ChatMessageItem.hasReminder]), "Start side conversation" with
+/// [onStartBranch] ("Open side conversation" once it has one), "Add
 /// reaction" with [onReact], "Edit" with [onEdit], and "Delete" with
 /// [onDelete]. A null callback leaves its
 /// action out, and with all of them null there are none. A message with a
@@ -105,7 +107,7 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// `message_menu_<id>` on the menu button, `message_copy_<id>`,
 /// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
 /// `message_pin_<id>`, `message_pinned_<id>` on a pinned message's mark,
-/// `message_start_branch_<id>`, `message_menu_react_<id>`, `message_edit_<id>`
+/// `message_remind_<id>`, `message_start_branch_<id>`, `message_menu_react_<id>`, `message_edit_<id>`
 /// and `message_delete_<id>` on the menu's entries, those of `ChatMessageQuote`
 /// and `ChatBranchChip`, `message_forwarded_<id>` on the "Forwarded" mark,
 /// `message_edited_<id>` on the "(edited)" marker, `message_sticker_<id>` on
@@ -130,6 +132,7 @@ class ChatMessageRow extends StatefulWidget {
     this.onForward,
     this.onToggleSaved,
     this.onTogglePinned,
+    this.onRemind,
     this.onOpenQuote,
     this.onStartBranch,
     this.onOpenBranch,
@@ -185,6 +188,10 @@ class ChatMessageRow extends StatefulWidget {
   /// [ChatMessageItem.isPinned] (#5498). Null leaves "Pin message" out of
   /// the menu.
   final VoidCallback? onTogglePinned;
+
+  /// Sets or cancels an on-device reminder for this message (#5500). Null
+  /// leaves "Remind me…" out of the menu.
+  final VoidCallback? onRemind;
 
   /// Goes to the message this one quotes. Null leaves the quote inert.
   final VoidCallback? onOpenQuote;
@@ -302,6 +309,7 @@ class ChatMessageRow extends StatefulWidget {
     final onForward = this.onForward;
     final onToggleSaved = this.onToggleSaved;
     final onTogglePinned = this.onTogglePinned;
+    final onRemind = this.onRemind;
     final onStartBranch = this.onStartBranch;
     final onEdit = this.onEdit;
     final onDelete = this.onDelete;
@@ -353,6 +361,18 @@ class ChatMessageRow extends StatefulWidget {
               ? QuarkIcons.pinned_message_filled
               : QuarkIcons.pinned_message,
           onSelected: onTogglePinned,
+        ),
+      if (onRemind != null)
+        QuarkMenuEntry(
+          key: ValueKey('message_remind_${message.id}'),
+          label: message.hasReminder ? 'Cancel reminder' : 'Remind me…',
+          tooltip: message.hasReminder
+              ? null
+              : 'Get brought back to this message on this device',
+          icon: message.hasReminder
+              ? QuarkIcons.notifications_off_outlined
+              : QuarkIcons.notifications_outlined,
+          onSelected: onRemind,
         ),
       if (onStartBranch != null)
         QuarkMenuEntry(
@@ -527,6 +547,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
             widget.onForward != null ||
             widget.onToggleSaved != null ||
             widget.onTogglePinned != null ||
+            widget.onRemind != null ||
             onStartBranch != null ||
             onReact != null ||
             onEdit != null ||

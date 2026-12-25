@@ -744,6 +744,23 @@ and never touches the Quark before its scheduled delivery time:
   sealing and posting. Channel readers see `"Scheduled HH:mm · Sent HH:mm"`, an older app ignores the field and
   shows the text, and the Quark still learns nothing of the scheduled time.
 
+### Message reminders (#5500)
+
+Asking to be brought back to a message (**Remind me…**) runs strictly on the reader's device (`ChatRemindersStore`
+and `ChatRemindersController`):
+
+- **Zero plaintext stored or sent off the device.** Local storage (`SharedPreferences`, scoped per
+  `(normalizedHost, accountId)`) holds only `(id, channelId, messageId, rootId, remindAt, createdAt)`. No message
+  text, author name, or channel name is written to `SharedPreferences`, sent to the Quark, or passed to any push
+  service.
+- **Privacy-preserving lock-screen alerts.** On iOS and Android, the phone schedules a `LocalAlert` in a dedicated
+  non-overlapping ID range (`2_100_000_000 .. 2_139_999_999`) with generic copy (`"Chat reminder"` /
+  `"Open Quark to view the message you asked to come back to"`) and the deep link
+  `quark://app/chat?channel=<channelId>&message=<messageId>`. While Quark is open on any platform (including web
+  and desktop), an in-app timer surfaces a banner on `ChatPage` when due.
+- **Wiped on sign-out or host removal.** Signing out or forgetting the Quark cancels scheduled `LocalAlerts` and
+  deletes the stored reminder keys for that scope.
+
 ### Saved messages (#3562)
 
 Each account keeps a private list of messages it wants to find again. The Quark stores a row per save naming

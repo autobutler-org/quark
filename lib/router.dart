@@ -292,15 +292,50 @@ class AppRoutes {
   /// names the default channel; an id the account can't open falls back to
   /// it rather than to an error page. [branch] opens the side conversation
   /// of that message beside it (#4348): chatChannel('12', branch: '40') →
-  /// '/chat/12?branch=40'.
-  static String chatChannel(String channelId, {String? branch}) => Uri(
-    path: '$chat/${Uri.encodeComponent(channelId)}',
-    queryParameters: branch == null ? null : {chatBranchParam: branch},
+  /// '/chat/12?branch=40'. [message] scrolls directly to and highlights that
+  /// message (#5500).
+  static String chatChannel(
+    String channelId, {
+    String? branch,
+    String? message,
+  }) {
+    final params = <String, String>{
+      if (branch != null && branch.isNotEmpty) chatBranchParam: branch,
+      if (message != null && message.isNotEmpty) chatMessageParam: message,
+    };
+    return Uri(
+      path: '$chat/${Uri.encodeComponent(channelId)}',
+      queryParameters: params.isEmpty ? null : params,
+    ).toString();
+  }
+
+  /// Deep-link URL jumping directly to [messageId] in [channelId] (and
+  /// optional side conversation [rootId]), used by private on-device message
+  /// reminders (#5500): `/chat?channel=<channelId>&message=<messageId>`.
+  static String chatMessageReminder(
+    int channelId,
+    int messageId, {
+    int? rootId,
+  }) => Uri(
+    path: chat,
+    queryParameters: {
+      chatChannelParam: '$channelId',
+      if (rootId != null) chatBranchParam: '$rootId',
+      chatMessageParam: '$messageId',
+    },
   ).toString();
+
+  /// The query parameter naming a target channel on `/chat?channel=<id>`
+  /// (#5500).
+  static const chatChannelParam = 'channel';
 
   /// The query parameter naming the open side conversation on a chat
   /// channel's URL.
   static const chatBranchParam = 'branch';
+
+  /// The query parameter naming a target message to scroll to and highlight on
+  /// a chat URL (#5500).
+  static const chatMessageParam = 'message';
   static const docs = '/docs';
   static const sheets = '/sheets';
   static const slides = '/slides';
@@ -1071,8 +1106,11 @@ Page<void> _chatPage(BuildContext context, GoRouterState state) =>
     MaterialPage<void>(
       key: ChatPage.pageKey,
       child: ChatPage(
-        channelId: state.pathParameters['channelId'],
+        channelId:
+            state.pathParameters['channelId'] ??
+            state.uri.queryParameters[AppRoutes.chatChannelParam],
         branchId: state.uri.queryParameters[AppRoutes.chatBranchParam],
+        messageId: state.uri.queryParameters[AppRoutes.chatMessageParam],
       ),
     );
 
@@ -1331,10 +1369,19 @@ final router = GoRouter(
     ),
     GoRoute(
       path: AppRoutes.chat,
-      // A narrow window opens on the channel list (#4232); a wide one shows
-      // the list beside general. The view's size, not MediaQuery's, so a
-      // resize doesn't parse the URL again.
+      // A `/chat?channel=<id>&message=<id>` reminder deep link opens that
+      // channel on every viewport (#5500). Otherwise a narrow window opens on
+      // the channel list (#4232) and a wide one shows the list beside general.
       redirect: (context, state) {
+        final channelQuery =
+            state.uri.queryParameters[AppRoutes.chatChannelParam];
+        if (channelQuery != null && channelQuery.isNotEmpty) {
+          return AppRoutes.chatChannel(
+            channelQuery,
+            branch: state.uri.queryParameters[AppRoutes.chatBranchParam],
+            message: state.uri.queryParameters[AppRoutes.chatMessageParam],
+          );
+        }
         final view = View.of(context);
         final width = view.physicalSize.width / view.devicePixelRatio;
         if (width < QuarkChatLayout.collapseBreakpoint) return null;

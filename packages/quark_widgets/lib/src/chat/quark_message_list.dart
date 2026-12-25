@@ -173,7 +173,7 @@ import 'quark_message_list/chat_system_line.dart';
 /// `message_menu_<id>` on its menu button, `message_copy_<id>`,
 /// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
 /// `message_pin_<id>`, `message_pinned_<id>` on a pinned message's mark,
-/// `message_start_branch_<id>`,
+/// `message_remind_<id>`, `message_start_branch_<id>`,
 /// `message_menu_react_<id>`, `message_edit_<id>` and
 /// `message_delete_<id>` on the menu's entries, `message_forwarded_<id>` on
 /// a forwarded copy's mark, `message_edited_<id>` on the "(edited)" marker, `message_quote_<id>` on a reply's quote,
@@ -242,6 +242,7 @@ class QuarkMessageList extends StatefulWidget {
     this.onForward,
     this.onToggleSaved,
     this.onTogglePinned,
+    this.onRemind,
     this.jumpToId,
     this.onJumped,
     this.onOpenBranch,
@@ -366,6 +367,11 @@ class QuarkMessageList extends StatefulWidget {
   /// when [ChatMessageItem.isPinned] (#5498). Null, or a read-only
   /// [permissions] set, leaves "Pin message" out of every menu.
   final ValueChanged<String>? onTogglePinned;
+
+  /// Called with a text message's id to set an on-device reminder for it, or
+  /// cancel the reminder when [ChatMessageItem.hasReminder] (#5500). Null
+  /// leaves "Remind me…" out of every menu.
+  final ValueChanged<String>? onRemind;
 
   /// A message to go to and tint, as a tap on a quote does. Null goes
   /// nowhere. A new id goes again; the same one is gone to once.
@@ -863,6 +869,12 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                             message.isUnverified
                         ? null
                         : () => onTogglePinned(message.id),
+                    onRemind:
+                        widget.onRemind == null ||
+                            message.kind != ChatMessageKind.text ||
+                            message.isUnverified
+                        ? null
+                        : () => widget.onRemind!(message.id),
                     onStartBranch:
                         onOpenBranch == null ||
                             !sends ||

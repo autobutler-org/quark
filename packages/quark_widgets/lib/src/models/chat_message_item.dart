@@ -60,6 +60,7 @@ class ChatMessageItem {
     this.isForwarded = false,
     this.isSaved = false,
     this.isPinned = false,
+    this.hasReminder = false,
     this.sticker,
     this.deliveryLabel,
   });
@@ -139,6 +140,10 @@ class ChatMessageItem {
   /// and turns its menu's "Pin message" into "Unpin message".
   final bool isPinned;
 
+  /// Whether this device holds an active reminder for this message (#5500),
+  /// which turns its menu's "Remind me…" into "Cancel reminder".
+  final bool hasReminder;
+
   /// The sticker a [ChatMessageKind.text] message is (#4410), drawn as the
   /// picture itself, about 140dp square, in place of its [body], which holds
   /// the caption an older app shows instead. Null for any other message.
@@ -172,14 +177,16 @@ class ChatMessageItem {
           other.isForwarded == isForwarded &&
           other.isSaved == isSaved &&
           other.isPinned == isPinned &&
+          other.hasReminder == hasReminder &&
           other.sticker == sticker &&
           other.deliveryLabel == deliveryLabel;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     authorId,
-    Object.hash(authorName, authorLabel),
+    authorName,
+    authorLabel,
     sentAt,
     body,
     kind,
@@ -195,7 +202,8 @@ class ChatMessageItem {
     isForwarded,
     isSaved,
     isPinned,
+    hasReminder,
     sticker,
     deliveryLabel,
-  );
+  ]);
 }

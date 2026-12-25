@@ -8,9 +8,11 @@ import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_channel_share_target.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_emoji_controller.dart';
+import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_saved_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_keys.dart';
+import 'package:quark/models/chat_message_reminder.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
@@ -36,6 +38,7 @@ import 'package:quark/widgets/chat/chat_branch_pane.dart';
 import 'package:quark/widgets/chat/chat_channel_header.dart';
 import 'package:quark/widgets/chat/chat_channel_not_found.dart';
 import 'package:quark/widgets/chat/chat_create_sheet.dart';
+import 'package:quark/widgets/chat/chat_due_reminder_banner.dart';
 import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_search_results.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
@@ -44,6 +47,7 @@ import 'package:quark/widgets/chat/show_chat_deliver_later_sheet.dart';
 import 'package:quark/widgets/chat/show_chat_nickname_dialog.dart';
 import 'package:quark/widgets/chat/show_chat_poll_editor.dart';
 import 'package:quark/widgets/chat/show_chat_poll_export.dart';
+import 'package:quark/widgets/chat/show_chat_remind_me_sheet.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark/widgets/chat/show_reaction_emoji_picker.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
@@ -144,9 +148,11 @@ class ChatPage extends StatefulWidget {
   const ChatPage({
     required this.channelId,
     this.branchId,
+    this.messageId,
     this.controller,
     this.alerts,
     this.emoji,
+    this.reminders,
     super.key,
   });
 
@@ -162,6 +168,10 @@ class ChatPage extends StatefulWidget {
   /// for none.
   final String? branchId;
 
+  /// Target message id in the URL (`?message=<id>`) to scroll to and highlight
+  /// (#5500); null for none.
+  final String? messageId;
+
   /// A controller to use instead of the real one; the page disposes it.
   @visibleForTesting
   final ChatController? controller;
@@ -174,6 +184,10 @@ class ChatPage extends StatefulWidget {
   @visibleForTesting
   final ChatEmojiController? emoji;
 
+  /// On-device message reminders controller override for tests (#5500).
+  @visibleForTesting
+  final ChatRemindersController? reminders;
+
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -181,8 +195,12 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage>
     with WidgetsBindingObserver, AutoRefreshMixin {
   late final ChatController _controller =
-      (widget.controller ?? ChatController())
-        ..select(widget.channelId, branchId: widget.branchId);
+      (widget.controller ?? ChatController(reminders: widget.reminders))
+        ..select(
+          widget.channelId,
+          branchId: widget.branchId,
+          messageId: widget.messageId,
+        );
 
   /// The wide layout's channel and member panes, kept per device (#4294).
   final _channelPane = SidebarController(
@@ -205,6 +223,10 @@ class _ChatPageState extends State<ChatPage>
   /// The household's own emoji (#5366).
   late final ChatEmojiController _emoji =
       widget.emoji ?? ChatEmojiController.instance;
+
+  /// Private on-device message reminders (#5500).
+  late final ChatRemindersController _reminders =
+      widget.reminders ?? ChatRemindersController.instance;
 
   /// This account's saved messages (#3562), made when the list first opens
   /// and read afresh each time.
@@ -254,14 +276,19 @@ class _ChatPageState extends State<ChatPage>
   void didUpdateWidget(covariant ChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.channelId != oldWidget.channelId ||
-        widget.branchId != oldWidget.branchId) {
+        widget.branchId != oldWidget.branchId ||
+        widget.messageId != oldWidget.messageId) {
       // After the frame: selecting notifies, and a listener outside this
       // page, such as a closing dialog, can't be marked dirty mid-build.
       _selecting = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _selecting = false;
         if (mounted) {
-          _controller.select(widget.channelId, branchId: widget.branchId);
+          _controller.select(
+            widget.channelId,
+            branchId: widget.branchId,
+            messageId: widget.messageId,
+          );
         }
       });
     }
@@ -395,6 +422,56 @@ class _ChatPageState extends State<ChatPage>
     final error = await _controller.toggleSaved(id);
     if (error == null || !mounted) return;
     showMessage(context, Errors.message(error, 'save the message'));
+  }
+
+  /// Sets or cancels a private on-device reminder for message [id] (#5500).
+  Future<void> _toggleReminder(String id, {int? rootId}) async {
+    final channel = _controller.selectedChannel;
+    final messageInt = int.tryParse(id);
+    if (channel == null || messageInt == null) return;
+    if (_reminders.hasReminder(channel.id, messageInt)) {
+      await _reminders.cancelForMessage(channel.id, messageInt);
+      if (mounted) showMessage(context, 'Reminder canceled');
+      return;
+    }
+    final remindAt = await showChatRemindMeSheet(context);
+    if (remindAt == null || !mounted) return;
+    try {
+      await _reminders.setReminder(
+        channelId: channel.id,
+        messageId: messageInt,
+        rootId: rootId,
+        remindAt: remindAt,
+      );
+      if (!mounted) return;
+      final label = QuarkChatScheduleSheet.formatTarget(
+        remindAt.toLocal(),
+        now: DateTime.now(),
+      );
+      showMessage(context, 'Reminder set for $label');
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.message(e, 'set the reminder'));
+    }
+  }
+
+  /// Jumps directly to [reminder]'s channel and message and dismisses it
+  /// (#5500).
+  Future<void> _openDueReminder(ChatMessageReminder reminder) async {
+    await _reminders.dismiss(reminder.id);
+    if (!mounted) return;
+    _controller.jumpTo(
+      reminder.channelId,
+      reminder.messageId,
+      rootId: reminder.rootId,
+    );
+    context.go(
+      AppRoutes.chatMessageReminder(
+        reminder.channelId,
+        reminder.messageId,
+        rootId: reminder.rootId,
+      ),
+    );
   }
 
   /// Lists this account's saved messages in a sheet (#3562), read afresh
@@ -1401,6 +1478,7 @@ class _ChatPageState extends State<ChatPage>
         _controller,
         _alerts,
         _emoji,
+        _reminders,
         _channelPane,
         _memberPane,
         _branchPane,
@@ -1501,6 +1579,21 @@ class _ChatPageState extends State<ChatPage>
                   children: [
                     if (c.needsRecoveryPhraseWrap)
                       RecoveryPhraseWrapBanner(onAdd: _addRecoveryPhrase),
+                    if (_reminders.dueReminders case [
+                      final firstDue,
+                      ...final moreDue,
+                    ])
+                      ChatDueReminderBanner(
+                        channelLabel:
+                            c.channels.any((ch) => ch.id == firstDue.channelId)
+                            ? c.channelNameOf(firstDue.channelId)
+                            : null,
+                        extraDueCount: moreDue.length,
+                        onOpenMessage: () =>
+                            unawaited(_openDueReminder(firstDue)),
+                        onDismiss: () =>
+                            unawaited(_reminders.dismiss(firstDue.id)),
+                      ),
                     if (c.offlineBannerMessage case final offlineMessage?)
                       ChatOutboxOfflineBanner(
                         message: offlineMessage,
@@ -1673,6 +1766,8 @@ class _ChatPageState extends State<ChatPage>
                                       onForward: _forwardMessage,
                                       onToggleSaved: _toggleSaved,
                                       onTogglePinned: _togglePinned,
+                                      onRemind: (id) =>
+                                          unawaited(_toggleReminder(id)),
                                       jumpToId: c.channelJumpId,
                                       onJumped: c.clearJump,
                                       onOpenBranch: _openBranch,
@@ -2022,6 +2117,12 @@ class _ChatPageState extends State<ChatPage>
                                 onForward: _forwardMessage,
                                 onToggleSaved: _toggleSaved,
                                 onTogglePinned: _togglePinned,
+                                onRemind: (id) => unawaited(
+                                  _toggleReminder(
+                                    id,
+                                    rootId: int.tryParse(c.branchId ?? ''),
+                                  ),
+                                ),
                                 onDelete: _deleteMessage,
                                 onReact: _react,
                                 onSubmitEdit: _submitEdit,

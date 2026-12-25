@@ -9,6 +9,7 @@ import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_pins_controller.dart';
+import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
@@ -295,6 +296,7 @@ class FakeChat {
     ConnectionMode? Function()? connectionMode,
     Listenable? connectionChanges,
     ChatOutboxController? outbox,
+    ChatRemindersController? reminders,
   }) : nicknames = nicknames ?? FakeChatNicknames(),
        channels = [...(channels ?? fakeChannels)],
        members =
@@ -314,6 +316,7 @@ class FakeChat {
       },
       readCache: readCache,
       outbox: outbox,
+      reminders: reminders,
       connectionMode: connectionMode,
       connectionChanges: connectionChanges,
       listAllChannels: () async {
