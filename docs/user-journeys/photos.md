@@ -1940,8 +1940,8 @@ red. The person can change the folder it is in.
 
 **Expected result:**
 
-- With **Red eye** picked, **Ellipse** is the only shape that can be picked, the **Strength** slider is gone, and the
-  hint under the tools reads "Drag a circle around each red eye."
+- With **Red eye** picked, the **Shape** row and the **Strength** slider are gone, since a red eye is always a
+  circle, and the hint under the tools reads "Drag a circle around each red eye."
 - Each circle shows its pupil dark as soon as it is drawn. Only the strongly red pixels inside the circle change:
   skin, the iris and the white of the eye inside it keep their color, and nothing outside it changes.
 - Each eye is one step: Undo takes back the last circle or removal and Redo puts it back. A tapped circle is outlined
