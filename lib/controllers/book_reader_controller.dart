@@ -19,6 +19,7 @@ import 'package:quark/models/book.dart';
 import 'package:quark/models/book_filters.dart';
 import 'package:material_ui/material_ui.dart' show Brightness, Color, TimeOfDay;
 import 'package:quark/models/book_manifest.dart';
+import 'package:quark/models/book_percent_locator.dart';
 import 'package:quark/models/book_search_page.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/models/local_reading_place.dart';
@@ -243,6 +244,9 @@ class BookNote {
 /// the newer timestamp wins: a newer local place is pushed to the Quark, and a
 /// newer place from another device opens there with [resumeNotice] offering
 /// [goBackToPreviousPlace].
+/// A place KOReader's progress sync left is a share of the whole book
+/// ([BookPercentLocator]); [load] finds the chapter and block it falls in and
+/// treats it as any other device's place (#4922).
 ///
 /// Chapters are fetched when [keepChapters] says the view needs them and kept
 /// in a small cache: those on or next to the screen and up to
@@ -2631,27 +2635,23 @@ class BookReaderController extends ChangeNotifier
   }
 
   /// Goes to [fraction] of the way through the book, from 0 to 1: the
-  /// chapter it falls in, and the block that far into that chapter.
+  /// chapter it falls in, and the block that far into that chapter's text.
   Future<void> goToFraction(double fraction) async {
-    final starts = chapterStarts;
-    if (starts.isEmpty) return;
-    final at = fraction.clamp(0.0, 1.0);
-    var chapter = 0;
-    for (final (index, start) in starts.indexed) {
-      if (start <= at) chapter = index;
-    }
-    final end = chapter + 1 < starts.length ? starts[chapter + 1] : 1.0;
-    final share = end > starts[chapter]
-        ? (at - starts[chapter]) / (end - starts[chapter])
-        : 0.0;
-    await _jump(() async {
-      final blocks = await _blocksFor(chapter);
-      final count = blocks?.length ?? 0;
-      return BookLocator(
-        chapter: chapter,
-        block: math.max(0, math.min(count - 1, (share * count).floor())),
-      );
-    });
+    final place = BookPercentLocator.chapterAt(chapterStarts, fraction);
+    if (place == null) return;
+    await _jump(() => _locateShare(place.chapter, place.share));
+  }
+
+  /// The block [share] (0 to 1) of the way through [chapter], measured in
+  /// its blocks' characters; the chapter's start when it cannot be fetched.
+  Future<BookLocator> _locateShare(int chapter, double share) async {
+    final blocks = await _blocksFor(chapter) ?? const <QuarkDocumentBlock>[];
+    return BookLocator(
+      chapter: chapter,
+      block: BookPercentLocator.blockAt([
+        for (final block in blocks) block.characters,
+      ], share),
+    );
   }
 
   /// Returns to where the reader was before the latest jump.
@@ -2904,10 +2904,25 @@ class BookReaderController extends ChangeNotifier
         _finished = true;
         _savedProgress = localEntry.progress;
       }
-      final serverLocator = _validLocator(
+      var serverLocator = _validLocator(
         serverState?.bookLocator,
         manifest.chapterCount,
       );
+      var serverPlace = serverState?.locator ?? '';
+      // A place KOReader left is only a share of the book (#4922): find the
+      // chapter and block it falls in, so it opens like any other device's.
+      final percentPlace = serverLocator == null
+          ? BookPercentLocator.parse(serverPlace)?.chapterIn(chapterStarts)
+          : null;
+      if (percentPlace != null) {
+        final resolved = await _locateShare(
+          percentPlace.chapter,
+          percentPlace.share,
+        );
+        if (generation != _generation || isDisposed) return;
+        serverLocator = resolved;
+        serverPlace = ReadingState.encodeBookLocator(resolved);
+      }
       final localLocator = _validLocator(
         localEntry?.bookLocator,
         manifest.chapterCount,
@@ -2955,7 +2970,7 @@ class BookReaderController extends ChangeNotifier
           unawaited(
             _safeSaveLocal(
               LocalReadingPlace(
-                locator: serverState.locator,
+                locator: serverPlace,
                 progress: serverState.progress,
                 updatedAt: serverTime ?? now().toUtc(),
                 deviceId: sameDevice ? deviceId : '',
@@ -3005,7 +3020,7 @@ class BookReaderController extends ChangeNotifier
         unawaited(
           _safeSaveLocal(
             LocalReadingPlace(
-              locator: serverState.locator,
+              locator: serverPlace,
               progress: serverState.progress,
               updatedAt: serverState.updatedAt?.toUtc() ?? now().toUtc(),
               deviceId: sameDevice ? deviceId : '',
