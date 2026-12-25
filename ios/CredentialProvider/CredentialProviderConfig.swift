@@ -18,6 +18,9 @@ enum CredentialProviderConfig {
   /// Keychain service name holding biometric-protected vault keys (#3595).
   static let keychainServiceName = VaultKeychainStore.defaultServiceName
 
+  /// Keychain service name holding non-biometric 65-byte vault head pins (#5486).
+  static let keychainHeadServiceName = VaultKeychainStore.defaultHeadServiceName
+
   /// Suffix of the shared Keychain access group declared in both
   /// `Runner.entitlements` and `CredentialProvider.entitlements` (#3633).
   static let sharedKeychainAccessGroupSuffix = "org.autobutler.quark.shared"
@@ -55,6 +58,7 @@ enum CredentialProviderConfig {
   static func makeKeychainStore(bundle: Bundle = .main) -> VaultKeychainStore {
     VaultKeychainStore(
       serviceName: keychainServiceName,
+      headServiceName: keychainHeadServiceName,
       appGroupIdentifier: appGroupIdentifier,
       cacheDirectoryName: VaultKeychainStore.defaultCacheDirectoryName,
       accessGroup: sharedKeychainAccessGroup(from: bundle)
@@ -177,6 +181,10 @@ enum CredentialProviderCopy {
   static let needsRefreshTitle = "Refresh your logins in Quark"
   static let needsRefreshSubtitle =
     "Your saved logins need a quick refresh. Open Quark and unlock your vault."
+
+  static let checkVaultTitle = "Open Quark to check your vault"
+  static let checkVaultSubtitle =
+    "Your saved logins couldn't be verified on this device. Open Quark and unlock your vault to review them."
 
   static let fillFailedTitle = "Could not fill this login"
   static let fillFailedSubtitle =

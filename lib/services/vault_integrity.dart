@@ -408,6 +408,14 @@ abstract final class VaultIntegrityCodec {
   static Uint8List itemDigest(
     VaultIntegrityHasher hasher,
     VaultCiphertext item,
+  ) => itemDigestWithHash(hasher.hash256, item);
+
+  /// Computes [itemDigest] using an unkeyed 32-byte BLAKE2b-256 [hash256]
+  /// callback (for locked autofill cache pre-verification where no `vaultKey`
+  /// is open in memory).
+  static Uint8List itemDigestWithHash(
+    Uint8List Function(Uint8List message) hash256,
+    VaultCiphertext item,
   ) {
     if (item.id < 1 || item.id > vaultIntegrityMaxSafeInt) {
       throw RangeError.range(item.id, 1, vaultIntegrityMaxSafeInt, 'item.id');
@@ -448,15 +456,23 @@ abstract final class VaultIntegrityCodec {
     data.setUint32(offset, item.ciphertext.length, Endian.big);
     offset += 4;
     buffer.setRange(offset, offset + item.ciphertext.length, item.ciphertext);
-    return hasher.hash256(buffer);
+    return hash256(buffer);
   }
 
   /// Computes `BLAKE2b-256(utf8("quark-vault-head-v1") || 0x00 || manifest)`.
-  static Uint8List headHash(VaultIntegrityHasher hasher, Uint8List manifest) {
+  static Uint8List headHash(VaultIntegrityHasher hasher, Uint8List manifest) =>
+      headHashWithHash(hasher.hash256, manifest);
+
+  /// Computes [headHash] using an unkeyed 32-byte BLAKE2b-256 [hash256]
+  /// callback.
+  static Uint8List headHashWithHash(
+    Uint8List Function(Uint8List message) hash256,
+    Uint8List manifest,
+  ) {
     final buffer = Uint8List(_headHashPrefix.length + manifest.length);
     buffer.setRange(0, _headHashPrefix.length, _headHashPrefix);
     buffer.setRange(_headHashPrefix.length, buffer.length, manifest);
-    return hasher.hash256(buffer);
+    return hash256(buffer);
   }
 
   /// Builds and MACs a canonical binary manifest for [items] at [counter] and
@@ -587,8 +603,109 @@ abstract final class VaultIntegrityCodec {
       return null;
     }
 
+    return _parseValidatedStructure(
+      bytes: bytes,
+      data: data,
+      count: count,
+      expectedKeyFp: hasher.keyFingerprint(),
+      hash256: hasher.hash256,
+    );
+  }
+
+  /// Verifies every non-keyed manifest, item-digest, and head-pin invariant on
+  /// [state] for [VaultAutofillController] while the vault is locked (without
+  /// requiring an open `vaultKey` or prompting for biometrics, #5486).
+  ///
+  /// Native autofill readers verify the keyed BLAKE2b-256 MAC under `vaultKey`
+  /// alongside all of these checks before decrypting any credential.
+  static bool verifyUnkeyedState({
+    required Uint8List Function(Uint8List message) hash256,
+    required Uint8List expectedKeyFp,
+    required VaultIntegrityState state,
+    required VaultIntegrityPin? pin,
+  }) {
+    if (expectedKeyFp.length != AccountCrypto.vaultKeyFingerprintBytes) {
+      return false;
+    }
+    if (state.counter < 0 || state.counter > vaultIntegrityMaxSafeInt) {
+      return false;
+    }
+    if (pin != null && !constantTimeEquals(pin.keyFp, expectedKeyFp)) {
+      return false;
+    }
+
+    final rawManifest = state.manifest;
+    if (rawManifest == null) {
+      return state.counter == 0 && pin == null;
+    }
+    if (rawManifest.length < fixedOverheadBytes ||
+        rawManifest.length > vaultIntegrityMaxManifestBytes) {
+      return false;
+    }
+    for (var i = 0; i < _manifestPrefix.length; i++) {
+      if (rawManifest[i] != _manifestPrefix[i]) return false;
+    }
+    final data = ByteData.sublistView(rawManifest);
+    final count = data.getUint32(56, Endian.big);
+    if (rawManifest.length != fixedOverheadBytes + count * entryBytes) {
+      return false;
+    }
+
+    final parsed = _parseValidatedStructure(
+      bytes: rawManifest,
+      data: data,
+      count: count,
+      expectedKeyFp: expectedKeyFp,
+      hash256: hash256,
+    );
+    if (parsed == null || parsed.counter != state.counter) {
+      return false;
+    }
+    if (state.items.length != parsed.entries.length) {
+      return false;
+    }
+
+    final expectedDigests = <int, Uint8List>{
+      for (final entry in parsed.entries) entry.id: entry.digest,
+    };
+    final seenIds = <int>{};
+    for (final item in state.items) {
+      if (!seenIds.add(item.id)) return false;
+      final expectedDigest = expectedDigests[item.id];
+      if (expectedDigest == null) return false;
+      if (item.id < 1 ||
+          item.id > vaultIntegrityMaxSafeInt ||
+          item.formatVersion < 1 ||
+          item.formatVersion > 0xFFFFFFFF) {
+        return false;
+      }
+      final actualDigest = itemDigestWithHash(hash256, item);
+      if (!constantTimeEquals(actualDigest, expectedDigest)) {
+        return false;
+      }
+    }
+    if (seenIds.length != expectedDigests.length) {
+      return false;
+    }
+
+    if (pin != null) {
+      if (parsed.counter < pin.counter) return false;
+      if (parsed.counter == pin.counter &&
+          !constantTimeEquals(parsed.headHash, pin.headHash)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static VaultIntegrityManifest? _parseValidatedStructure({
+    required Uint8List bytes,
+    required ByteData data,
+    required int count,
+    required Uint8List expectedKeyFp,
+    required Uint8List Function(Uint8List message) hash256,
+  }) {
     final keyFp = Uint8List.fromList(bytes.sublist(24, 40));
-    final expectedKeyFp = hasher.keyFingerprint();
     if (!constantTimeEquals(keyFp, expectedKeyFp)) {
       return null;
     }
@@ -622,7 +739,7 @@ abstract final class VaultIntegrityCodec {
       writtenAtMillis: writtenAtMillis,
       entries: List.unmodifiable(entries),
       rawBytes: Uint8List.fromList(bytes),
-      headHash: headHash(hasher, bytes),
+      headHash: headHashWithHash(hash256, bytes),
     );
   }
 }

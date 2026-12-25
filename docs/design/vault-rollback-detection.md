@@ -12,13 +12,13 @@ differs from this document. By [build ticket](#follow-up-build-tickets):
 | --- | --- |
 | 1, threat model in `docs/chat-security.md` | Built (#3617), together with ticket 12's chat-security half |
 | 2, count unopenable items | Built (#5355) |
-| 3, manifest format and verifier | Built (#5355) in `lib/services/vault_integrity.dart`; the shared `test/fixtures/vault_vectors.json` was not added |
+| 3, manifest format and verifier | Built (#5355) in `lib/services/vault_integrity.dart`; shared manifest autofill vectors added to `test/testdata/vault_autofill_vectors.json` (#5486) |
 | 4, random per-account ids, manifest columns, staged restore | Built (#5355); `vault_items.id` keeps its identity default for rolling upgrades |
 | 5, `GET /vault/state`, `POST /vault/commit`, optional create id | Built (#5355) |
 | 6, head pins in the platform keystore | Built (#5355) as `VaultIntegrityPinStore` |
 | 7, verify and commit in the app, with the rollback warnings | Built (#5355) |
 | 8, browser extension | Not built |
-| 9, native autofill checks the manifest | Not built |
+| 9, native autofill checks the manifest | Built (#5486) across `VaultAutofillCache`, `VaultAutofillController`, `VaultAutofillSaveController`, iOS `VaultAutofillReader.swift`, and Android `org.autobutler.vault` |
 | 10, refuse legacy item writes | Not built; until then a legacy write clears the vault's manifest |
 | 11, item id in the additional data (`formatVersion` 2) | Not built; deferred (Q3) |
 | 12, settled guarantees in the docs | Built (#3617): `docs/chat-security.md` and JN-VT-032 to JN-VT-036 in `docs/user-journeys/vault.md` |

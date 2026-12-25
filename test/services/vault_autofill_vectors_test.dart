@@ -9,6 +9,7 @@ import 'package:quark/models/vault_item.dart';
 import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
+import 'package:quark/services/vault_integrity.dart';
 import 'package:quark/utils/error_text.dart';
 
 const _vectorsPath = 'test/testdata/vault_autofill_vectors.json';
@@ -234,10 +235,21 @@ void main() {
         host: snapshot.host,
         username: snapshot.username,
         keyFingerprint: snapshot.keyFingerprint,
+        counter: snapshot.counter,
+        manifest: snapshot.manifest,
         items: snapshot.items,
         syncedAt: snapshot.syncedAt,
       );
       expect(reEncoded, rawJson);
+
+      // Legacy pre-#5486 cache JSON omitting counter/manifest still decodes.
+      final legacyDecoded = VaultAutofillCache.decode(
+        fixture['legacyOmittedManifestJson'] as String,
+      );
+      expect(legacyDecoded, isNotNull);
+      expect(legacyDecoded!.counter, 0);
+      expect(legacyDecoded.manifest, isNull);
+      expect(legacyDecoded.items.length, snapshot.items.length);
 
       final opened = <int, VaultItemData>{};
       for (final item in snapshot.items) {
@@ -407,9 +419,14 @@ void main() {
       for (final constant in [
         'quark-vault-item-v1',
         'quark-vault-key-fingerprint-v1',
+        'quark-vault-manifest-key-v1',
+        'quark-vault-manifest-v1',
+        'quark-vault-item-digest-v1',
+        'quark-vault-head-v1',
         VaultAutofillCache.appGroup,
         VaultAutofillCache.directoryName,
         'org.autobutler.quark.vault',
+        'org.autobutler.quark.vault_head',
       ]) {
         expect(swift, contains(constant), reason: 'Swift missing $constant');
       }
@@ -417,6 +434,7 @@ void main() {
       for (final constant in [
         'quark-vault-item-v1',
         'quark-vault-key-fingerprint-v1',
+        'quark-vault-manifest-key-v1',
         'ChaCha20-Poly1305',
       ]) {
         expect(
@@ -429,7 +447,12 @@ void main() {
       for (final constant in [
         'AndroidKeyStore',
         'quark_vault_autofill_v1',
+        'quark_vault_head_v1',
         'vault-keystore',
+        'vault-head',
+        'quark-vault-manifest-v1',
+        'quark-vault-item-digest-v1',
+        'quark-vault-head-v1',
         VaultAutofillCache.directoryName,
         'AES/GCM/NoPadding',
       ]) {
@@ -440,5 +463,183 @@ void main() {
         );
       }
     });
+  });
+
+  group('manifest and head-pin autofill vectors (#5486)', () {
+    /// Runs the exact native autofill verification algorithm over a decoded
+    /// [snapshot], [vaultKey], and raw [headPinBytes] (`null` when absent).
+    String? verifyNativeAutofill({
+      required VaultAutofillSnapshot snapshot,
+      required AccountCrypto crypto,
+      required Uint8List vaultKeyBytes,
+      required Uint8List? headPinBytes,
+    }) {
+      final vaultKey = crypto.importVaultKey(Uint8List.fromList(vaultKeyBytes));
+      final hasher = AccountCryptoVaultIntegrityHasher(crypto, vaultKey);
+      try {
+        final keyFp = hasher.keyFingerprint();
+        if (!VaultIntegrityCodec.constantTimeEquals(
+          keyFp,
+          snapshot.keyFingerprint,
+        )) {
+          return 'fingerprintMismatch';
+        }
+        VaultIntegrityPin? pin;
+        if (headPinBytes != null) {
+          pin = VaultIntegrityPin.decode(headPinBytes);
+          if (pin == null) return 'integrityFailed';
+          if (!VaultIntegrityCodec.constantTimeEquals(pin.keyFp, keyFp)) {
+            return 'integrityFailed';
+          }
+        }
+        if (snapshot.manifest == null) {
+          return (snapshot.counter == 0 && pin == null)
+              ? null
+              : 'integrityFailed';
+        }
+        if (snapshot.counter <= 0) return 'integrityFailed';
+
+        final check = verifyVaultIntegrity(
+          hasher: hasher,
+          state: VaultIntegrityState(
+            counter: snapshot.counter,
+            manifest: snapshot.manifest,
+            items: snapshot.items,
+          ),
+          pin: pin,
+        );
+        return check is VaultIntegrityVerified ? null : 'integrityFailed';
+      } finally {
+        vaultKey.dispose();
+      }
+    }
+
+    test(
+      'primitives and all shared positive and negative autofill cases match',
+      () {
+        final section = vectors['manifestAutofill'] as Map<String, dynamic>;
+        final vaultKeyBytes = _byteList(section['vaultKey']);
+        final vaultKey = crypto.importVaultKey(
+          Uint8List.fromList(vaultKeyBytes),
+        );
+        addTearDown(vaultKey.dispose);
+        final hasher = AccountCryptoVaultIntegrityHasher(crypto, vaultKey);
+
+        expect(
+          base64Encode(hasher.keyFingerprint()),
+          section['keyFingerprint'],
+        );
+        final derivedManifestKey = crypto.sodium.crypto.genericHash(
+          message: Uint8List.fromList(
+            utf8.encode('quark-vault-manifest-key-v1'),
+          ),
+          key: vaultKey,
+          outLen: 32,
+        );
+        expect(base64Encode(derivedManifestKey), section['manifestKey']);
+
+        for (final row
+            in (section['items'] as List).cast<Map<String, dynamic>>()) {
+          final item = VaultCiphertext(
+            id: row['id'] as int,
+            ciphertext: base64Decode(row['ciphertext'] as String),
+            nonce: base64Decode(row['nonce'] as String),
+            formatVersion: row['formatVersion'] as int,
+          );
+          expect(
+            base64Encode(VaultIntegrityCodec.itemDigest(hasher, item)),
+            row['itemDigest'],
+            reason: 'itemDigest ${item.id}',
+          );
+        }
+
+        for (final pinKey in const ['pinCounter5', 'pinCounter6']) {
+          final pinJson = section[pinKey] as Map<String, dynamic>;
+          final manifestBytes = base64Decode(pinJson['manifest'] as String);
+          final parsed = VaultIntegrityCodec.parseAndVerify(
+            hasher: hasher,
+            bytes: manifestBytes,
+          );
+          expect(parsed, isNotNull, reason: pinKey);
+          expect(parsed!.counter, pinJson['counter'], reason: pinKey);
+          expect(
+            parsed.writtenAtMillis,
+            pinJson['writtenAtMillis'],
+            reason: pinKey,
+          );
+          expect(
+            base64Encode(parsed.headHash),
+            pinJson['headHash'],
+            reason: pinKey,
+          );
+
+          final pinBytes = base64Decode(pinJson['encodedPin'] as String);
+          final pin = VaultIntegrityPin.decode(pinBytes);
+          expect(pin, isNotNull, reason: pinKey);
+          expect(pin!.encode(), pinBytes, reason: pinKey);
+          expect(pin, parsed.toPin(), reason: pinKey);
+        }
+
+        final androidHead = section['androidHeadFile'] as Map<String, dynamic>;
+        final accountKey = androidHead['accountKey'] as String;
+        expect(
+          base64Decode(androidHead['aad'] as String),
+          Uint8List.fromList([
+            ...utf8.encode('quark-vault-head-keystore-v1'),
+            0,
+            1,
+            ...utf8.encode(accountKey),
+          ]),
+        );
+
+        final matchUrl = section['matchUrl'] as String;
+        final cases = (section['cases'] as List).cast<Map<String, dynamic>>();
+        expect(cases, isNotEmpty);
+
+        for (final c in cases) {
+          final name = c['name'] as String;
+          final snapshot = VaultAutofillCache.decode(
+            c['snapshotJson'] as String,
+          );
+          expect(snapshot, isNotNull, reason: name);
+
+          final rawPin = c['headPin'] as String?;
+          final pinBytes = rawPin == null ? null : base64Decode(rawPin);
+          final error = verifyNativeAutofill(
+            snapshot: snapshot!,
+            crypto: crypto,
+            vaultKeyBytes: vaultKeyBytes,
+            headPinBytes: pinBytes,
+          );
+
+          if (c['expectOk'] == true) {
+            expect(error, isNull, reason: name);
+            final opened = <int, VaultItemData>{};
+            for (final item in snapshot.items) {
+              if (item.formatVersion != VaultItemData.formatVersion) continue;
+              final pt = crypto.decryptVaultItem(
+                item.ciphertext,
+                item.nonce,
+                vaultKey,
+                formatVersion: item.formatVersion,
+                wrongKey: 'wrong',
+              );
+              opened[item.id] = VaultItemData.decode(pt);
+            }
+            expect(opened.keys.toList(), c['expectedOpenedIds'], reason: name);
+            final matchedIds = [
+              for (final e in opened.entries)
+                if (e.value.kind == VaultItemKind.entry &&
+                    e.value.matchMode != VaultMatchMode.never &&
+                    _matchesHost(matchUrl, e.value.url))
+                  e.key,
+            ];
+            expect(matchedIds, c['expectedGithubMatchIds'], reason: name);
+          } else {
+            expect(error, c['expectedError'], reason: name);
+          }
+        }
+      },
+    );
   });
 }

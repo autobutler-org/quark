@@ -4,12 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/models/vault_item.dart';
 import 'package:quark/models/vault_key.dart';
+import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
+import 'package:quark/services/vault_integrity.dart';
+import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/error_text.dart';
 
@@ -40,17 +43,30 @@ class VaultAutofillController extends ChangeNotifier {
   /// Builds a controller. [enabled] defaults to iOS and Android, the platforms
   /// with native autofill.
   VaultAutofillController({
+    Future<AccountCrypto> Function()? loadCrypto,
     Future<WrappedVaultKey?> Function()? fetchKey,
+    Future<VaultIntegrityState?> Function()? fetchState,
     Future<List<VaultCiphertext>> Function()? listItems,
     Future<VaultAutofillAccount?> Function()? account,
     VaultBiometricKeystore? biometricKeystore,
+    VaultIntegrityPinStore? integrityPinStore,
     VaultAutofillCacheStore? cacheStore,
     DateTime Function()? now,
     bool? enabled,
-  }) : _fetchKey = fetchKey ?? VaultService.fetchKey,
-       _listItems = listItems ?? VaultService.listItems,
+  }) : _loadCrypto = loadCrypto ?? AccountCrypto.load,
+       _fetchKey = fetchKey ?? VaultService.fetchKey,
+       _fetchState =
+           fetchState ??
+           (listItems != null
+               ? () async => VaultIntegrityState(
+                   counter: 0,
+                   manifest: null,
+                   items: await listItems(),
+                 )
+               : VaultService.fetchState),
        _account = account ?? _signedInAccount,
        _biometricKeystore = biometricKeystore ?? vaultBiometricKeystore,
+       _integrityPinStore = integrityPinStore ?? vaultIntegrityPinStore,
        _cacheStore = cacheStore ?? vaultAutofillCacheStore,
        _now = now ?? DateTime.now,
        _enabled =
@@ -62,13 +78,17 @@ class VaultAutofillController extends ChangeNotifier {
   /// The app's controller, started once at launch in `lib/main.dart`.
   static final VaultAutofillController instance = VaultAutofillController();
 
+  final Future<AccountCrypto> Function() _loadCrypto;
   final Future<WrappedVaultKey?> Function() _fetchKey;
-  final Future<List<VaultCiphertext>> Function() _listItems;
+  final Future<VaultIntegrityState?> Function() _fetchState;
   final Future<VaultAutofillAccount?> Function() _account;
   final VaultBiometricKeystore _biometricKeystore;
+  final VaultIntegrityPinStore _integrityPinStore;
   final VaultAutofillCacheStore _cacheStore;
   final DateTime Function() _now;
   final bool _enabled;
+
+  AccountCrypto? _crypto;
 
   StreamSubscription<FileEvent>? _events;
   Listenable? _session;
@@ -204,11 +224,15 @@ class VaultAutofillController extends ChangeNotifier {
       return;
     }
 
-    final items = await _listItems();
+    final state = await _fetchState();
     if (generation != _generation || _disposed) return;
+    if (state == null || _vault?.writesPaused == true) {
+      await _wipe();
+      return;
+    }
 
-    // Re-check the keystore fingerprint right before writing so disabling or
-    // rotating the key mid-fetch never leaves a stale cache behind.
+    // Re-check the keystore fingerprint right before verifying and writing so
+    // disabling or rotating the key mid-fetch never leaves a stale cache.
     final currentFingerprint = await _biometricKeystore.readFingerprint(
       accountKey,
     );
@@ -219,12 +243,34 @@ class VaultAutofillController extends ChangeNotifier {
       return;
     }
 
+    final pin = await _integrityPinStore.read(accountKey);
+    if (generation != _generation || _disposed) return;
+    final crypto = _crypto ??= await _loadCrypto();
+    if (generation != _generation || _disposed) return;
+
+    final unkeyedOk = VaultIntegrityCodec.verifyUnkeyedState(
+      hash256: (message) =>
+          crypto.sodium.crypto.genericHash(message: message, outLen: 32),
+      expectedKeyFp: currentFingerprint,
+      state: state,
+      pin: pin,
+    );
+    final macOk =
+        state.manifest == null ||
+        (_vault?.verifyManifestMacIfUnlocked(state.manifest!) ?? true);
+    if (!unkeyedOk || !macOk || _vault?.writesPaused == true) {
+      await _wipe();
+      return;
+    }
+
     final syncedAt = _now().toUtc();
     final payload = VaultAutofillCache.encode(
       host: account.host,
       username: account.username,
       keyFingerprint: currentFingerprint,
-      items: items,
+      counter: state.counter,
+      manifest: state.manifest,
+      items: state.items,
       syncedAt: syncedAt,
     );
     await _cacheStore.write(accountKey, payload);

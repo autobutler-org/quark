@@ -8,13 +8,15 @@ import 'package:quark/services/vault_autofill_cache_io.dart'
     if (dart.library.js_interop) 'package:quark/services/vault_autofill_cache_web.dart'
     as platform;
 import 'package:quark/services/vault_biometric_keystore.dart';
+import 'package:quark/services/vault_integrity.dart';
 
-/// A decoded snapshot of the shared native autofill vault cache (#3596).
+/// A decoded snapshot of the shared native autofill vault cache (#3596, #5486).
 ///
 /// Contains only connection labels (`host`, `username`), the non-secret
 /// 16-byte `keyFingerprint` stored beside the biometric vault key (#3595),
-/// the sync timestamp, and the server's ciphertext items. Never holds
-/// plaintext entries, passwords, session tokens, or vault keys.
+/// the sync timestamp, the authenticated vault manifest and monotonic counter
+/// (#3617), and the server's ciphertext items. Never holds plaintext entries,
+/// passwords, session tokens, or vault keys.
 class VaultAutofillSnapshot {
   /// Creates a decoded autofill cache snapshot.
   const VaultAutofillSnapshot({
@@ -24,6 +26,8 @@ class VaultAutofillSnapshot {
     required this.keyFingerprint,
     required this.syncedAt,
     required this.items,
+    this.counter = 0,
+    this.manifest,
   });
 
   /// Cache wire format version.
@@ -42,7 +46,15 @@ class VaultAutofillSnapshot {
   /// UTC timestamp when the server item list was last fetched.
   final DateTime syncedAt;
 
-  /// Encrypted vault items verbatim as returned by `GET /api/v0/vault/items`.
+  /// Compare-and-swap vault manifest counter from `GET /api/v0/vault/state`
+  /// (`0` for legacy pre-manifest vaults, #5486).
+  final int counter;
+
+  /// Opaque MACed binary vault manifest from `GET /api/v0/vault/state`, or
+  /// null for legacy pre-manifest vaults (#5486).
+  final Uint8List? manifest;
+
+  /// Encrypted vault items verbatim as returned by `GET /api/v0/vault/state`.
   final List<VaultCiphertext> items;
 
   /// Whether this snapshot is older than [VaultAutofillCache.staleAfter] at
@@ -115,13 +127,15 @@ abstract final class VaultAutofillCache {
 
   /// Encodes the cache payload for ([host], [username]) holding [items]
   /// encrypted under the vault key identified by [keyFingerprint] at
-  /// [syncedAt].
+  /// [syncedAt], together with [counter] and [manifest] (#5486).
   static String encode({
     required String host,
     required String username,
     required Uint8List keyFingerprint,
     required List<VaultCiphertext> items,
     required DateTime syncedAt,
+    int counter = 0,
+    Uint8List? manifest,
   }) {
     final cleanHost = normalizeHost(host);
     if (cleanHost.isEmpty) {
@@ -142,12 +156,26 @@ abstract final class VaultAutofillCache {
             'bytes',
       );
     }
+    if (counter < 0 || counter > vaultIntegrityMaxSafeInt) {
+      throw RangeError.range(counter, 0, vaultIntegrityMaxSafeInt, 'counter');
+    }
+    if (manifest != null &&
+        (manifest.isEmpty ||
+            manifest.length > vaultIntegrityMaxManifestBytes)) {
+      throw ArgumentError.value(
+        manifest.length,
+        'manifest.length',
+        'manifest must be 1..$vaultIntegrityMaxManifestBytes bytes',
+      );
+    }
     return jsonEncode({
       'schema': schema,
       'host': cleanHost,
       'username': username,
       'keyFingerprint': base64Encode(keyFingerprint),
       'syncedAt': syncedAt.toUtc().toIso8601String(),
+      'counter': counter,
+      'manifest': manifest == null ? null : base64Encode(manifest),
       'items': [
         for (final item in items) {'id': item.id, ...item.toJson()},
       ],
@@ -156,6 +184,9 @@ abstract final class VaultAutofillCache {
 
   /// Parses an encoded cache file back into a [VaultAutofillSnapshot], or
   /// returns null when [raw] is malformed or uses an unsupported schema.
+  ///
+  /// Older pre-#5486 cache files that omit `counter` and `manifest` decode
+  /// with `counter: 0` and `manifest: null`.
   static VaultAutofillSnapshot? decode(String raw) {
     try {
       final decoded = jsonDecode(raw);
@@ -175,6 +206,32 @@ abstract final class VaultAutofillCache {
           itemsRaw is! List) {
         return null;
       }
+      final int counter;
+      if (!decoded.containsKey('counter')) {
+        counter = 0;
+      } else {
+        final counterRaw = decoded['counter'];
+        if (counterRaw is! num || !counterRaw.isFinite) return null;
+        final asInt = counterRaw.toInt();
+        if (counterRaw != asInt ||
+            asInt < 0 ||
+            asInt > vaultIntegrityMaxSafeInt) {
+          return null;
+        }
+        counter = asInt;
+      }
+      final Uint8List? manifest;
+      if (!decoded.containsKey('manifest') || decoded['manifest'] == null) {
+        manifest = null;
+      } else {
+        final manifestRaw = decoded['manifest'];
+        if (manifestRaw is! String || manifestRaw.isEmpty) return null;
+        final bytes = base64Decode(manifestRaw);
+        if (bytes.isEmpty || bytes.length > vaultIntegrityMaxManifestBytes) {
+          return null;
+        }
+        manifest = bytes;
+      }
       final fingerprint = base64Decode(fpRaw);
       if (fingerprint.length != AccountCrypto.vaultKeyFingerprintBytes) {
         return null;
@@ -192,6 +249,8 @@ abstract final class VaultAutofillCache {
         username: username,
         keyFingerprint: fingerprint,
         syncedAt: syncedAt,
+        counter: counter,
+        manifest: manifest,
         items: items,
       );
     } catch (_) {

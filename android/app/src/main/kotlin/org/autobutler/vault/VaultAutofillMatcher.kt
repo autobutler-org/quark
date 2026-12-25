@@ -150,10 +150,11 @@ object VaultAutofillMatcher {
     }
 
     /**
-     * Finds every cached account that has both a valid wrapped vault key
-     * (`VaultKeyFile`) and a valid ciphertext snapshot (`VaultAutofillSnapshot`)
-     * with matching 16-byte BLAKE2b fingerprints. Never prompts for biometrics
-     * and never decrypts any vault data.
+     * Finds every cached account that has a valid wrapped vault key
+     * (`VaultKeyFile`), a valid ciphertext snapshot (`VaultAutofillSnapshot`)
+     * with matching 16-byte BLAKE2b fingerprints, and passes pre-unlock
+     * manifest/head-pin checks (#5486). Never prompts for biometrics and never
+     * decrypts any vault data.
      */
     fun findReadyAccounts(context: Context): List<AutofillAccountCandidate> {
         val cacheDir = VaultAutofillReader.cacheDirectory(context)
@@ -166,6 +167,10 @@ object VaultAutofillMatcher {
             if (!VaultCrypto.constantTimeEquals(record.fingerprint, snapshot.keyFingerprint)) {
                 continue
             }
+            val headPinResult = VaultAutofillReader.readHeadPin(context, accountKey)
+            if (!VaultIntegrity.verifyPreUnlock(snapshot, record.fingerprint, headPinResult)) {
+                continue
+            }
             ready.add(
                 AutofillAccountCandidate(
                     accountKey = accountKey,
@@ -175,6 +180,29 @@ object VaultAutofillMatcher {
             )
         }
         return ready
+    }
+
+    /**
+     * Whether any cached account with a matching wrapped vault key fails
+     * pre-unlock manifest or head-pin verification (#5486), so autofill can
+     * immediately prompt the user in plain words to open Quark and check their
+     * vault.
+     */
+    fun hasIntegrityFailure(context: Context): Boolean {
+        val cacheDir = VaultAutofillReader.cacheDirectory(context)
+        val keyDir = VaultAutofillReader.keyDirectory(context)
+        for (accountKey in VaultAutofillReader.listCachedAccountKeys(cacheDir)) {
+            val snapshot = VaultAutofillReader.readSnapshot(cacheDir, accountKey) ?: continue
+            val record = VaultKeyFile.read(keyDir, accountKey) ?: continue
+            if (!VaultCrypto.constantTimeEquals(record.fingerprint, snapshot.keyFingerprint)) {
+                continue
+            }
+            val headPinResult = VaultAutofillReader.readHeadPin(context, accountKey)
+            if (!VaultIntegrity.verifyPreUnlock(snapshot, record.fingerprint, headPinResult)) {
+                return true
+            }
+        }
+        return false
     }
 
     /**

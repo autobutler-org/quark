@@ -11,6 +11,8 @@ import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
 import 'package:quark/services/vault_autofill_save.dart';
+import 'package:quark/services/vault_integrity.dart';
+import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
@@ -48,6 +50,10 @@ class VaultAutofillSaveController {
     Future<Uint8List> Function()? authSalt,
     Future<VaultCiphertext> Function(VaultCiphertext item)? createItem,
     Future<List<VaultCiphertext>> Function()? listItems,
+    Future<VaultIntegrityState?> Function()? fetchState,
+    Future<int> Function(VaultIntegrityCommit commit)? commit,
+    VaultIntegrityPinStore? integrityPinStore,
+    bool? useAtomicCommits,
     VaultAutofillCacheStore? cacheStore,
     Future<Uint8List?> Function(String accountKey)? readKeystoreFingerprint,
     Future<void> Function(String accountKey)? deleteKeystoreKey,
@@ -62,6 +68,14 @@ class VaultAutofillSaveController {
        _authSalt = authSalt ?? _accountAuthSalt,
        _createItem = createItem ?? VaultService.createItem,
        _listItems = listItems ?? VaultService.listItems,
+       _fetchState = fetchState ?? VaultService.fetchState,
+       _commit = commit ?? VaultService.commit,
+       _integrityPinStore = integrityPinStore ?? vaultIntegrityPinStore,
+       _useAtomicCommits =
+           useAtomicCommits ??
+           (fetchState != null ||
+               commit != null ||
+               (createItem == null && listItems == null)),
        _cacheStore =
            cacheStore ??
            createVaultAutofillSaveCacheStore(bridge ?? vaultAutofillSaveBridge),
@@ -89,6 +103,10 @@ class VaultAutofillSaveController {
   final Future<Uint8List> Function() _authSalt;
   final Future<VaultCiphertext> Function(VaultCiphertext item) _createItem;
   final Future<List<VaultCiphertext>> Function() _listItems;
+  final Future<VaultIntegrityState?> Function() _fetchState;
+  final Future<int> Function(VaultIntegrityCommit commit) _commit;
+  final VaultIntegrityPinStore _integrityPinStore;
+  final bool _useAtomicCommits;
   final VaultAutofillCacheStore _cacheStore;
   final Future<Uint8List?> Function(String accountKey) _readKeystoreFingerprint;
   final Future<void> Function(String accountKey) _deleteKeystoreKey;
@@ -193,6 +211,7 @@ class VaultAutofillSaveController {
       final crypto = await _loadCrypto();
       SecureKey? vaultKey;
       List<VaultCiphertext>? existingItems;
+      VaultIntegrityState? prefetchedState;
       try {
         switch (request.authMode) {
           case VaultAutofillSaveAuthMode.biometric:
@@ -226,7 +245,18 @@ class VaultAutofillSaveController {
 
             // Guard against encrypting a new item under a stale cached key
             // after the vault was replaced on another device (#3706).
-            existingItems = await _listItems();
+            if (_useAtomicCommits) {
+              prefetchedState = await _fetchState();
+              if (prefetchedState == null) {
+                return const VaultAutofillSaveFailure(
+                  VaultAutofillSaveErrorCode.noVault,
+                  Errors.vaultAutofillSaveNoVault,
+                );
+              }
+              existingItems = prefetchedState.items;
+            } else {
+              existingItems = await _listItems();
+            }
             if (_isKeyStaleForItems(existingItems, vaultKey, crypto)) {
               await _clearStaleBiometric(activeAccountKey);
               return const VaultAutofillSaveFailure(
@@ -274,10 +304,27 @@ class VaultAutofillSaveController {
         final itemData = request.toVaultItemData();
         final int savedId;
         VaultCiphertext? createdItem;
+        VaultIntegrityState? committedState;
 
         final liveVault = _vaultController;
+        if (liveVault != null && liveVault.writesPaused) {
+          return const VaultAutofillSaveFailure(
+            VaultAutofillSaveErrorCode.failed,
+            Errors.vaultWritesPaused,
+          );
+        }
         if (liveVault != null && liveVault.status == VaultStatus.unlocked) {
           savedId = await liveVault.save(itemData);
+        } else if (_useAtomicCommits) {
+          final committed = await _commitAtomicSave(
+            accountKey: activeAccountKey,
+            itemData: itemData,
+            vaultKey: vaultKey,
+            crypto: crypto,
+            initialState: prefetchedState,
+          );
+          savedId = committed.id;
+          committedState = committed.state;
         } else {
           final sealed = crypto.encryptVaultItem(
             itemData.encode(),
@@ -298,6 +345,7 @@ class VaultAutofillSaveController {
           crypto: crypto,
           previousItems: existingItems,
           createdItem: createdItem,
+          committedState: committedState,
         );
 
         return VaultAutofillSaveSuccess(savedId);
@@ -380,6 +428,109 @@ class VaultAutofillSaveController {
     }
   }
 
+  static const int _maxCommitRetries = 3;
+
+  Future<({int id, VaultIntegrityState state})> _commitAtomicSave({
+    required String accountKey,
+    required VaultItemData itemData,
+    required SecureKey vaultKey,
+    required AccountCrypto crypto,
+    VaultIntegrityState? initialState,
+  }) async {
+    final hasher = AccountCryptoVaultIntegrityHasher(crypto, vaultKey);
+    final sealed = crypto.encryptVaultItem(
+      itemData.encode(),
+      vaultKey,
+      formatVersion: VaultItemData.formatVersion,
+    );
+
+    for (var attempt = 0; attempt <= _maxCommitRetries; attempt++) {
+      final currentState = (attempt == 0 && initialState != null)
+          ? initialState
+          : await _fetchState();
+      if (currentState == null) {
+        throw const ApiException(409, 'save the login');
+      }
+      final pin = await _integrityPinStore.read(accountKey);
+      final check = verifyVaultIntegrity(
+        hasher: hasher,
+        state: currentState,
+        pin: pin,
+      );
+      final int expectedCounter;
+      switch (check) {
+        case VaultIntegrityAlert():
+          // Never sign or commit over a rolled-back, forked, replaced, or
+          // tampered vault (#5486).
+          try {
+            await _cacheStore.delete(accountKey);
+          } catch (_) {
+            // Best-effort cache wipe.
+          }
+          throw const MessageException(Errors.vaultWritesPaused);
+        case VaultIntegrityNeedsBootstrap():
+          expectedCounter = 0;
+        case VaultIntegrityVerified(manifest: final m, nextPin: final nextPin):
+          expectedCounter = m.counter;
+          await _integrityPinStore.write(accountKey, nextPin);
+      }
+
+      final takenIds = {for (final item in currentState.items) item.id};
+      final newId = _nextRandomItemId(crypto, takenIds);
+      final newItem = VaultCiphertext(
+        id: newId,
+        ciphertext: sealed.ciphertext,
+        nonce: sealed.nonce,
+      );
+      final nextItems = [...currentState.items, newItem];
+      final manifest = VaultIntegrityCodec.buildManifest(
+        hasher: hasher,
+        counter: expectedCounter + 1,
+        writtenAtMillis: _now().toUtc().millisecondsSinceEpoch,
+        items: nextItems,
+      );
+      try {
+        final committedCounter = await _commit(
+          VaultIntegrityCommit(
+            expectedCounter: expectedCounter,
+            manifest: manifest.rawBytes,
+            put: [newItem],
+          ),
+        );
+        await _integrityPinStore.write(accountKey, manifest.toPin());
+        return (
+          id: newId,
+          state: VaultIntegrityState(
+            counter: committedCounter,
+            manifest: manifest.rawBytes,
+            items: nextItems,
+          ),
+        );
+      } on VaultCommitConflictException {
+        if (attempt >= _maxCommitRetries) {
+          throw const MessageException(Errors.vaultItemChanged);
+        }
+      }
+    }
+    throw const MessageException(Errors.vaultItemChanged);
+  }
+
+  static int _nextRandomItemId(AccountCrypto crypto, Set<int> taken) {
+    while (true) {
+      final bytes = crypto.sodium.randombytes.buf(7);
+      final high21 = ((bytes[0] & 0x1F) << 16) | (bytes[1] << 8) | bytes[2];
+      final low32 =
+          (bytes[3] * 0x1000000) +
+          (bytes[4] * 0x10000) +
+          (bytes[5] * 0x100) +
+          bytes[6];
+      final id = high21 * 0x100000000 + low32;
+      if (id >= 1 && id <= vaultIntegrityMaxSafeInt && !taken.contains(id)) {
+        return id;
+      }
+    }
+  }
+
   /// Refreshes the shared autofill ciphertext cache when biometric unlock is
   /// enabled for [accountKey] so the newly saved login is immediately
   /// available offline for autofill.
@@ -390,6 +541,7 @@ class VaultAutofillSaveController {
     required AccountCrypto crypto,
     required List<VaultCiphertext>? previousItems,
     required VaultCiphertext? createdItem,
+    VaultIntegrityState? committedState,
   }) async {
     final liveRefresh = _refreshAutofillCache;
     if (liveRefresh != null) {
@@ -406,6 +558,20 @@ class VaultAutofillSaveController {
       if (storedFp == null) return;
       final currentFp = crypto.vaultKeyFingerprint(vaultKey);
       if (!listEquals(storedFp, currentFp)) return;
+
+      if (committedState != null) {
+        final payload = VaultAutofillCache.encode(
+          host: account.host,
+          username: account.username,
+          keyFingerprint: currentFp,
+          counter: committedState.counter,
+          manifest: committedState.manifest,
+          items: committedState.items,
+          syncedAt: _now().toUtc(),
+        );
+        await _cacheStore.write(accountKey, payload);
+        return;
+      }
 
       List<VaultCiphertext> items;
       try {

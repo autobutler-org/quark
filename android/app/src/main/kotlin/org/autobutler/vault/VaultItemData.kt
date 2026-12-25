@@ -1,9 +1,6 @@
 // cspell:ignore totp
 package org.autobutler.vault
 
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -29,9 +26,9 @@ enum class VaultMatchMode(val jsonName: String) {
          * Reads a stored `matchMode`. Missing, `null`, non-string, or unknown
          * values read as [BASE_DOMAIN], matching `VaultMatchMode.parse` in Dart.
          */
-        fun parse(raw: Any?): VaultMatchMode {
-            if (raw !is String) return BASE_DOMAIN
-            return entries.firstOrNull { it.jsonName == raw } ?: BASE_DOMAIN
+        internal fun parse(raw: VaultJsonValue?): VaultMatchMode {
+            val str = (raw as? VaultJsonValue.Str)?.value ?: return BASE_DOMAIN
+            return entries.firstOrNull { it.jsonName == str } ?: BASE_DOMAIN
         }
     }
 }
@@ -105,86 +102,78 @@ data class VaultItemData(
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .decode(ByteBuffer.wrap(plaintext))
                 .toString()
-            fromJson(JSONObject(text))
+            val root = VaultJson.parse(text) as? VaultJsonValue.Obj ?: return null
+            fromJson(root)
         } catch (_: CharacterCodingException) {
             null
-        } catch (_: JSONException) {
-            null
-        } catch (_: ClassCastException) {
+        } catch (_: VaultJsonException) {
             null
         }
 
-        private fun fromJson(json: JSONObject): VaultItemData? {
-            val kindName = json.optionalField<String>("kind") ?: VaultItemKind.ENTRY.jsonName
+        private fun fromJson(json: VaultJsonValue.Obj): VaultItemData? {
+            val kindName = json.optionalString("kind") ?: VaultItemKind.ENTRY.jsonName
             val kind = VaultItemKind.entries.firstOrNull { it.jsonName == kindName } ?: return null
 
-            val rawFields = json.optionalField<JSONArray>("customFields")
-            val customFields = if (rawFields == null) {
-                emptyList()
-            } else {
-                List(rawFields.length()) { index ->
-                    val field = rawFields.get(index) as JSONObject
+            val customFields = when (val rawFields = json.fields["customFields"]) {
+                null, VaultJsonValue.Null -> emptyList()
+                is VaultJsonValue.Arr -> rawFields.items.map { elem ->
+                    val field = elem as? VaultJsonValue.Obj ?: throw VaultJsonException("bad field")
                     VaultCustomField(
-                        label = field.optionalField<String>("label") ?: "",
-                        value = field.optionalField<String>("value") ?: "",
-                        hidden = field.optionalField<Boolean>("hidden") ?: false,
+                        label = field.optionalString("label") ?: "",
+                        value = field.optionalString("value") ?: "",
+                        hidden = field.optionalBool("hidden") ?: false,
                     )
                 }
+                else -> throw VaultJsonException("customFields must be array")
             }
 
-            val folderIdNumber = json.optionalField<Number>("folderId")
-            val folderId = if (folderIdNumber == null) {
-                null
-            } else {
-                if (folderIdNumber is Double && !folderIdNumber.isFinite()) return null
-                if (folderIdNumber is Float && !folderIdNumber.isFinite()) return null
-                folderIdNumber.toLong()
-            }
+            val folderId = json.optionalLong("folderId")
 
-            val rawApps = json.optionalField<JSONArray>("androidApps")
-            val androidApps = if (rawApps == null) {
-                emptyList()
-            } else {
-                val parsed = ArrayList<VaultAndroidApp>(rawApps.length())
-                for (index in 0 until rawApps.length()) {
-                    val appObj = rawApps.optJSONObject(index) ?: continue
-                    val pkg = appObj.optionalField<String>("packageName")
-                        ?.trim()
-                        ?.takeIf { it.isNotEmpty() }
-                        ?: continue
-                    val rawFps = appObj.optionalField<JSONArray>("sha256CertFingerprints")
-                    val fingerprints = ArrayList<String>()
-                    if (rawFps != null) {
-                        for (fpIndex in 0 until rawFps.length()) {
-                            val fp = (rawFps.opt(fpIndex) as? String)?.trim()
-                            if (!fp.isNullOrEmpty()) {
-                                fingerprints.add(fp)
+            val androidApps = when (val rawApps = json.fields["androidApps"]) {
+                null, VaultJsonValue.Null -> emptyList()
+                is VaultJsonValue.Arr -> {
+                    val parsed = ArrayList<VaultAndroidApp>(rawApps.items.size)
+                    for (elem in rawApps.items) {
+                        val appObj = elem as? VaultJsonValue.Obj ?: continue
+                        val pkg = appObj.optionalString("packageName")
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: continue
+                        val fingerprints = ArrayList<String>()
+                        val rawFps = appObj.optionalArray("sha256CertFingerprints")
+                        if (rawFps != null) {
+                            for (fpElem in rawFps.items) {
+                                val fp = (fpElem as? VaultJsonValue.Str)?.value?.trim()
+                                if (!fp.isNullOrEmpty()) {
+                                    fingerprints.add(fp)
+                                }
                             }
                         }
+                        val label = appObj.optionalString("label")?.trim() ?: ""
+                        parsed.add(
+                            VaultAndroidApp(
+                                packageName = pkg,
+                                sha256CertFingerprints = fingerprints,
+                                label = label,
+                            ),
+                        )
                     }
-                    val label = appObj.optionalField<String>("label")?.trim() ?: ""
-                    parsed.add(
-                        VaultAndroidApp(
-                            packageName = pkg,
-                            sha256CertFingerprints = fingerprints,
-                            label = label,
-                        ),
-                    )
+                    parsed
                 }
-                parsed
+                else -> throw VaultJsonException("androidApps must be array")
             }
 
             return VaultItemData(
                 kind = kind,
-                name = json.optionalField<String>("name") ?: "",
-                url = json.optionalField<String>("url") ?: "",
-                username = json.optionalField<String>("username") ?: "",
-                password = json.optionalField<String>("password") ?: "",
-                notes = json.optionalField<String>("notes") ?: "",
-                totpSecret = json.optionalField<String>("totpSecret") ?: "",
+                name = json.optionalString("name") ?: "",
+                url = json.optionalString("url") ?: "",
+                username = json.optionalString("username") ?: "",
+                password = json.optionalString("password") ?: "",
+                notes = json.optionalString("notes") ?: "",
+                totpSecret = json.optionalString("totpSecret") ?: "",
                 customFields = customFields,
                 folderId = folderId,
-                matchMode = VaultMatchMode.parse(json.opt("matchMode")),
+                matchMode = VaultMatchMode.parse(json.fields["matchMode"]),
                 androidApps = androidApps,
             )
         }
@@ -224,7 +213,7 @@ data class VaultCiphertextItem(
 
 /**
  * Decoded shared autofill cache snapshot written by `VaultAutofillCache.encode`
- * (`lib/services/vault_autofill_cache.dart`, #3596).
+ * (`lib/services/vault_autofill_cache.dart`, #3596, #5486).
  */
 data class VaultAutofillSnapshot(
     val schema: Int,
@@ -233,6 +222,8 @@ data class VaultAutofillSnapshot(
     val keyFingerprint: ByteArray,
     val syncedAtEpochMillis: Long,
     val items: List<VaultCiphertextItem>,
+    val counter: Long = 0L,
+    val manifest: ByteArray? = null,
 ) {
     /** Whether this snapshot is older than [STALE_AFTER_MILLIS] at [nowEpochMillis]. */
     fun isStaleAt(nowEpochMillis: Long): Boolean =
@@ -241,11 +232,18 @@ data class VaultAutofillSnapshot(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is VaultAutofillSnapshot) return false
+        val sameManifest = when {
+            manifest == null && other.manifest == null -> true
+            manifest != null && other.manifest != null -> manifest.contentEquals(other.manifest)
+            else -> false
+        }
         return schema == other.schema &&
             host == other.host &&
             username == other.username &&
             keyFingerprint.contentEquals(other.keyFingerprint) &&
             syncedAtEpochMillis == other.syncedAtEpochMillis &&
+            counter == other.counter &&
+            sameManifest &&
             items == other.items
     }
 
@@ -255,6 +253,8 @@ data class VaultAutofillSnapshot(
         result = 31 * result + username.hashCode()
         result = 31 * result + keyFingerprint.contentHashCode()
         result = 31 * result + syncedAtEpochMillis.hashCode()
+        result = 31 * result + counter.hashCode()
+        result = 31 * result + (manifest?.contentHashCode() ?: 0)
         result = 31 * result + items.hashCode()
         return result
     }
@@ -273,32 +273,54 @@ data class VaultAutofillSnapshot(
         /**
          * Parses an encoded `vault-autofill/<accountKey>.json` payload, or
          * returns `null` when malformed or using an unsupported schema.
+         *
+         * Pre-#5486 cache files that omit `counter` and `manifest` decode with
+         * `counter = 0` and `manifest = null`.
          */
         fun decode(raw: String): VaultAutofillSnapshot? = try {
-            val root = JSONObject(raw)
-            val schemaNum = root.optionalField<Number>("schema") ?: return null
-            if (schemaNum.toDouble() != SCHEMA.toDouble()) return null
-            val host = root.optionalField<String>("host")?.takeIf { it.isNotEmpty() } ?: return null
-            val username = root.optionalField<String>("username")?.takeIf { it.isNotEmpty() }
+            val root = VaultJson.parse(raw) as? VaultJsonValue.Obj ?: return null
+            if (root.optionalExactLong("schema") != SCHEMA.toLong()) return null
+            val host = root.optionalString("host")?.takeIf { it.isNotEmpty() } ?: return null
+            val username = root.optionalString("username")?.takeIf { it.isNotEmpty() }
                 ?: return null
-            val fpRaw = root.optionalField<String>("keyFingerprint") ?: return null
+            val fpRaw = root.optionalString("keyFingerprint") ?: return null
             val fingerprint = VaultCrypto.decodeBase64(fpRaw) ?: return null
             if (fingerprint.size != VaultCrypto.FINGERPRINT_BYTES) return null
-            val syncedAtRaw = root.optionalField<String>("syncedAt") ?: return null
+            val syncedAtRaw = root.optionalString("syncedAt") ?: return null
             val syncedAtMillis = parseIso8601UtcMillis(syncedAtRaw) ?: return null
-            val itemsRaw = root.optionalField<JSONArray>("items") ?: return null
 
-            val items = ArrayList<VaultCiphertextItem>(itemsRaw.length())
-            for (i in 0 until itemsRaw.length()) {
-                val entry = itemsRaw.get(i) as? JSONObject ?: return null
-                val idNum = entry.optionalField<Number>("id") ?: return null
-                val id = idNum.toLong()
-                if (idNum.toDouble() != id.toDouble()) return null
-                val ctRaw = entry.optionalField<String>("ciphertext") ?: return null
-                val nonceRaw = entry.optionalField<String>("nonce") ?: return null
-                val versionNum = entry.optionalField<Number>("formatVersion") ?: return null
-                val version = versionNum.toInt()
-                if (versionNum.toDouble() != version.toDouble()) return null
+            val counter: Long = if (!root.fields.containsKey("counter")) {
+                0L
+            } else {
+                val parsedCounter = root.requiredExactLong("counter")
+                if (parsedCounter < 0L || parsedCounter > VaultIntegrity.MAX_SAFE_INT) return null
+                parsedCounter
+            }
+
+            val manifest: ByteArray? = when (val rawManifest = root.fields["manifest"]) {
+                null, VaultJsonValue.Null -> null
+                is VaultJsonValue.Str -> {
+                    if (rawManifest.value.isEmpty()) return null
+                    val bytes = VaultCrypto.decodeBase64(rawManifest.value) ?: return null
+                    if (bytes.isEmpty() || bytes.size > VaultIntegrity.MAX_MANIFEST_BYTES) {
+                        return null
+                    }
+                    bytes
+                }
+                else -> return null
+            }
+
+            val itemsRaw = root.optionalArray("items") ?: return null
+            val items = ArrayList<VaultCiphertextItem>(itemsRaw.items.size)
+            for (element in itemsRaw.items) {
+                val entry = element as? VaultJsonValue.Obj ?: return null
+                val id = entry.optionalExactLong("id") ?: return null
+                val ctRaw = entry.optionalString("ciphertext") ?: return null
+                val nonceRaw = entry.optionalString("nonce") ?: return null
+                val versionLong = entry.optionalExactLong("formatVersion") ?: return null
+                if (versionLong < Int.MIN_VALUE.toLong() || versionLong > Int.MAX_VALUE.toLong()) {
+                    return null
+                }
                 val ciphertext = VaultCrypto.decodeBase64(ctRaw) ?: return null
                 val nonce = VaultCrypto.decodeBase64(nonceRaw) ?: return null
                 items.add(
@@ -306,7 +328,7 @@ data class VaultAutofillSnapshot(
                         id = id,
                         ciphertext = ciphertext,
                         nonce = nonce,
-                        formatVersion = version,
+                        formatVersion = versionLong.toInt(),
                     ),
                 )
             }
@@ -318,10 +340,10 @@ data class VaultAutofillSnapshot(
                 keyFingerprint = fingerprint,
                 syncedAtEpochMillis = syncedAtMillis,
                 items = items,
+                counter = counter,
+                manifest = manifest,
             )
-        } catch (_: JSONException) {
-            null
-        } catch (_: ClassCastException) {
+        } catch (_: VaultJsonException) {
             null
         }
 
@@ -369,7 +391,287 @@ data class VaultAutofillSnapshot(
     }
 }
 
-private inline fun <reified T> JSONObject.optionalField(key: String): T? {
-    val value = opt(key)
-    return if (value == null || value === JSONObject.NULL) null else value as T
+internal class VaultJsonException(message: String) : Exception(message)
+
+/**
+ * Self-contained strict RFC 8259 JSON AST keeping booleans distinct from
+ * numbers and exact 64-bit integers distinct from floating-point numbers, with
+ * zero dependency on `org.json` so Android API 24+ and plain JVM unit tests
+ * run the exact same decoder.
+ */
+internal sealed interface VaultJsonValue {
+    data object Null : VaultJsonValue
+    data class Bool(val value: Boolean) : VaultJsonValue
+    data class IntNum(val value: Long) : VaultJsonValue
+    data class FloatNum(val value: Double) : VaultJsonValue
+    data class Str(val value: String) : VaultJsonValue
+    data class Arr(val items: List<VaultJsonValue>) : VaultJsonValue
+    data class Obj(val fields: Map<String, VaultJsonValue>) : VaultJsonValue {
+        fun optionalString(key: String): String? = when (val v = fields[key]) {
+            null, Null -> null
+            is Str -> v.value
+            else -> throw VaultJsonException("expected string for $key")
+        }
+
+        fun optionalBool(key: String): Boolean? = when (val v = fields[key]) {
+            null, Null -> null
+            is Bool -> v.value
+            else -> throw VaultJsonException("expected boolean for $key")
+        }
+
+        fun optionalArray(key: String): Arr? = when (val v = fields[key]) {
+            null, Null -> null
+            is Arr -> v
+            else -> throw VaultJsonException("expected array for $key")
+        }
+
+        fun optionalLong(key: String): Long? = when (val v = fields[key]) {
+            null, Null -> null
+            is IntNum -> v.value
+            is FloatNum -> {
+                if (!v.value.isFinite()) throw VaultJsonException("non-finite number for $key")
+                v.value.toLong()
+            }
+            else -> throw VaultJsonException("expected number for $key")
+        }
+
+        fun optionalExactLong(key: String): Long? = when (val v = fields[key]) {
+            null, Null -> null
+            else -> exactLongValue(v, key)
+        }
+
+        fun requiredExactLong(key: String): Long {
+            val v = fields[key] ?: throw VaultJsonException("missing $key")
+            return exactLongValue(v, key)
+        }
+
+        private fun exactLongValue(v: VaultJsonValue, key: String): Long = when (v) {
+            is IntNum -> v.value
+            is FloatNum -> {
+                val d = v.value
+                if (!d.isFinite() ||
+                    d < Long.MIN_VALUE.toDouble() ||
+                    d >= Long.MAX_VALUE.toDouble()
+                ) {
+                    throw VaultJsonException("out-of-range integer for $key")
+                }
+                val converted = d.toLong()
+                if (converted.toDouble() != d) {
+                    throw VaultJsonException("non-integer number for $key")
+                }
+                converted
+            }
+            else -> throw VaultJsonException("expected integer for $key")
+        }
+    }
+}
+
+internal object VaultJson {
+    private const val MAX_DEPTH = 64
+
+    fun parse(source: String): VaultJsonValue {
+        val parser = Parser(source)
+        val value = parser.parseValue(0)
+        parser.skipWhitespace()
+        if (!parser.isAtEnd()) {
+            throw VaultJsonException("trailing characters after JSON value")
+        }
+        return value
+    }
+
+    private class Parser(private val s: String) {
+        private var pos = 0
+
+        fun isAtEnd(): Boolean = pos >= s.length
+
+        fun skipWhitespace() {
+            while (pos < s.length) {
+                when (s[pos]) {
+                    ' ', '\t', '\n', '\r' -> pos++
+                    else -> return
+                }
+            }
+        }
+
+        fun parseValue(depth: Int): VaultJsonValue {
+            if (depth > MAX_DEPTH) throw VaultJsonException("JSON nesting too deep")
+            skipWhitespace()
+            if (pos >= s.length) throw VaultJsonException("unexpected end of JSON")
+            return when (val ch = s[pos]) {
+                '{' -> parseObject(depth + 1)
+                '[' -> parseArray(depth + 1)
+                '"' -> VaultJsonValue.Str(parseString())
+                't' -> {
+                    expectLiteral("true")
+                    VaultJsonValue.Bool(true)
+                }
+                'f' -> {
+                    expectLiteral("false")
+                    VaultJsonValue.Bool(false)
+                }
+                'n' -> {
+                    expectLiteral("null")
+                    VaultJsonValue.Null
+                }
+                '-', in '0'..'9' -> parseNumber()
+                else -> throw VaultJsonException("unexpected token '$ch'")
+            }
+        }
+
+        private fun parseObject(depth: Int): VaultJsonValue.Obj {
+            pos++ // '{'
+            skipWhitespace()
+            val map = LinkedHashMap<String, VaultJsonValue>()
+            if (pos < s.length && s[pos] == '}') {
+                pos++
+                return VaultJsonValue.Obj(map)
+            }
+            while (true) {
+                skipWhitespace()
+                if (pos >= s.length || s[pos] != '"') {
+                    throw VaultJsonException("expected object key")
+                }
+                val key = parseString()
+                skipWhitespace()
+                if (pos >= s.length || s[pos] != ':') {
+                    throw VaultJsonException("expected ':' after object key")
+                }
+                pos++
+                map[key] = parseValue(depth)
+                skipWhitespace()
+                if (pos >= s.length) throw VaultJsonException("unterminated object")
+                when (s[pos]) {
+                    ',' -> pos++
+                    '}' -> {
+                        pos++
+                        return VaultJsonValue.Obj(map)
+                    }
+                    else -> throw VaultJsonException("expected ',' or '}' in object")
+                }
+            }
+        }
+
+        private fun parseArray(depth: Int): VaultJsonValue.Arr {
+            pos++ // '['
+            skipWhitespace()
+            val list = ArrayList<VaultJsonValue>()
+            if (pos < s.length && s[pos] == ']') {
+                pos++
+                return VaultJsonValue.Arr(list)
+            }
+            while (true) {
+                list.add(parseValue(depth))
+                skipWhitespace()
+                if (pos >= s.length) throw VaultJsonException("unterminated array")
+                when (s[pos]) {
+                    ',' -> pos++
+                    ']' -> {
+                        pos++
+                        return VaultJsonValue.Arr(list)
+                    }
+                    else -> throw VaultJsonException("expected ',' or ']' in array")
+                }
+            }
+        }
+
+        private fun parseString(): String {
+            pos++ // opening '"'
+            val out = StringBuilder()
+            while (pos < s.length) {
+                val ch = s[pos++]
+                if (ch == '"') return out.toString()
+                if (ch.code < 0x20) {
+                    throw VaultJsonException("unescaped control character in string")
+                }
+                if (ch != '\\') {
+                    out.append(ch)
+                    continue
+                }
+                if (pos >= s.length) throw VaultJsonException("unterminated escape")
+                when (val esc = s[pos++]) {
+                    '"', '\\', '/' -> out.append(esc)
+                    'b' -> out.append('\b')
+                    'f' -> out.append('\u000c')
+                    'n' -> out.append('\n')
+                    'r' -> out.append('\r')
+                    't' -> out.append('\t')
+                    'u' -> {
+                        if (pos + 4 > s.length) {
+                            throw VaultJsonException("truncated unicode escape")
+                        }
+                        var codeUnit = 0
+                        repeat(4) {
+                            val digit = hexValue(s[pos++])
+                            if (digit < 0) throw VaultJsonException("invalid unicode escape")
+                            codeUnit = (codeUnit shl 4) or digit
+                        }
+                        out.append(codeUnit.toChar())
+                    }
+                    else -> throw VaultJsonException("invalid escape '\\$esc'")
+                }
+            }
+            throw VaultJsonException("unterminated string")
+        }
+
+        private fun parseNumber(): VaultJsonValue {
+            val start = pos
+            if (s[pos] == '-') {
+                pos++
+                if (pos >= s.length) throw VaultJsonException("invalid number")
+            }
+            if (s[pos] == '0') {
+                pos++
+                if (pos < s.length && s[pos] in '0'..'9') {
+                    throw VaultJsonException("leading zero in number")
+                }
+            } else if (s[pos] in '1'..'9') {
+                while (pos < s.length && s[pos] in '0'..'9') pos++
+            } else {
+                throw VaultJsonException("invalid number")
+            }
+
+            var isFloat = false
+            if (pos < s.length && s[pos] == '.') {
+                isFloat = true
+                pos++
+                if (pos >= s.length || s[pos] !in '0'..'9') {
+                    throw VaultJsonException("invalid fraction in number")
+                }
+                while (pos < s.length && s[pos] in '0'..'9') pos++
+            }
+            if (pos < s.length && (s[pos] == 'e' || s[pos] == 'E')) {
+                isFloat = true
+                pos++
+                if (pos < s.length && (s[pos] == '+' || s[pos] == '-')) pos++
+                if (pos >= s.length || s[pos] !in '0'..'9') {
+                    throw VaultJsonException("invalid exponent in number")
+                }
+                while (pos < s.length && s[pos] in '0'..'9') pos++
+            }
+
+            val token = s.substring(start, pos)
+            if (!isFloat) {
+                token.toLongOrNull()?.let { return VaultJsonValue.IntNum(it) }
+            }
+            val parsed = token.toDoubleOrNull()
+            if (parsed == null || !parsed.isFinite()) {
+                throw VaultJsonException("non-finite number")
+            }
+            return VaultJsonValue.FloatNum(parsed)
+        }
+
+        private fun expectLiteral(literal: String) {
+            if (!s.startsWith(literal, pos)) {
+                throw VaultJsonException("expected '$literal'")
+            }
+            pos += literal.length
+        }
+
+        private fun hexValue(ch: Char): Int = when (ch) {
+            in '0'..'9' -> ch - '0'
+            in 'a'..'f' -> ch - 'a' + 10
+            in 'A'..'F' -> ch - 'A' + 10
+            else -> -1
+        }
+    }
 }

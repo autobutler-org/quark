@@ -23,6 +23,8 @@ enum VaultKeystoreChannel {
   private static let serviceName = "org.autobutler.quark.vault"
   private static let headServiceName = "org.autobutler.quark.vault_head"
   private static let appGroupIdentifier = "group.org.autobutler.quark"
+  private static let sharedKeychainAccessGroupSuffix = "org.autobutler.quark.shared"
+  private static let appIdentifierPrefixInfoKey = "AppIdentifierPrefix"
   private static let autofillCacheDirectoryName = "vault-autofill"
   private static let installMarkerKey = "org.autobutler.quark.vault_keystore.installed_v1"
   private static let domainStatePrefix = "org.autobutler.quark.vault_keystore.domain_state."
@@ -244,29 +246,59 @@ enum VaultKeystoreChannel {
     return context
   }
 
-  private static func hasItem(accountKey: String) -> Bool {
-    let query: [String: Any] = [
+  /// Resolves `<TeamID>.org.autobutler.quark.shared` once `AppIdentifierPrefix`
+  /// and `Runner.entitlements` are attached (#3662), so both `Runner` and the
+  /// `CredentialProvider` AutoFill extension read the exact same vault key and
+  /// 65-byte head pin while leaving `flutter_secure_storage` in `Runner`'s
+  /// private first group. Returns `nil` before #3662 is wired so Keychain calls
+  /// continue using `Runner`'s default group without `-34018`.
+  private static func sharedKeychainAccessGroup(from bundle: Bundle = .main) -> String? {
+    guard
+      let rawPrefix = bundle.object(forInfoDictionaryKey: appIdentifierPrefixInfoKey) as? String
+    else {
+      return nil
+    }
+    let prefix = rawPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !prefix.isEmpty, !prefix.contains("$(") else {
+      return nil
+    }
+    let normalizedPrefix = prefix.hasSuffix(".") ? prefix : prefix + "."
+    return normalizedPrefix + sharedKeychainAccessGroupSuffix
+  }
+
+  private static func keychainQuery(
+    service: String,
+    accountKey: String? = nil,
+    accessGroup: String? = sharedKeychainAccessGroup()
+  ) -> [String: Any] {
+    var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: serviceName,
-      kSecAttrAccount as String: accountKey,
-      kSecReturnAttributes as String: true,
-      kSecReturnData as String: false,
-      kSecUseAuthenticationContext as String: noPromptContext(),
+      kSecAttrService as String: service,
     ]
+    if let accountKey = accountKey {
+      query[kSecAttrAccount as String] = accountKey
+    }
+    if let accessGroup = accessGroup, !accessGroup.isEmpty {
+      query[kSecAttrAccessGroup as String] = accessGroup
+    }
+    return query
+  }
+
+  private static func hasItem(accountKey: String) -> Bool {
+    var query = keychainQuery(service: serviceName, accountKey: accountKey)
+    query[kSecReturnAttributes as String] = true
+    query[kSecReturnData as String] = false
+    query[kSecUseAuthenticationContext as String] = noPromptContext()
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
     return status == errSecSuccess || status == errSecInteractionNotAllowed
   }
 
   private static func readStoredFingerprint(accountKey: String) -> Data? {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: serviceName,
-      kSecAttrAccount as String: accountKey,
-      kSecReturnAttributes as String: true,
-      kSecReturnData as String: false,
-      kSecUseAuthenticationContext as String: noPromptContext(),
-    ]
+    var query = keychainQuery(service: serviceName, accountKey: accountKey)
+    query[kSecReturnAttributes as String] = true
+    query[kSecReturnData as String] = false
+    query[kSecUseAuthenticationContext as String] = noPromptContext()
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
     guard status == errSecSuccess,
@@ -305,14 +337,10 @@ enum VaultKeystoreChannel {
 
     deleteItem(accountKey: accountKey)
 
-    let addQuery: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: serviceName,
-      kSecAttrAccount as String: accountKey,
-      kSecAttrGeneric as String: fingerprintData,
-      kSecValueData as String: keyData,
-      kSecAttrAccessControl as String: accessControl,
-    ]
+    var addQuery = keychainQuery(service: serviceName, accountKey: accountKey)
+    addQuery[kSecAttrGeneric as String] = fingerprintData
+    addQuery[kSecValueData as String] = keyData
+    addQuery[kSecAttrAccessControl as String] = accessControl
     let status = SecItemAdd(addQuery as CFDictionary, nil)
     guard status == errSecSuccess else {
       return FlutterError(
@@ -408,14 +436,10 @@ enum VaultKeystoreChannel {
         }
 
         queue.async {
-          let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: serviceName,
-            kSecAttrAccount as String: accountKey,
-            kSecReturnData as String: true,
-            kSecReturnAttributes as String: true,
-            kSecUseAuthenticationContext as String: context,
-          ]
+          var query = keychainQuery(service: serviceName, accountKey: accountKey)
+          query[kSecReturnData as String] = true
+          query[kSecReturnAttributes as String] = true
+          query[kSecUseAuthenticationContext as String] = context
           var item: CFTypeRef?
           let status = SecItemCopyMatching(query as CFDictionary, &item)
           if status == errSecSuccess,
@@ -453,21 +477,20 @@ enum VaultKeystoreChannel {
   }
 
   private static func deleteItem(accountKey: String) {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: serviceName,
-      kSecAttrAccount as String: accountKey,
-    ]
-    SecItemDelete(query as CFDictionary)
+    SecItemDelete(keychainQuery(service: serviceName, accountKey: accountKey) as CFDictionary)
+    if sharedKeychainAccessGroup() != nil {
+      SecItemDelete(
+        keychainQuery(service: serviceName, accountKey: accountKey, accessGroup: nil)
+          as CFDictionary)
+    }
     UserDefaults.standard.removeObject(forKey: domainStatePrefix + accountKey)
   }
 
   private static func deleteAllItems() {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: serviceName,
-    ]
-    SecItemDelete(query as CFDictionary)
+    SecItemDelete(keychainQuery(service: serviceName) as CFDictionary)
+    if sharedKeychainAccessGroup() != nil {
+      SecItemDelete(keychainQuery(service: serviceName, accessGroup: nil) as CFDictionary)
+    }
     let defaults = UserDefaults.standard
     for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(domainStatePrefix) {
       defaults.removeObject(forKey: key)
@@ -478,32 +501,41 @@ enum VaultKeystoreChannel {
   }
 
   private static func readHeadPin(accountKey: String) -> Data? {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: headServiceName,
-      kSecAttrAccount as String: accountKey,
-      kSecReturnData as String: true,
-    ]
+    let sharedGroup = sharedKeychainAccessGroup()
+    var query = keychainQuery(
+      service: headServiceName, accountKey: accountKey, accessGroup: sharedGroup)
+    query[kSecReturnData as String] = true
     var item: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &item)
-    guard status == errSecSuccess,
+    if status == errSecSuccess,
       let data = item as? Data,
       data.count == expectedHeadBytes
-    else {
-      return nil
+    {
+      return data
     }
-    return data
+    // Migrate an earlier ungrouped head pin into the shared group once #3662
+    // attaches entitlements so rollback memory is never lost across the upgrade.
+    if sharedGroup != nil {
+      var fallback = keychainQuery(
+        service: headServiceName, accountKey: accountKey, accessGroup: nil)
+      fallback[kSecReturnData as String] = true
+      var legacyItem: CFTypeRef?
+      if SecItemCopyMatching(fallback as CFDictionary, &legacyItem) == errSecSuccess,
+        let legacyData = legacyItem as? Data,
+        legacyData.count == expectedHeadBytes
+      {
+        _ = writeHeadPin(accountKey: accountKey, headData: legacyData)
+        return legacyData
+      }
+    }
+    return nil
   }
 
   private static func writeHeadPin(accountKey: String, headData: Data) -> FlutterError? {
     deleteHeadPin(accountKey: accountKey)
-    let addQuery: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: headServiceName,
-      kSecAttrAccount as String: accountKey,
-      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-      kSecValueData as String: headData,
-    ]
+    var addQuery = keychainQuery(service: headServiceName, accountKey: accountKey)
+    addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    addQuery[kSecValueData as String] = headData
     let status = SecItemAdd(addQuery as CFDictionary, nil)
     guard status == errSecSuccess else {
       return FlutterError(
@@ -513,20 +545,19 @@ enum VaultKeystoreChannel {
   }
 
   private static func deleteHeadPin(accountKey: String) {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: headServiceName,
-      kSecAttrAccount as String: accountKey,
-    ]
-    SecItemDelete(query as CFDictionary)
+    SecItemDelete(keychainQuery(service: headServiceName, accountKey: accountKey) as CFDictionary)
+    if sharedKeychainAccessGroup() != nil {
+      SecItemDelete(
+        keychainQuery(service: headServiceName, accountKey: accountKey, accessGroup: nil)
+          as CFDictionary)
+    }
   }
 
   private static func deleteAllHeadPins() {
-    let query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: headServiceName,
-    ]
-    SecItemDelete(query as CFDictionary)
+    SecItemDelete(keychainQuery(service: headServiceName) as CFDictionary)
+    if sharedKeychainAccessGroup() != nil {
+      SecItemDelete(keychainQuery(service: headServiceName, accessGroup: nil) as CFDictionary)
+    }
   }
 
   private static func sha256Hex(_ data: Data) -> String {

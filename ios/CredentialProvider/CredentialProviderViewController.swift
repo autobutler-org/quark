@@ -270,6 +270,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
           title: CredentialProviderCopy.needsRefreshTitle,
           subtitle: CredentialProviderCopy.needsRefreshSubtitle
         )
+      case .needsIntegrityCheckInApp:
+        self.showNeedsAppAction(
+          symbolName: "exclamationmark.shield.fill",
+          title: CredentialProviderCopy.checkVaultTitle,
+          subtitle: CredentialProviderCopy.checkVaultSubtitle
+        )
       }
     }
   }
@@ -328,6 +334,12 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         title: CredentialProviderCopy.needsRefreshTitle,
         subtitle: CredentialProviderCopy.needsRefreshSubtitle
       )
+    case .integrityFailed:
+      showNeedsAppAction(
+        symbolName: "exclamationmark.shield.fill",
+        title: CredentialProviderCopy.checkVaultTitle,
+        subtitle: CredentialProviderCopy.checkVaultSubtitle
+      )
     case .unavailable:
       showNeedsAppAction(
         symbolName: "lock.shield.fill",
@@ -367,6 +379,13 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
           symbolName: "arrow.triangle.2.circlepath",
           title: CredentialProviderCopy.needsRefreshTitle,
           subtitle: CredentialProviderCopy.needsRefreshSubtitle
+        )
+      case .failure(.integrityFailed):
+        self.lockAndClearList()
+        self.showNeedsAppAction(
+          symbolName: "exclamationmark.shield.fill",
+          title: CredentialProviderCopy.checkVaultTitle,
+          subtitle: CredentialProviderCopy.checkVaultSubtitle
         )
       case .failure(.unavailable), .failure(.failed):
         self.lockAndClearList()

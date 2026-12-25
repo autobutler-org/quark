@@ -9,9 +9,11 @@ import 'package:quark/models/vault_item.dart';
 import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/vault_autofill_cache.dart';
+import 'package:quark/services/vault_integrity.dart';
 
 import '../support/fake_vault.dart';
 import '../support/fake_vault_biometric_keystore.dart';
+import '../support/fake_vault_integrity_pin_store.dart';
 
 const _password = 'correct horse battery staple';
 const _sessionToken = 'secret-session-bearer-token-999';
@@ -73,6 +75,7 @@ void main() {
   late AccountCrypto crypto;
   late FakeVault server;
   late FakeVaultBiometricKeystore keystore;
+  late FakeVaultIntegrityPinStore pinStore;
   late _FakeAutofillStore store;
   late StreamController<FileEvent> events;
   late ValueNotifier<String?> session;
@@ -85,6 +88,7 @@ void main() {
   setUp(() {
     server = FakeVault()..loginAuthKey = fakeLoginAuthKey(crypto, _password);
     keystore = FakeVaultBiometricKeystore(available: true);
+    pinStore = FakeVaultIntegrityPinStore();
     store = _FakeAutofillStore();
     events = StreamController<FileEvent>.broadcast();
     session = ValueNotifier(_sessionToken);
@@ -109,6 +113,7 @@ void main() {
       session: session,
       biometricKeystore: keystore,
       autofillCacheStore: store,
+      integrityPinStore: pinStore,
       accountKey: currentAccountKey,
       isSignedIn: () => session.value != null,
     );
@@ -129,18 +134,31 @@ void main() {
 
   VaultAutofillController makeAutofill({
     VaultController? vault,
+    Future<VaultIntegrityState?> Function()? fetchState,
     Future<List<VaultCiphertext>> Function()? listItems,
     Future<void> Function()? onFetchKey,
     bool enabled = true,
   }) {
     final c = VaultAutofillController(
+      loadCrypto: () async => crypto,
       fetchKey: () async {
         if (onFetchKey != null) await onFetchKey();
         return server.fetchKey();
       },
-      listItems: listItems ?? server.listItems,
+      fetchState:
+          fetchState ??
+          (listItems != null
+              ? () async => VaultIntegrityState(
+                  counter: server.manifestCounter,
+                  manifest: server.manifest == null
+                      ? null
+                      : Uint8List.fromList(server.manifest!),
+                  items: await listItems(),
+                )
+              : server.fetchState),
       account: () async => account,
       biometricKeystore: keystore,
+      integrityPinStore: pinStore,
       cacheStore: store,
       now: () => clock,
       enabled: enabled,
@@ -253,8 +271,12 @@ void main() {
       'username',
       'keyFingerprint',
       'syncedAt',
+      'counter',
+      'manifest',
       'items',
     });
+    expect(json['counter'], server.manifestCounter);
+    expect(json['manifest'], base64Encode(server.manifest!));
     for (final item in json['items'] as List) {
       expect((item as Map).keys.toSet(), {
         'id',
@@ -556,5 +578,138 @@ void main() {
     await autofill.clear();
     expect(autofill.lastSyncedAt, isNull);
     expect(autofill.isStale, isFalse);
+  });
+
+  group('manifest and head-pin verification (#5486)', () {
+    test(
+      'writes counter and manifest alongside items and allows valid higher counters while locked',
+      () async {
+        final vault = await setUpVault();
+        await vault.save(_github);
+        makeAutofill(vault: vault);
+        await settle();
+
+        final snap1 = VaultAutofillCache.decode(store.files.values.single)!;
+        expect(snap1.counter, 1);
+        expect(snap1.manifest, server.manifest);
+
+        // Lock phone while another trusted device commits counter 2.
+        vault.lock();
+        final otherDevice = server.controller(
+          crypto,
+          integrityPinStore: FakeVaultIntegrityPinStore(),
+        );
+        addTearDown(otherDevice.dispose);
+        await otherDevice.load();
+        await otherDevice.unlock(_password);
+        await otherDevice.save(_bank);
+        expect(server.manifestCounter, 2);
+
+        // Phone's local pin is still 1, while server state is valid counter 2.
+        events.add(const FileEvent(kind: 'vault_changed', path: ''));
+        await settle();
+
+        final snap2 = VaultAutofillCache.decode(store.files.values.single)!;
+        expect(snap2.counter, 2);
+        expect(snap2.manifest, server.manifest);
+        expect(snap2.items, hasLength(2));
+      },
+    );
+
+    test(
+      'wipes cache and refuses to cache rolled-back, downgraded, forked, or tampered states while locked',
+      () async {
+        final vault = await setUpVault();
+        final id1 = await vault.save(_github);
+        final backupManifest = Uint8List.fromList(server.manifest!);
+        final backupItems = Map<int, VaultCiphertext>.of(server.items);
+
+        final id2 = await vault.save(_bank);
+        expect(server.manifestCounter, 2);
+        expect(pinStore.pins[currentAccountKey()!]?.counter, 2);
+
+        final autofill = makeAutofill();
+        await settle();
+        expect(store.files, hasLength(1));
+
+        // 1. Whole-vault rollback while locked (counter 1 < pin 2) -> wipes cache!
+        vault.lock();
+        final latestManifest = Uint8List.fromList(server.manifest!);
+        final latestItems = Map<int, VaultCiphertext>.of(server.items);
+        server.items
+          ..clear()
+          ..addAll(backupItems);
+        server.manifest = backupManifest;
+        server.manifestCounter = 1;
+
+        events.add(const FileEvent(kind: 'vault_changed', path: ''));
+        await settle();
+        expect(store.files, isEmpty);
+        expect(autofill.lastSyncedAt, isNull);
+        // Pin is NOT lowered.
+        expect(pinStore.pins[currentAccountKey()!]?.counter, 2);
+
+        // Restore valid counter 2 -> cache repopulates cleanly.
+        server.items
+          ..clear()
+          ..addAll(latestItems);
+        server.manifest = latestManifest;
+        server.manifestCounter = 2;
+        events.add(const FileEvent(kind: 'vault_changed', path: ''));
+        await settle();
+        expect(store.files, hasLength(1));
+
+        // 2. Downgrade / stripped manifest while pin > 0 -> wipes cache!
+        server.manifest = null;
+        server.manifestCounter = 0;
+        events.add(const FileEvent(kind: 'vault_changed', path: ''));
+        await settle();
+        expect(store.files, isEmpty);
+
+        // Restore valid counter 2, then tamper with an item ciphertext -> wipes!
+        server.manifest = latestManifest;
+        server.manifestCounter = 2;
+        events.add(const FileEvent(kind: 'vault_changed', path: ''));
+        await settle();
+        expect(store.files, hasLength(1));
+
+        final orig = server.items[id1]!;
+        final badCt = Uint8List.fromList(orig.ciphertext)..[0] ^= 0x01;
+        server.items[id1] = VaultCiphertext(
+          id: id1,
+          ciphertext: badCt,
+          nonce: orig.nonce,
+        );
+        events.add(const FileEvent(kind: 'vault_changed', path: ''));
+        await settle();
+        expect(store.files, isEmpty);
+
+        // 3. Omitted item (id2 dropped while manifest still names id1 & id2) -> stays wiped!
+        server.items
+          ..clear()
+          ..addAll(latestItems)
+          ..remove(id2);
+        events.add(const FileEvent(kind: 'vault_changed', path: ''));
+        await settle();
+        expect(store.files, isEmpty);
+
+        // 4. Forged MAC while VaultController is unlocked -> rejected and wiped!
+        server.items
+          ..clear()
+          ..addAll(latestItems);
+        await vault.load();
+        await vault.unlock(_password);
+        final autofillWithVault = makeAutofill(vault: vault);
+        await settle();
+        expect(store.files, hasLength(1));
+
+        final badMac = Uint8List.fromList(server.manifest!);
+        badMac[badMac.length - 1] ^= 0x01;
+        server.manifest = badMac;
+        await autofillWithVault.refresh();
+        await settle();
+        expect(store.files, isEmpty);
+      },
+    );
   });
 }
