@@ -299,4 +299,36 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('notification_tile_one_admin')));
     expect(opened.single.link, '/settings/people');
   });
+
+  // #4182: a count and the album's name, never what anyone wrote.
+  testWidgets('photo_comments counts new comments in an album', (tester) async {
+    final opened = <AppNotification>[];
+    final controller = build(
+      () async => const [
+        AppNotification(
+          type: NotificationType.photoComments,
+          link: '/photos?album=7',
+          albumId: 7,
+          albumName: 'Summer 2026',
+          commentCount: 3,
+        ),
+        AppNotification(
+          type: NotificationType.photoComments,
+          link: '/photos?album=9',
+          albumId: 9,
+          albumName: 'Dogs',
+          commentCount: 1,
+        ),
+      ],
+    );
+    await controller.load();
+    await pumpList(tester, controller, onOpen: opened.add);
+    expect(find.text('New comments on photos'), findsNWidgets(2));
+    expect(find.text('3 new comments in Summer 2026'), findsOneWidget);
+    expect(find.text('1 new comment in Dogs'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('notification_tile_photo_comments_9')),
+    );
+    expect(opened.single.link, '/photos?album=9');
+  });
 }

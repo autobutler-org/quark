@@ -21,6 +21,7 @@ extension NotificationTypeCopy on NotificationType {
       'The copy away from home has stopped',
     NotificationType.offsiteBackupStale =>
       'The copy away from home is out of date',
+    NotificationType.photoComments => 'New comments on photos',
   };
 
   /// The name of the type's switch in Settings.
@@ -34,6 +35,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.oneAdmin => 'Only one admin',
     NotificationType.offsiteBackupFailed => 'Copy away from home stopped',
     NotificationType.offsiteBackupStale => 'Copy away from home out of date',
+    NotificationType.photoComments => 'Comments on shared albums',
   };
 
   /// What the type's switch in Settings turns on.
@@ -56,6 +58,8 @@ extension NotificationTypeCopy on NotificationType {
       'Tell me when the copy away from home stops working.',
     NotificationType.offsiteBackupStale =>
       'Remind me when the copy away from home is getting old.',
+    NotificationType.photoComments =>
+      'Tell me when someone comments on a photo in an album I share.',
   };
 }
 
@@ -124,6 +128,10 @@ extension AppNotificationCopy on AppNotification {
       NotificationType.offsiteBackupStale =>
         'No copy has finished for a long time. Leave your Quark on and '
             'connected, or open Storage to copy now.',
+      NotificationType.photoComments => photoCommentsSummary(
+        commentCount: commentCount,
+        albumName: albumName,
+      ),
     };
   }
 }
@@ -164,6 +172,19 @@ String feedEntriesSummary({
     return '$articles in $target';
   }
   return '$articles in $feedCount feeds';
+}
+
+/// "3 new comments in Summer 2026": what a photo comments notification says.
+/// It counts and names the album, and never repeats what anyone wrote.
+String photoCommentsSummary({
+  required int commentCount,
+  required String albumName,
+}) {
+  final comments = commentCount == 1
+      ? '1 new comment'
+      : '$commentCount new comments';
+  final album = albumName.trim();
+  return album.isEmpty ? '$comments in a shared album' : '$comments in $album';
 }
 
 /// Formats a quiet-hours minute (0..1439) using [localizations].

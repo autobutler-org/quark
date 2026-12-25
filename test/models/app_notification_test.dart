@@ -107,7 +107,8 @@ void main() {
         expect(
           type.adminOnly,
           type != NotificationType.feedNewEntries &&
-              type != NotificationType.calendarReminder,
+              type != NotificationType.calendarReminder &&
+              type != NotificationType.photoComments,
         );
       }
       expect(NotificationType.tryParse('nope'), isNull);
@@ -174,5 +175,20 @@ void main() {
     expect(stale?.lastBackupAt, DateTime.utc(2026, 11, 1, 3));
     expect(NotificationType.offsiteBackupFailed.adminOnly, isTrue);
     expect(NotificationType.offsiteBackupStale.adminOnly, isTrue);
+  });
+
+  test('reads a photo_comments entry, which any account can get', () {
+    final notification = AppNotification.tryFromJson({
+      'type': 'photo_comments',
+      'link': '/photos?album=7',
+      'albumId': 7,
+      'albumName': 'Summer 2026',
+      'commentCount': 3,
+    });
+    expect(notification?.type, NotificationType.photoComments);
+    expect(notification?.albumId, 7);
+    expect(notification?.albumName, 'Summer 2026');
+    expect(notification?.commentCount, 3);
+    expect(NotificationType.photoComments.adminOnly, isFalse);
   });
 }

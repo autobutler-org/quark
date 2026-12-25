@@ -474,6 +474,11 @@ lib/widgets/
                                 GuestUploadController for one owned album,
                                 wiring clipboard copy, confirmation, and
                                 Errors.guestUpload (#4183)
+    photo_comments_sheet_host.dart
+                                opens PhotoCommentsPanel around a
+                                PhotoCommentsController for one photo of a
+                                shared album, confirming a delete and
+                                writing errors with Errors.message (#4182)
     phone_backup_pending_line.dart
                                 the banner over the Photos grid counting
                                 the phone's photos not on the Quark yet

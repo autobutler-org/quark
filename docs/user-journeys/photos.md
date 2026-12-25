@@ -3603,3 +3603,43 @@ libraries or shares a household library (JN-PH-092) or shared album (JN-PH-094).
 - Step 6 skips re-sending hashes when `hashEpoch` is unchanged within 24 hours; when a batched check runs, requests
   stay bounded to 1,000 hashes each and the screen displays a plain progress message (such as **"Checking 12,000 of
   100,000 photos…"**) with a determinate bar instead of an indeterminate spinner.
+
+---
+
+### JN-PH-099: Comment on and react to a photo in a shared album
+
+**Preconditions:** Signed in (JN-AUTH-002), with a photo album shared between at least two accounts (JN-PH-094): you
+own it, or it is shared with you as **Can view** or **Can add photos**.
+
+**Steps:**
+
+1. Open the shared album and open a photo's menu (its menu button, a right-click or a long press), then choose
+   **Comments**.
+2. Tap one of the four reactions: **Love**, **Like**, **Smile** or **Wow**. Tap another to change it, or the same one
+   again to take it back.
+3. Type a short comment (up to 500 characters) in **Write a comment** and tap **Send**.
+4. Tap **Edit** on your own comment, change the text and tap **Save** (or **Cancel**).
+5. Tap **Delete** on your own comment, or on anyone's comment in an album you own, and confirm.
+6. As another member, look at the bell in the top bar, open the notification, and open the photo's comments.
+7. As the owner, stop sharing the album with a member (JN-PH-094), or delete an account (JN-USR-013).
+
+**Expected result:**
+
+- Comments and reactions belong to the photo within that album: the same photo in another album, or in the library,
+  shows none, and an album that is not shared offers no **Comments** entry.
+- Everyone who can see the album can read, comment and react, view-only members included: **Can view** limits
+  changing which photos the album holds, not talking under them. Each person has one reaction per photo.
+- Only the author sees **Edit** on a comment, and an edited comment says **edited**. The author sees **Delete** on
+  their own, and the album's owner sees it on every comment; the Quark refuses anyone else with **403**.
+- Other members with the photo's comments open see a new comment or reaction arrive without refreshing, and a badge
+  on the photo in the album counts its comments, with a dot when some are new to you.
+- Step 6 shows **New comments on photos** with only a count and the album's name ("3 new comments in Summer 2026"),
+  never what was written or by whom; tapping it opens the album, and looking at a photo's comments clears them from
+  the count. Your own comments never notify you, and comments written before the album was shared with you are not
+  new. **Settings → General** turns the type off, and quiet hours hold it back.
+- An account outside the album, an admin included, gets **404** from every comment route and receives no events or
+  notifications about it. A photo the owner marks **Private** takes its comments out of members' reach too.
+- Step 7: a member the album is no longer shared with loses the album and its comments at once, while what they wrote
+  stays under their name for the people still in it. Deleting an account removes the comments and reactions it made.
+- Taking a photo out of the album, or deleting the album or the photo, removes its comments. Comment text is stored
+  on the Quark as written and never appears in logs, events or notifications.

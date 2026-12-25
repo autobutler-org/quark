@@ -24,6 +24,7 @@ void main() {
     required List<String> events,
     bool systemAlbum = false,
     bool favorites = false,
+    bool shared = false,
   }) async {
     setViewport(tester, size);
 
@@ -42,6 +43,7 @@ void main() {
                   onLongPress: () => events.add('long'),
                   onMenu: (position) => AlbumItemMenu(
                     onAddToAnotherAlbum: () => events.add('add'),
+                    onComments: shared ? () => events.add('comments') : null,
                     onMakeCover: systemAlbum ? null : () => events.add('cover'),
                     onRemoveFromFavorites: favorites
                         ? () => events.add('unfavorite')
@@ -79,6 +81,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(events, ['remove']);
       expect(remove, findsNothing);
+    });
+
+    testWidgets('only a shared album offers Comments (#4182) ($label)', (
+      tester,
+    ) async {
+      final comments = find.byKey(const ValueKey('album_item_action_comments'));
+      final events = <String>[];
+      await pumpTile(tester, size: size, events: events);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(comments, findsNothing);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+
+      events.clear();
+      await pumpTile(tester, size: size, events: events, shared: true);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Comments'), findsOneWidget);
+      await tester.tap(comments);
+      await tester.pumpAndSettle();
+      expect(events, ['comments']);
     });
 
     testWidgets('a system album offers no Remove ($label)', (tester) async {

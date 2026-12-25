@@ -32,7 +32,11 @@ enum NotificationType {
   offsiteBackupFailed('offsite_backup_failed'),
 
   /// The off-site copy has not finished for a long time (#5387).
-  offsiteBackupStale('offsite_backup_stale');
+  offsiteBackupStale('offsite_backup_stale'),
+
+  /// Other people commented on photos in an album this account owns or is a
+  /// member of (#4182).
+  photoComments('photo_comments');
 
   const NotificationType(this.wire);
 
@@ -40,7 +44,10 @@ enum NotificationType {
   final String wire;
 
   /// Whether only admins can receive and configure this notification type.
-  bool get adminOnly => this != feedNewEntries && this != calendarReminder;
+  bool get adminOnly =>
+      this != feedNewEntries &&
+      this != calendarReminder &&
+      this != photoComments;
 
   /// The type the API spells [wire], or null for one this app does not know,
   /// such as a type a newer Quark added.
@@ -76,6 +83,9 @@ class AppNotification {
     this.startsAt,
     this.allDay = false,
     this.failure = '',
+    this.albumId,
+    this.albumName = '',
+    this.commentCount = 0,
   });
 
   /// What kind of notification this is.
@@ -140,6 +150,16 @@ class AppNotification {
   /// time it failed.
   final String failure;
 
+  /// The album a [NotificationType.photoComments] is about.
+  final int? albumId;
+
+  /// The name of the album a [NotificationType.photoComments] is about.
+  final String albumName;
+
+  /// How many comments in that album are new to this account. The comments
+  /// themselves are never part of a notification.
+  final int commentCount;
+
   /// The notification in [json], or null when its type is one this app does
   /// not know or it has no link, so a newer Quark's entry is skipped rather
   /// than breaking the list.
@@ -182,6 +202,9 @@ class AppNotification {
           : startsAt.toLocal(),
       allDay: allDay,
       failure: json['failure'] as String? ?? '',
+      albumId: (json['albumId'] as num?)?.toInt(),
+      albumName: json['albumName'] as String? ?? '',
+      commentCount: (json['commentCount'] as num?)?.toInt() ?? 0,
     );
   }
 }

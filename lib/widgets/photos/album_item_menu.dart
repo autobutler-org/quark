@@ -16,7 +16,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The menu closes before an entry fires, so the next sheet or dialog opens
 /// over the page rather than over the menu.
 ///
-/// Key prefixes: `album_item_action_add`, `album_item_action_cover`,
+/// [onComments] is only a shared album's: an album nobody else sees has
+/// nobody to talk to (#4182).
+///
+/// Key prefixes: `album_item_action_comments`, `album_item_action_add`,
+/// `album_item_action_cover`,
 /// `album_item_action_unfavorite` and `album_item_action_remove` on the
 /// entries.
 @immutable
@@ -24,6 +28,7 @@ class AlbumItemMenu {
   /// Creates the menu.
   const AlbumItemMenu({
     required this.onAddToAnotherAlbum,
+    this.onComments,
     this.onMakeCover,
     this.onRemoveFromFavorites,
     this.onRemoveFromAlbum,
@@ -31,6 +36,9 @@ class AlbumItemMenu {
 
   /// Opens the album picker for this photo.
   final VoidCallback onAddToAnotherAlbum;
+
+  /// Opens the photo's comments and reactions.
+  final VoidCallback? onComments;
 
   /// Makes the photo the album's cover.
   final VoidCallback? onMakeCover;
@@ -43,6 +51,7 @@ class AlbumItemMenu {
 
   /// Opens the menu at [globalPosition].
   Future<void> showAt(BuildContext context, Offset globalPosition) {
+    final onComments = this.onComments;
     final onMakeCover = this.onMakeCover;
     final onRemoveFromFavorites = this.onRemoveFromFavorites;
     final onRemoveFromAlbum = this.onRemoveFromAlbum;
@@ -50,6 +59,13 @@ class AlbumItemMenu {
       context,
       position: globalPosition,
       entries: [
+        if (onComments != null)
+          QuarkMenuEntry(
+            key: const ValueKey('album_item_action_comments'),
+            label: 'Comments',
+            icon: QuarkIcons.forum_outlined,
+            onSelected: onComments,
+          ),
         QuarkMenuEntry(
           key: const ValueKey('album_item_action_add'),
           label: 'Add to another album',
