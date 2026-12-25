@@ -78,6 +78,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		Storage:       deps.StorageService,
 		VFSRegistry:   deps.VFSRegistry,
 		MultiInstance: deps.MultiInstance,
+		SharedHost:    deps.SharedHost,
 	}
 	// Only a restore from a backup drive reads it, and says so if it is
 	// missing.
@@ -626,6 +627,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:       deps.StorageService,
 			VFSRegistry:   deps.VFSRegistry,
 			MultiInstance: deps.MultiInstance,
+			SharedHost:    deps.SharedHost,
 		}),
 	}
 	for _, r := range adminRouters {

@@ -182,7 +182,7 @@ func TestSetHostname_RejectsInvalidNames(t *testing.T) {
 func TestHostname_MultiInstance(t *testing.T) {
 	engine := testkit.NewTestEngine(
 		testkit.WithRouter(syspkg.NewHostnameRouter(syspkg.HostnameDeps{
-			HostnameSystem: syspkg.MultiInstanceHostnameSystem(),
+			HostnameSystem: syspkg.UnavailableHostnameSystem(syspkg.ReasonMultiInstance),
 		})),
 	)
 	w := testkit.DoJSON(engine, http.MethodGet, "/api/v0/hostname", "")

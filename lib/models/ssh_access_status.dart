@@ -51,12 +51,20 @@ class SshAccessStatus {
             .toList(growable: false),
       );
 
+  /// The Quark is one service among others on a computer it does not manage
+  /// (#5458), whose SSH access is not the Quark's to offer.
+  static const String sharedHost = 'shared_host';
+
   /// Whether SSH access can be managed here at all.
   final bool available;
 
   /// Why not, as the Quark's code (`not_service`, ...), when [available] is
   /// false.
   final String? reason;
+
+  /// Whether the Quark runs on a computer it does not manage, so the section
+  /// is left out instead of explaining itself.
+  bool get isSharedHost => !available && reason == sharedHost;
 
   /// Whether sshd is running.
   final bool enabled;

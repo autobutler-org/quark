@@ -56,8 +56,35 @@ jobs:
             exit 1
           }
 
-  nixos-suite:
+  # The services.quark VM test loads the web app, which Flutter builds outside Nix. It is
+  # built here, where the frontend image carries Flutter, and handed to nixos-suite.
+  nixos-web:
     needs: changes
+    if: needs.changes.outputs.nixos != 'false'
+    # errand: group errand, label errand-x64-quark-frontend. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # errand: remove on errand-x64-quark-frontend; ci-frontend carries Flutter.
+      - name: Setup Flutter
+        uses: ./.github/actions/setup-flutter
+      # errand: remove on errand-x64-quark-frontend; ci-frontend carries Node.
+      - name: Setup Node
+        uses: ./.github/actions/setup-node
+      - name: Build frontend [web]
+        run: make build/frontend/web
+      - name: Upload the web build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nixos-web
+          path: internal/server/public/
+          if-no-files-found: error
+          retention-days: 1
+
+  nixos-suite:
+    needs: [changes, nixos-web]
     if: needs.changes.outputs.nixos != 'false'
     # errand: group errand, label errand-x64-large. GitHub-hosted until the Azure vCPU quota is raised (AGENTS.md, CI images).
     runs-on: ubuntu-latest
@@ -110,9 +137,20 @@ jobs:
         run: |
           nix build --no-link --print-build-logs .#checks.x86_64-linux.appliance-vm
 
+      # Outside the checkout, so the web build is not part of the flake's source.
+      - name: Download the web build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nixos-web
+          path: ${{ runner.temp }}/quark-web
+
+      # --impure lets the flake read QUARK_WEB_PUBLIC, the web build the test loads.
       - name: Run NixOS services.quark VM integration test
+        env:
+          QUARK_WEB_PUBLIC: ${{ runner.temp }}/quark-web
         run: |
-          nix build --no-link --print-build-logs .#checks.x86_64-linux.service-vm
+          test -f "${QUARK_WEB_PUBLIC}/index.html"
+          nix build --impure --no-link --print-build-logs .#checks.x86_64-linux.service-vm
 
       - name: Run NixOS OTA rollback VM integration test
         run: |
@@ -126,7 +164,7 @@ jobs:
   # let a failed changes job through; this one always reports. It stays out of a canceled
   # run, because a second run of the same commit replaces that one (#2870).
   nixos-check:
-    needs: [changes, nixos-go-modules, nixos-suite]
+    needs: [changes, nixos-go-modules, nixos-web, nixos-suite]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
@@ -134,4 +172,5 @@ jobs:
         run: |
           [[ "${{ needs.changes.result }}" == success ]]
           [[ "${{ needs.nixos-go-modules.result }}" =~ ^(success|skipped)$ ]]
+          [[ "${{ needs.nixos-web.result }}" =~ ^(success|skipped)$ ]]
           [[ "${{ needs.nixos-suite.result }}" =~ ^(success|skipped)$ ]]

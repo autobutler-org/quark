@@ -1,8 +1,8 @@
 # services.quark: Quark as one more service on a NixOS host that already runs
 # other things (#5319). It adds the quark user, a hardened quark.service and,
 # unless told otherwise, a database in the host's PostgreSQL. It leaves the
-# hostname, SSH, firewall, Avahi and Tailscale alone: a dedicated device uses
-# appliance.nix instead. The two both define quark.service, so a host enables one.
+# hostname, SSH, firewall, Avahi and Tailscale alone, and tells Quark to leave
+# them out of its settings: a dedicated device uses appliance.nix instead. The two both define quark.service, so a host enables one.
 self:
 {
   config,
@@ -249,6 +249,9 @@ in
         QUARK_DATABASE_URL = databaseUrl;
         QUARK_LISTEN_ADDRESS = cfg.listenAddress;
         QUARK_CAST_PORT = toString cfg.castPort;
+        # The machine is not Quark's to manage: no USB drives, SSH, hostname or
+        # Bluetooth in its settings (#5458).
+        QUARK_SHARED_HOST = "true";
         GIN_MODE = "release";
         LD_LIBRARY_PATH = runtime.libraryPath;
         ${if cfg.tls.enable then "HTTPS_PORT" else "PORT"} = toString cfg.port;

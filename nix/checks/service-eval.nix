@@ -111,6 +111,7 @@ assert
 assert unit.environment.PORT == "8080";
 assert unit.environment.QUARK_LISTEN_ADDRESS == "127.0.0.1";
 assert unit.environment.QUARK_CAST_PORT == "41910";
+assert unit.environment.QUARK_SHARED_HOST == "true";
 assert !(unit.environment ? HTTPS_PORT);
 assert !(unit.environment ? QUARK_TRUSTED_PROXIES);
 assert lib.hasSuffix "/bin/quark serve --insecure" unit.serviceConfig.ExecStart;
