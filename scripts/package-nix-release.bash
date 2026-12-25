@@ -17,7 +17,8 @@ aarch64="$("${root}/scripts/release-asset-sri.bash" "${version}" quark_Linux_arm
 stage="$(mktemp -d)"
 trap 'rm -rf "${stage}"' EXIT
 mkdir "${stage}/quark-nix"
-cp "${root}/nix/release/flake.nix" "${root}/nix/packages/quark-prebuilt.nix" "${stage}/quark-nix/"
+cp "${root}/nix/release/flake.nix" "${root}/nix/packages/quark-prebuilt.nix" \
+  "${root}/nix/modules/service.nix" "${root}/nix/modules/runtime.nix" "${stage}/quark-nix/"
 jq -n --arg version "${version}" --arg x86_64 "${x86_64}" --arg aarch64 "${aarch64}" \
   '{version: $version, hashes: {"x86_64-linux": $x86_64, "aarch64-linux": $aarch64}}' \
   >"${stage}/quark-nix/release.json"

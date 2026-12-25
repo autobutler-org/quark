@@ -85,6 +85,7 @@ jobs:
           nix build --no-link --print-build-logs \
             .#checks.x86_64-linux.formatting \
             .#checks.x86_64-linux.appliance-eval \
+            .#checks.x86_64-linux.service-eval \
             .#checks.x86_64-linux.desktop-eval
 
       # The build checks the version and that the web app is embedded.
@@ -108,6 +109,10 @@ jobs:
       - name: Run NixOS appliance VM integration test
         run: |
           nix build --no-link --print-build-logs .#checks.x86_64-linux.appliance-vm
+
+      - name: Run NixOS services.quark VM integration test
+        run: |
+          nix build --no-link --print-build-logs .#checks.x86_64-linux.service-vm
 
       - name: Run NixOS OTA rollback VM integration test
         run: |

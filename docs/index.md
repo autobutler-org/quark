@@ -12,6 +12,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Architecture](./architecture/README.md) — how the backend, frontend and data fit together, with diagrams
 - [Dev Onboarding](./dev-onboarding.md) — Get the codebase running locally
 - [Container Image](./container.md) — running Quark in Docker or Kubernetes
+- [NixOS Service](./nixos-service.md) — running Quark beside other services on a NixOS machine
 - [UI Components](./ui/index.md) — How to edit the frontend
 - [iOS Dev Setup](./ios-dev/README.md) — running the app on your own iPhone
 - [iOS App Store Release](./ios-release.md) — building and publishing to the App Store
