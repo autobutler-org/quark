@@ -69,6 +69,7 @@ func Cmd() *cobra.Command {
 				MultiInstance: multiInstance,
 				TLSCert:       tlsCert,
 				TLSKey:        tlsKey,
+				PushRelayURL:  os.Getenv("QUARK_PUSH_RELAY_URL"),
 			}
 			if err := server.ValidateStartOptions(startOpts); err != nil {
 				return err

@@ -887,6 +887,18 @@ type PublishedFolder struct {
 	RelPath      string
 }
 
+type PushToken struct {
+	ID            int64
+	UserID        int64
+	DeviceID      string
+	Platform      string
+	Token         string
+	Sandbox       bool
+	WakeTokenHash string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
 type ReadingDay struct {
 	ID           int64
 	UserID       int64

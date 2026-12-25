@@ -19968,6 +19968,138 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/push/status',
+    inSwagger: true,
+    tags: ['push'],
+    summary: 'Get push wake status for the caller',
+    description: 'Reports whether this Quark has a push wake relay configured and how many devices this account has registered. Never returns raw push tokens or wake secrets.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/push_StatusResult.json"],"format":"uri","readOnly":true,"type":"string"},"registeredDevices":{"format":"int64","type":"integer"},"relayConfigured":{"type":"boolean"}},"required":["relayConfigured","registeredDevices"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/push/tokens',
+    inSwagger: true,
+    tags: ['push'],
+    summary: 'Register or refresh a device push wake token',
+    description: 'Stores the caller\'s iOS APNs device token for zero-knowledge wake pings and returns a narrow, read-only wakeToken accepted solely by GET /push/wake-summary. Only the SHA-256 hash of wakeToken is stored. If another account previously registered the same device token, ownership transfers cleanly.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/push_RegisterTokenInput.json"],"format":"uri","readOnly":true,"type":"string"},"deviceId":{"type":"string"},"platform":{"enum":["ios"],"type":"string"},"sandbox":{"type":"boolean"},"token":{"type":"string"}},"required":["deviceId","platform","token"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/push_RegisterTokenResult.json"],"format":"uri","readOnly":true,"type":"string"},"deviceId":{"type":"string"},"platform":{"type":"string"},"wakeToken":{"type":"string"}},"required":["deviceId","platform","wakeToken"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/push/tokens/{deviceId}',
+    inSwagger: true,
+    tags: ['push'],
+    summary: 'Unregister a device push wake token',
+    description: 'Removes a registered device\'s APNs token and immediately revokes its wakeToken.',
+    parameters: [
+      ApiParameter(
+        name: 'deviceId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'string',
+        description: 'Client device identifier',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/push/wake-summary',
+    inSwagger: true,
+    tags: ['push'],
+    summary: 'Fetch a minimal wake notification summary',
+    description: 'Authenticated solely with Authorization: Wake <wakeToken> from PUT /push/tokens (never a full session token). Called directly by the iOS NotificationServiceExtension after an empty APNs wake ping to resolve the newest unread, non-muted chat channel or direct-message label. Never returns encrypted message content.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/push_WakeSummaryResult.json"],"format":"uri","readOnly":true,"type":"string"},"body":{"type":"string"},"link":{"type":"string"},"suppress":{"type":"boolean"},"title":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["title","body","unreadCount","suppress"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/reading',
     inSwagger: true,
     tags: ['reading'],

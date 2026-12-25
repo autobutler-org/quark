@@ -219,6 +219,7 @@ type Querier interface {
 	// CountPlaybackBookmarks is how many bookmarks an account has in one file,
 	// which is capped.
 	CountPlaybackBookmarks(ctx context.Context, arg CountPlaybackBookmarksParams) (int64, error)
+	CountPushTokensForUser(ctx context.Context, userID int64) (int64, error)
 	// CountUnreadByFeedForUser returns the unread entry count of each feed an
 	// account sees and has not hidden (feed_viewers).
 	CountUnreadByFeedForUser(ctx context.Context, userID int64) ([]CountUnreadByFeedForUserRow, error)
@@ -402,6 +403,9 @@ type Querier interface {
 	// DeleteChatSavedMessagesInChannel drops a channel's messages from one
 	// account's list, when the account leaves the channel.
 	DeleteChatSavedMessagesInChannel(ctx context.Context, arg DeleteChatSavedMessagesInChannelParams) error
+	// Transfers ownership of a device's APNs token if another account or device ID
+	// previously registered it, so signing out of Alice and into Bob never wakes Alice.
+	DeleteConflictingPushToken(ctx context.Context, arg DeleteConflictingPushTokenParams) error
 	DeleteConnectedDevice(ctx context.Context, id int64) error
 	// Clears the grants of every account that follows the default apps, before
 	// GrantDefaultApps writes the new default in (#5132). A pending request holds
@@ -533,6 +537,8 @@ type Querier interface {
 	DeletePlaybackState(ctx context.Context, arg DeletePlaybackStateParams) error
 	// DeletePublishedFoldersUnder unpublishes a path and everything beneath it.
 	DeletePublishedFoldersUnder(ctx context.Context, arg DeletePublishedFoldersUnderParams) error
+	DeletePushTokenByValue(ctx context.Context, arg DeletePushTokenByValueParams) (int64, error)
+	DeletePushTokenForDevice(ctx context.Context, arg DeletePushTokenForDeviceParams) (int64, error)
 	// DeleteReadingState forgets an account's place in a book: marking it unread.
 	DeleteReadingState(ctx context.Context, arg DeleteReadingStateParams) error
 	// DeleteReadingStateUnder drops every account's place in a deleted book, and
@@ -721,6 +727,9 @@ type Querier interface {
 	GetChatDirectMessage(ctx context.Context, dmKey sql.NullString) (ChatChannel, error)
 	GetChatKeyGrant(ctx context.Context, arg GetChatKeyGrantParams) (ChatKeyGrant, error)
 	GetChatMessage(ctx context.Context, id int64) (ChatMessage, error)
+	// Resolves the real author_id for a chat message (including anonymous channels)
+	// so the push wake dispatcher never wakes the sender's own phone.
+	GetChatMessageAuthorID(ctx context.Context, id int64) (sql.NullInt64, error)
 	// GetChatMessageByClientID finds the message an author already sent to a
 	// channel under a client message id.
 	GetChatMessageByClientID(ctx context.Context, arg GetChatMessageByClientIDParams) (ChatMessage, error)
@@ -832,6 +841,7 @@ type Querier interface {
 	GetPreviousChatMessageTime(ctx context.Context, arg GetPreviousChatMessageTimeParams) (time.Time, error)
 	GetPublishedFolderBySlug(ctx context.Context, slug string) (GetPublishedFolderBySlugRow, error)
 	GetPublishedFolderSlug(ctx context.Context, arg GetPublishedFolderSlugParams) (string, error)
+	GetPushTokenByWakeHash(ctx context.Context, wakeTokenHash string) (PushToken, error)
 	// GetReadingDayTotal returns the account's total seconds across all books
 	// (active and deleted) on one local day.
 	GetReadingDayTotal(ctx context.Context, arg GetReadingDayTotalParams) (int64, error)
@@ -1467,6 +1477,7 @@ type Querier interface {
 	ListProjectedPhotos(ctx context.Context) ([]ListProjectedPhotosRow, error)
 	// ListPublishedFeeds returns every published feed, oldest first.
 	ListPublishedFeeds(ctx context.Context) ([]Feed, error)
+	ListPushTokensForUser(ctx context.Context, userID int64) ([]PushToken, error)
 	// ListReadingBookTotals returns an account's total seconds per book within an
 	// inclusive YYYY-MM-DD range. Active rows group by (device_serial, rel_path)
 	// and prefer book_library.title when available; deleted rows group by their
@@ -2189,6 +2200,7 @@ type Querier interface {
 	UpsertPhotoKeyFrame(ctx context.Context, arg UpsertPhotoKeyFrameParams) error
 	UpsertPhotoRotation(ctx context.Context, arg UpsertPhotoRotationParams) error
 	UpsertPlaybackState(ctx context.Context, arg UpsertPlaybackStateParams) error
+	UpsertPushToken(ctx context.Context, arg UpsertPushTokenParams) (PushToken, error)
 	// UpsertUploadGroupReservation creates or refreshes a group number reservation.
 	UpsertUploadGroupReservation(ctx context.Context, arg UpsertUploadGroupReservationParams) error
 	// UpsertUserChatKeys creates or replaces an account's chat identity row.
