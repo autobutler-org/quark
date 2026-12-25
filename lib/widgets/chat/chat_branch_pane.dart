@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/widgets/chat/show_chat_deliver_later_sheet.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -158,6 +159,9 @@ class ChatBranchPane extends StatelessWidget {
             ChatOutboxRow(
               item: item,
               householdEmoji: householdEmoji,
+              onSendNow: item.canSendNow
+                  ? () => unawaited(c.sendScheduledOutboxNow(item.id))
+                  : null,
               onRetry: item.canRetry ? () => unawaited(c.retry(item.id)) : null,
               onEdit: item.canEdit ? () => c.startEditWaiting(item.id) : null,
               onCopyToDraft: item.canCopyToDraft
@@ -220,6 +224,19 @@ class ChatBranchPane extends StatelessWidget {
                   ? (onSubmitEditWaiting ??
                         (text) => unawaited(c.submitEditWaiting(text)))
                   : c.sendInBranch,
+              onScheduleSend: isEditingAny
+                  ? null
+                  : (text) async {
+                      final when = await showChatDeliverLaterSheet(context);
+                      if (when == null) return false;
+                      await c.sendInBranch(text, scheduledFor: when);
+                      final error = c.outboxEnqueueError;
+                      if (error != null) {
+                        c.clearOutboxEnqueueError();
+                        return false;
+                      }
+                      return true;
+                    },
               // An edit is not a post, so slow mode never holds it (#4434).
               slowModeUntil: isEditingAny ? null : c.slowModeUntil,
               // An edit stays where it is (#4350). Slow mode would refuse the

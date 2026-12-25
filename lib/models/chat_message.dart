@@ -417,6 +417,7 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
     this.linkPreview,
     this.forwarded = false,
     this.sticker,
+    this.scheduledFor,
   });
 
   /// The stored message.
@@ -460,6 +461,10 @@ final class ChatTimelineMessage extends ChatTimelineEntry {
   /// ciphertext; null for any other message. [text] is then its fallback
   /// caption.
   final ChatStickerItem? sticker;
+
+  /// When this message was originally scheduled to deliver on the sender's
+  /// device, carried inside the ciphertext only when sent late (#5499).
+  final DateTime? scheduledFor;
 
   @override
   DateTime get createdAt => message.createdAt;

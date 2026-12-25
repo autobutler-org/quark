@@ -725,6 +725,25 @@ clears, sealed the same way under a keystore key of their own (`chat_outbox_key:
 `outbox`. Signing out or removing the Quark deletes them, key first. A browser holds them in `sessionStorage`,
 sealed under a key beside them, until the tab closes.
 
+### Scheduled messages (Deliver later, #5499)
+
+A message scheduled with **Deliver later** rides in the same on-device encrypted outbox (`ChatOutboxEntry.scheduledFor`)
+and never touches the Quark before its scheduled delivery time:
+
+- **Zero plaintext or timers on the Quark.** The message and any staged files are sealed under the channel key and
+  per-file keys on the sender's device at compose time and held inside `outbox.bin` (or `sessionStorage` in a
+  browser tab) alongside `scheduledFor`. The Quark holds no scheduled-message table, sees no timer, and cannot read
+  or announce a scheduled draft early; editing, **Send now**, or **Cancel** happens purely on the device.
+- **What the Quark sees when it sends.** Once `scheduledFor` arrives and the device is online with chat unlocked,
+  the outbox flushes the entry as an ordinary `POST /api/v0/chat/channels/:id/messages` (re-encrypting under the
+  channel's latest key version first if the channel key rotated while it waited). The Quark sees only the actual
+  send timestamp and ciphertext length.
+- **Late delivery while offline.** If the sender's device was offline, asleep, or locked when `scheduledFor` passed
+  and sends at least two minutes late (`ChatConfig.scheduledLateThreshold`), the device stamps `"scheduledFor"`
+  into the end-to-end encrypted v1 message JSON (`{"v":1,"text":"…","attachments":[…],"scheduledFor":"…"}`) before
+  sealing and posting. Channel readers see `"Scheduled HH:mm · Sent HH:mm"`, an older app ignores the field and
+  shows the text, and the Quark still learns nothing of the scheduled time.
+
 ### Saved messages (#3562)
 
 Each account keeps a private list of messages it wants to find again. The Quark stores a row per save naming

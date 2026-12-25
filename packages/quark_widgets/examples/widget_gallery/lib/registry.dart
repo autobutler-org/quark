@@ -9155,11 +9155,38 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'QuarkChatScheduleSheet',
+    group: 'Chat',
+    build: (context, log) {
+      final baseNow = DateTime(2026, 12, 25, 14, 30);
+      return QuarkChatScheduleSheet(
+        now: () => baseNow,
+        subtitle:
+            'Stays on this device until it sends. Your Quark never sees it early.',
+        presets: QuarkChatScheduleSheet.deliverLaterPresets(baseNow),
+        onSelect: (when) => log('QuarkChatScheduleSheet.onSelect($when)'),
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'ChatOutboxRow',
     group: 'Chat',
     build: (context, log) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ChatOutboxRow(
+          item: const ChatOutboxItem(
+            id: 'scheduled',
+            text: 'Happy birthday! Opening gifts after breakfast',
+            state: ChatOutboxItemState.scheduled,
+            statusLabel: 'Scheduled for tomorrow, 08:00',
+            canSendNow: true,
+            canEdit: true,
+          ),
+          onSendNow: () => log('ChatOutboxRow(scheduled).onSendNow'),
+          onEdit: () => log('ChatOutboxRow(scheduled).onEdit'),
+          onCancel: () => log('ChatOutboxRow(scheduled).onCancel'),
+        ),
         ChatOutboxRow(
           item: const ChatOutboxItem(
             id: 'queued',

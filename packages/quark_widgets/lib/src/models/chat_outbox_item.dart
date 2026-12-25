@@ -2,6 +2,9 @@ import 'package:flutter/foundation.dart';
 
 /// Visual state of one row in `ChatOutboxRow`.
 enum ChatOutboxItemState {
+  /// Sealed locally and scheduled to send at a chosen future time (#5499).
+  scheduled,
+
   /// Persisted locally and waiting for a connection or its turn in the queue.
   queued,
 
@@ -64,6 +67,7 @@ class ChatOutboxItem {
     this.canCopyToDraft = true,
     this.canEdit = false,
     this.canRetry = true,
+    this.canSendNow = false,
     this.attachments = const [],
     this.uploadProgress,
   });
@@ -101,6 +105,10 @@ class ChatOutboxItem {
   /// Whether retrying this failed entry is meaningful (false when a staged
   /// attachment file is missing from the device).
   final bool canRetry;
+
+  /// Whether **Send now** may be offered on a [ChatOutboxItemState.scheduled]
+  /// entry (#5499).
+  final bool canSendNow;
 
   /// Staged attachments carried by this outbound message, in order.
   final List<ChatOutboxAttachmentBadge> attachments;

@@ -199,6 +199,9 @@ lib/widgets/
                                 and posts through ChatController (#3894)
     show_chat_poll_export.dart  asks a poll export's format and destination;
                                 the package has no export dialog (#3894)
+    show_chat_deliver_later_sheet.dart
+                                opens QuarkChatScheduleSheet for Deliver later
+                                presets and custom date/time (#5499)
   code_viewer/
     code_viewer_body.dart       QuarkCodeViewer fed from a
                                 CodeViewerController; reads AppSettings for

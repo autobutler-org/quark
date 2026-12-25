@@ -236,6 +236,8 @@ class ChatOutboxEngine {
     required Uint8List Function(Uint8List branchPlaintext, int rootId)
     buildFollowUpPlaintext,
     required String? Function(Uint8List plaintext) extractDraftText,
+    Uint8List Function(Uint8List plaintext, DateTime scheduledFor)?
+    stampScheduledPlaintext,
     ChatOutboxUploadAttachmentFn? uploadAttachment,
     ChatOutboxCheckFreeSpaceFn? checkFreeSpace,
     ChatOutboxStageAttachmentFn? stageAttachment,
@@ -263,6 +265,7 @@ class ChatOutboxEngine {
     this.backoffInitial = ChatConfig.outboxBackoffInitial,
     this.backoffMax = ChatConfig.outboxBackoffMax,
     this.maxPostsPerSecond = ChatConfig.outboxMaxPostsPerSecond,
+    this.lateScheduleThreshold = ChatConfig.scheduledLateThreshold,
   }) : _sealPlaintext = sealPlaintext,
        _openCiphertext = openCiphertext,
        _postMessage = postMessage,
@@ -273,6 +276,7 @@ class ChatOutboxEngine {
        _saveEntries = saveEntries,
        _buildFollowUpPlaintext = buildFollowUpPlaintext,
        _extractDraftText = extractDraftText,
+       _stampScheduledPlaintext = stampScheduledPlaintext,
        _uploadAttachment = uploadAttachment,
        _checkFreeSpace = checkFreeSpace,
        _stageAttachment = stageAttachment,
@@ -306,6 +310,8 @@ class ChatOutboxEngine {
   final Uint8List Function(Uint8List branchPlaintext, int rootId)
   _buildFollowUpPlaintext;
   final String? Function(Uint8List plaintext) _extractDraftText;
+  final Uint8List Function(Uint8List plaintext, DateTime scheduledFor)?
+  _stampScheduledPlaintext;
   final ChatOutboxUploadAttachmentFn? _uploadAttachment;
   final ChatOutboxCheckFreeSpaceFn? _checkFreeSpace;
   final ChatOutboxStageAttachmentFn? _stageAttachment;
@@ -355,6 +361,10 @@ class ChatOutboxEngine {
   /// Global outbound post pacing cap per rolling 1-second window.
   final int maxPostsPerSecond;
 
+  /// Delay past `scheduledFor` after which `stampScheduledPlaintext` embeds the
+  /// scheduled timestamp inside the message ciphertext before posting (#5499).
+  final Duration lateScheduleThreshold;
+
   List<ChatOutboxEntry> _entries = const [];
   final Set<int> _inFlightChannels = {};
   final Set<String> _uploadingAttachmentEntryIds = {};
@@ -365,6 +375,8 @@ class ChatOutboxEngine {
   bool _disposed = false;
   void Function()? _cancelScheduledFlush;
   DateTime? _scheduledFlushAt;
+  void Function()? _cancelDeliveryTimer;
+  DateTime? _deliveryTimerAt;
 
   /// All outbox entries in enqueue order.
   List<ChatOutboxEntry> get entries => List.unmodifiable(_entries);
@@ -418,12 +430,14 @@ class ChatOutboxEngine {
       await _persist();
     }
     await _sweepOrphanAttachments();
+    _syncScheduledDeliveryTimer();
     _notify();
   }
 
   /// Seals [plaintext] under [channelId]'s current key version, persists the
   /// new [ChatOutboxState.queued] entry durably before returning, and kicks off
-  /// a flush when online.
+  /// a flush when online (or arms a timer when [scheduledFor] is in the
+  /// future, #5499).
   ///
   /// Throws [ChatOutboxFullException] if adding this entry would exceed
   /// [maxEntries] or [maxBytes]. Throws [StateError] when the channel has no
@@ -433,12 +447,14 @@ class ChatOutboxEngine {
     required Uint8List plaintext,
     int? rootId,
     bool alsoToChannel = false,
+    DateTime? scheduledFor,
   }) => enqueueWithAttachments(
     channelId: channelId,
     plaintext: plaintext,
     attachments: const [],
     rootId: rootId,
     alsoToChannel: alsoToChannel,
+    scheduledFor: scheduledFor,
   );
 
   /// Validates attachment count, size limits, and free disk space, copies each
@@ -454,6 +470,7 @@ class ChatOutboxEngine {
     required List<ChatOutboxStagedAttachment> attachments,
     int? rootId,
     bool alsoToChannel = false,
+    DateTime? scheduledFor,
   }) async {
     if (_entries.length >= maxEntries) {
       throw const ChatOutboxFullException();
@@ -499,6 +516,8 @@ class ChatOutboxEngine {
       plaintext: plaintext,
       rootId: rootId,
     );
+    final now = _now();
+    final normalizedSchedule = scheduledFor?.toUtc();
     final entry = ChatOutboxEntry(
       clientMessageId: _newClientMessageId(),
       channelId: channelId,
@@ -512,7 +531,8 @@ class ChatOutboxEngine {
       ]),
       keyVersion: keyVersion,
       ciphertext: ciphertext,
-      writtenAt: _now(),
+      writtenAt: now,
+      scheduledFor: normalizedSchedule,
       state: ChatOutboxState.queued,
     );
     final next = [..._entries, entry];
@@ -543,8 +563,9 @@ class ChatOutboxEngine {
       await _deleteAttachmentIds(stagedIds);
       rethrow;
     }
+    _syncScheduledDeliveryTimer();
     _notify();
-    if (_isOnline() && _isUnlocked()) {
+    if (_isOnline() && _isUnlocked() && !_isScheduledInFuture(entry, _now())) {
       unawaited(flush());
     }
     return entry;
@@ -559,12 +580,15 @@ class ChatOutboxEngine {
       _globalPauseUntil = null;
       _clearChannelDelays();
     }
+    final initialNow = _now();
+    _syncScheduledDeliveryTimer(initialNow);
     if (!_isUnlocked() || !_isOnline() || _authPaused) return;
     final now = _now();
     if (_expireDue(now)) {
       await _persist();
       _notify();
     }
+    _syncScheduledDeliveryTimer(now);
     final globalUntil = _globalPauseUntil;
     if (globalUntil != null && now.isBefore(globalUntil)) {
       _scheduleAt(globalUntil);
@@ -573,7 +597,8 @@ class ChatOutboxEngine {
 
     final channels = <int>{};
     for (final entry in _entries) {
-      if (entry.state == ChatOutboxState.queued) {
+      if (entry.state == ChatOutboxState.queued &&
+          !_isScheduledInFuture(entry, now)) {
         channels.add(entry.channelId);
       }
     }
@@ -680,6 +705,7 @@ class ChatOutboxEngine {
       ];
       await _persist();
       await _deleteEntryAttachments(entry);
+      _syncScheduledDeliveryTimer();
       _notify();
       return true;
     }
@@ -689,7 +715,37 @@ class ChatOutboxEngine {
     ];
     await _persist();
     await _deleteEntryAttachments(entry);
+    _syncScheduledDeliveryTimer();
     _notify();
+    return true;
+  }
+
+  /// Clears [clientMessageId]'s future `scheduledFor` timestamp and flushes it
+  /// immediately when online and unlocked (#5499).
+  Future<bool> sendScheduledNow(String clientMessageId) async {
+    final index = _entries.indexWhere(
+      (e) => e.clientMessageId == clientMessageId,
+    );
+    if (index < 0) return false;
+    final entry = _entries[index];
+    if (entry.state == ChatOutboxState.sending || entry.scheduledFor == null) {
+      return false;
+    }
+    final updated = entry.copyWith(
+      writtenAt: _now(),
+      clearScheduledFor: true,
+      state: ChatOutboxState.queued,
+      clearFailureKind: true,
+      attempts: 0,
+      clearNextAttemptAt: true,
+    );
+    _replaceAt(index, updated);
+    await _persist();
+    _syncScheduledDeliveryTimer();
+    _notify();
+    if (_isOnline() && _isUnlocked()) {
+      unawaited(flush());
+    }
     return true;
   }
 
@@ -709,6 +765,7 @@ class ChatOutboxEngine {
     ];
     await _persist();
     await _deleteEntryAttachments(entry);
+    _syncScheduledDeliveryTimer();
     _notify();
     return true;
   }
@@ -813,6 +870,7 @@ class ChatOutboxEngine {
     ];
     await _persist();
     await _deleteEntryAttachments(entry);
+    _syncScheduledDeliveryTimer();
     _notify();
     return draft;
   }
@@ -835,6 +893,7 @@ class ChatOutboxEngine {
     for (final entry in removed) {
       await _deleteEntryAttachments(entry);
     }
+    _syncScheduledDeliveryTimer();
     _notify();
   }
 
@@ -844,6 +903,9 @@ class ChatOutboxEngine {
     _cancelScheduledFlush?.call();
     _cancelScheduledFlush = null;
     _scheduledFlushAt = null;
+    _cancelDeliveryTimer?.call();
+    _cancelDeliveryTimer = null;
+    _deliveryTimerAt = null;
     _entries = const [];
     _inFlightChannels.clear();
     _uploadingAttachmentEntryIds.clear();
@@ -860,6 +922,9 @@ class ChatOutboxEngine {
     _cancelScheduledFlush?.call();
     _cancelScheduledFlush = null;
     _scheduledFlushAt = null;
+    _cancelDeliveryTimer?.call();
+    _cancelDeliveryTimer = null;
+    _deliveryTimerAt = null;
   }
 
   Future<void> _drainChannel(int channelId) async {
@@ -877,7 +942,10 @@ class ChatOutboxEngine {
           _notify();
         }
         final headIndex = _entries.indexWhere(
-          (e) => e.channelId == channelId && e.state == ChatOutboxState.queued,
+          (e) =>
+              e.channelId == channelId &&
+              e.state == ChatOutboxState.queued &&
+              !_isScheduledInFuture(e, now),
         );
         if (headIndex < 0) return;
         var entry = _entries[headIndex];
@@ -959,7 +1027,46 @@ class ChatOutboxEngine {
           if (postIdx < 0) break;
           entry = _entries[postIdx];
 
-          _recordPostTime(_now());
+          final postTime = _now();
+          final scheduledTarget = entry.scheduledFor;
+          final stamper = _stampScheduledPlaintext;
+          if (scheduledTarget != null &&
+              stamper != null &&
+              postTime.difference(scheduledTarget) >= lateScheduleThreshold) {
+            final plain = _openCiphertext(
+              channelId: entry.channelId,
+              keyVersion: entry.keyVersion,
+              ciphertext: entry.ciphertext,
+              rootId: entry.rootId,
+            );
+            if (plain != null) {
+              late final Uint8List stamped;
+              late final bool changed;
+              try {
+                stamped = stamper(plain, scheduledTarget);
+                changed = !_sameBytes(plain, stamped);
+              } finally {
+                plain.fillRange(0, plain.length, 0);
+              }
+              try {
+                if (changed) {
+                  final resealed = _sealPlaintext(
+                    channelId: entry.channelId,
+                    keyVersion: entry.keyVersion,
+                    plaintext: stamped,
+                    rootId: entry.rootId,
+                  );
+                  entry = entry.copyWith(ciphertext: resealed);
+                  _replaceAt(postIdx, entry);
+                  await _persist();
+                }
+              } finally {
+                stamped.fillRange(0, stamped.length, 0);
+              }
+            }
+          }
+
+          _recordPostTime(postTime);
           try {
             final stored = await _postMessage(
               channelId: entry.channelId,
@@ -1526,8 +1633,58 @@ class ChatOutboxEngine {
     return changed;
   }
 
-  bool _isExpired(ChatOutboxEntry entry, DateTime now) =>
-      now.difference(entry.writtenAt) >= expiry;
+  bool _isExpired(ChatOutboxEntry entry, DateTime now) {
+    final scheduled = entry.scheduledFor;
+    final baseline = scheduled != null && scheduled.isAfter(entry.writtenAt)
+        ? scheduled
+        : entry.writtenAt;
+    if (now.isBefore(baseline)) return false;
+    return now.difference(baseline) >= expiry;
+  }
+
+  bool _isScheduledInFuture(ChatOutboxEntry entry, DateTime now) =>
+      entry.scheduledFor != null && now.isBefore(entry.scheduledFor!);
+
+  static bool _sameBytes(Uint8List a, Uint8List b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  void _syncScheduledDeliveryTimer([DateTime? currentNow]) {
+    if (_disposed) return;
+    final now = currentNow ?? _now();
+    DateTime? earliest;
+    for (final entry in _entries) {
+      if (entry.state != ChatOutboxState.queued) continue;
+      final target = entry.scheduledFor;
+      if (target != null && now.isBefore(target)) {
+        if (earliest == null || target.isBefore(earliest)) {
+          earliest = target;
+        }
+      }
+    }
+    if (earliest == null) {
+      _cancelDeliveryTimer?.call();
+      _cancelDeliveryTimer = null;
+      _deliveryTimerAt = null;
+      return;
+    }
+    if (_deliveryTimerAt == earliest && _cancelDeliveryTimer != null) return;
+    _cancelDeliveryTimer?.call();
+    _deliveryTimerAt = earliest;
+    final delay = earliest.difference(now);
+    _cancelDeliveryTimer = _schedule(
+      delay.isNegative ? Duration.zero : delay,
+      () {
+        _cancelDeliveryTimer = null;
+        _deliveryTimerAt = null;
+        if (!_disposed) unawaited(flush());
+      },
+    );
+  }
 
   void _clearChannelDelays() {
     var changed = false;
