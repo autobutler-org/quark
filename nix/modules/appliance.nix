@@ -12,8 +12,7 @@ self:
 let
   cfg = config.services.quark-appliance;
   quarkVersion = lib.getVersion cfg.package;
-  # Quark only decodes HEIC, so the HEVC encoder stays out of the image.
-  libheif = pkgs.libheif.override { x265 = null; };
+  runtime = import ./runtime.nix { inherit lib pkgs; };
   initrdRelease = pkgs.writeText "initrd-release" ''
     ID=nixos
     NAME=Quark
@@ -321,19 +320,12 @@ in
         "tailscaled.service"
         "tailscaled-set.service"
       ];
-      # internal/photos/decode.go decodes RAW previews in pure Go with exiftool
-      # fallback, omitting dcraw-9.28.0 (unmaintained upstream with 5 CVEs).
-      path = [
-        cfg.postgresql.package
-        pkgs.restic
-        pkgs.exiftool
-      ];
+      path = [ cfg.postgresql.package ] ++ runtime.tools;
       environment = {
         QUARK_DATABASE_URL = "postgres:///quark?host=/run/postgresql";
         HTTPS_PORT = toString cfg.httpsPort;
         GIN_MODE = "release";
-        # internal/photos/heic.go opens libheif.so by name to decode HEIC (#4202).
-        LD_LIBRARY_PATH = "${lib.getLib libheif}/lib";
+        LD_LIBRARY_PATH = runtime.libraryPath;
       };
       serviceConfig = {
         User = "quark";

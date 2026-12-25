@@ -1,0 +1,133 @@
+# Quark as a NixOS service
+
+`services.quark` runs Quark as one more service on a NixOS machine that already does other things, usually behind
+the nginx or Caddy it already has. A machine that only runs Quark uses the appliance image instead
+(`nixosModules.quark-appliance`, [`nix/modules/appliance.nix`](../nix/modules/appliance.nix)), which also takes over
+the hostname, SSH, Avahi, Tailscale and the firewall. Both define `quark.service`, so a host enables one of them.
+
+The module is [`nix/modules/service.nix`](../nix/modules/service.nix). Each release ships it in `quark-nix.tar.gz`
+and on the `nix-release` branch as `nixosModules.default`, where its package is that release's binary:
+
+```nix
+{
+  inputs.quark.url = "github:autobutler-org/quark/nix-release";
+
+  outputs = { nixpkgs, quark, ... }: {
+    nixosConfigurations.homeserver = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        quark.nixosModules.default
+        { services.quark.enable = true; }
+        ./configuration.nix
+      ];
+    };
+  };
+}
+```
+
+`nix flake update quark` and a rebuild move to the newest release. The data stays in `/var/lib/quark` and the
+database.
+
+## What it sets up
+
+- The `quark` user and group, and `/var/lib/quark`. The server keeps its data in `/var/lib/quark/data`.
+- `quark.service`, with `restic`, `exiftool` and the PostgreSQL client tools on its `PATH` and `libheif` on its
+  library path. The unit can write only to `/var/lib/quark` and has no capabilities, unless `port` is below 1024.
+- A `quark` database and role in the host's `services.postgresql`, reached over the Unix socket. The host's other
+  databases, its PostgreSQL package and its settings are left alone.
+
+It does not touch the hostname, SSH, the firewall, Avahi, Tailscale, zram or `os-release`.
+
+## Options
+
+All under `services.quark`.
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `enable` | `false` | Run Quark |
+| `package` | the flake's `quark` | The server to run. From a release's flake, that release's binary |
+| `port` | `8080` | TCP port the web server binds, on every interface |
+| `tls.enable` | `false` | Serve HTTPS directly on `port` instead of plain HTTP for a proxy |
+| `tls.certificate`, `tls.key` | `null` | PEM files to serve, readable by the `quark` user. Unset, Quark makes a self-signed pair |
+| `trustedProxies` | `[ ]` (loopback) | `QUARK_TRUSTED_PROXIES`: the proxies whose `X-Forwarded-*` headers Quark believes |
+| `openFirewall` | `false` | Open `port`, and port 41910 (TCP and UDP) for casting to a TV |
+| `database.createLocally` | `true` | Create the database and role in the host's `services.postgresql` |
+| `database.host` | `/run/postgresql` | Socket directory, host name or address |
+| `database.port` | the host's `services.postgresql.settings.port` | |
+| `database.name` | `quark` | |
+| `database.user` | `quark` | |
+| `database.package` | the host's `services.postgresql.package` | Where `pg_dump`, `pg_restore` and `psql` come from. At least as new as the server |
+| `environmentFile` | `null` | Secrets kept out of the Nix store: `PGPASSWORD`, or a whole `QUARK_DATABASE_URL`, which overrides `database.*` |
+
+Quark binds `port` on every interface, not only loopback. With `openFirewall` off, the NixOS firewall keeps other
+machines away from it. A host with the firewall disabled should not rely on that.
+
+A mistake is reported when the system is built, naming the option to change: `createLocally` with a `host` or
+`port` that is another server, `createLocally` with a `name` and `user` that differ, a certificate without its key,
+or a PostgreSQL older than 14.
+
+## Behind nginx
+
+Quark serves plain HTTP on `127.0.0.1:8080` and nginx terminates TLS. Uploads are large and the event stream must
+not be buffered:
+
+```nix
+services.nginx.virtualHosts."cloud.example.org" = {
+  forceSSL = true;
+  enableACME = true;
+  locations."/" = {
+    proxyPass = "http://127.0.0.1:${toString config.services.quark.port}";
+    proxyWebsockets = true;
+    recommendedProxySettings = true;
+    extraConfig = ''
+      client_max_body_size 0;
+      proxy_request_buffering off;
+      proxy_buffering off;
+      proxy_read_timeout 1h;
+    '';
+  };
+};
+```
+
+`recommendedProxySettings` sends `X-Forwarded-For` and `X-Forwarded-Proto`, which Quark believes from loopback. For
+a proxy on another machine, list it in `trustedProxies` and set `openFirewall`. See
+[Behind a proxy](container.md#behind-a-proxy).
+
+## Another PostgreSQL server
+
+Point Quark at a server it does not manage, here a second one on port 5433. Create the role and the database there
+first. The server needs PostgreSQL 14 or newer with the `pg_trgm` and `unaccent` extensions installed; the database's
+owner can create both.
+
+```nix
+services.quark = {
+  enable = true;
+  port = 8090;
+  database = {
+    createLocally = false;
+    host = "127.0.0.1";
+    port = 5433;
+    name = "family_cloud";
+    user = "family_cloud";
+  };
+  environmentFile = "/run/secrets/quark.env";
+};
+```
+
+`/run/secrets/quark.env` holds `PGPASSWORD=...`, written by whatever manages the host's secrets. Backup and restore
+use the same server, port, database and password.
+
+## What it does not do yet
+
+- **Bind one address.** The server listens on every interface (`StartServer` in `internal/server/server.go`), so
+  there is no `listenAddress` option.
+- **Move the cast port.** Casting to a TV uses port 41910 (`cast.Port` in `internal/cast/dlna.go`).
+- **Hide the device settings.** USB storage, SSH access, the hostname and restart are for the appliance. The
+  module grants the `quark` user none of them, so where the app still offers one, it fails.
+- **Run two copies.** The user name and data directory are fixed.
+
+## Checks
+
+`nix/checks/service-eval.nix` evaluates the module on a host with its own hostname, SSH and PostgreSQL and checks
+that none of them change. `nix/checks/service-vm.nix` boots two hosts: one with the defaults behind nginx beside
+another virtual host and database, and one that uses a second PostgreSQL server with a password from a file.

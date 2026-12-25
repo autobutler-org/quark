@@ -92,6 +92,8 @@
       nixosModules = rec {
         quark-appliance = import ./nix/modules/appliance.nix self;
         quark-desktop = import ./nix/modules/desktop.nix { inherit self quark-de; };
+        # Quark beside a host's other services. A release's flake has it as its default.
+        quark = import ./nix/modules/service.nix self;
         default = quark-appliance;
       };
 
@@ -124,6 +126,15 @@
       checks = forAllSystems (pkgs: {
         appliance-eval = import ./nix/checks/appliance-eval.nix {
           inherit self pkgs nixpkgs;
+        };
+
+        service-eval = import ./nix/checks/service-eval.nix {
+          inherit self pkgs nixpkgs;
+        };
+
+        service-vm = import ./nix/checks/service-vm.nix {
+          inherit self pkgs;
+          quarkPkg = self.packages.${pkgs.stdenv.hostPlatform.system}.quark;
         };
 
         appliance-vm = import ./nix/checks/appliance-vm.nix {

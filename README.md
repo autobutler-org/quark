@@ -80,7 +80,19 @@ inputs.quark.url = "github:autobutler-org/quark/nix-release";
 `latest/download` address there: the lock records its hash, which stops matching at the next release. The default
 branch does not work either, because it does not contain the built web app.
 
-Quark needs a PostgreSQL database, named in `QUARK_DATABASE_URL`. Backups also need `restic` and PostgreSQL's
+On NixOS, that flake's module runs Quark as a service beside the machine's other ones, with its user, a hardened
+unit and a database in the host's PostgreSQL:
+
+```nix
+imports = [ inputs.quark.nixosModules.default ];
+services.quark.enable = true;
+```
+
+It serves plain HTTP on port 8080 for the reverse proxy the machine already has. See
+[docs/nixos-service.md](docs/nixos-service.md) for the options, an nginx virtual host, and using another PostgreSQL
+server.
+
+Without the module, Quark needs a PostgreSQL database, named in `QUARK_DATABASE_URL`. Backups also need `restic` and PostgreSQL's
 `pg_dump` and `pg_restore` on the `PATH`, and some RAW photos need `exiftool`. Port 443 takes root or `CAP_NET_BIND_SERVICE`, so
 pick a higher one to run as yourself:
 
