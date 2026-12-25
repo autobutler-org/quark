@@ -7006,6 +7006,256 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/chat/areas',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List the household\'s chat channel areas',
+    description: 'Returns household areas (#3560, #5535) ordered by (position, id), plus canManage reporting whether the caller may create, rename, reorder and delete areas. An area is a visual grouping only and grants no channel access: callers who cannot manage areas receive only areas containing at least one channel visible to them, while area managers (admins and holders of manage_channel on any named channel) receive every area so newly created empty areas can be populated.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListAreasResult.json"],"format":"uri","readOnly":true,"type":"string"},"areas":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Area.json"],"format":"uri","readOnly":true,"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"position":{"format":"int32","type":"integer"}},"required":["id","name","position"],"type":"object"},"type":["array","null"]},"canManage":{"type":"boolean"}},"required":["areas","canManage"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/chat/areas',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Create a household chat channel area',
+    description: 'Creates a household area (#3560, #5535) at the next position on the chat server. Needs an admin or a holder of manage_channel on a named channel. The name is trimmed, has 1 to 48 characters and no line breaks or tabs, and is unique ignoring case. Publishes chat_areas_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The new area\'s name',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_CreateAreaBody.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"}},"required":["name"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Area.json"],"format":"uri","readOnly":true,"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"position":{"format":"int32","type":"integer"}},"required":["id","name","position"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/chat/areas/order',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Reorder the household\'s chat channel areas',
+    description: 'Atomically assigns positions 0..N-1 to every household area on the chat server in the order given by areaIds (#3560, #5535). areaIds must list each existing area once. Needs an admin or a holder of manage_channel on a named channel. Publishes chat_areas_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Every area id in its new display order',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ReorderAreasBody.json"],"format":"uri","readOnly":true,"type":"string"},"areaIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"required":["areaIds"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListAreasResult.json"],"format":"uri","readOnly":true,"type":"string"},"areas":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Area.json"],"format":"uri","readOnly":true,"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"position":{"format":"int32","type":"integer"}},"required":["id","name","position"],"type":"object"},"type":["array","null"]},"canManage":{"type":"boolean"}},"required":["areas","canManage"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PATCH',
+    path: '/api/v0/chat/areas/{areaId}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Rename a household chat channel area',
+    description: 'Renames an existing household area (#3560, #5535). Needs an admin or a holder of manage_channel on a named channel. The name rules match POST /chat/areas. Publishes chat_areas_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'areaId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Area id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The area\'s new name',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_RenameAreaBody.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"}},"required":["name"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Area.json"],"format":"uri","readOnly":true,"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"position":{"format":"int32","type":"integer"}},"required":["id","name","position"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/chat/areas/{areaId}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Delete a household chat channel area',
+    description: 'Deletes a household area (#3560, #5535) without deleting any channel; channels in the area become ungrouped. Needs an admin or a holder of manage_channel on a named channel. Publishes chat_areas_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'areaId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Area id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/chat/channels',
     inSwagger: true,
     tags: ['chat'],
@@ -7023,7 +7273,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListChannelsResult.json"],"format":"uri","readOnly":true,"type":"string"},"channels":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"},"type":["array","null"]}},"required":["channels"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListChannelsResult.json"],"format":"uri","readOnly":true,"type":"string"},"channels":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"},"type":["array","null"]}},"required":["channels"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -7049,22 +7299,22 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Create a chat channel',
-    description: 'Creates a private channel and gives the caller every permission on it. Any signed-in account may. With anonymous set the channel is anonymous for good (#2949): its members see each other only by per-channel pseudonym and alias, and the result carries the caller\'s own pseudonym as selfId. The name is trimmed, has 1 to 64 characters and no line breaks or tabs, and is unique ignoring case; the topic has at most 512 characters. Publishes chat_channel_changed.',
+    description: 'Creates a private channel and gives the caller every permission on it. Any signed-in account may. With anonymous set the channel is anonymous for good (#2949): its members see each other only by per-channel pseudonym and alias, and the result carries the caller\'s own pseudonym as selfId. areaId optionally places the channel in an existing household area (#3560). The name is trimmed, has 1 to 64 characters and no line breaks or tabs, and is unique ignoring case; the topic has at most 512 characters. Publishes chat_channel_changed, and chat_areas_changed when placed in an area.',
     parameters: [
       ApiParameter(
         name: 'body',
         location: ApiParameterLocation.body,
         required: true,
         type: 'object',
-        description: 'The name and an optional topic',
+        description: 'The name, an optional topic, and an optional household area',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_CreateChannelBody.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"name":{"type":"string"},"topic":{"type":"string"}},"required":["name","topic"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_CreateChannelBody.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":"integer"},"areaPosition":{"format":"int32","minimum":0,"type":"integer"},"name":{"type":"string"},"topic":{"type":"string"}},"required":["name","topic"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '201',
         description: 'Created',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7074,6 +7324,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '401',
         description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -7094,8 +7349,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/chat/channels/{id}',
     inSwagger: true,
     tags: ['chat'],
-    summary: 'Rename a chat channel, change its topic, set its slow mode, or hide its history',
-    description: 'Changes a channel\'s name, topic, slow mode, whether its new members see earlier messages, or any of them; a field left out is unchanged. slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. With hideHistory on, a member who joins from then on is granted only key versions made after they joined, and served only messages sealed under them; everyone already in keeps the whole history. Turning it off makes those members pending for the earlier versions. Needs manage_channel, or an admin; a direct message is refused with 400. The name rules are create\'s. permissions in the answer is empty for an admin who isn\'t a member. Publishes chat_channel_changed, and chat_key_needed when members are owed versions.',
+    summary: 'Rename a chat channel, change its topic, set its slow mode, hide its history, or move its area',
+    description: 'Changes a channel\'s name, topic, slow mode, whether its new members see earlier messages, its household area (#3560), or any of them; a field left out is unchanged. areaId moves a non-default channel into an area, and clearArea (or areaId null/0) moves it back to ungrouped; general and direct messages cannot be placed in an area (400). slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. With hideHistory on, a member who joins from then on is granted only key versions made after they joined, and served only messages sealed under them; everyone already in keeps the whole history. Turning it off makes those members pending for the earlier versions. Needs manage_channel, or an admin; a direct message is refused with 400. The name rules are create\'s. permissions in the answer is empty for an admin who isn\'t a member. Publishes chat_channel_changed, chat_areas_changed when the channel\'s area changes, and chat_key_needed when members are owed versions.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -7109,15 +7364,15 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.body,
         required: true,
         type: 'object',
-        description: 'The new name, topic, slow mode, history setting, or any of them',
+        description: 'The new name, topic, slow mode, history setting, household area, or any of them',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_UpdateChannelBody.json"],"format":"uri","readOnly":true,"type":"string"},"hideHistory":{"type":"boolean"},"name":{"type":"string"},"slowModeSeconds":{"format":"int64","maximum":21600,"minimum":0,"type":"integer"},"topic":{"type":"string"}},"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_UpdateChannelBody.json"],"format":"uri","readOnly":true,"type":"string"},"areaId":{"format":"int64","type":"integer"},"areaPosition":{"format":"int32","minimum":0,"type":"integer"},"clearArea":{"type":"boolean"},"hideHistory":{"type":"boolean"},"name":{"type":"string"},"slowModeSeconds":{"format":"int64","maximum":21600,"minimum":0,"type":"integer"},"topic":{"type":"string"}},"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -8616,7 +8871,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SetRetentionResult.json"],"format":"uri","readOnly":true,"type":"string"},"channel":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"}},"required":["channel"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SetRetentionResult.json"],"format":"uri","readOnly":true,"type":"string"},"channel":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"}},"required":["channel"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -8716,12 +8971,12 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'the direct message these people already had',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"}',
       ),
       ApiResponse(
         status: '201',
         description: 'a new direct message',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

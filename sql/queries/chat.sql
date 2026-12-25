@@ -18,6 +18,8 @@ SELECT
     chat_channels.slow_mode_seconds,
     chat_channels.hide_history,
     chat_channels.retention_days,
+    chat_channels.area_id,
+    chat_channels.area_position,
     chat_channel_members.permissions,
     CAST(CASE WHEN NOT EXISTS (
         SELECT
@@ -54,6 +56,7 @@ WHERE
     )
 ORDER BY
     chat_channels.is_default DESC,
+    chat_channels.area_position ASC,
     LOWER(chat_channels.name),
     chat_channels.id;
 
@@ -75,6 +78,8 @@ SELECT
     chat_channels.slow_mode_seconds,
     chat_channels.hide_history,
     chat_channels.retention_days,
+    chat_channels.area_id,
+    chat_channels.area_position,
     CAST(CASE WHEN NOT EXISTS (
         SELECT
             1
@@ -92,6 +97,7 @@ WHERE
     chat_channels.kind = 'channel'
 ORDER BY
     chat_channels.is_default DESC,
+    chat_channels.area_position ASC,
     LOWER(chat_channels.name),
     chat_channels.id;
 
@@ -142,9 +148,9 @@ UPDATE chat_channels SET name = name WHERE id = sqlc.arg(id);
 -- for an anonymous channel (#2949), and never changes afterward.
 -- name: CreateChatChannel :one
 INSERT INTO
-    chat_channels (server_id, name, topic, created_by, anonymous)
+    chat_channels (server_id, name, topic, created_by, anonymous, area_id, area_position)
 VALUES
-    ((SELECT MIN(id) FROM chat_servers), sqlc.arg(name), sqlc.arg(topic), sqlc.arg(created_by), sqlc.arg(anonymous)) RETURNING *;
+    ((SELECT MIN(id) FROM chat_servers), sqlc.arg(name), sqlc.arg(topic), sqlc.arg(created_by), sqlc.arg(anonymous), sqlc.narg(area_id), sqlc.arg(area_position)) RETURNING *;
 
 -- CreateChatDirectMessage adds a direct message (#2423) unless one with the
 -- same dm_key already exists, in which case it returns no row: the unique
@@ -159,10 +165,9 @@ VALUES
 -- name: GetChatDirectMessage :one
 SELECT * FROM chat_channels WHERE dm_key = sqlc.arg(dm_key) LIMIT 1;
 
--- UpdateChatChannel sets a channel's name, topic and slow mode, which is the
--- seconds each member waits between two posts, 0 for off (#4434).
+-- UpdateChatChannel sets a channel's name, topic, slow mode and area (#4434, #5535).
 -- name: UpdateChatChannel :one
-UPDATE chat_channels SET name = sqlc.arg(name), topic = sqlc.arg(topic), slow_mode_seconds = sqlc.arg(slow_mode_seconds) WHERE id = sqlc.arg(id) RETURNING *;
+UPDATE chat_channels SET name = sqlc.arg(name), topic = sqlc.arg(topic), slow_mode_seconds = sqlc.arg(slow_mode_seconds), area_id = sqlc.narg(area_id), area_position = sqlc.arg(area_position) WHERE id = sqlc.arg(id) RETURNING *;
 
 -- SetChatChannelHideHistory turns hiding earlier messages from new members
 -- on (1) or off (0) (#4426).
