@@ -55,6 +55,12 @@
   "ignoreRandomStrings": true,
   "gitignoreRoot": ".gitignore",
   "words": [
+    "codegen",
+    "PRNG",
+    "requestfailed",
+    "requestfinished",
+    "rtts",
+    "toxiproxy",
     "datname",
     "fullchain",
     "homeserver",
