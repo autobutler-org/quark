@@ -37,30 +37,22 @@ class DeviceAppCopy {
     icon: QuarkIcons.menu_book_outlined,
     title: 'Reading apps & e-readers',
     description:
-        'Browse and download your books from KOReader, '
-        'Moon+ Reader, Kobo, and other reading apps that '
-        'support OPDS catalogs.',
-    emptyText:
-        'No reading apps connected yet. Add a device to get a catalog '
-        'address and a password just for your books.',
+        'Connect KOReader, Moon+ Reader, Kobo, and other OPDS reading apps.',
+    emptyText: 'No reading apps connected yet.',
     addLabel: 'Add reading app',
     createIntro:
-        'Name the device and enter your current Quark password to '
-        'create a password that only opens your books.',
+        'Name the device and enter your Quark password to create a password '
+        'that only opens your books.',
     deviceHint: 'Kindle Paperwhite, Kobo Clara, iPad',
     readyTitle: 'Reading app ready',
     setupTitle: 'Reading app setup',
     addressLabel: 'Catalog address',
     qrSemanticLabel: 'OPDS catalog address QR code',
-    qrNote:
-        'Scans the catalog address only — never includes your '
-        'password.',
+    qrNote: 'Contains the catalog address only — never your password.',
     passwordLabel: 'Reading app password',
     passwordNote:
-        'Type this in lowercase without dashes if you like — both '
-        'work. Shown once; you can remove this device anytime. It '
-        'only opens your books, never your files, photos, chat, or '
-        'vault.',
+        'Shown once; dashes are optional and you can remove this device '
+        'anytime. It only opens your books.',
   );
 
   /// Music player apps that play the music library over OpenSubsonic (#5424).
@@ -68,29 +60,22 @@ class DeviceAppCopy {
     keyPrefix: 'music_apps',
     icon: QuarkIcons.headphones,
     title: 'Music player apps',
-    description:
-        'Play your music in Symfonium, Amperfy, and other music apps '
-        'that can connect to a Subsonic server.',
-    emptyText:
-        'No music apps connected yet. Add one to get a server address '
-        'and a password just for your music.',
+    description: 'Connect Symfonium, Amperfy, and other Subsonic music apps.',
+    emptyText: 'No music apps connected yet.',
     addLabel: 'Add music app',
     createIntro:
-        'Name the device and enter your current Quark password to '
-        'create a password that only opens your music.',
+        'Name the device and enter your Quark password to create a password '
+        'that only opens your music.',
     deviceHint: 'My phone, iPad, Living room tablet',
     readyTitle: 'Music app ready',
     setupTitle: 'Music app setup',
     addressLabel: 'Server address',
     qrSemanticLabel: 'Music server address QR code',
-    qrNote:
-        'Scans the server address only — never includes your '
-        'password.',
+    qrNote: 'Contains the server address only — never your password.',
     passwordLabel: 'Music app password',
     passwordNote:
-        'You can paste this with or without dashes. Shown once; you can '
-        'remove this device anytime. It only opens your music, never '
-        'your files, photos, chat, or vault.',
+        'Shown once; dashes are optional and you can remove this device '
+        'anytime. It only opens your music.',
   );
 
   /// Start of every widget key, such as `opds_setup` or `music_apps`.

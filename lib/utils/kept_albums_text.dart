@@ -28,6 +28,6 @@ abstract final class KeptAlbumsText {
 
   /// What the Settings section says while no album is kept.
   static const String settingsEmpty =
-      'No albums are kept on this device. To look at an album with no '
-      'connection, open its menu in Photos and choose "$keepEntry".';
+      'No albums are kept on this device. Open an album menu in Photos and '
+      'choose "$keepEntry".';
 }

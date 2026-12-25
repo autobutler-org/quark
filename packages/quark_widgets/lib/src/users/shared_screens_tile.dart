@@ -47,11 +47,10 @@ class SharedScreensTile extends StatelessWidget {
     final detail = isBusy
         ? 'Saving...'
         : enabled
-        ? 'Each person signs the frame in with their own phone, and it asks '
-              "who's looking. Anyone in front of the frame can show any of "
-              'their albums.'
-        : "A frame shows one person's albums. When someone else signs it in, "
-              'the first person is signed out of it.';
+        ? 'Anyone in front of the frame can show any signed-in '
+              "person's albums."
+        : 'One account per frame; when someone else signs in, the first '
+              'person is signed out.';
 
     return SettingsRow.toggle(
       key: const ValueKey('shared_screens_toggle'),

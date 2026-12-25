@@ -139,10 +139,7 @@ void main() {
       expect(toggleFinder, findsOneWidget);
       expect(find.text('Show my logins above the keyboard'), findsOneWidget);
       expect(
-        find.textContaining(
-          'Quark lists the sites and usernames on this phone so you can tap '
-          'one; passwords stay locked until you confirm',
-        ),
+        find.textContaining('passwords stay locked until you confirm'),
         findsOneWidget,
       );
       expect(

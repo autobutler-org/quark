@@ -39,9 +39,7 @@ class RemoteAccessIntro extends StatelessWidget {
                 ),
               ),
               Text(
-                'Open your files and photos away from home. Everything '
-                'travels straight from your Quark to your devices, '
-                'encrypted. Nothing is stored in the cloud.',
+                'Encrypted direct connection to your Quark away from home.',
                 style: TextStyle(color: tokens.secondaryForeground),
               ),
             ],

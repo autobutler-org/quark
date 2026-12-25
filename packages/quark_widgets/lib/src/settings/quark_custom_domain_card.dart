@@ -108,22 +108,20 @@ class QuarkCustomDomainCard extends StatelessWidget {
     return switch (status) {
       CustomDomainVerificationStatus.verified =>
         cnameTarget != null && cnameTarget!.isNotEmpty
-            ? 'CNAME record verified and pointing to $cnameTarget.'
-            : 'CNAME record verified.',
+            ? 'Verified — points to $cnameTarget.'
+            : 'CNAME verified.',
       CustomDomainVerificationStatus.mismatch =>
         resolvedTarget != null &&
                 resolvedTarget!.isNotEmpty &&
                 cnameTarget != null &&
                 cnameTarget!.isNotEmpty
-            ? 'CNAME currently points to $resolvedTarget instead of $cnameTarget.'
+            ? 'Points to $resolvedTarget instead of $cnameTarget.'
             : (detail ?? 'CNAME points to a different target.'),
       CustomDomainVerificationStatus.notPropagated =>
         detail ??
-            'No matching CNAME record found yet. DNS updates can take a few '
-                'minutes to propagate.',
+            'No matching CNAME found yet. DNS updates can take a few minutes.',
       CustomDomainVerificationStatus.pendingTarget =>
-        'Turn on and connect remote access to see the target hostname for '
-            'your CNAME record.',
+        'Turn on remote access to get your CNAME target.',
       CustomDomainVerificationStatus.unconfigured => null,
     };
   }
@@ -230,9 +228,8 @@ class QuarkCustomDomainCard extends StatelessWidget {
                   ),
                   Expanded(
                     child: Text(
-                      'Private remote access only: your custom subdomain resolves only for '
-                      'devices on your private remote-access network and does '
-                      'not expose your Quark to the public internet.',
+                      'Private remote access only: resolves only on your '
+                      'private network, never on the public internet.',
                       style: caption,
                     ),
                   ),

@@ -75,9 +75,8 @@ class SharedLibrarySettingState extends State<SharedLibrarySetting> {
                 key: const ValueKey('settings_shared_library'),
                 title: const Text('Turn on'),
                 subtitle: const Text(
-                  'Everyone on this Quark can add photos to one family '
-                  "library and see everything in it. Each person's other "
-                  'photos stay private.',
+                  'Let members share photos into one family library while '
+                  'keeping other photos private.',
                 ),
                 value: library.enabled,
                 onChanged: c.canChange

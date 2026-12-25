@@ -113,14 +113,12 @@ class PhotoMapSetting extends StatelessWidget {
 
   String _subtitle(PhotoMapTileSource source) => switch (source) {
     PhotoMapTileSource.quark =>
-      'Nothing leaves your home. Needs a map pack installed on the Quark.',
+      'Private, local tiles. Needs an offline map pack.',
     PhotoMapTileSource.openStreetMap when !openStreetMapAllowed =>
       'Turned off for this Quark by its admin.',
     PhotoMapTileSource.openStreetMap =>
-      'Tells OpenStreetMap which area you are looking at, never where a '
-          'photo was taken.',
-    PhotoMapTileSource.custom =>
-      'Tells that server which area you are looking at.',
+      'Loads map tiles from OpenStreetMap (never sends photo locations).',
+    PhotoMapTileSource.custom => 'Loads map tiles from your own tile server.',
   };
 
   @override
@@ -154,9 +152,7 @@ class PhotoMapSetting extends StatelessWidget {
                   key: const ValueKey('settings_photo_map'),
                   title: const Text('Show photos on a map'),
                   subtitle: const Text(
-                    'Adds Locations to Photos, placed by the GPS position '
-                    'each photo saved when it was taken. Off, no map is '
-                    'shown or downloaded.',
+                    'Shows Locations in Photos using photo GPS tags.',
                   ),
                   value: enabled,
                   onChanged: onEnabledChanged,
@@ -227,8 +223,7 @@ class PhotoMapSetting extends StatelessWidget {
                     key: const ValueKey('settings_photo_map_default_enabled'),
                     title: const Text('Show photos on a map by default'),
                     subtitle: const Text(
-                      'What an account that has not chosen gets. Each '
-                      "person's own choice wins.",
+                      'Default for accounts without a personal choice.',
                     ),
                     value: defaultEnabled,
                     onChanged: onDefaultEnabledChanged,
@@ -238,8 +233,7 @@ class PhotoMapSetting extends StatelessWidget {
                     key: const ValueKey('settings_photo_map_osm_allowed'),
                     title: const Text('Offer maps from OpenStreetMap'),
                     subtitle: const Text(
-                      'Off, everyone gets maps from this Quark or their own '
-                      'tile server, and nobody can pick OpenStreetMap.',
+                      'Allow accounts to use OpenStreetMap tiles.',
                     ),
                     value: openStreetMapAllowed,
                     onChanged: onOpenStreetMapAllowedChanged,

@@ -27,10 +27,7 @@ void main() {
     );
 
     expect(find.textContaining('only while Quark is open'), findsOneWidget);
-    expect(
-      find.textContaining('When the app is closed, you get no chat alerts'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('never when closed'), findsOneWidget);
     expect(find.byKey(_allow), findsNothing);
     expect(find.byKey(_blocked), findsNothing);
 

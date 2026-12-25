@@ -105,9 +105,8 @@ class _VaultAutofillSettingState extends State<VaultAutofillSetting>
         subtitle: Text(
           _enabled
               ? 'Quark is your autofill service on this device.'
-              : 'Use Quark to fill saved logins in other apps and browsers. '
-                    'Turn on face or fingerprint unlock in Vault so Quark can '
-                    'unlock logins.',
+              : 'Fill saved logins in other apps and browsers (turn on face '
+                    'or fingerprint unlock in Vault first).',
         ),
         value: _enabled,
         onChanged: _opening ? null : (_) => unawaited(_openSettings()),

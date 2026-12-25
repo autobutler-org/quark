@@ -50,10 +50,8 @@ class LyricsLookupSetting extends StatelessWidget {
         key: const ValueKey('settings_lyrics_lookup'),
         title: const Text('Look up lyrics online'),
         subtitle: Text(
-          'Off unless you turn it on. When someone asks for the lyrics of a '
-          'song that has none, Quark will send the song title, artist, album, '
-          'and length to $service ($host). Nothing else is sent, and nothing '
-          'is sent until they ask.',
+          'On request, Quark will send the song title, artist, album, and '
+          'length to $service ($host).',
         ),
         value: enabled,
         onChanged: onChanged,

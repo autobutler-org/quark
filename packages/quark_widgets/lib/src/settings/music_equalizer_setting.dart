@@ -77,8 +77,7 @@ class MusicEqualizerSetting extends StatelessWidget {
             key: const ValueKey('settings_music_eq'),
             title: const Text('Use the equalizer'),
             subtitle: const Text(
-              'Turn the bass, the middle and the treble of your music up or '
-              'down on this device. Off, music plays as it was made.',
+              'Adjust bass, midrange, and treble on this device.',
             ),
             value: settings.enabled,
             onChanged: onChanged == null
@@ -147,8 +146,7 @@ class MusicEqualizerSetting extends StatelessWidget {
             ),
             if (headroom > 0)
               Text(
-                'Playing $headroom dB quieter than this, so the boosted '
-                'sounds have room and do not crackle.',
+                'Playing $headroom dB quieter to prevent clipping.',
                 key: const ValueKey('settings_music_eq_headroom'),
                 style: muted,
               ),
@@ -166,15 +164,10 @@ class MusicEqualizerSetting extends StatelessWidget {
             SizedBox(height: tokens.spacingSm),
             Text(
               hasLimiter
-                  ? 'Turning a sound up can make the loudest moments crackle. '
-                        'To stop that, music plays quieter by as much as your '
-                        'biggest boost, and a limiter softens any peak that '
-                        'is still too loud.'
-                  : 'Turning a sound up can make the loudest moments crackle. '
-                        'To stop that, music plays quieter by as much as your '
-                        'biggest boost. This device has no limiter yet to '
-                        'soften the loudest peaks, so if you hear crackling, '
-                        'turn the boost down a little.',
+                  ? 'Playback lowers automatically for boosts, and a limiter '
+                        'softens loud peaks.'
+                  : 'Playback lowers automatically for boosts. This device has '
+                        'no limiter yet, so lower boosts if you hear clipping.',
               key: const ValueKey('settings_music_eq_help'),
               style: muted,
             ),

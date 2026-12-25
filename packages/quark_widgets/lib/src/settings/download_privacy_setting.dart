@@ -57,9 +57,8 @@ class DownloadPrivacySetting extends StatelessWidget {
             key: const ValueKey('settings_download_remove_location'),
             title: const Text('Remove location from photos I download'),
             subtitle: const Text(
-              'Copies you download or share leave out where the photo was '
-              'taken. Your photos on the Quark keep it. JPEG, PNG and WebP '
-              'only: HEIC, RAW and videos download unchanged.',
+              'Strips GPS location from downloaded JPEG, PNG, and WebP copies. '
+              'Originals on Quark stay unchanged.',
             ),
             value: removeLocation,
             onChanged: onRemoveLocationChanged,
@@ -69,8 +68,7 @@ class DownloadPrivacySetting extends StatelessWidget {
             key: const ValueKey('settings_download_remove_camera'),
             title: const Text('Also remove camera details'),
             subtitle: const Text(
-              'Leaves out the camera and lens make, model and serial '
-              'numbers too.',
+              'Strips camera and lens model and serial numbers.',
             ),
             value: removeCamera,
             onChanged: onRemoveCameraChanged,

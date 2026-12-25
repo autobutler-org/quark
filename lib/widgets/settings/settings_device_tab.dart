@@ -112,8 +112,7 @@ class SettingsDeviceTab extends StatelessWidget {
         SettingsRow.toggle(
           title: const Text('Demo mode'),
           subtitle: const Text(
-            'Shows bundled sample photos and albums instead of your '
-            'library. Your real files are not affected.',
+            'Shows sample photos and albums without touching your files.',
           ),
           value: demoMode,
           onChanged: onDemoModeChanged,

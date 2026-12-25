@@ -93,10 +93,9 @@ class _ResetQuarkSectionState extends State<ResetQuarkSection> {
             // asks for them (#2052), and the box that asks is named so they
             // know where to look (#2479).
             subtitle: const Text(
-              'Erases every account, not just yours, and returns this Quark '
-              'to first-boot setup. The next step lists what it erases; '
-              'attached drives are left alone unless you check '
-              '“$kResetQuarkDevicesLabel” there',
+              'Erases every account and returns this Quark to first-boot '
+              'setup. Attached drives stay untouched unless you check '
+              '“$kResetQuarkDevicesLabel”.',
             ),
             onTap: _controller.isWorking ? null : _resetQuark,
           ),

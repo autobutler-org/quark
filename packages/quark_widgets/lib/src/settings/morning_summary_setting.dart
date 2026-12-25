@@ -64,8 +64,7 @@ class MorningSummarySetting extends StatelessWidget {
             key: const ValueKey('settings_morning_summary'),
             title: const Text("Tell me each morning what's on today"),
             subtitle: const Text(
-              'An alert on this phone listing the events with a reminder '
-              'today. A day with nothing on stays quiet.',
+              "Daily phone alert listing today's reminded events.",
             ),
             value: enabled,
             onChanged: onChanged,

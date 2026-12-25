@@ -128,9 +128,7 @@ class SettingsAppsTab extends StatelessWidget {
           key: const ValueKey('settings_import_cloud'),
           leading: const Icon(QuarkIcons.cloud_sync_outlined),
           title: const Text('Import from cloud provider'),
-          subtitle: const Text(
-            'Guided import from Google, iCloud, OneDrive, and more',
-          ),
+          subtitle: const Text('Google, iCloud, OneDrive, and more'),
           chevron: true,
           onTap: onImportCloud,
         ),
@@ -139,9 +137,7 @@ class SettingsAppsTab extends StatelessWidget {
           key: const ValueKey('settings_open_google_drive_import'),
           leading: const Icon(QuarkIcons.cloud_done_outlined),
           title: const Text('Import from Google Drive'),
-          subtitle: const Text(
-            'Copy My Drive onto this Quark as a one-time snapshot',
-          ),
+          subtitle: const Text('One-time snapshot of My Drive'),
           chevron: true,
           onTap: onOpenGoogleDriveImport,
         ),
