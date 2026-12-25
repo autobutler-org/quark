@@ -31,6 +31,7 @@ import UserNotifications
       withId: "org.autobutler.quark/hdr_photo_view")
     PhoneBackupBackground.shared.attach(messenger: messenger, isApp: true)
     LocalAlerts.shared.attach(messenger: messenger)
+    PhoneCalendarChannel.shared.attach(messenger: messenger)
     GyroscopeChannel.shared.attach(messenger: messenger)
     AudioPeaks.attach(messenger: messenger)
     VaultKeystoreChannel.attach(messenger: messenger)

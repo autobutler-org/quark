@@ -53,6 +53,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Quark keeps one calendar called Quark in your Calendar app in step with your Quark. It only reads and changes events in that calendar.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Quark keeps one calendar called Quark in your Calendar app in step with your Quark. It only reads and changes events in that calendar.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Quark can take a photo with the camera when you pick a file to upload to your Quark server.</string>
 	<key>NSFaceIDUsageDescription</key>
