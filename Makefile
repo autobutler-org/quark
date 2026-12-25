@@ -1186,6 +1186,29 @@ unmount-drive: ## Detach the highest-numbered MyDrive volume currently mounted
 	echo "Detaching /Volumes/$$highest_name..."; \
 	hdiutil detach "/Volumes/$$highest_name"
 
+# The setup, database and generate steps run in order, so that nothing compiles the Go code while
+# sqlc rewrites it. Flutter stays in the foreground, where it can read its hot reload keys.
+.PHONY: serve/all
+serve/all: ## Run everything for local development: PostgreSQL, the backend on :8080, and the web app in Chrome
+	for tool in go air sqlc dart flutter; do
+		if ! command -v "$$tool" >/dev/null 2>&1; then
+			echo "$$tool is not installed, so running make setup first"
+			$(MAKE) setup
+			break
+		fi
+	done
+	if ! flutter --version | grep -qF "Flutter $(FLUTTER_VERSION) "; then
+		echo "Error: $$(command -v flutter) is not Flutter $(FLUTTER_VERSION), which pubspec.yaml needs."
+		echo "  Fix: cd to the Flutter checkout, then: git fetch origin tag $(FLUTTER_VERSION) && git checkout $(FLUTTER_VERSION)"
+		exit 1
+	fi
+	$(MAKE) check/db >/dev/null 2>&1 || $(MAKE) serve/postgres
+	$(MAKE) generate/frontend
+	$(MAKE) watch/backend </dev/null &
+	backend=$$!
+	trap 'kill $$backend 2>/dev/null || true; wait $$backend 2>/dev/null || true' EXIT
+	flutter run -d chrome $(FLUTTER_RUN_DEFINES)
+
 .PHONY: serve/backend
 serve/backend: check/db generate/backend ## Serve backend over plain HTTP on :8080 (insecure)
 	$(SUDO) env $(DB_ENV) QUARK_INSECURE=true $(GO) run $(GO_LDFLAGS) $(ENTRYPOINT) serve

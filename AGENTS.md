@@ -69,6 +69,7 @@ commands. `make help` lists everything; these are the ones that matter day to da
 | `make test/unit/backend`        | Go unit tests across all backend packages (excluding `test/chaos`)          |
 | `make test/integration/backend` | full-server HTTP integration tests (`./internal/server/...`)                |
 | `make test/unit/frontend`       | the app suite and every `packages/<pkg>` suite, one suite at a time          |
+| `make serve/all`                | PostgreSQL, the backend with hot reload, and the web app in Chrome          |
 | `make watch/backend`            | backend with hot reload, plain HTTP on `:8080`                               |
 | `make watch/backend/secure`     | backend with hot reload, HTTPS on `:443`, self-signed                        |
 | `make serve/frontend`           | Flutter web dev server                                                       |

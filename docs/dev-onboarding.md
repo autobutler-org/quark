@@ -44,6 +44,17 @@ make build
 annotation change. The CI will fail if you forget — it checks for a clean working tree after running `make
 generate`.
 
+## Run everything
+
+```bash
+make serve/all
+```
+
+This starts the development PostgreSQL unless one is already up, runs the backend with hot reload on
+`http://localhost:8080`, and opens the web app in Chrome, where `r` in the terminal hot-reloads it. It runs
+`make setup` first when a tool is missing. `q` or Ctrl-C stops the backend and the app; PostgreSQL keeps running
+until `make clean/postgres`. The sections below run each part on its own.
+
 ## Run the backend
 
 The backend needs a PostgreSQL database. Start the development one first:
@@ -307,6 +318,7 @@ Run `make help` to see everything. The most common ones:
 | `make test/unit/frontend`       | Flutter unit tests                    |
 | `make test/integration/backend` | Go integration tests                  |
 | `make tidy`                     | Tidy Go + Flutter dependencies        |
+| `make serve/all`                | Run PostgreSQL, the backend and the app |
 | `make serve/postgres`           | Start the development PostgreSQL      |
 | `make clean/postgres`           | Stop it (`clean/postgres/data` resets) |
 
