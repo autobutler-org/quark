@@ -33,6 +33,17 @@ let
   };
 
   cfg = minimalDesktop.config;
+  bluetoothSettings = cfg.hardware.bluetooth.settings;
+  wireplumberBluetooth = cfg.services.pipewire.wireplumber.extraConfig."51-quark-bluetooth";
+  bluezMonitor = wireplumberBluetooth."monitor.bluez.properties";
+  alsaOutputRule = lib.head wireplumberBluetooth."monitor.alsa.rules";
+  silentSink =
+    lib.head
+      cfg.services.pipewire.extraConfig.pipewire."51-quark-silent-sink"."context.objects";
+  bluetoothDbusPolicy =
+    (lib.findFirst (
+      p: p.name == "quark-bluetooth-dbus-policy"
+    ) (throw "quark-bluetooth-dbus-policy missing") cfg.services.dbus.packages).text;
   quarkExecStart = cfg.systemd.services.quark.serviceConfig.ExecStart;
 
   desktopBoards = [
@@ -70,6 +81,11 @@ let
     assert !boardCfg.services.quark-appliance.enforcePatentFreeClosure;
     assert !boardCfg.services.quark-appliance.ota.enable;
     assert headlessCfg.services.quark-appliance.enforcePatentFreeClosure;
+    assert boardCfg.hardware.bluetooth.enable;
+    assert !headlessCfg.hardware.bluetooth.enable;
+    assert !(headlessCfg.services.pipewire.wireplumber.extraConfig ? "51-quark-bluetooth");
+    assert
+      !(lib.any (p: p.name or "" == "quark-bluetooth-dbus-policy") headlessCfg.services.dbus.packages);
     assert lib.hasPrefix "${lib.getExe armPkgs.quark} serve" boardExecStart;
     assert !(lib.hasInfix "quark-desktop" boardExecStart);
     assert lib.elem armPkgs.quark-desktop boardCfg.environment.systemPackages;
@@ -97,6 +113,32 @@ assert
   && cfg.services.pipewire.enable
   && cfg.security.rtkit.enable
   && cfg.zramSwap.enable;
+# Hardened BlueZ: nothing can discover or pair with the kiosk on its own (#5464).
+assert cfg.hardware.bluetooth.enable && cfg.hardware.bluetooth.powerOnBoot;
+assert !bluetoothSettings.General.Discoverable;
+assert !bluetoothSettings.General.Pairable;
+assert bluetoothSettings.General.JustWorksRepairing == "never";
+assert bluetoothSettings.Policy.AutoEnable;
+assert bluetoothSettings.Policy.ReconnectIntervals == "1,2,4,8,16,32,64";
+# WirePlumber: A2DP only, patent-free codecs, never the built-in HDMI/3.5 mm output.
+assert bluezMonitor."bluez5.enable-sbc-xq";
+assert bluezMonitor."bluez5.roles" == [ "a2dp_sink" ];
+assert
+  !(lib.any (c: lib.hasPrefix "aptx" c || lib.hasPrefix "ldac" c) bluezMonitor."bluez5.codecs");
+assert !wireplumberBluetooth."wireplumber.settings"."bluetooth.autoswitch-to-headset-profile";
+assert (lib.head alsaOutputRule.matches)."node.name" == "~alsa_output.*";
+assert alsaOutputRule.actions.update-props."node.disabled";
+assert silentSink.args."factory.name" == "support.null-audio-sink";
+# D-Bus: user quark reaches only the org.bluez interfaces pairing needs.
+assert lib.hasInfix ''<policy user="quark">'' bluetoothDbusPolicy;
+assert lib.hasInfix ''<deny send_destination="org.bluez"/>'' bluetoothDbusPolicy;
+assert lib.all (i: lib.hasInfix ''send_interface="${i}"'' bluetoothDbusPolicy) [
+  "org.bluez.Adapter1"
+  "org.bluez.Device1"
+  "org.bluez.AgentManager1"
+  "org.freedesktop.DBus.ObjectManager"
+  "org.freedesktop.DBus.Properties"
+];
 assert lib.elem "simpledrm" panfrostDesktop.config.boot.blacklistedKernelModules;
 assert desktopPackageOverride.version == "0.99.0";
 pkgs.writeText "quark-desktop-eval-check" (
