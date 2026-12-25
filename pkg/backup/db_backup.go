@@ -79,6 +79,7 @@ var (
 		"chat_key_grants",
 		"chat_channel_events",
 		"chat_messages",
+		"chat_pinned_messages",
 		"chat_reactions",
 		"chat_polls",
 		"chat_poll_answers",

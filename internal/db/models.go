@@ -291,6 +291,13 @@ type ChatNickname struct {
 	NameKey  string
 }
 
+type ChatPinnedMessage struct {
+	ChannelID int64
+	MessageID int64
+	PinnedBy  sql.NullInt64
+	PinnedAt  time.Time
+}
+
 type ChatPoll struct {
 	MessageID         int64
 	ClosesAt          sql.NullTime

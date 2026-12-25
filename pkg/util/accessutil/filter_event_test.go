@@ -285,6 +285,14 @@ func TestFilterEvent_AudienceOnly(t *testing.T) {
 			},
 			wantJSON: `{"kind":"chat_branch_changed","data":{"channelId":7,"messageId":3,"replyCount":0}}`,
 		},
+		{
+			name: "chat_pins_changed",
+			event: eventbus.Event{
+				Kind: eventbus.EventChatPinsChanged,
+				Data: eventbus.ChatPinsChanged{ChannelID: 7, MessageID: 3, Pinned: true, Audience: []int64{f.userID}},
+			},
+			wantJSON: `{"kind":"chat_pins_changed","data":{"channelId":7,"messageId":3,"pinned":true}}`,
+		},
 	}
 
 	for _, c := range cases {

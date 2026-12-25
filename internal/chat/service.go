@@ -2055,6 +2055,9 @@ type Message struct {
 	// (#3562), in a ListMessages or ListReplies page only: an event never
 	// carries it, so no one else learns it.
 	Saved bool `json:"saved,omitempty"`
+	// Pinned is whether the message is pinned in its channel (#5497), in a
+	// ListMessages or ListReplies page, or on a PinnedMessage entry.
+	Pinned bool `json:"pinned,omitempty"`
 }
 
 // Branch is a channel message's side conversation as the channel sees it
@@ -2312,6 +2315,9 @@ func ListMessages(params ListMessagesParams) (ListMessagesResult, error) {
 	if err := attachSaved(params.Ctx, queries, params.Principal.UserID, params.ChannelID, messages); err != nil {
 		return ListMessagesResult{}, err
 	}
+	if err := attachPinned(params.Ctx, queries, params.ChannelID, messages); err != nil {
+		return ListMessagesResult{}, err
+	}
 	p, err := loadPseudonyms(params.Ctx, queries, params.ChannelID)
 	if err != nil {
 		return ListMessagesResult{}, err
@@ -2370,6 +2376,9 @@ func ListReplies(params ListRepliesParams) (ListMessagesResult, error) {
 		return ListMessagesResult{}, err
 	}
 	if err := attachSaved(params.Ctx, queries, params.Principal.UserID, root.ChannelID, messages); err != nil {
+		return ListMessagesResult{}, err
+	}
+	if err := attachPinned(params.Ctx, queries, root.ChannelID, messages); err != nil {
 		return ListMessagesResult{}, err
 	}
 	p, err := loadPseudonyms(params.Ctx, queries, root.ChannelID)
@@ -2700,14 +2709,19 @@ func DeleteMessage(params DeleteMessageParams) (Message,
 func tombstoneMessage(ctx context.Context, database *db.DatabaseSqlc, bus *eventbus.Bus, dataDir string, messageID int64) (Message, error) {
 	var row db.ChatMessage
 	var attachmentIDs []string
+	var unpinned int64
 	err := db.InTx(ctx, database.Db, func(tx db.Querier) error {
 		var err error
 		row, err = tx.TombstoneChatMessage(ctx, messageID)
 		if err != nil {
 			return err
 		}
-		// A message deleted for everyone leaves every saved list (#3562).
+		// A message deleted for everyone leaves every saved list (#3562) and
+		// its channel's pin list (#5497), freeing a pin slot.
 		if err := tx.DeleteChatSavedMessagesByMessage(ctx, messageID); err != nil {
+			return err
+		}
+		if unpinned, err = tx.DeleteChatPinnedMessagesByMessage(ctx, messageID); err != nil {
 			return err
 		}
 		bound := sql.NullInt64{Int64: messageID, Valid: true}
@@ -2737,6 +2751,11 @@ func tombstoneMessage(ctx context.Context, database *db.DatabaseSqlc, bus *event
 	}
 	if err := publishMessage(ctx, database.Queries, bus, eventbus.EventChatMessageDeleted, message); err != nil {
 		log.Printf("chat: message %d deleted but not announced: %v", row.ID, err)
+	}
+	if unpinned > 0 {
+		if err := publishPinsChanged(ctx, database.Queries, bus, row.ChannelID, row.ID, false); err != nil {
+			log.Printf("chat: unpin on delete of message %d not announced: %v", row.ID, err)
+		}
 	}
 	return message, nil
 }
