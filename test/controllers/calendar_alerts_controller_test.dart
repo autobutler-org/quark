@@ -182,6 +182,8 @@ void main() {
     late CalendarAlertsState stored;
     Object? listError;
     var remindEveryone = false;
+    var phoneSyncHealthy = false;
+    late ValueNotifier<bool> phoneSyncNotifier;
     final built = <CalendarAlertsController>[];
 
     CalendarAlertsController build({bool supported = true}) {
@@ -211,6 +213,8 @@ void main() {
         username: () => 'ada',
         loadRemindEveryone: () async => remindEveryone,
         clock: () => _now,
+        isPhoneSyncHealthy: () => phoneSyncHealthy,
+        phoneSyncListenable: phoneSyncNotifier,
       );
       built.add(controller);
       return controller;
@@ -226,6 +230,8 @@ void main() {
       schedules = 0;
       listCalls = 0;
       remindEveryone = false;
+      phoneSyncHealthy = false;
+      phoneSyncNotifier = ValueNotifier<bool>(false);
       allowed = true;
       allowAfterAsking = true;
       asks = 0;
@@ -402,5 +408,33 @@ void main() {
       expect(alerts.phoneAlerts, CalendarPhoneAlerts.elsewhere);
       expect(alerts.shouldAsk, isFalse);
     });
+
+    test(
+      'pauses duplicate local alerts while phone calendar sync is enabled and healthy, and resumes immediately when off or unhealthy (#5485)',
+      () async {
+        final alerts = build();
+        await alerts.start();
+        expect(titles(), ['Dentist · 3:00 PM']);
+        expect(alerts.pausedForPhoneSync, isFalse);
+
+        // Phone calendar sync becomes active and healthy -> local alerts pause!
+        phoneSyncHealthy = true;
+        phoneSyncNotifier.value = true;
+        await pumpEventQueue();
+
+        expect(alerts.pausedForPhoneSync, isTrue);
+        expect(pending, isEmpty);
+        expect(stored.ids, isEmpty);
+
+        // Phone calendar sync becomes unhealthy (e.g. permission revoked or
+        // turned off) -> local alerts resume immediately!
+        phoneSyncHealthy = false;
+        phoneSyncNotifier.value = false;
+        await pumpEventQueue();
+
+        expect(alerts.pausedForPhoneSync, isFalse);
+        expect(titles(), ['Dentist · 3:00 PM']);
+      },
+    );
   });
 }

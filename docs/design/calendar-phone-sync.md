@@ -2,8 +2,7 @@
 
 # Two-way sync between Quark's calendar and the phone's own calendar
 
-**Status: Proposed** (`#4890`, part of `#4812` under `#4806`). This document needs owner sign-off from Brandon and
-James before any build ticket starts. No app code is changed in this pull request.
+**Status: Built** (`#4890`, `#5417`, `#5418`, `#5484`, `#5485`, part of `#4812` under `#4806`).
 
 Overlap check against `origin/main`: child epics `#4807`–`#4811` and the read-only/import/follow tickets of `#4812`
 (`#4872`, `#4875`, `#4878`, `#4880`, `#4882`, `#4885`) are all merged; public holidays (`#4887`) is in open design PR
@@ -474,7 +473,7 @@ Stacked backend-first so each pull request is small, testable, and independently
    **Difficulty: standard (reuses Quark's existing headless Flutter background-wake architecture on iOS and Android).**
 
 6. **`docs: update privacy policy and calendar user journeys for phone calendar sync`** — **Size: S.**
-   Add the Calendar permission row to `docs/privacy-policy.md` Section 3, add `JN-CA-031` (Turn on two-way phone
+   Add the Calendar permission row to `docs/privacy-policy.md` Section 3, add `JN-CA-034` (Turn on two-way phone
    calendar sync, add an event in the phone's calendar, recover from a deleted event, and turn sync off) to
    `docs/user-journeys/calendar.md`, and mark this design doc Built. Stacked on Tickets 4 and 5.
    **Difficulty: mechanical (straightforward documentation update once Tickets 4 and 5 land).**

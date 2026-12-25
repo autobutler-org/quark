@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:quark/controllers/new_event_reminders_controller.dart';
+import 'package:quark/controllers/phone_calendar_sync_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/router.dart' show AppRoutes;
@@ -64,6 +65,8 @@ class CalendarAlertsController extends ChangeNotifier {
     String? Function() username = _appUsername,
     Future<bool> Function() loadRemindEveryone = _appRemindEveryone,
     DateTime Function() clock = DateTime.now,
+    bool Function()? isPhoneSyncHealthy,
+    Listenable? phoneSyncListenable,
   }) : _isSupported = isSupported ?? (() => LocalAlerts.isSupported),
        _listEvents = listEvents,
        _areAllowed = areAllowed,
@@ -77,7 +80,12 @@ class CalendarAlertsController extends ChangeNotifier {
        _use24Hour = use24Hour,
        _username = username,
        _loadRemindEveryone = loadRemindEveryone,
-       _clock = clock;
+       _clock = clock,
+       _isPhoneSyncHealthy =
+           isPhoneSyncHealthy ??
+           (() => PhoneCalendarSyncController.instance.isHealthy),
+       _phoneSyncListenable =
+           phoneSyncListenable ?? PhoneCalendarSyncController.instance;
 
   /// The app's one controller.
   static final CalendarAlertsController instance = CalendarAlertsController();
@@ -111,6 +119,8 @@ class CalendarAlertsController extends ChangeNotifier {
   final String? Function() _username;
   final Future<bool> Function() _loadRemindEveryone;
   final DateTime Function() _clock;
+  final bool Function() _isPhoneSyncHealthy;
+  final Listenable? _phoneSyncListenable;
 
   StreamSubscription<FileEvent>? _subscription;
   ValueListenable<String?>? _sessionToken;
@@ -118,6 +128,7 @@ class CalendarAlertsController extends ChangeNotifier {
   bool _started = false;
   bool _loaded = false;
   bool _allowed = false;
+  bool _lastPausedForPhoneSync = false;
   CalendarAlertsState _state = CalendarAlertsPrefs.initial;
 
   /// What was last scheduled, so the same list is not scheduled twice.
@@ -143,11 +154,21 @@ class CalendarAlertsController extends ChangeNotifier {
     return CalendarPhoneAlerts.on;
   }
 
+  /// Whether per-event local Quark alerts are paused on this device because
+  /// two-way phone calendar sync is active and healthy, letting the phone's
+  /// Calendar app deliver event reminders without duplicate buzzing (#5485).
+  bool get pausedForPhoneSync => isSupported && _isPhoneSyncHealthy();
+
   /// Whether saving a reminder should ask the person about alerts: this
-  /// phone alerts, they are on, the phone does not allow them yet, and the
-  /// app has not asked.
+  /// phone alerts, they are on, phone calendar sync is not already handling
+  /// reminders, the phone does not allow them yet, and the app has not asked.
   bool get shouldAsk =>
-      isSupported && _loaded && enabled && !_allowed && !_state.asked;
+      isSupported &&
+      _loaded &&
+      enabled &&
+      !pausedForPhoneSync &&
+      !_allowed &&
+      !_state.asked;
 
   bool get _signedIn => _sessionToken?.value != null;
 
@@ -160,6 +181,8 @@ class CalendarAlertsController extends ChangeNotifier {
     _subscription = _events().listen(_onEvent);
     _lifecycle = AppLifecycleListener(onResume: _onResume);
     _sessionToken = _session()..addListener(_onSessionChanged);
+    _lastPausedForPhoneSync = pausedForPhoneSync;
+    _phoneSyncListenable?.addListener(_onPhoneSyncChanged);
     try {
       _state = await _loadState();
       _allowed = await _areAllowed();
@@ -197,6 +220,14 @@ class CalendarAlertsController extends ChangeNotifier {
     unawaited(sync());
   }
 
+  void _onPhoneSyncChanged() {
+    final paused = pausedForPhoneSync;
+    if (paused == _lastPausedForPhoneSync) return;
+    _lastPausedForPhoneSync = paused;
+    notifyListeners();
+    unawaited(sync());
+  }
+
   /// Schedules the alerts for the next [alertDays] days, or cancels them all
   /// when alerts are off, the phone does not allow them, or nobody is signed
   /// in. Never throws. A failed load leaves the alerts already scheduled in
@@ -229,7 +260,7 @@ class CalendarAlertsController extends ChangeNotifier {
   }
 
   Future<void> _syncOnce() async {
-    if (!_signedIn || !enabled || !_allowed) {
+    if (!_signedIn || !enabled || !_allowed || pausedForPhoneSync) {
       await _replace(const []);
       return;
     }
@@ -423,6 +454,7 @@ class CalendarAlertsController extends ChangeNotifier {
     unawaited(_subscription?.cancel());
     _lifecycle?.dispose();
     _sessionToken?.removeListener(_onSessionChanged);
+    _phoneSyncListenable?.removeListener(_onPhoneSyncChanged);
     super.dispose();
   }
 }

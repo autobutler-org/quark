@@ -2,8 +2,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/calendar_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart';
+import 'package:quark/controllers/phone_calendar_sync_controller.dart';
+import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_link.dart';
+import 'package:quark/models/calendar_sync_delta.dart';
 import 'package:quark/models/followed_calendar.dart';
+import 'package:quark/services/events_service.dart';
+import 'package:quark/services/phone_calendar.dart';
+import 'package:quark/services/phone_calendar_ledger_store.dart';
+import 'package:quark/services/phone_calendar_sync_engine.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/calendar/calendar_sync_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -294,4 +301,400 @@ void main() {
       expect(find.text('School terms'), findsNothing);
     });
   });
+
+  group('phone calendar two-way sync (#5485)', () {
+    final fixedNow = DateTime.utc(2026, 12, 25, 10);
+
+    PhoneCalendarSyncController buildPhoneSync({
+      required _DialogFakePhoneCalendar phone,
+      required List<CalendarEvent> remoteEvents,
+      required List<int> deletedIds,
+    }) {
+      final store = InMemoryPhoneCalendarLedgerStore();
+      final engine = PhoneCalendarSyncEngine(
+        phoneCalendar: phone,
+        ledgerStore: store,
+        clock: () => fixedNow,
+        remote: PhoneCalendarRemoteApi(
+          fetchSyncDelta:
+              ({
+                String? cursor,
+                int? sinceSyncVersion,
+                bool includeEveryone = false,
+                bool includePrivate = false,
+              }) async => CalendarSyncDelta(
+                cursor: 'cur-$includeEveryone-$includePrivate',
+                reset: true,
+                events: [
+                  for (final e in remoteEvents)
+                    if ((!e.isPrivate || includePrivate) &&
+                        (includeEveryone || e.forMe))
+                      e,
+                ],
+              ),
+          createEvent: (e, {String? clientUid}) async => e,
+          updateEvent: (e, {int? expectedSyncVersion}) async => e,
+          deleteEvent: (id, {int? expectedSyncVersion}) async {
+            deletedIds.add(id);
+            remoteEvents.removeWhere((e) => e.id == id);
+          },
+          restoreEvent: (id) async =>
+              remoteEvents.firstWhere((e) => e.id == id),
+        ),
+      );
+      return PhoneCalendarSyncController(
+        engine: engine,
+        phoneCalendar: phone,
+        ledgerStore: store,
+        currentScope: () => (
+          host: 'https://quark.local',
+          accountKey: 'maya',
+          calendarTitle: 'Quark',
+        ),
+        serverEvents: () => const Stream<FileEvent>.empty(),
+        session: () => ValueNotifier<String?>('tok'),
+        clock: () => fixedNow,
+      );
+    }
+
+    Future<void> pumpWithPhoneSync(
+      WidgetTester tester,
+      PhoneCalendarSyncController phoneSync, {
+      Size size = const Size(800, 1000),
+      double textScale = 1.0,
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: CalendarSyncDialog(
+              calendar: CalendarController(
+                listEvents: (_, _) async => const [],
+                loadCalendarLink: () async => const CalendarLink(),
+                canListPeople: () => false,
+                newEventReminders: fakeNewEventReminders(),
+                followed: noFollowedCalendars(),
+              ),
+              phoneSync: phoneSync,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('hides Phone calendar section when platform is unsupported', (
+      tester,
+    ) async {
+      final phone = _DialogFakePhoneCalendar(isSupported: false);
+      final phoneSync = buildPhoneSync(
+        phone: phone,
+        remoteEvents: [],
+        deletedIds: [],
+      );
+      addTearDown(phoneSync.dispose);
+
+      await pumpWithPhoneSync(tester, phoneSync);
+      expect(
+        find.byKey(const ValueKey('phone_calendar_sync_section')),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+      'enables sync, runs Sync now, toggles scopes, and uses plain household language without jargon',
+      (tester) async {
+        final phone = _DialogFakePhoneCalendar();
+        final phoneSync = buildPhoneSync(
+          phone: phone,
+          remoteEvents: [
+            CalendarEvent(
+              id: 1,
+              title: 'Dentist',
+              start: DateTime.utc(2027, 1, 2, 10),
+              end: DateTime.utc(2027, 1, 2, 11),
+              forMe: true,
+              syncVersion: 1,
+            ),
+          ],
+          deletedIds: [],
+        );
+        addTearDown(phoneSync.dispose);
+        await phoneSync.load();
+
+        await pumpWithPhoneSync(
+          tester,
+          phoneSync,
+          size: const Size(360, 640),
+          textScale: 1.5,
+        );
+        expect(find.text('Phone calendar'), findsOneWidget);
+        expect(find.text("Sync with this phone's calendar"), findsOneWidget);
+
+        final syncToggle = find.byKey(
+          const ValueKey('phone_calendar_sync_toggle'),
+        );
+        await tester.ensureVisible(syncToggle);
+        await tester.tap(syncToggle);
+        await tester.pumpAndSettle();
+
+        expect(phoneSync.isEnabled, isTrue);
+        expect(
+          find.byKey(const ValueKey('phone_calendar_sync_now')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('phone_calendar_include_household')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('phone_calendar_include_private')),
+          findsOneWidget,
+        );
+
+        // Verify zero forbidden protocol/format acronyms appear anywhere!
+        final forbidden = RegExp(
+          r'CalDAV|\bICS\b|iCal|RRULE|EventKit|CalendarContract',
+          caseSensitive: false,
+        );
+        final allText = tester
+            .widgetList<Text>(find.byType(Text))
+            .map((t) => t.data ?? t.textSpan?.toPlainText() ?? '');
+        expect(allText.where(forbidden.hasMatch), isEmpty);
+
+        final syncNow = find.byKey(const ValueKey('phone_calendar_sync_now'));
+        await tester.ensureVisible(syncNow);
+        await tester.tap(syncNow);
+        await tester.pumpAndSettle();
+        expect(find.text('Synced just now'), findsOneWidget);
+
+        final householdToggle = find.byKey(
+          const ValueKey('phone_calendar_include_household'),
+        );
+        await tester.ensureVisible(householdToggle);
+        await tester.tap(householdToggle);
+        await tester.pumpAndSettle();
+        expect(phoneSync.includeHouseholdEvents, isFalse);
+      },
+    );
+
+    testWidgets(
+      'prompts for iCloud confirmation before turning on Include my private events on a cloud container',
+      (tester) async {
+        final phone = _DialogFakePhoneCalendar(requireCloud: true);
+        final phoneSync = buildPhoneSync(
+          phone: phone,
+          remoteEvents: [],
+          deletedIds: [],
+        );
+        addTearDown(phoneSync.dispose);
+        await phoneSync.setEnabled(true, allowCloud: true);
+        expect(phoneSync.isCloudContainer, isTrue);
+        expect(phoneSync.includePrivateEvents, isFalse);
+
+        await pumpWithPhoneSync(tester, phoneSync);
+
+        final privateSwitch = find.byKey(
+          const ValueKey('phone_calendar_include_private'),
+        );
+        await tester.ensureVisible(privateSwitch);
+        await tester.tap(privateSwitch);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('syncs through iCloud'), findsWidgets);
+        expect(find.text('Include private events'), findsOneWidget);
+        expect(find.text('Keep off'), findsOneWidget);
+
+        // Keep off leaves private events disabled.
+        await tester.tap(
+          find.byKey(const ValueKey('phone_calendar_cloud_private_cancel')),
+        );
+        await tester.pumpAndSettle();
+        expect(phoneSync.includePrivateEvents, isFalse);
+
+        // Confirming turns private events on.
+        await tester.tap(privateSwitch);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('phone_calendar_cloud_private_confirm')),
+        );
+        await tester.pumpAndSettle();
+        expect(phoneSync.includePrivateEvents, isTrue);
+      },
+    );
+
+    testWidgets(
+      'shows bulk-removal warning banner with Restore to phone and Delete from Quark actions',
+      (tester) async {
+        final phone = _DialogFakePhoneCalendar();
+        final deletedIds = <int>[];
+        final remoteEvents = [
+          for (var i = 1; i <= 7; i++)
+            CalendarEvent(
+              id: i,
+              title: 'Event $i',
+              start: DateTime.utc(2027, 1, i, 10),
+              end: DateTime.utc(2027, 1, i, 11),
+              forMe: true,
+              syncVersion: i,
+            ),
+        ];
+        final phoneSync = buildPhoneSync(
+          phone: phone,
+          remoteEvents: remoteEvents,
+          deletedIds: deletedIds,
+        );
+        addTearDown(phoneSync.dispose);
+        await phoneSync.setEnabled(true);
+
+        // Remove 6 of 7 events on the phone (> 5 and >= 50%) and sync to trip
+        // the bulk-wipe circuit breaker.
+        final calId = phone.calendars.keys.single;
+        phone.eventsByCal[calId]!.removeRange(0, 6);
+        await phoneSync.syncNow();
+        expect(phoneSync.pendingBulkRemovalCount, 6);
+
+        await pumpWithPhoneSync(tester, phoneSync);
+
+        expect(
+          find.text("6 events were removed from this phone's calendar"),
+          findsOneWidget,
+        );
+        expect(find.text('Restore to phone'), findsOneWidget);
+        expect(find.text('Delete from Quark'), findsOneWidget);
+
+        final restoreButton = find.byKey(
+          const ValueKey('phone_calendar_bulk_restore'),
+        );
+        await tester.ensureVisible(restoreButton);
+        await tester.tap(restoreButton);
+        await tester.pumpAndSettle();
+
+        expect(phoneSync.pendingBulkRemovalCount, 0);
+        expect(phone.eventsByCal[calId], hasLength(7));
+        expect(deletedIds, isEmpty);
+
+        // Trip again and confirm Delete from Quark.
+        phone.eventsByCal[calId]!.removeRange(0, 6);
+        await phoneSync.syncNow();
+        await tester.pumpAndSettle();
+
+        final deleteButton = find.byKey(
+          const ValueKey('phone_calendar_bulk_delete'),
+        );
+        await tester.ensureVisible(deleteButton);
+        await tester.tap(deleteButton);
+        await tester.pumpAndSettle();
+
+        expect(phoneSync.pendingBulkRemovalCount, 0);
+        expect(deletedIds, hasLength(6));
+      },
+    );
+  });
+}
+
+class _DialogFakePhoneCalendar implements PhoneCalendar {
+  _DialogFakePhoneCalendar({
+    this.isSupported = true,
+    this.requireCloud = false,
+  });
+
+  @override
+  final bool isSupported;
+
+  final bool requireCloud;
+  final Map<String, PhoneCalendarRef> calendars = {};
+  final Map<String, List<PhoneCalendarEvent>> eventsByCal = {};
+  int _seq = 1;
+
+  @override
+  Stream<void> get changes => const Stream<void>.empty();
+
+  @override
+  Future<PhoneCalendarAccess> access() async => PhoneCalendarAccess.allowed;
+
+  @override
+  Future<PhoneCalendarAccess> requestAccess() async =>
+      PhoneCalendarAccess.allowed;
+
+  @override
+  Future<PhoneCalendarRef?> calendar(String id) async => calendars[id];
+
+  @override
+  Future<PhoneCalendarRef> createCalendar({
+    required String title,
+    bool allowCloud = false,
+  }) async {
+    if (requireCloud && !allowCloud) {
+      throw const PhoneCalendarNeedsCloud();
+    }
+    final id = 'cal-${_seq++}';
+    final ref = PhoneCalendarRef(
+      id: id,
+      store: requireCloud
+          ? PhoneCalendarStore.cloud
+          : PhoneCalendarStore.device,
+    );
+    calendars[id] = ref;
+    eventsByCal[id] = [];
+    return ref;
+  }
+
+  @override
+  Future<void> deleteCalendar(String id) async {
+    calendars.remove(id);
+    eventsByCal.remove(id);
+  }
+
+  @override
+  Future<List<PhoneCalendarEvent>> events(
+    String calendarId, {
+    required DateTime from,
+    required DateTime to,
+  }) async =>
+      List<PhoneCalendarEvent>.from(eventsByCal[calendarId] ?? const []);
+
+  @override
+  Future<String> saveEvent(String calendarId, PhoneCalendarEvent event) async {
+    final list = eventsByCal.putIfAbsent(calendarId, () => []);
+    final id = event.id ?? 'ev-${_seq++}';
+    final stored = PhoneCalendarEvent(
+      id: id,
+      syncId: event.syncId,
+      title: event.title,
+      location: event.location,
+      notes: event.notes,
+      start: event.start,
+      end: event.end,
+      allDay: event.allDay,
+      timeZone: event.timeZone,
+      repeat: event.repeat,
+      excludedStarts: event.excludedStarts,
+      reminderMinutes: event.reminderMinutes,
+    );
+    final idx = list.indexWhere((e) => e.id == id);
+    if (idx >= 0) {
+      list[idx] = stored;
+    } else {
+      list.add(stored);
+    }
+    return id;
+  }
+
+  @override
+  Future<void> deleteEvent(String calendarId, PhoneCalendarEvent event) async {
+    eventsByCal[calendarId]?.removeWhere((e) => e.id == event.id);
+  }
+
+  @override
+  Future<void> acknowledge(String calendarId, List<String> ids) async {}
 }
