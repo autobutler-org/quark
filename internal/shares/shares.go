@@ -11,6 +11,7 @@ import (
 	"path"
 	"time"
 
+	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/authutil"
@@ -259,7 +260,9 @@ func UpdateExpiry(ctx context.Context, deps Deps, access accessutil.Access, id i
 		updated.CreatedAt, updated.LastAccessedAt, updated.AccessCount), nil
 }
 
-// Revoke deletes a share link immediately so it stops working at once.
+// Revoke deletes a share link immediately so it stops working at once. An
+// admin removing a link somebody else made is added to the audit log (#5416),
+// so its creator can see who removed it.
 func Revoke(ctx context.Context, deps Deps, access accessutil.Access, id int64) error {
 	if id <= 0 {
 		return errInvalidID
@@ -281,6 +284,14 @@ func Revoke(ctx context.Context, deps Deps, access accessutil.Access, id int64) 
 	}
 	if deleted == 0 {
 		return errNotFound
+	}
+	if p := access.Principal(); p.IsAdmin && p.UserID != existing.CreatedBy {
+		audit.Log(ctx, deps.Database.Queries, audit.Entry{
+			Actor:  audit.AccountWithID(ctx, deps.Database.Queries, p.UserID),
+			Target: audit.Account{ID: existing.CreatedBy, Username: existing.CreatedByUsername},
+			Action: audit.ActionShareLinkAdminRevoked,
+			Scope:  "share_link:" + path.Base(existing.RelPath),
+		})
 	}
 
 	PublishChanged(deps.EventBus, eventbus.ShareLinksChanged{

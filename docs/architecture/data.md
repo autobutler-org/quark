@@ -168,6 +168,7 @@ group's current name. `internal/sharedlibrary` sets it and moves photos in and o
 | `106_published_folders` | `published_folders`: folders served as websites at `/sites/<slug>/` (#1754) |
 | `108_book_edits`       | `book_edits`: a book's title, authors and series corrected by hand (#5228) |
 | `109_book_edit_covers` | `book_edits.cover` and `cover_version`: a cover chosen for a book (#5229) |
+| `123_audit_events`     | `audit_events`: the append-only audit log of administrative and cross-account actions (#5416) |
 
 `published_folders` (#1754) holds one row per folder `internal/sites` serves without a sign-in. The rows follow a moved
 folder and go with a deleted one in the same transaction as `path_access` (`accessutil.MoveRows` and `DeleteRows`).

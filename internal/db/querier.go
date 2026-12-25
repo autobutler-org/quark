@@ -48,6 +48,10 @@ type Querier interface {
 	// For the import of user-settings/: keeps settings already there, and skips a
 	// file whose account is gone.
 	AddUserSettings(ctx context.Context, arg AddUserSettingsParams) error
+	// The audit log (#5416): administrative and cross-account actions, appended
+	// and never edited. The only update is CoalesceAuditRead, which counts another
+	// read into a row written moments ago.
+	AppendAuditEvent(ctx context.Context, arg AppendAuditEventParams) (int64, error)
 	// ApproveAuthPendingCode approves a waiting display code once if its unlock
 	// mode matches and it has not expired.
 	ApproveAuthPendingCode(ctx context.Context, arg ApproveAuthPendingCodeParams) (string, error)
@@ -106,6 +110,10 @@ type Querier interface {
 	// CloseChatPoll closes a poll by hand, once: a poll already closed keeps its
 	// first closed_at and the count is 0.
 	CloseChatPoll(ctx context.Context, messageID int64) (int64, error)
+	// CoalesceAuditRead adds items to the newest row for the same actor, target,
+	// action and folder when that row is no older than since, and moves its
+	// lastAt. It returns no row when there is none to add to.
+	CoalesceAuditRead(ctx context.Context, arg CoalesceAuditReadParams) (int64, error)
 	// ConsumeTotpStep advances last_used_step atomically for an enabled TOTP row
 	// only when the new step is strictly greater than the previously consumed step.
 	// Returning 0 rows indicates either TOTP is not enabled or the code's step was
@@ -969,6 +977,12 @@ type Querier interface {
 	// ListAnonymousChatPollIDs is every anonymous poll, for removing a deleted
 	// account's answers by their voter tags.
 	ListAnonymousChatPollIDs(ctx context.Context) ([]int64, error)
+	// ListAuditEvents pages every event, newest first. A before_id of zero starts
+	// at the newest.
+	ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error)
+	// ListAuditEventsForTarget pages one account's events, newest first. A
+	// before_id of zero starts at the newest.
+	ListAuditEventsForTarget(ctx context.Context, arg ListAuditEventsForTargetParams) ([]ListAuditEventsForTargetRow, error)
 	// ListAutoAddAlbums is every album whose auto-add rule is on, of every
 	// account, for the sweep that fills them.
 	ListAutoAddAlbums(ctx context.Context) ([]PhotoAlbum, error)
@@ -2017,6 +2031,9 @@ type Querier interface {
 	TouchCalendarLinkKey(ctx context.Context, arg TouchCalendarLinkKeyParams) error
 	TouchDevicePassword(ctx context.Context, arg TouchDevicePasswordParams) error
 	TrimAccountRequestHistory(ctx context.Context, limit int64) error
+	// TrimAuditEvents deletes rows older than the cutoff, always keeping the
+	// newest keep rows whatever their age.
+	TrimAuditEvents(ctx context.Context, arg TrimAuditEventsParams) (int64, error)
 	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
 	UnpublishFolder(ctx context.Context, arg UnpublishFolderParams) error
 	UnsaveChatMessage(ctx context.Context, arg UnsaveChatMessageParams) (int64, error)
