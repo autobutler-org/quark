@@ -29,6 +29,7 @@ import 'package:quark/services/vault_biometric_keystore.dart';
 import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/chat_outbox_storage.dart';
+import 'package:quark/utils/chat_read_cache_storage.dart';
 import 'package:quark/utils/chat_search_storage.dart';
 import 'package:quark/utils/document_draft_store.dart';
 import 'package:quark/utils/emulator_loopback.dart';
@@ -2197,6 +2198,8 @@ class AppSettings {
       // Sealed for the old address (#2429); it fills again under the new one.
       // Not awaited: the move must not wait on the disk to be published.
       unawaited(chatSearchStorage?.forget(oldAddress));
+      // So is what was kept for reading offline (#5430).
+      unawaited(chatReadCacheStorage?.forgetHost(oldAddress));
     }
     if (username != null) {
       await _prefs?.setString(_usernamesKey, jsonEncode(_usernames));
@@ -2262,10 +2265,12 @@ class AppSettings {
       // drag the secure-storage plugin into the call.
       if (_sessionTokens.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
         await _persistSessionTokens();
-        // The chat messages saved for search and any queued offline sends go
-        // too (#2429, #3702). Not awaited: the removal must not wait on disk.
+        // The chat messages saved for search, any queued offline sends and
+        // the chat kept for reading offline go too (#2429, #3702, #5430). Not
+        // awaited: the removal must not wait on disk.
         unawaited(chatSearchStorage?.forget(_hosts[idx].hostAddress));
         unawaited(chatOutboxStorage.forgetHost(_hosts[idx].hostAddress));
+        unawaited(chatReadCacheStorage?.forgetHost(_hosts[idx].hostAddress));
       }
       if (_usernames.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
         await _prefs?.setString(_usernamesKey, jsonEncode(_usernames));

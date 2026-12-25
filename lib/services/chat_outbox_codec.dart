@@ -102,15 +102,27 @@ abstract final class ChatOutboxCodec {
   /// Additional authenticated data binding the sealed `outbox.bin` envelope to
   /// [host], [userId], and the `outbox` file kind.
   static Uint8List envelopeAad({required String host, required int userId}) =>
-      Uint8List.fromList([
-        ...utf8.encode(_storeAadDomain),
-        0,
-        ...sha256.convert(utf8.encode(host)).bytes,
-        ..._be64(userId),
-        ...utf8.encode(_outboxKind),
-        0,
-        ..._be64(0),
-      ]);
+      storeAad(host: host, userId: userId, kind: _outboxKind);
+
+  /// Additional authenticated data binding one sealed file of the on-device
+  /// chat store to [host], [userId], its [kind] and the channel [id] it is
+  /// for, 0 for a file that is the account's. A file moved to another
+  /// account, renamed to another channel or swapped for another kind fails
+  /// authentication.
+  static Uint8List storeAad({
+    required String host,
+    required int userId,
+    required String kind,
+    int id = 0,
+  }) => Uint8List.fromList([
+    ...utf8.encode(_storeAadDomain),
+    0,
+    ...sha256.convert(utf8.encode(host)).bytes,
+    ..._be64(userId),
+    ...utf8.encode(kind),
+    0,
+    ..._be64(id),
+  ]);
 
   /// Seals [entries] inside an authenticated `outbox.bin` envelope.
   static Uint8List sealEntries({

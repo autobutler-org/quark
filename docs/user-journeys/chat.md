@@ -2009,3 +2009,39 @@ their own devices. `bob` has posted in both. `whispers` is an anonymous channel 
 - An admin can clear a label and never write one. The label stays stored if its owner leaves the channel, and shows
   again if they come back ([`docs/chat-security.md`](../chat-security.md)).
 - Keys: `member_more_<id>`, `member_edit_label_<id>`, `member_clear_label_<id>`, `clear_label_confirm`.
+
+### JN-CHAT-067: Read chat while offline
+
+**Preconditions:** Signed in on the phone or desktop app. `carol` has opened `family` while connected, and it has
+messages from `bob`. She has never opened `garden` on this device.
+
+**Steps:**
+
+1. Close the app, disconnect the device from the Quark (airplane mode, or away from home with no remote access), and
+   open the app again.
+2. Open Chat, then `family`.
+3. Scroll up to the oldest message shown.
+4. Open `garden`.
+5. While `carol` is away, `bob` edits one of his messages in `family`, deletes another and posts a new one.
+6. Reconnect, or tap **Try again**.
+
+**Expected result:**
+
+- In step 2 the channel list shows as it last was, and `family` shows its most recent messages, up to 500, readable,
+  with who wrote them. A banner reads "Can't reach your Quark. Showing messages saved on this device. Messages you
+  send will wait until you reconnect." with **Try again**. Nobody shows as online.
+- In step 3 the top of the list says the Quark can't be reached and offers a retry, rather than loading forever.
+- In step 4 `garden` shows no messages and says the Quark can't be reached: nothing was saved for it.
+- In step 6 the banner goes. `family` shows `bob`'s edit, the deleted message as deleted, and his new message, without
+  leaving the channel.
+
+**Notes:**
+
+- A message typed while offline waits and sends on reconnecting (JN-CHAT-059).
+- Editing, deleting and reacting need the Quark and fail with the usual "not connected" message while offline.
+- Signing out removes everything saved for the account from the device, as does removing the Quark from the app.
+  Leaving a channel removes what was saved of it.
+- Side conversations are not saved yet: opening one offline says the Quark can't be reached.
+- The web app saves nothing: offline, a browser tab shows only the messages it had already loaded.
+- After more than 500 new messages, the channel opens at its newest messages and older ones load on scrolling up.
+- Messages past a channel's auto-delete period are not shown offline.

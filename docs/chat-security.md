@@ -674,6 +674,57 @@ behind, and the search reaches only as far back as the channel has loaded.
 
 It searches one channel at a time; searching every channel at once is #3494.
 
+### Reading and sending offline (#5430, #3702)
+
+A phone or desktop keeps enough of chat to open it with the Quark out of reach, and holds what is sent meanwhile.
+A browser keeps neither across a closed tab.
+
+**What is kept for reading** (`ChatReadCacheController`): the channel list, and for each channel the account has
+opened, its member list, the account's key grants, its membership and key events, and its newest
+`ChatConfig.readCacheMessagesPerChannel` (500) messages.
+
+- **No message text and no channel key are in a file.** A message is kept as the ciphertext the Quark served, a
+  reaction and a poll answer too, and a grant is kept sealed to the account's X-Wing key, as the Quark holds it.
+  Offline the app verifies and opens the kept grants exactly as it does fetched ones, in memory, and opens the
+  messages under them. In an anonymous channel the identity that opens them is derived from the account's seeds
+  and the channel id, with no request. What a file does hold in the clear, before it is sealed, is what the Quark
+  already sees plus the names: channel names and topics, member names, who wrote when.
+- **Each file is sealed again.** XChaCha20-Poly1305 under a key that takes two halves: 32 random bytes in the
+  platform keystore, kept for this device only (`chat_cache_key:<host>:<userId>`), and the unlocked chat identity
+  (`ChatOutboxCodec.deriveEnvelopeKey`, keyed BLAKE2b over `"quark-chat-store-key-v1" 0x00 || seeds`). The files
+  alone, or the files with the keystore's key, open nothing, and while chat is locked the app holds no key to
+  them.
+- **A file is bound to where it belongs.** The additional data is
+  `"quark-chat-store-v1" 0x00 || sha256(host) || be64(userId) || kind 0x00 || be64(channelId)`, the kind being
+  `channels`, `members`, `keys` or `window`. A file copied to another account or Quark, renamed to another channel
+  or swapped for another kind fails authentication, and a file that doesn't open is deleted.
+- **Where:** `chat_cache/<sha256(host)[0..16]>/<userId>/` under the app's cache directory, which iCloud and
+  Android backups leave out. The system may clear it to free space; it fills again from the Quark. Each write goes
+  to a temporary file and is renamed into place.
+- **Signing out** deletes the keystore key first, then the files. Removing the Quark from the app, or changing its
+  address, does the same for every account of it.
+- **Leaving a channel,** deleting it, or no longer being listed in it drops its files, the last of these the next
+  time the channel list loads.
+- **Deletes, edits and auto-delete.** A deletion rewrites the channel's file at once, so the deleted ciphertext
+  leaves the disk; other changes are written within `ChatConfig.readCacheSaveDelay` (2 s). What happened while the
+  device was away lands when it next reaches the Quark: the app reads the kept messages again, applies edits,
+  deletions and reactions, and drops any message the Quark no longer lists. Until then an offline device still
+  shows a message deleted since. Messages past a channel's auto-delete period are not shown offline.
+- **Size and age:** a channel's messages are dropped 30 days after they were last written, and past 50 MiB for the
+  account the channels written longest ago go first (`ChatConfig.readCacheMaxAge`, `readCacheMaxBytes`).
+- **Catch-up is bounded.** A reconnect reads again at most the newest 500 messages a channel has loaded and what
+  came after them. More than 500 new messages starts the channel over at its newest page. Messages loaded further
+  back are dropped from memory rather than left unchecked, and load again on scrolling back.
+- **No keystore,** as on a Linux desktop without a keyring: nothing is kept, and chat needs the Quark as it does
+  in a browser.
+
+**What is held for sending** (`ChatOutboxController`, #3702): each message written while the Quark is out of
+reach, encrypted under the channel key when it is written, and any files with it, encrypted under their own keys.
+They sit in `chat/<sha256(host)[0..16]>/<userId>/` under the app's support directory, which the system never
+clears, sealed the same way under a keystore key of their own (`chat_outbox_key:<host>:<userId>`) with the kind
+`outbox`. Signing out or removing the Quark deletes them, key first. A browser holds them in `sessionStorage`,
+sealed under a key beside them, until the tab closes.
+
 ### Saved messages (#3562)
 
 Each account keeps a private list of messages it wants to find again. The Quark stores a row per save naming
@@ -1378,7 +1429,10 @@ Quark restarts.
   (`ListChannels` with `All`); that is by design, for admin tooling (#2488).
 - **A device that's already unlocked.** On phones and desktop the unwrapped seeds sit in the platform keystore
   while signed in, so anyone who can use the signed-in app can read chat. Whoever gets both the keystore and the
-  app's files also reads the messages saved for [search](#search-2429), without the Quark.
+  app's files also reads the messages saved for [search](#search-2429), and the messages kept for
+  [reading offline](#reading-and-sending-offline-5430-3702) and waiting to send, without the Quark.
 - **A removed member's copies.** Removal rotates the channel key for future messages, but nothing takes back what
   a member already downloaded, and the messages their phone or desktop saved for [search](#search-2429) stay until
-  the app next loads its channels. The Quark also stops serving them grants and ciphertext.
+  the app next loads its channels. So do the up to 500 messages a channel, and the grants, it kept for
+  [reading offline](#reading-and-sending-offline-5430-3702): a removed member's device can read those until it
+  next reaches the Quark. The Quark also stops serving them grants and ciphertext.

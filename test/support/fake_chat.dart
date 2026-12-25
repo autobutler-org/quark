@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
@@ -287,6 +288,9 @@ class FakeChat {
     ChatPublicKeys? Function()? selfPublicKeys,
     ChatCrypto? Function()? crypto,
     FakeChatNicknames? nicknames,
+    ChatReadCacheController? readCache,
+    ConnectionMode? Function()? connectionMode,
+    Listenable? connectionChanges,
   }) : nicknames = nicknames ?? FakeChatNicknames(),
        channels = [...(channels ?? fakeChannels)],
        members =
@@ -300,7 +304,13 @@ class FakeChat {
              selfUserId: () => 7,
            ) {
     controller = ChatController(
-      listChannels: () async => this.channels,
+      listChannels: () async {
+        if (unreachable case final e?) throw e;
+        return this.channels;
+      },
+      readCache: readCache,
+      connectionMode: connectionMode,
+      connectionChanges: connectionChanges,
       listAllChannels: () async {
         calls.add('list all');
         return [...this.channels, ...otherChannels];
@@ -443,6 +453,7 @@ class FakeChat {
       rememberChannels: (channels) => remembered = channels,
       listMembers: (_) async {
         memberLoads++;
+        if (unreachable case final e?) throw e;
         return this.members;
       },
       setMember: (id, {userId, groupId, required permissions}) async {
@@ -553,6 +564,10 @@ class FakeChat {
 
   /// The text of the last poll export, downloaded or uploaded.
   String? exported;
+
+  /// When set, what listing the channels or a channel's members throws, as
+  /// a Quark out of reach does (#5430).
+  Object? unreachable;
 
   /// Every `channelId messageId` the read marker was moved to, and every
   /// `branch rootId messageId` a side conversation's was (#4349).

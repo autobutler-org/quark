@@ -16,6 +16,7 @@ import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
+import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/albums_cache.dart';
@@ -170,6 +171,9 @@ Future<void> _startServices() async {
   // any chat page, so an edit's event drops the old text before the page saves
   // the new.
   ChatSearchIndexController.instance.start();
+  // Opens what this device keeps of chat for reading offline once chat
+  // unlocks (#5430). Before the channel keys controller, which reads it.
+  ChatReadCacheController.instance.start();
   // Locally pins member chat identity keys per Quark and account (#2748).
   ChatIdentityTrustStore.instance.start();
   // Shares channel keys with members who are waiting for them (#2417).

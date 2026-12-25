@@ -1392,9 +1392,11 @@ class _ChatPageState extends State<ChatPage>
                         message: offlineMessage,
                         detail: c.offlineBannerDetail,
                         pendingLabel: c.offlineBannerPendingLabel,
-                        isOffline: c.isOffline,
+                        isOffline: c.isOffline || c.isShowingSavedMessages,
                         isBusy: c.isCheckingConnection,
-                        onTryAgain: c.isOffline ? c.tryReconnect : null,
+                        onTryAgain: c.isOffline || c.isShowingSavedMessages
+                            ? c.tryReconnect
+                            : null,
                       ),
                     Expanded(
                       child: QuarkChatLayout(
