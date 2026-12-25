@@ -288,7 +288,7 @@ in
 
     networking.firewall = {
       enable = true;
-      # Casting to a TV (#4191, cast.Port): the TV fetches photos over TCP, only
+      # Casting to a TV (#4191, serverutil.DefaultCastPort): the TV fetches photos over TCP, only
       # while something is cast, and answers a search over UDP. The backend runs
       # unprivileged, so it cannot open these itself.
       allowedTCPPorts = [

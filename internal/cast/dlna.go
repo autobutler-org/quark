@@ -16,14 +16,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"golang.org/x/net/html/charset"
 	"golang.org/x/net/ipv4"
 )
-
-// Port is the UDP port a search is sent from and the TCP port a TV fetches
-// photos on. It is fixed so a firewall can let both in
-// (nix/modules/appliance.nix); a taken one falls back to any free port.
-const Port = 41910
 
 const (
 	ssdpAddr       = "239.255.255.250:1900"
@@ -95,7 +91,9 @@ func (d upnpDevice) find(kind string) (upnpService, bool) {
 
 // Discover searches every home network interface for TVs, by name.
 func Discover(ctx context.Context) ([]TV, error) {
-	conn, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", Port))
+	// The cast port, so a firewall can let the answers in; a taken one falls
+	// back to any free port.
+	conn, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", serverutil.CastPort()))
 	if err != nil {
 		if conn, err = net.ListenPacket("udp4", ":0"); err != nil {
 			return nil, fmt.Errorf("open the search socket: %w", err)

@@ -1124,6 +1124,12 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		return err
 	}
 
+	// One address when QUARK_LISTEN_ADDRESS names it, every interface otherwise.
+	listenAddress, err := serverutil.ListenAddress()
+	if err != nil {
+		return err
+	}
+
 	// In TLS mode the server binds to HTTPS_PORT (default 443); in plain HTTP
 	// mode (--insecure or --multi-instance) it binds to PORT (default 8080).
 	// The two env vars are intentionally separate so that in-place upgrades on
@@ -1141,7 +1147,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// protocol instead of guessing.
 	serverutil.SetServingAddr(portNum, !plainHTTP)
 
-	addr := fmt.Sprintf(":%s", port)
+	addr := net.JoinHostPort(listenAddress, port)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("failed to bind listener on %s: %w", addr, err)

@@ -18,6 +18,10 @@ func TestServerPorts(t *testing.T) {
 		{"https default", "HTTPS_PORT", "", ServerHttpsPort, 443},
 		{"https from env", "HTTPS_PORT", "8443", ServerHttpsPort, 8443},
 		{"https invalid env", "HTTPS_PORT", "bad", ServerHttpsPort, 443},
+		{"cast default", "QUARK_CAST_PORT", "", CastPort, DefaultCastPort},
+		{"cast from env", "QUARK_CAST_PORT", "41999", CastPort, 41999},
+		{"cast invalid env", "QUARK_CAST_PORT", "bad", CastPort, DefaultCastPort},
+		{"cast out of range", "QUARK_CAST_PORT", "70000", CastPort, DefaultCastPort},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -63,5 +67,34 @@ func TestServingPort_FallbackToHttpWhenNoTLS(t *testing.T) {
 
 	if got := ServingPort(); got != 8080 {
 		t.Errorf("ServingPort() = %d; want 8080 (HTTP fallback)", got)
+	}
+}
+
+func TestListenAddress(t *testing.T) {
+	cases := []struct {
+		name    string
+		env     string
+		want    string
+		wantErr bool
+	}{
+		{"unset is every interface", "", "", false},
+		{"blank is every interface", "  ", "", false},
+		{"loopback", "127.0.0.1", "127.0.0.1", false},
+		{"surrounding space", " 192.168.1.5 ", "192.168.1.5", false},
+		{"IPv6", "::1", "::1", false},
+		{"host name", "localhost", "", true},
+		{"address with a port", "127.0.0.1:8080", "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(ListenAddressEnv, tc.env)
+			got, err := ListenAddress()
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("ListenAddress() error = %v; wantErr %v", err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Errorf("ListenAddress() = %q; want %q", got, tc.want)
+			}
+		})
 	}
 }

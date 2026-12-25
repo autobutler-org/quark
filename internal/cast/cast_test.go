@@ -3,6 +3,7 @@ package cast
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -327,5 +329,28 @@ func waitFor(t *testing.T, done func() bool) {
 			t.Fatal("timed out")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// The TV fetches photos on the port QUARK_CAST_PORT names, so a host can open
+// one of its own choosing (#5428).
+func TestManager_ListensOnTheConfiguredCastPort(t *testing.T) {
+	free, err := net.Listen("tcp4", ":0")
+	if err != nil {
+		t.Fatalf("find a free port: %v", err)
+	}
+	port := free.Addr().(*net.TCPAddr).Port
+	_ = free.Close()
+	t.Setenv("QUARK_CAST_PORT", strconv.Itoa(port))
+
+	m := NewManager()
+	s := &session{token: "token"}
+	if _, err := m.add(s, "192.168.1.5"); err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	t.Cleanup(func() { _ = m.server.Close() })
+	want := fmt.Sprintf("http://192.168.1.5:%d/cast/token/", port)
+	if s.baseURL != want {
+		t.Errorf("baseURL = %s; want %s", s.baseURL, want)
 	}
 }
