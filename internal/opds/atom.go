@@ -335,7 +335,7 @@ func bookCountSummary(n int) string {
 	return fmt.Sprintf("%d books", n)
 }
 
-func (h *handler) rootFeed(c *gin.Context) {
+func (h *handler) rootFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -352,6 +352,24 @@ func (h *handler) rootFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusInternalServerError)
 		return
 	}
+	indexing := len(built) == 0
+	hasCollections := len(cols) > 0
+
+	if v2 {
+		nav := []opds2Link{
+			{Title: "Continue reading", Href: CatalogV2Prefix + "/continue", Type: mediaTypeOPDS2, Rel: relSubsection},
+			{Title: "Recently added", Href: CatalogV2Prefix + "/recent", Type: mediaTypeOPDS2, Rel: relSortNew},
+			{Title: "All books", Href: CatalogV2Prefix + "/all", Type: mediaTypeOPDS2, Rel: relSubsection},
+			{Title: "By author", Href: CatalogV2Prefix + "/authors", Type: mediaTypeOPDS2, Rel: relSubsection},
+			{Title: "By series", Href: CatalogV2Prefix + "/series", Type: mediaTypeOPDS2, Rel: relSubsection},
+		}
+		if hasCollections {
+			nav = append(nav, opds2Link{Title: "My collections", Href: CatalogV2Prefix + "/collections", Type: mediaTypeOPDS2, Rel: relSubsection})
+		}
+		nav = append(nav, opds2Link{Title: "By format", Href: CatalogV2Prefix + "/formats", Type: mediaTypeOPDS2, Rel: relSubsection})
+		renderOPDS2SimpleNavigationFeed(c, "Quark Books", CatalogV2Prefix, now, indexing, nav)
+		return
+	}
 
 	entries := []atomEntry{
 		navEntry("urn:quark:opds:continue", "Continue reading", "Books you have started reading", CatalogPrefix+"/continue", relSubsection, contentTypeAcquisition, now, nil),
@@ -360,58 +378,76 @@ func (h *handler) rootFeed(c *gin.Context) {
 		navEntry("urn:quark:opds:authors", "By author", "Browse books by author", CatalogPrefix+"/authors", relSubsection, contentTypeNavigation, now, nil),
 		navEntry("urn:quark:opds:series", "By series", "Browse books by series", CatalogPrefix+"/series", relSubsection, contentTypeNavigation, now, nil),
 	}
-	if len(cols) > 0 {
+	if hasCollections {
 		entries = append(entries, navEntry("urn:quark:opds:collections", "My collections", "Your private book collections", CatalogPrefix+"/collections", relSubsection, contentTypeNavigation, now, nil))
 	}
 	entries = append(entries, navEntry("urn:quark:opds:formats", "By format", "Browse books by file format", CatalogPrefix+"/formats", relSubsection, contentTypeNavigation, now, nil))
 
 	subtitle := ""
-	if len(built) == 0 {
+	if indexing {
 		subtitle = indexingSubtitle
 	}
 	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:root", "Quark Books", subtitle, now, navLinks(CatalogPrefix, ""), entries))
 }
 
-func (h *handler) continueFeed(c *gin.Context) {
+func (h *handler) continueFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	page, err := h.catalog.ContinueReading(c.Request.Context(), access, c.Query("cursor"))
-	if handleCatalogPageErr(c, err) {
+	page, cur, ok := loadBookFeedPage(c, v2, func(cursor string) (PageResult, error) {
+		return h.catalog.ContinueReading(c.Request.Context(), access, cursor)
+	})
+	if !ok {
+		return
+	}
+	if v2 {
+		renderOPDS2PublicationFeed(c, "Continue reading", CatalogV2Prefix+"/continue", nil, page, cur)
 		return
 	}
 	renderAcquisitionFeed(c, "urn:quark:opds:continue", "Continue reading", CatalogPrefix+"/continue", nil, page, false)
 }
 
-func (h *handler) recentFeed(c *gin.Context) {
+func (h *handler) recentFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	page, err := h.catalog.RecentlyAdded(c.Request.Context(), access, c.Query("cursor"))
-	if handleCatalogPageErr(c, err) {
+	page, cur, ok := loadBookFeedPage(c, v2, func(cursor string) (PageResult, error) {
+		return h.catalog.RecentlyAdded(c.Request.Context(), access, cursor)
+	})
+	if !ok {
+		return
+	}
+	if v2 {
+		renderOPDS2PublicationFeed(c, "Recently added", CatalogV2Prefix+"/recent", nil, page, cur)
 		return
 	}
 	renderAcquisitionFeed(c, "urn:quark:opds:recent", "Recently added", CatalogPrefix+"/recent", nil, page, false)
 }
 
-func (h *handler) allFeed(c *gin.Context) {
+func (h *handler) allFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	page, err := h.catalog.AllBooks(c.Request.Context(), access, c.Query("cursor"))
-	if handleCatalogPageErr(c, err) {
+	page, cur, ok := loadBookFeedPage(c, v2, func(cursor string) (PageResult, error) {
+		return h.catalog.AllBooks(c.Request.Context(), access, cursor)
+	})
+	if !ok {
+		return
+	}
+	if v2 {
+		renderOPDS2PublicationFeed(c, "All books", CatalogV2Prefix+"/all", nil, page, cur)
 		return
 	}
 	renderAcquisitionFeed(c, "urn:quark:opds:all", "All books", CatalogPrefix+"/all", nil, page, false)
 }
 
-func (h *handler) authorsFeed(c *gin.Context) {
+func (h *handler) authorsFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -423,6 +459,22 @@ func (h *handler) authorsFeed(c *gin.Context) {
 		return
 	}
 	now := time.Now().UTC()
+	if v2 {
+		nav := make([]opds2Link, 0, len(page.Groups))
+		for _, g := range page.Groups {
+			count := g.BookCount
+			nav = append(nav, opds2Link{
+				Title:      g.Name,
+				Href:       CatalogV2Prefix + "/authors/" + url.PathEscape(g.Name),
+				Type:       mediaTypeOPDS2,
+				Rel:        relSubsection,
+				Properties: &opds2LinkProperties{NumberOfItems: &count},
+			})
+		}
+		renderOPDS2OffsetNavigationFeed(c, "By author", CatalogV2Prefix+"/authors", cursor, page.NextCursor, page.Total, now, page.Indexing, nav)
+		return
+	}
+
 	entries := make([]atomEntry, 0, len(page.Groups))
 	for _, g := range page.Groups {
 		href := CatalogPrefix + "/authors/" + url.PathEscape(g.Name)
@@ -449,7 +501,7 @@ func (h *handler) authorsFeed(c *gin.Context) {
 	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:authors", "By author", subtitle, now, navLinks(cursorHref(basePath, cursor), nextHref), entries))
 }
 
-func (h *handler) authorBooksFeed(c *gin.Context) {
+func (h *handler) authorBooksFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -460,14 +512,21 @@ func (h *handler) authorBooksFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
-	page, err := h.catalog.BooksByAuthor(c.Request.Context(), access, author, c.Query("cursor"))
-	if handleCatalogPageErr(c, err) {
+	page, cur, ok := loadBookFeedPage(c, v2, func(cursor string) (PageResult, error) {
+		return h.catalog.BooksByAuthor(c.Request.Context(), access, author, cursor)
+	})
+	if !ok {
 		return
 	}
-	renderAcquisitionFeed(c, "urn:quark:opds:author:"+strings.ToLower(author), author, CatalogPrefix+"/authors/"+url.PathEscape(author), nil, page, false)
+	escaped := url.PathEscape(author)
+	if v2 {
+		renderOPDS2PublicationFeed(c, author, CatalogV2Prefix+"/authors/"+escaped, nil, page, cur)
+		return
+	}
+	renderAcquisitionFeed(c, "urn:quark:opds:author:"+strings.ToLower(author), author, CatalogPrefix+"/authors/"+escaped, nil, page, false)
 }
 
-func (h *handler) seriesFeed(c *gin.Context) {
+func (h *handler) seriesFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -479,6 +538,22 @@ func (h *handler) seriesFeed(c *gin.Context) {
 		return
 	}
 	now := time.Now().UTC()
+	if v2 {
+		nav := make([]opds2Link, 0, len(page.Groups))
+		for _, g := range page.Groups {
+			count := g.BookCount
+			nav = append(nav, opds2Link{
+				Title:      g.Name,
+				Href:       CatalogV2Prefix + "/series/" + url.PathEscape(g.Name),
+				Type:       mediaTypeOPDS2,
+				Rel:        relSubsection,
+				Properties: &opds2LinkProperties{NumberOfItems: &count},
+			})
+		}
+		renderOPDS2OffsetNavigationFeed(c, "By series", CatalogV2Prefix+"/series", cursor, page.NextCursor, page.Total, now, page.Indexing, nav)
+		return
+	}
+
 	entries := make([]atomEntry, 0, len(page.Groups))
 	for _, g := range page.Groups {
 		href := CatalogPrefix + "/series/" + url.PathEscape(g.Name)
@@ -505,7 +580,7 @@ func (h *handler) seriesFeed(c *gin.Context) {
 	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:series", "By series", subtitle, now, navLinks(cursorHref(basePath, cursor), nextHref), entries))
 }
 
-func (h *handler) seriesBooksFeed(c *gin.Context) {
+func (h *handler) seriesBooksFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -516,14 +591,21 @@ func (h *handler) seriesBooksFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
-	page, err := h.catalog.BooksBySeries(c.Request.Context(), access, series, c.Query("cursor"))
-	if handleCatalogPageErr(c, err) {
+	page, cur, ok := loadBookFeedPage(c, v2, func(cursor string) (PageResult, error) {
+		return h.catalog.BooksBySeries(c.Request.Context(), access, series, cursor)
+	})
+	if !ok {
 		return
 	}
-	renderAcquisitionFeed(c, "urn:quark:opds:series:"+strings.ToLower(series), series, CatalogPrefix+"/series/"+url.PathEscape(series), nil, page, true)
+	escaped := url.PathEscape(series)
+	if v2 {
+		renderOPDS2PublicationFeed(c, series, CatalogV2Prefix+"/series/"+escaped, nil, page, cur)
+		return
+	}
+	renderAcquisitionFeed(c, "urn:quark:opds:series:"+strings.ToLower(series), series, CatalogPrefix+"/series/"+escaped, nil, page, true)
 }
 
-func (h *handler) collectionsFeed(c *gin.Context) {
+func (h *handler) collectionsFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -535,6 +617,22 @@ func (h *handler) collectionsFeed(c *gin.Context) {
 		return
 	}
 	now := time.Now().UTC()
+	if v2 {
+		nav := make([]opds2Link, 0, len(page.Collections))
+		for _, col := range page.Collections {
+			count := col.BookCount
+			nav = append(nav, opds2Link{
+				Title:      col.Name,
+				Href:       fmt.Sprintf("%s/collections/%d", CatalogV2Prefix, col.ID),
+				Type:       mediaTypeOPDS2,
+				Rel:        relSubsection,
+				Properties: &opds2LinkProperties{NumberOfItems: &count},
+			})
+		}
+		renderOPDS2OffsetNavigationFeed(c, "My collections", CatalogV2Prefix+"/collections", cursor, page.NextCursor, page.Total, now, false, nav)
+		return
+	}
+
 	entries := make([]atomEntry, 0, len(page.Collections))
 	for _, col := range page.Collections {
 		href := fmt.Sprintf("%s/collections/%d", CatalogPrefix, col.ID)
@@ -557,7 +655,7 @@ func (h *handler) collectionsFeed(c *gin.Context) {
 	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:collections", "My collections", "", now, navLinks(cursorHref(basePath, cursor), nextHref), entries))
 }
 
-func (h *handler) collectionBooksFeed(c *gin.Context) {
+func (h *handler) collectionBooksFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -568,12 +666,17 @@ func (h *handler) collectionBooksFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
-	name, page, err := h.catalog.CollectionBooksPage(c.Request.Context(), access, id, c.Query("cursor"))
+	cursor := c.Query("cursor")
+	name, page, err := h.catalog.CollectionBooksPage(c.Request.Context(), access, id, cursor)
 	if errors.Is(err, books.ErrCollectionNotFound) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
 	if handleCatalogPageErr(c, err) {
+		return
+	}
+	if v2 {
+		renderOPDS2OffsetPublicationFeed(c, name, fmt.Sprintf("%s/collections/%d", CatalogV2Prefix, id), cursor, page)
 		return
 	}
 	renderAcquisitionFeed(
@@ -587,7 +690,7 @@ func (h *handler) collectionBooksFeed(c *gin.Context) {
 	)
 }
 
-func (h *handler) formatsFeed(c *gin.Context) {
+func (h *handler) formatsFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -599,6 +702,20 @@ func (h *handler) formatsFeed(c *gin.Context) {
 		return
 	}
 	now := time.Now().UTC()
+	if v2 {
+		nav := make([]opds2Link, 0, len(buckets))
+		for _, b := range buckets {
+			nav = append(nav, opds2Link{
+				Title: b.Title,
+				Href:  CatalogV2Prefix + "/formats/" + b.Slug,
+				Type:  mediaTypeOPDS2,
+				Rel:   relSubsection,
+			})
+		}
+		renderOPDS2SimpleNavigationFeed(c, "By format", CatalogV2Prefix+"/formats", now, indexing, nav)
+		return
+	}
+
 	entries := make([]atomEntry, 0, len(buckets))
 	for _, b := range buckets {
 		href := CatalogPrefix + "/formats/" + b.Slug
@@ -620,7 +737,7 @@ func (h *handler) formatsFeed(c *gin.Context) {
 	writeXML(c, http.StatusOK, contentTypeNavigation, newFeed("urn:quark:opds:formats", "By format", subtitle, now, navLinks(CatalogPrefix+"/formats", ""), entries))
 }
 
-func (h *handler) formatBooksFeed(c *gin.Context) {
+func (h *handler) formatBooksFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -631,8 +748,14 @@ func (h *handler) formatBooksFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusNotFound)
 		return
 	}
-	page, err := h.catalog.BooksByFormat(c.Request.Context(), access, bucket.Format, c.Query("cursor"))
-	if handleCatalogPageErr(c, err) {
+	page, cur, ok := loadBookFeedPage(c, v2, func(cursor string) (PageResult, error) {
+		return h.catalog.BooksByFormat(c.Request.Context(), access, bucket.Format, cursor)
+	})
+	if !ok {
+		return
+	}
+	if v2 {
+		renderOPDS2PublicationFeed(c, bucket.Title, CatalogV2Prefix+"/formats/"+bucket.Slug, nil, page, cur)
 		return
 	}
 	renderAcquisitionFeed(c, "urn:quark:opds:format:"+bucket.Slug, bucket.Title, CatalogPrefix+"/formats/"+bucket.Slug, nil, page, false)
@@ -654,7 +777,7 @@ func (h *handler) opensearchXML(c *gin.Context) {
 	writeXML(c, http.StatusOK, contentTypeOpenSearch, desc)
 }
 
-func (h *handler) searchFeed(c *gin.Context) {
+func (h *handler) searchFeed(c *gin.Context, v2 bool) {
 	access, ok := requestAccess(c)
 	if !ok {
 		c.AbortWithStatus(http.StatusUnauthorized)
@@ -671,8 +794,10 @@ func (h *handler) searchFeed(c *gin.Context) {
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
-	page, err := h.catalog.Search(c.Request.Context(), access, q, c.Query("cursor"))
-	if handleCatalogPageErr(c, err) {
+	page, cur, ok := loadBookFeedPage(c, v2, func(cursor string) (PageResult, error) {
+		return h.catalog.Search(c.Request.Context(), access, q, cursor)
+	})
+	if !ok {
 		return
 	}
 	extra := url.Values{}
@@ -682,6 +807,10 @@ func (h *handler) searchFeed(c *gin.Context) {
 	title := "Search results"
 	if q != "" {
 		title = fmt.Sprintf("Search: %s", q)
+	}
+	if v2 {
+		renderOPDS2PublicationFeed(c, title, CatalogV2Prefix+"/search", extra, page, cur)
+		return
 	}
 	renderAcquisitionFeed(c, "urn:quark:opds:search:"+url.QueryEscape(q), title, CatalogPrefix+"/search", extra, page, false)
 }
