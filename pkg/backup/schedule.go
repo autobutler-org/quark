@@ -51,6 +51,11 @@ type schedule struct {
 	// LastStartedAt is when the schedule last queued a backup, for
 	// [scheduleRetryAfter]. Saving a schedule clears it.
 	LastStartedAt time.Time `json:"lastStartedAt,omitzero"`
+	// PausedByRestore is set on every backup drive's schedule when this
+	// Quark was restored from a backup drive: until an admin sets the
+	// schedule again, nothing backs up onto, checks or prunes a drive that
+	// holds the old Quark's backups. Saving a schedule clears it.
+	PausedByRestore bool `json:"pausedByRestore,omitempty"`
 }
 
 // scheduleRetryAfter is how long the schedule waits after queuing a backup
@@ -268,7 +273,7 @@ func StartDueBackups(params StartDueBackupsParams) (StartDueBackupsResult, error
 func startIfDue(params StartDueBackupsParams, serial string) (string, error) {
 	ctx := params.Ctx
 	plan, err := readSchedule(ctx, params.Queries, serial)
-	if err != nil || plan.Cadence == cadenceOff {
+	if err != nil || plan.Cadence == cadenceOff || plan.PausedByRestore {
 		return "", err
 	}
 	if _, err := files.FilesVFS(params.Registry, serial); err != nil {

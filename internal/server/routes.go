@@ -16,6 +16,7 @@ import (
 	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/cast"
 	"github.com/autobutler-org/quark/internal/chat"
+	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/favorites"
 	"github.com/autobutler-org/quark/internal/feeds"
 	"github.com/autobutler-org/quark/internal/kosync"
@@ -77,6 +78,9 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		VFSRegistry:   deps.VFSRegistry,
 		MultiInstance: deps.MultiInstance,
 	}
+	// Only a restore from a backup drive reads it, and says so if it is
+	// missing.
+	storageDeps.DBConfig, _ = db.ConfigFromEnv()
 	autoUpdater := deps.ensureAutoUpdater()
 	settingsDeps := settings.Deps{
 		Database:              deps.Database,
@@ -281,6 +285,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		settings.NewRouter(settingsDeps),
 		sharedlibrary.NewSettingsRouter(sharedLibraryDeps),
 		storage.NewRouter(storageDeps),
+		storage.NewDriveRestoreRouter(storageDeps),
 		users.NewRouter(users.Deps{
 			Database: deps.Database,
 			EventBus: deps.EventBus,

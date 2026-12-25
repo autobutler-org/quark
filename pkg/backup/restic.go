@@ -118,6 +118,12 @@ type ResticRunner interface {
 	ForgetExpired(ctx context.Context, target vfs.VFS, newID string) ([]Run, error)
 	RestoreFiles(ctx context.Context, target vfs.VFS, req ResticRestoreFilesRequest) (RestoreFilesResult, error)
 	RestoreDB(ctx context.Context, target vfs.VFS, run Run, destDir string) (dbFile string, err error)
+	// AddKey adds phrase to the repository as another key that opens it. A
+	// backup drive's Backup Key is one.
+	AddKey(ctx context.Context, target vfs.VFS, phrase string) error
+	// ReadOnly reads the repository with the password in passwordFile
+	// instead of this Quark's own, taking no lock.
+	ReadOnly(passwordFile string) ResticReader
 	// dataDir is where a backup stages its database dump
 	// ([dbDumpStagingDir]).
 	dataDir() string
@@ -169,6 +175,9 @@ type snapshotMeta struct {
 	Drives      []snapshotMetaItem `json:"drives"`
 	DBFile      string             `json:"dbFile,omitempty"`
 	DBHostDir   string             `json:"dbHostDir,omitempty"`
+	// QuarkVersion is the release that made the snapshot, "" for a
+	// development build or a snapshot from before the field.
+	QuarkVersion string `json:"quarkVersion,omitempty"`
 }
 
 type snapshotMetaItem struct {
@@ -413,11 +422,12 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 	}
 
 	meta := snapshotMeta{
-		Folder:      req.RunFolder,
-		CompletedAt: time.Now(),
-		Drives:      make([]snapshotMetaItem, 0, len(req.Sources)),
-		DBFile:      req.DBFile,
-		DBHostDir:   req.DBDumpDir,
+		Folder:       req.RunFolder,
+		CompletedAt:  time.Now(),
+		Drives:       make([]snapshotMetaItem, 0, len(req.Sources)),
+		DBFile:       req.DBFile,
+		DBHostDir:    req.DBDumpDir,
+		QuarkVersion: quarkVersion(),
 	}
 	var paths, excludes []string
 	for _, src := range req.Sources {
@@ -624,6 +634,7 @@ func (r *ExecResticRunner) Snapshots(ctx context.Context, target vfs.VFS) ([]Run
 			}
 			run.DBFile = meta.DBFile
 			run.DBHostDir = meta.DBHostDir
+			run.quarkVersion = meta.QuarkVersion
 			drives := make([]ManifestDrive, 0, len(meta.Drives))
 			run.serials = make([]string, 0, len(meta.Drives))
 			for _, d := range meta.Drives {
@@ -892,6 +903,11 @@ func copyHostFile(src, dst string) error {
 
 func formatResticError(subcommand string, out []byte, err error) error {
 	msg := strings.TrimSpace(string(out))
+	// Only this Quark's own key is ever tried here, so a repository it does
+	// not open is another Quark's, and restic changed nothing on it.
+	if strings.Contains(msg, resticWrongPassword) {
+		return fmt.Errorf("%w (restic %s: %s)", ErrForeignBackupDrive, subcommand, msg)
+	}
 	if msg != "" {
 		return fmt.Errorf("restic %s failed: %s (%w)", subcommand, msg, err)
 	}

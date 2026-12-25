@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -67,6 +68,8 @@ func (s *scriptedRestic) runner(t *testing.T) *ExecResticRunner {
 		DataDir:  t.TempDir(),
 		lookPath: func(string) (string, error) { return "/usr/bin/restic", nil },
 		run:      s.run,
+		// The backup drive's Backup Key, added after its first backup.
+		runStdin: func(context.Context, string, []string, []string, io.Reader) ([]byte, error) { return nil, nil },
 	}
 }
 

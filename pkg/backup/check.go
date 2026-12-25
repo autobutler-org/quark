@@ -146,6 +146,9 @@ func checkIfDue(params CheckDueBackupsParams, serial string, now time.Time) (boo
 	if run, _ := restoringRun(ctx, params.Queries, serial); run != "" {
 		return false, nil
 	}
+	if plan, _ := readSchedule(ctx, params.Queries, serial); plan.PausedByRestore {
+		return false, nil
+	}
 	copies, err := DriveCopies(ctx, params.Queries, params.Registry, serial)
 	if err != nil {
 		return false, err

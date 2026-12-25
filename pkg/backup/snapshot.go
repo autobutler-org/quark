@@ -127,6 +127,12 @@ func SnapshotBackup(
 	if completedAt.IsZero() {
 		completedAt = time.Now()
 	}
+	// The drive opens on a replacement Quark only with its Backup Key slot.
+	// The off-site bucket has a recovery key of its own ([SetOffsite]) and
+	// no files directory to hold a descriptor.
+	if params.TargetDeviceSerial != OffsiteSerial && target != nil {
+		enrollBackupKeyLogged(ctx, runner, target, params.TargetDeviceSerial, completedAt)
+	}
 	job.TotalFiles = res.TotalFiles
 	job.FilesCopied = res.FilesCopied
 	job.FilesSkipped = res.FilesSkipped
