@@ -15,5 +15,8 @@ Future<void> localAlertsSchedule(LocalAlert alert) async {}
 /// See `LocalAlerts.showChat`.
 Future<void> localAlertsShowChat(LocalAlert alert) async {}
 
+/// See `LocalAlerts.showNotification`.
+Future<void> localAlertsShowNotification(LocalAlert alert) async {}
+
 /// See `LocalAlerts.cancel`.
 Future<void> localAlertsCancel(int id) async {}

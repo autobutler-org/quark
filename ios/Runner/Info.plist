@@ -7,6 +7,7 @@
 	<array>
 		<string>org.autobutler.quark.phone-backup</string>
 		<string>org.autobutler.quark.phone-backup-refresh</string>
+		<string>org.autobutler.quark.notifications-refresh</string>
 	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>

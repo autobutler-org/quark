@@ -41,6 +41,17 @@ Future<void> localAlertsShowChat(LocalAlert alert) async {
   });
 }
 
+/// See `LocalAlerts.showNotification`.
+Future<void> localAlertsShowNotification(LocalAlert alert) async {
+  if (!localAlertsSupported()) return;
+  await _channel.invokeMethod<void>('showNotification', {
+    'id': alert.id,
+    'title': alert.title,
+    'body': alert.body,
+    'link': alert.link,
+  });
+}
+
 /// See `LocalAlerts.cancel`.
 Future<void> localAlertsCancel(int id) async {
   if (!localAlertsSupported()) return;
