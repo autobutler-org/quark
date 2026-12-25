@@ -12,8 +12,9 @@ import '../../support/fake_followed_calendars.dart';
 import '../../support/fake_new_event_reminders.dart';
 
 /// The calendar sync dialog (#1151, #4872): the calendar link's state, making
-/// and turning it off behind a question, the download and import buttons, and
-/// the sentence when the link cannot load.
+/// and turning it off behind a question, the download and import buttons, the
+/// plain words they are named in (#5457), and the sentence when the link
+/// cannot load.
 void main() {
   const url = 'https://quark.local/api/v0/calendar/ical?calendarKey=a.b';
   late List<String> calls;
@@ -61,6 +62,32 @@ void main() {
     expect(find.text(url), findsOneWidget);
     expect(find.byKey(const ValueKey('calendar_link_copy')), findsOneWidget);
     expect(find.text('Never used'), findsOneWidget);
+  });
+
+  testWidgets('says calendar link and calendar file, never the format', (
+    tester,
+  ) async {
+    await pump(tester, () async => const CalendarLink());
+    expect(find.text('Calendar link'), findsOneWidget);
+    expect(find.text('Subscribe'), findsNothing);
+    expect(find.text('Download calendar file'), findsOneWidget);
+    expect(find.text('Import calendar file'), findsOneWidget);
+
+    // The words #4806 keeps out of the interface. "Subscription" survives only
+    // inside Apple Calendar's own menu name.
+    // cspell:ignore webcal
+    final jargon = RegExp(
+      r'\.ics|iCal|\bICS\b|CalDAV|RRULE|webcal|\bfeed\b',
+      caseSensitive: false,
+    );
+    final said = tester
+        .widgetList<Text>(find.byType(Text))
+        .map((text) => text.data ?? text.textSpan?.toPlainText() ?? '');
+    expect(said.where(jargon.hasMatch), isEmpty);
+    expect(
+      said.where((text) => text.contains('brought up to date')),
+      hasLength(1),
+    );
   });
 
   testWidgets('an old link that stopped is replaced on opening', (
