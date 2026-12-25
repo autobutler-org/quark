@@ -63,6 +63,66 @@ void main() {
     expect(requests.single.url.queryParameters, {'relPath': 'Music/song.wav'});
   });
 
+  // #5445: lyrics a person typed or pasted, saved beside the track.
+  test('saves a track\'s lyrics and reads back what the Quark kept', () async {
+    answer(200, {
+      'lyrics': {
+        'source': 'lrc',
+        'synced': false,
+        'lines': [
+          {'timeMs': 0, 'text': 'Hello'},
+        ],
+      },
+      'editable': true,
+      'canEmbed': true,
+    });
+
+    final lyrics = await MusicService.saveLyrics(
+      relPath: 'Music/song.mp3',
+      serial: 'STICK',
+      text: 'Hello',
+    );
+
+    expect(requests.single.method, 'PUT');
+    expect(requests.single.url.path, '/api/v0/music/lyrics');
+    expect(jsonDecode(requests.single.body), {
+      'serial': 'STICK',
+      'relPath': 'Music/song.mp3',
+      'text': 'Hello',
+    });
+    expect(lyrics.source, 'lrc');
+    expect(lyrics.editable, isTrue);
+    expect(lyrics.lines, [(time: Duration.zero, text: 'Hello')]);
+
+    answer(413, {'error': 'too long'});
+    await expectLater(
+      MusicService.saveLyrics(relPath: 'Music/song.mp3', text: 'Hello'),
+      throwsA(
+        isA<ApiException>().having((e) => e.statusCode, 'statusCode', 413),
+      ),
+    );
+    expect(jsonDecode(requests.last.body)['serial'], '');
+  });
+
+  test('removes a track\'s lyrics file', () async {
+    answer(204, null);
+
+    await MusicService.deleteLyrics(relPath: 'Music/song.mp3');
+
+    expect(requests.single.method, 'DELETE');
+    expect(requests.single.url.path, '/api/v0/music/lyrics');
+    expect(requests.single.url.queryParameters, {'relPath': 'Music/song.mp3'});
+
+    answer(404, {'error': 'no lyrics file'});
+    await expectLater(
+      MusicService.deleteLyrics(relPath: 'Music/song.mp3', serial: 'STICK'),
+      throwsA(
+        isA<ApiException>().having((e) => e.statusCode, 'statusCode', 404),
+      ),
+    );
+    expect(requests.last.url.queryParameters['serial'], 'STICK');
+  });
+
   // #4765: a track's ReplayGain values, read from its tags.
   test('reads a track\'s gain, null fields and all', () async {
     answer(200, {

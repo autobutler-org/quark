@@ -7163,6 +7163,73 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MusicLyricsEditorDialog',
+    group: 'Music',
+    build: (context, log) => Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        FilledButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (ctx) => MusicLyricsEditorDialog(
+              title: 'Add lyrics',
+              subtitle: 'Morning on the Harbor',
+              onSave: (text) {
+                log('MusicLyricsEditorDialog.onSave(${text.length} chars)');
+                Navigator.of(ctx).pop();
+              },
+              onCancel: () {
+                log('MusicLyricsEditorDialog.onCancel()');
+                Navigator.of(ctx).pop();
+              },
+            ),
+          ),
+          child: const Text('Add lyrics'),
+        ),
+        OutlinedButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (ctx) => MusicLyricsEditorDialog(
+              subtitle: 'Morning on the Harbor',
+              initialText:
+                  '[00:00.00]Morning on the harbor\n'
+                  '[00:04.00]Gulls above the tide\n'
+                  '[00:08.00]Coffee on the windowsill',
+              hasTiming: true,
+              onSave: (text) {
+                log('MusicLyricsEditorDialog.onSave(${text.length} chars)');
+                Navigator.of(ctx).pop();
+              },
+              onRemove: () {
+                log('MusicLyricsEditorDialog.onRemove()');
+                Navigator.of(ctx).pop();
+              },
+              onCancel: () {
+                log('MusicLyricsEditorDialog.onCancel()');
+                Navigator.of(ctx).pop();
+              },
+            ),
+          ),
+          child: const Text('Edit timed lyrics'),
+        ),
+        OutlinedButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (ctx) => MusicLyricsEditorDialog(
+              initialText: 'Morning on the harbor',
+              isSaving: true,
+              error: "Couldn't save the lyrics.",
+              onSave: (_) {},
+              onCancel: () => Navigator.of(ctx).pop(),
+            ),
+          ),
+          child: const Text('Saving, with an error'),
+        ),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'PlaylistIoExportDialog',
     group: 'Music',
     build: (context, log) => FilledButton(
@@ -7434,6 +7501,7 @@ final List<GalleryEntry> registry = [
               ),
               onSave: () => log('LyricsLookupPanel.onSave'),
               onCancel: () => log('LyricsLookupPanel.onCancel'),
+              onAdd: () => log('LyricsLookupPanel.onAdd'),
             ),
             const SizedBox(height: 24),
           ],
@@ -7479,19 +7547,67 @@ final List<GalleryEntry> registry = [
             onSeek: (time) => log('MusicLyricsView.onSeek(${time.inSeconds}s)'),
           ),
           const SizedBox(height: 24),
-          const Text('Reduced motion: jumps directly to the current line'),
-          const SizedBox(height: 8),
-          MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: true),
-            child: MusicLyricsView(
-              height: 200,
-              synced: true,
-              position: const Duration(seconds: 9),
-              lines: sampleLines,
-              onSeek: (time) => log(
-                'MusicLyricsView(reducedMotion).onSeek(${time.inSeconds}s)',
+          // Side by side, so the entry stays one screen tall.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 16,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [
+                    const Text('Reduced motion: jumps to the current line'),
+                    MediaQuery(
+                      data: MediaQuery.of(
+                        context,
+                      ).copyWith(disableAnimations: true),
+                      child: MusicLyricsView(
+                        height: 200,
+                        synced: true,
+                        position: const Duration(seconds: 9),
+                        lines: sampleLines,
+                        onSeek: (time) => log(
+                          'MusicLyricsView(reducedMotion).onSeek('
+                          '${time.inSeconds}s)',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [
+                    const Text('Plain lyrics, with an edit button'),
+                    MusicLyricsView(
+                      height: 200,
+                      lines: const [
+                        MusicLyricLine(text: 'Morning on the harbor'),
+                        MusicLyricLine(text: 'Gulls above the tide'),
+                      ],
+                      onEdit: () => log('MusicLyricsView.onEdit'),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 8,
+                  children: [
+                    const Text('No lyrics, with Add lyrics'),
+                    MusicLyricsView(
+                      height: 200,
+                      lines: const [],
+                      onAdd: () => log('MusicLyricsView.onAdd'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       );

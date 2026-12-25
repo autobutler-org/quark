@@ -431,6 +431,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	mountAppRouters(
 		[]string{authutil.AppMusic, authutil.AppFiles, authutil.AppPhotos, authutil.AppBooks},
 		music.NewRouter(music.Deps{
+			Background:   &deps.Background,
 			Database:     deps.Database,
 			EventBus:     deps.EventBus,
 			FileVersions: deps.FileVersions,

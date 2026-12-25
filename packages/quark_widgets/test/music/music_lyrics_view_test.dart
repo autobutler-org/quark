@@ -53,8 +53,42 @@ void main() {
     expect(find.text('No lyrics for this song yet'), findsOneWidget);
     expect(find.text('No lyrics are saved with this song.'), findsOneWidget);
     expect(find.textContaining('.lrc'), findsNothing);
+    expect(find.byKey(const ValueKey('music_lyrics_add')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports(
+    'offers adding and editing lyrics when given the callbacks',
+    (tester, size) async {
+      final log = <String>[];
+      await pumpAt(
+        tester,
+        MusicLyricsView(lines: const [], onAdd: () => log.add('add')),
+        size: size,
+      );
+      expect(find.text('You can add lyrics yourself.'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('music_lyrics_add')));
+
+      await pumpAt(
+        tester,
+        MusicLyricsView(
+          lines: synced,
+          synced: true,
+          onEdit: () => log.add('edit'),
+        ),
+        size: size,
+      );
+      expect(find.byTooltip('Edit lyrics'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('music_lyrics_edit')));
+
+      expect(log, ['add', 'edit']);
+      expect(tester.takeException(), isNull);
+
+      // Without the callback, shown lyrics have no edit button.
+      await pumpAt(tester, MusicLyricsView(lines: synced), size: size);
+      expect(find.byKey(const ValueKey('music_lyrics_edit')), findsNothing);
+    },
+  );
 
   testBothViewports('lights the line sung at the position and fills parent', (
     tester,

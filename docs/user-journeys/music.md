@@ -293,7 +293,7 @@ lists readable played tracks. The strips are keyed `music_recent_section` (`musi
 then its tags (ID3 `SYLT`/`SLT` millisecond frames across all frames, ID3 `USLT`/`ULT`, Vorbis `LYRICS` and
 `UNSYNCEDLYRICS`, MP4 `©lyr`, WAV embedded ID3 tags, and WMA `WM/Lyrics_Synchronised` and `WM/Lyrics`), then a
 `.txt` beside it. Reading lyrics looks nothing up online (JN-MU-027 is the lookup a person asks for). A sidecar above 256 KiB is passed over. `GET /api/v0/music/lyrics`
-also reports `editable` and `canEmbed` for future editing flows. The button is keyed `audio_player_lyrics`, the
+also reports `editable` and `canEmbed`; `editable` is what offers the editor (JN-MU-029). The button is keyed `audio_player_lyrics`, the
 layout `music_player_lyrics_sheet` (narrow) or `music_player_lyrics_split` (wide), the compact bar
 `music_compact_playback_bar` (`music_compact_play`), the panel `audio_player_lyrics_view`, its lines
 `music_lyrics_line_<index>`, and the resume pill `music_lyrics_resume_follow`.
@@ -780,3 +780,48 @@ and `lyrics_lookup_error`.
 - Step 5 shows **Albums** and **Songs** exactly as before, with no classical tabs.
 
 **Notes:** #2995. Reads `GET /api/v0/music/people/{name}`; a 404 means the name has no credits and is not an error. Keys: `classical_recording_performer_<recordingKey>_<name>`, `classical_person_recording_<role>_<recordingKey>`, and `classical_work_<workKey>`.
+
+---
+
+### JN-MU-029: Add, fix or remove a song's lyrics
+
+**Preconditions:** JN-MU-010's first step passes. Signed in as someone who may change the folder the songs are in.
+One song has no lyrics; another has lyrics in its tags with a typo.
+
+**Steps:**
+
+1. Play the song with no lyrics, tap **Lyrics**, then tap **Add lyrics**.
+2. Type or paste the words, one line at a time, and tap **Save**.
+3. Play the song with the typo, tap **Lyrics**, then tap the edit button in the corner of the lyrics.
+4. Fix the word and tap **Save**.
+5. Tap the edit button on the first song's lyrics again, tap **Remove lyrics**, then **Remove**.
+6. Sign in as someone who can only view the folder and open **Lyrics** on the same songs.
+
+**Expected result:**
+
+- Step 1 opens **Add lyrics** with the song's title under the heading and an empty box. **Save** stays off until
+  something is typed.
+- Step 2 closes the editor and shows the lyrics straight away, as in JN-MU-013. Pasting lyrics that carry a time
+  before each line (the contents of a `.lrc` file) saves timed lyrics that follow the song.
+- Step 3 opens **Edit lyrics** with the lyrics as they are. Timed lyrics show each line's time in brackets, with a
+  note that leaving the times alone keeps the timing. **Save** stays off until something changes.
+- Step 4 shows the corrected lyrics. The audio file is not changed: the lyrics are saved in a lyrics file beside
+  it, which the Quark reads ahead of the song's own tags from then on.
+- Step 5 asks "Remove lyrics from this song?" and says the lyrics go to the trash. After **Remove** the song shows
+  "No lyrics for this song yet", and the lyrics file is in the trash to restore. **Remove lyrics** is offered only
+  for lyrics saved beside the song, not for lyrics inside the audio file.
+- Step 6 shows no **Add lyrics** and no edit button.
+- A save that fails keeps the editor open with a plain sentence ("These lyrics are too long to save. Shorten them,
+  then try again." above 256 KiB).
+- With the online lookup on (JN-MU-027), a song with no lyrics offers **Add lyrics** beside **Find lyrics online**.
+
+**Notes:** #5445, design in [`docs/design/music-lyrics.md`](../design/music-lyrics.md) section 3 (the sidecar half
+of Option W1). `PUT /api/v0/music/lyrics` takes `{serial, relPath, text}`, reads `text` as it would a `.lrc` file
+(a `[mm:ss.xx]` time before a line makes the lyrics timed), and writes `<song>.lrc`, replacing the one there; a
+lyrics file on the internal drive is kept in version history first. `DELETE /api/v0/music/lyrics` moves
+`<song>.lrc` to the trash. Both need write access on the audio file and the lyrics file (`403`), and publish
+`upload` or `delete` for the lyrics file. Not built yet: the **Sync timing** tab, saving inside the audio file, and
+**Edit lyrics** in a song's menu. Keys: `music_lyrics_add`, `lyrics_lookup_add`, `music_lyrics_edit`,
+`music_lyrics_editor_dialog`, `music_lyrics_editor_text`, `music_lyrics_editor_save`, `music_lyrics_editor_cancel`,
+`music_lyrics_editor_remove`, `music_lyrics_editor_error`, `music_lyrics_remove_confirm` and
+`music_lyrics_remove_cancel`.

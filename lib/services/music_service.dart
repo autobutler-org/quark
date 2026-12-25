@@ -235,6 +235,56 @@ class MusicService with AuthenticatedService {
     return MusicLyrics.fromResponse(json);
   }
 
+  /// Saves [text] as the lyrics of the audio file at [relPath] on the drive
+  /// [serial] (null for the internal one), in a lyrics file beside it, and
+  /// returns the lyrics as the Quark now reads them. [text] is one line per
+  /// line, plain or with a `[mm:ss.xx]` time before each. The audio file is
+  /// not changed.
+  ///
+  /// api: PUT /api/v0/music/lyrics
+  static Future<MusicLyrics> saveLyrics({
+    required String relPath,
+    required String text,
+    String? serial,
+  }) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.replace(path: '/api/v0/music/lyrics'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'serial': serial ?? '',
+        'relPath': relPath,
+        'text': text,
+      }),
+    );
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'save lyrics');
+    }
+    final decoded = jsonDecode(response.body);
+    return MusicLyrics.fromResponse(
+      decoded is Map<String, dynamic> ? decoded : const {},
+    );
+  }
+
+  /// Moves the lyrics file beside the audio file at [relPath] on the drive
+  /// [serial] (null for the internal one) to the trash. Lyrics inside the
+  /// audio file itself stay.
+  ///
+  /// api: DELETE /api/v0/music/lyrics
+  static Future<void> deleteLyrics({
+    required String relPath,
+    String? serial,
+  }) async {
+    final response = await instance.authenticatedDelete(
+      apiBaseUri.replace(
+        path: '/api/v0/music/lyrics',
+        queryParameters: {'relPath': relPath, 'serial': ?serial},
+      ),
+    );
+    if (response.statusCode != 204 && response.statusCode != 200) {
+      throw ApiException(response.statusCode, 'remove lyrics');
+    }
+  }
+
   /// The ReplayGain values in the tags of the audio file at [relPath] on the
   /// drive [serial] (null for the internal one), or null when it has none.
   ///

@@ -857,6 +857,10 @@ lib/widgets/
                                 LyricsLookupPanel over the
                                 LyricsLookupController when the household
                                 allows looking lyrics up online
+    lyrics_editor_dialog_host.dart
+                                hosts MusicLyricsEditorDialog over the
+                                LyricsController: saves or removes a track's
+                                lyrics, asking before a removal (#5445)
     audio_trim_panel.dart       hosts TrimBar over the player's recording,
                                 at its position, seeking it to the handle
                                 dragged (#4930)
