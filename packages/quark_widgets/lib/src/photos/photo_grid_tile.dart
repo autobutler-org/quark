@@ -123,6 +123,16 @@ class PhotoGridTile extends StatelessWidget {
   /// draws the badge without making it a button.
   final VoidCallback? onStackTap;
 
+  /// Width of the dark disc behind the menu glyph.
+  static const double menuDiscSize = 20;
+
+  /// Size of the menu glyph inside its disc.
+  static const double menuIconSize = 14;
+
+  /// Gap between the menu disc and the tile's top and right edges, the same
+  /// as the badges in the other corners.
+  static const double menuDiscInset = 4;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -277,11 +287,11 @@ class PhotoGridTile extends StatelessWidget {
                     builder: (context) => IconButton(
                       key: ValueKey('photo_tile_menu_${item.id}'),
                       tooltip: 'More',
-                      iconSize: 18,
+                      iconSize: menuIconSize,
                       padding: EdgeInsets.zero,
-                      // A 48dp target around a 28-pixel disc: the disc is as
-                      // small as a photo's corner can spare, but a finger needs
-                      // more than that to land on it (#2605).
+                      // A 48dp target around a 20-pixel disc tucked into the
+                      // corner: the disc leaves the photo the tile, but a
+                      // finger needs more than that to land on it (#2605).
                       constraints: const BoxConstraints.tightFor(
                         width: kMinInteractiveDimension,
                         height: kMinInteractiveDimension,
@@ -289,14 +299,23 @@ class PhotoGridTile extends StatelessWidget {
                       style: IconButton.styleFrom(
                         foregroundColor: Colors.white,
                       ),
-                      icon: const DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.black38,
-                          shape: BoxShape.circle,
-                        ),
-                        child: SizedBox.square(
-                          dimension: 28,
-                          child: Icon(QuarkIcons.more_vert),
+                      icon: const SizedBox.square(
+                        dimension: kMinInteractiveDimension,
+                        child: Align(
+                          alignment: Alignment.topRight,
+                          child: Padding(
+                            padding: EdgeInsets.all(menuDiscInset),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.black38,
+                                shape: BoxShape.circle,
+                              ),
+                              child: SizedBox.square(
+                                dimension: menuDiscSize,
+                                child: Icon(QuarkIcons.more_vert),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                       onPressed: () {

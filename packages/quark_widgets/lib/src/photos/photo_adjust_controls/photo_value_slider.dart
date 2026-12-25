@@ -1,7 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-/// One labeled slider row of [PhotoAdjustControls]: the label, the value as
-/// [valueText] shows it, and a slider from [min] to [max].
+/// One labeled slider row of [PhotoAdjustControls]: the label, a slider from
+/// [min] to [max] and the value as [valueText] shows it, on a single line
+/// with fixed label and value widths so the sliders of every row start and
+/// end together (#5492). A label too long for its width wraps onto a second
+/// line beside the slider rather than pushing it down.
 ///
 /// Key: [sliderKey] on the slider.
 class PhotoValueSlider extends StatelessWidget {
@@ -18,6 +21,12 @@ class PhotoValueSlider extends StatelessWidget {
     this.onChangeEnd,
     super.key,
   });
+
+  /// Width kept for the label, wide enough for "Local contrast" on one line.
+  static const double labelWidth = 104;
+
+  /// Width kept for the value, wide enough for a gamma of "10.00".
+  static const double valueWidth = 40;
 
   /// What the slider sets.
   final String label;
@@ -48,24 +57,33 @@ class PhotoValueSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(child: Text(label)),
-            Text(valueText),
-          ],
+        SizedBox(
+          width: labelWidth,
+          child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
         ),
-        Slider(
-          key: sliderKey,
-          min: min,
-          max: max,
-          divisions: divisions,
-          value: value.clamp(min, max),
-          label: label,
-          onChanged: onChanged,
-          onChangeEnd: onChangeEnd == null ? null : (_) => onChangeEnd!(),
+        Expanded(
+          child: Slider(
+            key: sliderKey,
+            min: min,
+            max: max,
+            divisions: divisions,
+            value: value.clamp(min, max),
+            label: label,
+            onChanged: onChanged,
+            onChangeEnd: onChangeEnd == null ? null : (_) => onChangeEnd!(),
+          ),
+        ),
+        SizedBox(
+          width: valueWidth,
+          child: Text(
+            valueText,
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
         ),
       ],
     );
