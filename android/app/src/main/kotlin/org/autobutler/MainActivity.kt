@@ -55,6 +55,8 @@ class MainActivity : AudioServiceActivity() {
         flutterEngine.addEngineLifecycleListener(EngineGone)
         // The phone's own scheduled alerts, the morning summary's (#4852).
         LocalAlertsChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // Quark's one calendar in the phone's own calendar app (#4890).
+        PhoneCalendarChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Native ImageView platform view and window HDR mode for HDR photos (#4503).
         HdrPhotoChannel.register(flutterEngine, this)
         // Gyroscope stream for moving the phone to look around in panoramas and
@@ -72,6 +74,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (LocalAlertsChannel.onRequestPermissionsResult(requestCode, grantResults)) return
+        if (PhoneCalendarChannel.onRequestPermissionsResult(this, requestCode)) return
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
@@ -84,6 +87,7 @@ class MainActivity : AudioServiceActivity() {
 
         override fun onEngineWillDestroy() {
             PhoneBackupBackground.detachApp()
+            PhoneCalendarChannel.detach()
             HdrPhotoChannel.detach()
             VaultKeystoreChannel.detach()
             VaultAutofillSettingsChannel.detach()
