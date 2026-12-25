@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_move.dart';
+import 'package:quark/models/calendar_sync_delta.dart';
 import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/services/calendar_service.dart';
 import 'package:quark/utils/error_text.dart';
@@ -916,5 +917,154 @@ void main() {
         ),
       );
     });
+  });
+
+  group('phone calendar delta sync and optimistic concurrency (#5484)', () {
+    test('fetches initial and incremental sync deltas', () async {
+      answer(200, {
+        'cursor': 'cur-1',
+        'reset': false,
+        'events': [
+          {...vet, 'syncVersion': 7, 'updatedAt': '2026-10-10T15:30:00Z'},
+        ],
+        'removedIds': [4, 9],
+      });
+
+      final initial = await CalendarService.fetchSyncDelta(
+        includeEveryone: true,
+        includePrivate: false,
+      );
+      expect(requests.single.method, 'GET');
+      expect(requests.single.url.path, '/api/v0/calendar/sync');
+      expect(requests.single.url.queryParameters, {
+        'includeEveryone': 'true',
+        'includePrivate': 'false',
+      });
+      expect(initial.cursor, 'cur-1');
+      expect(initial.reset, isFalse);
+      expect(initial.events.single.syncVersion, 7);
+      expect(
+        initial.events.single.updatedAt,
+        DateTime.utc(2026, 10, 10, 15, 30),
+      );
+      expect(initial.removedIds, [4, 9]);
+
+      requests.clear();
+      answer(200, {
+        'cursor': 'cur-2',
+        'reset': true,
+        'events': <Object>[],
+        'removedIds': <int>[],
+      });
+      final delta = await CalendarService.fetchSyncDelta(
+        cursor: 'cur-1',
+        includeEveryone: false,
+        includePrivate: true,
+      );
+      expect(requests.single.url.queryParameters, {
+        'cursor': 'cur-1',
+        'includeEveryone': 'false',
+        'includePrivate': 'true',
+      });
+      expect(delta.cursor, 'cur-2');
+      expect(delta.reset, isTrue);
+
+      requests.clear();
+      answer(200, {'cursor': 'cur-3'});
+      await CalendarService.fetchSyncDelta(sinceSyncVersion: 7);
+      expect(requests.single.url.queryParameters['sinceSyncVersion'], '7');
+    });
+
+    test(
+      'createEvent sends clientUid and accepts 200 deduplicated OK',
+      () async {
+        final draft = CalendarEventDraft.at(
+          DateTime(2026, 10, 12, 9),
+        ).copyWith(title: 'Checkup');
+
+        answer(201, {...vet, 'id': 50, 'syncVersion': 11});
+        final created = await CalendarService.createEvent(
+          draft,
+          clientUid: 'phone:uid-1',
+        );
+        expect(created.id, 50);
+        expect(created.syncVersion, 11);
+        final body1 = jsonDecode(requests.single.body) as Map<String, dynamic>;
+        expect(body1['clientUid'], 'phone:uid-1');
+
+        requests.clear();
+        // Server returns 200 OK when deduplicating an existing clientUid.
+        answer(200, {...vet, 'id': 50, 'syncVersion': 11});
+        final deduped = await CalendarService.createEvent(
+          draft,
+          clientUid: 'phone:uid-1',
+        );
+        expect(deduped.id, 50);
+      },
+    );
+
+    test(
+      'updateEvent and deleteEvent throw CalendarSyncConflictException on 409',
+      () async {
+        final draft = CalendarEventDraft.at(
+          DateTime(2026, 10, 12, 9),
+        ).copyWith(title: 'Checkup');
+
+        answer(409, {
+          'error': 'event was changed since your last sync',
+          'event': {...vet, 'id': 14, 'title': 'Server Vet', 'syncVersion': 22},
+        });
+        await expectLater(
+          CalendarService.updateEvent(14, draft, expectedSyncVersion: 20),
+          throwsA(
+            isA<CalendarSyncConflictException>()
+                .having((e) => e.serverSyncVersion, 'serverSyncVersion', 22)
+                .having((e) => e.currentEvent?.title, 'title', 'Server Vet'),
+          ),
+        );
+        final putBody =
+            jsonDecode(requests.single.body) as Map<String, dynamic>;
+        expect(putBody['expectedSyncVersion'], 20);
+
+        requests.clear();
+        answer(409, {
+          'error': 'event was changed since your last sync',
+          'event': {...vet, 'id': 14, 'syncVersion': 23},
+        });
+        await expectLater(
+          CalendarService.deleteEvent(14, expectedSyncVersion: 20),
+          throwsA(
+            isA<CalendarSyncConflictException>().having(
+              (e) => e.serverSyncVersion,
+              'serverSyncVersion',
+              23,
+            ),
+          ),
+        );
+        expect(
+          requests.single.url.queryParameters['expectedSyncVersion'],
+          '20',
+        );
+
+        requests.clear();
+        answer(409, '');
+        await expectLater(
+          CalendarService.updateEventOccurrence(
+            id: 14,
+            scope: CalendarSeriesScope.one,
+            occurrenceStart: DateTime(2026, 10, 6, 16),
+            draft: draft,
+            expectedSyncVersion: 20,
+          ),
+          throwsA(
+            isA<CalendarSyncConflictException>().having(
+              (e) => e.currentEvent,
+              'currentEvent',
+              isNull,
+            ),
+          ),
+        );
+      },
+    );
   });
 }

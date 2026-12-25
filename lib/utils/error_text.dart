@@ -7,6 +7,7 @@ import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/book_manifest.dart';
 import 'package:quark/models/book_offline_record.dart';
+import 'package:quark/models/calendar_sync_delta.dart';
 import 'package:quark/models/chat_outbox_entry.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/server_identity.dart';
@@ -74,6 +75,7 @@ abstract final class Errors {
     if (error is MessageException) return _sentence(error.message);
     if (error is DriveNotConnected) return driveNotConnected;
     if (error is FollowCalendarRefused) return followRefused(error.reason);
+    if (error is CalendarSyncConflictException) return calendarSyncConflict;
     if (error is BookRefusal) return bookRefusal(error.code);
     if (error is BookOfflineLowDiskException) {
       return bookOfflineLowDisk(error.bookTitle);
@@ -302,6 +304,12 @@ abstract final class Errors {
       'You follow as many calendars as Quark allows. Stop following one '
           'first.',
   };
+
+  /// Shown if a calendar sync write encountered a concurrent edit on the Quark
+  /// (#5484).
+  static const String calendarSyncConflict =
+      'This event was changed elsewhere. Sync again to bring both calendars '
+      'into step.';
 
   /// [name]'s chat keys come from an app older than #5244, which has no
   /// X-Wing key, so no safety number or channel key can reach them until

@@ -42,6 +42,8 @@ class CalendarEvent {
     this.forMe = false,
     this.kind = CalendarEventKind.event,
     this.isPrivate = false,
+    this.syncVersion = 0,
+    this.updatedAt,
   });
 
   factory CalendarEvent.fromJson(Map<String, dynamic> json) {
@@ -87,6 +89,11 @@ class CalendarEvent {
       forMe: json['forMe'] as bool? ?? json['mine'] as bool? ?? false,
       kind: kindFromWire(json['kind'] as String?),
       isPrivate: json['private'] as bool? ?? false,
+      syncVersion: (json['syncVersion'] as num?)?.toInt() ?? 0,
+      updatedAt: switch (json['updatedAt']) {
+        final String raw => DateTime.tryParse(raw)?.toUtc(),
+        _ => null,
+      },
     );
   }
 
@@ -171,6 +178,12 @@ class CalendarEvent {
   /// Whether only its owner can see or change this event (#4840).
   final bool isPrivate;
 
+  /// Monotonic server revision bumped on every change (#4890, #5484).
+  final int syncVersion;
+
+  /// When this event was last updated on the server, in UTC (#4890, #5484).
+  final DateTime? updatedAt;
+
   /// The usernames it is for as the calendar shows them: [people], or its
   /// [owner] when it names nobody, and empty for the [household] or an event
   /// with neither.
@@ -243,11 +256,21 @@ class CalendarEvent {
     forMe: forMe,
     kind: kind,
     isPrivate: isPrivate,
+    syncVersion: syncVersion,
+    updatedAt: updatedAt,
   );
 
   /// A copy with the given fields replaced. [clearRepeatUntil] drops the
   /// last date; otherwise [repeatUntil] replaces it when set.
   CalendarEvent copyWith({
+    int? id,
+    String? title,
+    String? notes,
+    String? location,
+    DateTime? start,
+    DateTime? end,
+    bool? allDay,
+    String? timeZone,
     CalendarRepeat? repeat,
     int? repeatInterval,
     List<int>? repeatWeekdays,
@@ -255,33 +278,53 @@ class CalendarEvent {
     DateTime? repeatUntil,
     bool clearRepeatUntil = false,
     List<DateTime>? excludedStarts,
+    int? reminderMinutes,
+    bool clearReminder = false,
+    int? colorIndex,
+    bool clearColorIndex = false,
+    bool? autoColor,
+    String? owner,
+    bool? mine,
+    int? calendarId,
+    bool? readOnly,
+    List<String>? people,
+    bool? household,
+    bool? forMe,
+    CalendarEventKind? kind,
+    bool? isPrivate,
+    int? syncVersion,
+    DateTime? updatedAt,
   }) => CalendarEvent(
-    id: id,
-    title: title,
-    notes: notes,
-    location: location,
-    start: start,
-    end: end,
-    allDay: allDay,
-    timeZone: timeZone,
+    id: id ?? this.id,
+    title: title ?? this.title,
+    notes: notes ?? this.notes,
+    location: location ?? this.location,
+    start: start ?? this.start,
+    end: end ?? this.end,
+    allDay: allDay ?? this.allDay,
+    timeZone: timeZone ?? this.timeZone,
     repeat: repeat ?? this.repeat,
     repeatInterval: repeatInterval ?? this.repeatInterval,
     repeatWeekdays: repeatWeekdays ?? this.repeatWeekdays,
     repeatMonthlyBy: repeatMonthlyBy ?? this.repeatMonthlyBy,
     repeatUntil: clearRepeatUntil ? null : (repeatUntil ?? this.repeatUntil),
     excludedStarts: excludedStarts ?? this.excludedStarts,
-    reminderMinutes: reminderMinutes,
-    colorIndex: colorIndex,
-    autoColor: autoColor,
-    owner: owner,
-    mine: mine,
-    calendarId: calendarId,
-    readOnly: readOnly,
-    people: people,
-    household: household,
-    forMe: forMe,
-    kind: kind,
-    isPrivate: isPrivate,
+    reminderMinutes: clearReminder
+        ? null
+        : (reminderMinutes ?? this.reminderMinutes),
+    colorIndex: clearColorIndex ? null : (colorIndex ?? this.colorIndex),
+    autoColor: autoColor ?? this.autoColor,
+    owner: owner ?? this.owner,
+    mine: mine ?? this.mine,
+    calendarId: calendarId ?? this.calendarId,
+    readOnly: readOnly ?? this.readOnly,
+    people: people ?? this.people,
+    household: household ?? this.household,
+    forMe: forMe ?? this.forMe,
+    kind: kind ?? this.kind,
+    isPrivate: isPrivate ?? this.isPrivate,
+    syncVersion: syncVersion ?? this.syncVersion,
+    updatedAt: updatedAt ?? this.updatedAt,
   );
 
   /// The event as the editor opens it, or at [occurrence]'s local dates and
@@ -502,6 +545,63 @@ class CalendarEvent {
       'people': draft.household ? const <String>[] : draft.people,
       'household': draft.household,
       'private': draft.isPrivate,
+    };
+  }
+
+  /// Serializes this stored UTC event directly as a create or update request
+  /// body without re-interpreting its instants through the local device clock
+  /// (#4890, #5484).
+  Map<String, dynamic> toSyncRequestBody({
+    String? clientUid,
+    int? expectedSyncVersion,
+    bool includeOwnership = true,
+  }) {
+    if (repeat == CalendarRepeat.unknown) {
+      throw StateError('Cannot serialize an event with an unknown repeat.');
+    }
+    String utcDate(DateTime utc) =>
+        DateTime.utc(utc.year, utc.month, utc.day).toIso8601String();
+    final repeats = repeat != CalendarRepeat.none;
+    final weekdays = repeat == CalendarRepeat.weekly
+        ? CalendarEventDraft.canonicalWeekdays(repeatWeekdays)
+        : const <int>[];
+    final monthlyBy = repeat == CalendarRepeat.monthly
+        ? repeatMonthlyBy
+        : CalendarMonthlyBy.date;
+    final until = repeats ? repeatUntil : null;
+    return {
+      'title': title.trim(),
+      'notes': notes,
+      'location': location.trim(),
+      'start': allDay ? utcDate(start) : start.toUtc().toIso8601String(),
+      'end': allDay ? utcDate(end) : end.toUtc().toIso8601String(),
+      'allDay': allDay,
+      'timeZone': allDay ? '' : timeZone,
+      if (kind.isSpecial) 'kind': kindToWire(kind),
+      'repeat': repeat.name,
+      'repeatInterval': repeats
+          ? repeatInterval.clamp(1, CalendarEventDraft.maxRepeatInterval)
+          : 1,
+      if (weekdays.isNotEmpty)
+        'repeatWeekdays': [for (final wd in weekdays) weekdayToWire(wd)],
+      if (monthlyBy != CalendarMonthlyBy.date)
+        'repeatMonthlyBy': monthlyByToWire(monthlyBy),
+      'repeatUntil': until == null ? null : utcDate(until),
+      if (repeats && excludedStarts.isNotEmpty)
+        'excludedStarts': [
+          for (final ex in excludedStarts)
+            allDay ? utcDate(ex) : ex.toUtc().toIso8601String(),
+        ],
+      'reminderMinutes': reminderMinutes,
+      'colorIndex': autoColor ? null : colorIndex,
+      if (includeOwnership) ...{
+        'people': household ? const <String>[] : people,
+        'household': household,
+        'private': isPrivate,
+      },
+      if (clientUid != null && clientUid.trim().isNotEmpty)
+        'clientUid': clientUid.trim(),
+      'expectedSyncVersion': ?expectedSyncVersion,
     };
   }
 }
