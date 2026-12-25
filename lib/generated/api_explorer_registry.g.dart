@@ -20023,6 +20023,40 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/settings/remote-access/measure',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Download a payload to time the connection',
+    description: 'Streams bytes random bytes (10485760 when left out, at most 33554432) for the app to time, so it can tell a person how fast its connection to the Quark is on the network it is on (#4469). The payload is random so nothing on the way can compress it, is never cached, and holds nothing of the user\'s. Any signed-in account may call it. 400 when bytes is not a whole number from 1 to 33554432.',
+    parameters: [
+      ApiParameter(
+        name: 'bytes',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'How many bytes to send',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['RemoteAccessMeasureService.timeDownload'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/settings/remote-access/paths',
     inSwagger: true,
     tags: ['settings'],
@@ -20053,6 +20087,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['RemoteAccessMeasureService.quarkNetworkCheck'],
   ),
   ApiEndpoint(
     method: 'GET',

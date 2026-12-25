@@ -906,7 +906,10 @@ access details for support (#3613) sit under each switch:
 `RemoteAccessDiagnosticsController`, and `this_phone_diagnostics_card.dart`
 under This device, over `ConnectionController`. Both wrap the package
 `RemoteAccessDiagnosticsPanel` and stay app-side because they read those
-controllers, `AppSettings` and the clipboard. The page still loads everything and hands each
+controllers, `AppSettings` and the clipboard. `remote_access_measure_card.dart`
+sits below them under This device (#4469): it owns a `RemoteAccessMeasureController`,
+maps it onto the package `RemoteAccessMeasurePanel`, and stays app-side for the
+same clipboard and controller reasons. The page still loads everything and hands each
 tab its values and callbacks; the tabs stay app-side because they take the
 app's service models and host `HostManager`, `SessionsSection`,
 `ConnectDeviceSection`, `HostnameSection`, `SshAccessSection`, `RestartQuarkSection` and
