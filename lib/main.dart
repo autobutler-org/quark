@@ -10,6 +10,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/background_notifications_controller.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/book_offline_controller.dart';
@@ -76,6 +77,20 @@ void phoneBackupBackgroundMain() => AppLog.instance.guard(() async {
   await AppSettings.instance.load();
   installLocalTrustHttpOverrides();
   PhoneBackupController.instance.listenForWakes();
+});
+
+/// Headless entrypoint started by `NotificationSyncBackground.kt` on Android
+/// and `NotificationSyncBackground` in `AppDelegate.swift` on iOS when the OS
+/// runs a periodic background notification refresh while Quark is closed
+/// (#5524).
+@pragma('vm:entry-point')
+void notificationSyncBackgroundMain() => AppLog.instance.guard(() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  DartPluginRegistrant.ensureInitialized();
+  AppLog.instance.info('Started in the background for notification sync');
+  await AppSettings.instance.load();
+  installLocalTrustHttpOverrides();
+  BackgroundNotificationsController.instance.listenForWakes();
 });
 
 /// Headless Android entrypoint started by `VaultAutofillSaveBridge.kt` when
@@ -176,6 +191,9 @@ Future<void> _startServices() async {
   // Account-wide chat alert preferences on every platform, plus phone alerts
   // while the app is open on iOS and Android (#2427, #5469).
   unawaited(ChatAlertsController.instance.start());
+  // Periodic background sync for bell alerts, calendar resyncs, and fallback
+  // chat alerts on Android (WorkManager) and iOS (BGAppRefreshTask) (#5524).
+  unawaited(BackgroundNotificationsController.instance.start());
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();
   // Opens the chat messages saved for search once chat unlocks (#2429). Before

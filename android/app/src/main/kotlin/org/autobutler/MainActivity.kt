@@ -52,6 +52,8 @@ class MainActivity : AudioServiceActivity() {
         PhoneBackupBackground.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true) {
             requestNotifications()
         }
+        // Periodic background notification sync (#5524).
+        NotificationSyncBackground.attach(flutterEngine.dartExecutor.binaryMessenger, this, isApp = true)
         flutterEngine.addEngineLifecycleListener(EngineGone)
         // The phone's own scheduled alerts, the morning summary's (#4852).
         LocalAlertsChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
@@ -89,6 +91,7 @@ class MainActivity : AudioServiceActivity() {
 
         override fun onEngineWillDestroy() {
             PhoneBackupBackground.detachApp()
+            NotificationSyncBackground.detachApp()
             PhoneCalendarChannel.detach()
             HdrPhotoChannel.detach()
             ScreenBrightnessChannel.detach()
