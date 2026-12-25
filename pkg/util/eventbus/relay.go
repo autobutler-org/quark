@@ -45,7 +45,8 @@ type PostgresRelayConfig struct {
 	// reads current_schema() from PostgreSQL.
 	Schema string
 	// OriginID uniquely identifies this instance so notifications it published
-	// itself are ignored. Defaults to a random ID.
+	// itself are ignored. It must be unique to this start of the process; the
+	// server passes storageutil.InstanceOwner (#3088). Defaults to a random ID.
 	OriginID string
 	// QueueSize bounds the outbound NOTIFY queue. Defaults to 1024.
 	QueueSize int
