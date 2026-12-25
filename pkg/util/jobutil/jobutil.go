@@ -143,8 +143,8 @@ type Queue struct {
 	bus      *eventbus.Bus
 	wake     chan struct{}
 	// instance names this process in the rows of the jobs it is running. It
-	// is new on every start, so a restarted process does not own what the one
-	// before it left behind.
+	// has to be new on every start, so a restarted process does not own, and
+	// its heartbeat does not keep alive, what the one before it left behind.
 	instance string
 	// heartbeatInterval is how often Run says its jobs are still running and
 	// looks for work it was not woken for. A running job whose owner has not
@@ -165,16 +165,24 @@ type NewQueueParams struct {
 	Database *db.DatabaseSqlc
 	// EventBus receives the job_* events. Nil publishes nothing.
 	EventBus *eventbus.Bus
+	// Owner names this process in the owner column of the jobs it runs. It
+	// must be unique to this start of the process; the server passes
+	// storageutil.InstanceOwner (#3088). Empty is a random name.
+	Owner string
 }
 
 // NewQueue returns a queue over the jobs table. Nothing runs until Run is
 // called.
 func NewQueue(params NewQueueParams) *Queue {
+	owner := params.Owner
+	if owner == "" {
+		owner = rand.Text()
+	}
 	return &Queue{
 		database: params.Database,
 		bus:      params.EventBus,
 		wake:     make(chan struct{}, 1),
-		instance: rand.Text(),
+		instance: owner,
 
 		heartbeatInterval: defaultHeartbeatInterval,
 		leaseDuration:     defaultLeaseDuration,

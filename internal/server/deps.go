@@ -265,6 +265,7 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	deps.JobQueue = jobutil.NewQueue(jobutil.NewQueueParams{
 		Database: database,
 		EventBus: deps.EventBus,
+		Owner:    storageutil.InstanceOwner(),
 	})
 	deps.IOSemaphore = iosemutil.New()
 	deps.AutoUpdater = deps.ensureAutoUpdater()

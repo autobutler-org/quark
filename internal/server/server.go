@@ -328,6 +328,7 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		relay := eventbus.NewPostgresRelay(eventbus.PostgresRelayConfig{
 			Bus:      deps.EventBus,
 			DB:       deps.Database.Db,
+			OriginID: storageutil.InstanceOwner(),
 			OnResync: onResync,
 		})
 		rt.goLoop(func() { relay.Run(ctx) })
@@ -1196,6 +1197,10 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	// watchers, periodic maintenance loops, and the HTTP listener.
 	ctx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stopSignals()
+
+	// The one name this process goes by in its tmp directory, its job and
+	// maintenance rows and the events it relays (#3088).
+	log.Printf("[server] instance id %s (owner %s)", storageutil.InstanceID(), storageutil.InstanceOwner())
 
 	// Before any worker or upload session can write to it: whatever is
 	// in the data dir's tmp was stranded by a previous run.

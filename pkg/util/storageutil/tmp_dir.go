@@ -1,14 +1,11 @@
 package storageutil
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
-	"sync"
 	"time"
 )
 
@@ -17,49 +14,11 @@ import (
 // <dataDir>/tmp/<instanceID>/, so each process owns its own subtree (#2968).
 const tmpDirName = "tmp"
 
-// InstanceIDEnvVar names the environment variable an operator can set to give
-// an instance a stable identifier for its per-process tmp subtree.
-const InstanceIDEnvVar = "QUARK_INSTANCE_ID"
-
 // DefaultStaleTmpTTL is how long a sibling instance's tmp subtree (or a legacy
 // top-level entry from before instance-scoped tmp) must sit untouched before a
 // peer reaps it. 24 hours is conservative enough that no live upload or
 // transcode is mistaken for a crashed process's leftovers (#2968).
 const DefaultStaleTmpTTL = 24 * time.Hour
-
-var (
-	processInstanceOnce sync.Once
-	processInstanceID   string
-)
-
-// InstanceID returns the identifier that scopes this process's temporary
-// directories under <dataDir>/tmp/<instanceID>/. It honors [InstanceIDEnvVar]
-// when set to a safe single path component, and otherwise falls back to a
-// random per-process identifier generated once for the process lifetime.
-func InstanceID() string {
-	if raw := strings.TrimSpace(os.Getenv(InstanceIDEnvVar)); isValidInstanceID(raw) {
-		return raw
-	}
-	processInstanceOnce.Do(func() {
-		processInstanceID = "inst-" + strings.ToLower(rand.Text())
-	})
-	return processInstanceID
-}
-
-// isValidInstanceID reports whether id is safe to use as a single directory
-// name under <dataDir>/tmp/.
-func isValidInstanceID(id string) bool {
-	if id == "" || id == "." || id == ".." || len(id) > 128 {
-		return false
-	}
-	for _, r := range id {
-		isAlphaNum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
-		if !isAlphaNum && r != '-' && r != '_' && r != '.' {
-			return false
-		}
-	}
-	return true
-}
 
 // InstanceTmpDir returns this instance's scratch directory under dataDir:
 // <dataDir>/tmp/<instanceID>.

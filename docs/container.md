@@ -362,6 +362,11 @@ QUARK_MULTI_INSTANCE=true
 
 or pass `--multi-instance` to `quark serve`.
 
+Give each instance a name of its own with `QUARK_INSTANCE_ID` (letters, digits, `-`, `_` and `.`), for example
+the pod name through the Kubernetes downward API. It names the instance's scratch directory under
+`data/tmp/`, leads the owner value in the `jobs` table, and is logged at startup, so a job row can be traced to
+the instance that ran it. Two running instances must never share one. Left unset, each start picks a random id.
+
 Run **one Quark instance per container or host** so port bindings and `GOMEMLIMIT` (60% of container/host
 memory) do not conflict.
 

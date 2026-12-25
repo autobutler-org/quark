@@ -1515,3 +1515,41 @@ func TestUnknownJobKindLeftPending(t *testing.T) {
 	newer.run(t)
 	newer.waitStatus(t, futureRow.ID, StatusCompleted)
 }
+
+func TestRunningJobNamesTheConfiguredOwner(t *testing.T) {
+	pgURL := dbtest.PostgresURL(t)
+	database, err := db.ConnectToPostgres(pgURL)
+	if err != nil {
+		t.Fatalf("connect to PostgreSQL: %v", err)
+	}
+	t.Cleanup(func() { database.Db.Close() })
+	queue := NewQueue(NewQueueParams{Database: database, Owner: "pod-alpha:boot1"})
+	queue.heartbeatInterval = testHeartbeat
+	started := make(chan struct{})
+	release := make(chan struct{})
+	queue.Register(RegisterParams{Kind: testKind, Handler: Handler{
+		Run: func(context.Context, json.RawMessage, func(float64)) error {
+			close(started)
+			<-release
+			return nil
+		},
+	}})
+	h := harness{database: database, queue: queue}
+	job := h.enqueue(t, 1)
+	stop := h.run(t)
+	defer stop()
+	defer close(release)
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the job never started")
+	}
+
+	row, err := database.Queries.GetJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Owner != "pod-alpha:boot1" {
+		t.Errorf("running job's owner = %q, want pod-alpha:boot1", row.Owner)
+	}
+}
