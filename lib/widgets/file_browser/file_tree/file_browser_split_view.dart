@@ -143,6 +143,7 @@ class FileBrowserSplitView extends StatelessWidget {
               color: tokens.background,
               child: EmbeddedFileViewer(
                 selectedFile: controller.selectedFile,
+                reloads: controller.selectedReloads,
                 isSidebarCollapsed: isSidebarCollapsed,
                 onToggleSidebar: () =>
                     onSidebarCollapsedChanged(!isSidebarCollapsed),

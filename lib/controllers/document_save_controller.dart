@@ -7,6 +7,8 @@ import 'package:quark/models/document_save.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/auto_save_scheduler.dart';
 import 'package:quark/utils/document_save_config.dart';
+import 'package:quark/utils/error_text.dart'
+    show ApiException, DriveNotConnected;
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart' show ConnectionMode;
 
@@ -24,14 +26,25 @@ import 'package:quark_widgets/quark_widgets.dart' show ConnectionMode;
 /// auto-save, until [saveNow]. With auto-save off only a save the user asked
 /// for is retried, with the content it had when they asked.
 ///
+/// Every save names [baseSha256], the copy the edits started from, so it never
+/// replaces another one (#5391). When the Quark refuses it for that, the
+/// document may still hold what an earlier save here sent, whose answer got
+/// lost: then that becomes the base and saving goes on. Anything else is a
+/// [DocumentSaveConflict], which holds auto-save as a refusal does until
+/// [saveNow], [saveElsewhere] or [adopt].
+///
 /// Listeners hear a change of [status], [hasUnsavedEdits] or [lastSaved], not
 /// every edit. [revision] counts those.
 class DocumentSaveController extends ChangeNotifier with SafeNotifier {
-  /// Creates a controller that sends what [encode] returns through [save].
-  /// The connection signals and timers default to the app's.
+  /// Creates a controller that sends what [encode] returns through [save],
+  /// along with the SHA-256 of the copy it may replace, and reads the document
+  /// back from the Quark through [fetch]. Both throw an [ApiException] when the
+  /// Quark refuses: a 412 from [save] is another copy, a 404 from [fetch] is
+  /// none. The connection signals and timers default to the app's.
   DocumentSaveController({
     required Uint8List Function() encode,
-    required Future<void> Function(Uint8List bytes) save,
+    required Future<void> Function(Uint8List bytes, String baseSha256) save,
+    required Future<Uint8List> Function() fetch,
     required ValueListenable<bool> autoSave,
     Stream<void>? reconnects,
     Listenable? connectionChanges,
@@ -40,6 +53,7 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
     double Function()? randomFraction,
   }) : _encode = encode,
        _save = save,
+       _fetch = fetch,
        _autoSave = autoSave,
        _connectionChanges = connectionChanges ?? ConnectionController.instance,
        _connectionMode =
@@ -60,7 +74,8 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
   }
 
   final Uint8List Function() _encode;
-  final Future<void> Function(Uint8List bytes) _save;
+  final Future<void> Function(Uint8List bytes, String baseSha256) _save;
+  final Future<Uint8List> Function() _fetch;
   final ValueListenable<bool> _autoSave;
   final Listenable _connectionChanges;
   final ConnectionMode? Function() _connectionMode;
@@ -74,6 +89,10 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
   int _revision = 0;
   DocumentSnapshot? _lastSaved;
   String _baseSha256 = documentSha256(const []);
+
+  /// The hashes of what was sent since the base. Any of them may have landed
+  /// without this side hearing of it.
+  final Set<String> _sent = {};
 
   /// The newest content the user asked to save that has not landed.
   DocumentSnapshot? _asked;
@@ -107,10 +126,15 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
   DocumentSaveStatus get status => switch (_failure?.kind) {
     DocumentSaveFailureKind.refused => DocumentSaveStatus.failed,
     DocumentSaveFailureKind.transient => DocumentSaveStatus.waiting,
+    DocumentSaveFailureKind.changed => DocumentSaveStatus.changed,
+    DocumentSaveFailureKind.missing => DocumentSaveStatus.missing,
     null when _saving => DocumentSaveStatus.saving,
     null when hasUnsavedEdits => DocumentSaveStatus.unsaved,
     null => DocumentSaveStatus.saved,
   };
+
+  /// Whether [confirmLeave] is waiting for its answer.
+  bool get isLeaving => _countdown.isHeld;
 
   /// The document as it stands.
   DocumentSnapshot snapshot() =>
@@ -118,13 +142,46 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
 
   /// Takes [bytes], as just loaded from the Quark, as the copy the edits start
   /// from. Empty for a new document.
-  void opened(List<int> bytes) => _baseSha256 = documentSha256(bytes);
+  void opened(List<int> bytes) => _setBase(documentSha256(bytes));
+
+  void _setBase(String sha256) {
+    _baseSha256 = sha256;
+    _sent.clear();
+  }
+
+  /// Takes [bytes], a newer copy from the Quark that has replaced the edits in
+  /// the editor. Nothing is unsaved after it.
+  void adopt(Uint8List bytes) =>
+      _settle(DocumentSnapshot(revision: _revision, bytes: bytes));
+
+  /// Sends the document as it stands through [save], which puts it where no
+  /// file is. Once it has landed, saves go on from there. Completes with null
+  /// then, or with what [save] threw, which leaves everything as it was.
+  Future<Object?> saveElsewhere(
+    Future<void> Function(Uint8List bytes) save,
+  ) async {
+    final sent = snapshot();
+    try {
+      await save(sent.bytes);
+    } catch (error) {
+      return error;
+    }
+    if (!isDisposed) _settle(sent);
+    return null;
+  }
+
+  void _settle(DocumentSnapshot landed) {
+    _countdown.cancel();
+    _retry?.cancel();
+    _land(landed);
+    notifyListeners();
+  }
 
   /// Counts edits brought back from an earlier session, which started from the
   /// copy with [baseSha256]. An unknown one stands for an empty document, which
   /// no document with anything to lose matches.
   void restoredEdits(String? baseSha256) {
-    _baseSha256 = baseSha256 ?? documentSha256(const []);
+    _setBase(baseSha256 ?? documentSha256(const []));
     markEdited();
   }
 
@@ -192,13 +249,9 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
     _queued = false;
     try {
       final sent = _autoSave.value ? snapshot() : _asked ?? snapshot();
-      await _save(sent.bytes);
+      await _send(sent.bytes);
       if (isDisposed) return false;
-      _lastSaved = sent;
-      _baseSha256 = documentSha256(sent.bytes);
-      if ((_asked?.revision ?? 0) <= sent.revision) _asked = null;
-      _failure = null;
-      _attempts = 0;
+      _land(sent);
       return true;
     } catch (error) {
       if (!isDisposed) _onFailed(DocumentSaveFailure(error));
@@ -206,8 +259,49 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
     }
   }
 
+  void _land(DocumentSnapshot landed) {
+    _lastSaved = landed;
+    _setBase(documentSha256(landed.bytes));
+    if ((_asked?.revision ?? 0) <= landed.revision) _asked = null;
+    _failure = null;
+    _attempts = 0;
+  }
+
+  /// Saves [bytes] over the base. Refused, it looks at what the document holds
+  /// now: these bytes, and the save is done; something else sent from here, and
+  /// that is the new base. The second try cannot come back here a third time,
+  /// since only [bytes] have been sent from the new base.
+  Future<void> _send(Uint8List bytes) async {
+    final sha256 = documentSha256(bytes);
+    _sent.add(sha256);
+    try {
+      await _save(bytes, _baseSha256);
+    } on ApiException catch (refusal) {
+      if (refusal.statusCode != 412) rethrow;
+      final current = await _currentSha256();
+      if (isDisposed || current == sha256) return;
+      if (current == null || !_sent.contains(current)) {
+        throw DocumentSaveConflict(missing: current == null);
+      }
+      _setBase(current);
+      await _send(bytes);
+    }
+  }
+
+  /// The hash of the document on the Quark, or null when it is not there.
+  Future<String?> _currentSha256() async {
+    try {
+      return documentSha256(await _fetch());
+    } on DriveNotConnected {
+      rethrow;
+    } on ApiException catch (refusal) {
+      if (refusal.statusCode != 404) rethrow;
+      return null;
+    }
+  }
+
   void _onFailed(DocumentSaveFailure failure) {
-    if (failure.kind == DocumentSaveFailureKind.refused) {
+    if (failure.kind != DocumentSaveFailureKind.transient) {
       _asked = null;
       _failure = failure;
       return;

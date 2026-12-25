@@ -24,6 +24,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/rename_doc_sheet.dart';
+import 'package:quark/widgets/document_editor/document_conflict_dialog.dart';
 import 'package:quark/widgets/document_editor/document_draft_dialog.dart';
 import 'package:quark/widgets/document_editor/document_editor_body.dart';
 import 'package:quark/widgets/document_editor/document_more_sheet.dart';
@@ -108,6 +109,10 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   // Saving, retrying and the save status (#5389).
   late DocumentSaveController _saves;
 
+  /// The conflict the user has been asked about, so that only a new save asks
+  /// again (#5391).
+  DocumentSaveFailure? _askedAbout;
+
   // Unsaved edits kept on this device, and where the document is (#5390).
   late DocumentDraftController _drafts;
 
@@ -162,6 +167,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     _saves = DocumentSaveController(
       encode: _encodeDocument,
       save: _upload,
+      fetch: _download,
       autoSave: AppSettings.instance.documentAutoSave,
     )..addListener(_onSavesChanged);
     _drafts = DocumentDraftController(
@@ -213,7 +219,10 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
 
   void _onPrefsChanged() => setState(() {});
 
-  void _onSavesChanged() => setState(() {});
+  void _onSavesChanged() {
+    setState(() {});
+    _askAboutConflict();
+  }
 
   Future<void> _setAutoSaveEnabled(bool value) =>
       SettingsService.logFailure(SettingsService.setMyDocumentAutoSave(value));
@@ -233,6 +242,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   }
 
   Future<void> _exitEditMode() async {
+    if (_isSettling) return;
     _controller.readOnly = true;
     setState(() => _isReadOnly = true);
     _editorFocus.unfocus();
@@ -290,7 +300,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     });
 
     try {
-      final bytes = await _download() ?? Uint8List(0);
+      final bytes = await _download();
       if (gone()) return;
       _show(_documentFrom(bytes));
       _saves.opened(bytes);
@@ -309,8 +319,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     }
   }
 
-  Future<Uint8List?> _download() =>
-      FilesService.downloadFileBytes(_drafts.path, serial: _drafts.serial);
+  Future<Uint8List> _download() async =>
+      await FilesService.downloadFileBytes(
+        _drafts.path,
+        serial: _drafts.serial,
+      ) ??
+      Uint8List(0);
 
   Document _documentFrom(Uint8List bytes) {
     if (bytes.isEmpty) return Document();
@@ -398,30 +412,132 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   }
 
   Future<void> _saveDocument() async {
+    if (_isSettling) return;
     final failure = await _saves.saveNow();
     if (!mounted) return;
     if (failure != null) {
-      showMessage(context, _saveProblem(failure));
+      _showSaveProblem(failure);
     } else if (!_saves.hasUnsavedEdits) {
       showMessage(context, 'Saved');
     }
   }
 
-  String _saveProblem(DocumentSaveFailure failure) =>
-      Errors.message(failure.error, 'save the document');
+  /// Says why a save the user asked for failed. A conflict has its own dialog.
+  void _showSaveProblem(DocumentSaveFailure failure) {
+    if (!failure.isConflict) showMessage(context, failure.message);
+  }
+
+  /// Whether a choice about a conflict is being carried out: the page shows
+  /// the loader, and the edits it holds are on their way.
+  bool get _isSettling => _loading && _saves.hasUnsavedEdits;
+
+  /// Asks what to do about a save that would have replaced a newer copy, once
+  /// for each save that finds one. The leave prompt goes first.
+  Future<void> _askAboutConflict() async {
+    final failure = _saves.failure;
+    if (failure == null ||
+        !failure.isConflict ||
+        identical(failure, _askedAbout) ||
+        _saves.isLeaving) {
+      return;
+    }
+    _askedAbout = failure;
+    final session = _drafts;
+    final missing = failure.kind == DocumentSaveFailureKind.missing;
+    final choice = await showDialog<DocumentConflictChoice>(
+      context: context,
+      builder: (_) =>
+          DocumentConflictDialog(name: _displayName, missing: missing),
+    );
+    if (!mounted || !identical(session, _drafts)) return;
+    switch (choice) {
+      case DocumentConflictChoice.keepMine:
+        await _keepMine(
+          missing ? '$_displayName.qdoc' : '$_displayName (my copy).qdoc',
+        );
+      case DocumentConflictChoice.useNewer:
+        await _useNewer();
+      case null:
+    }
+  }
+
+  /// Saves the edits as a new file called [name], or the first free name after
+  /// it, beside where the document is or was, and goes on there.
+  Future<void> _keepMine(String name) async {
+    final session = _drafts;
+    final folder = parentPath(session.path);
+    var landed = '';
+    setState(() => _loading = true);
+    final error = await _saves.saveElsewhere((bytes) async {
+      final paths = await FilesService.uploadBytes(
+        folder,
+        name,
+        bytes,
+        serial: session.serial,
+        keepBoth: true,
+      );
+      landed = paths.first;
+    });
+    if (!mounted || !identical(session, _drafts)) return;
+    setState(() => _loading = false);
+    if (error != null) {
+      showMessage(context, Errors.message(error, 'save your version'));
+      return;
+    }
+    session.savedAs(landed);
+    final pane = EmbeddedFilePaneScope.maybeOfUnwatched(context);
+    if (pane == null) {
+      _goTo(session.path);
+    } else {
+      pane.onSelectFilePath?.call(session.path, widget.deviceSerial);
+    }
+  }
+
+  /// Replaces the edits with the copy on the Quark. They and their draft go
+  /// only once it has been read. When it is gone by now, saving again finds
+  /// that out and asks about it.
+  Future<void> _useNewer() async {
+    final session = _drafts;
+    setState(() => _loading = true);
+    try {
+      final bytes = await _download();
+      if (!mounted || !identical(session, _drafts)) return;
+      _show(_documentFrom(bytes));
+      _saves.adopt(bytes);
+    } catch (e) {
+      if (!mounted || !identical(session, _drafts)) return;
+      if (e is ApiException && e.statusCode == 404 && e is! DriveNotConnected) {
+        unawaited(_saves.saveNow());
+      } else {
+        showMessage(context, Errors.message(e, 'load the newer version'));
+      }
+    }
+    setState(() => _loading = false);
+  }
+
+  /// Follows the document to [path] in the URL. The editor stays as it is.
+  void _goTo(String path) => context.go(
+    AppRoutes.docFile(
+      path,
+      serial: widget.deviceSerial.isEmpty ? null : widget.deviceSerial,
+      from: AppRoutes.editorOrigin(context),
+    ),
+  );
 
   Uint8List _encodeDocument() {
     final ops = _controller.document.toDelta().toJson();
     return utf8.encode(jsonEncode({'ops': ops}));
   }
 
-  Future<void> _upload(Uint8List bytes) => FilesService.uploadBytes(
-    parentPath(_drafts.path),
-    '$_displayName.qdoc',
-    bytes,
-    serial: _drafts.serial,
-    overwrite: true,
-  );
+  Future<void> _upload(Uint8List bytes, String baseSha256) =>
+      FilesService.uploadBytes(
+        parentPath(_drafts.path),
+        '$_displayName.qdoc',
+        bytes,
+        serial: _drafts.serial,
+        overwrite: true,
+        baseSha256: baseSha256,
+      );
 
   /// Renames the document file from the title.
   ///
@@ -436,7 +552,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
         final failure = await _saves.saveNow();
         if (!mounted) return;
         if (failure != null) {
-          showMessage(context, _saveProblem(failure));
+          _showSaveProblem(failure);
           return;
         }
         if (_saves.hasUnsavedEdits) return;
@@ -472,13 +588,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       );
       if (renamed == null || !mounted) return;
       _saves.cancelAutoSave();
-      context.go(
-        AppRoutes.docFile(
-          renamed,
-          serial: widget.deviceSerial.isEmpty ? null : widget.deviceSerial,
-          from: AppRoutes.editorOrigin(context),
-        ),
-      );
+      _goTo(renamed);
     } finally {
       _renaming = false;
     }
@@ -546,7 +656,6 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
 
   @override
   Widget build(BuildContext context) {
-    final failure = _saves.failure;
     final dirty = _saves.hasUnsavedEdits;
     final embedded = EmbeddedFilePaneScope.maybeOf(context) != null;
     final compact = !embedded && QuarkAppBar.isCompact(context);
@@ -568,7 +677,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       onDone: _exitEditMode,
       wordCount: _wordCount,
       saveStatus: _saves.status,
-      saveProblem: failure == null ? null : _saveProblem(failure),
+      saveProblem: _saves.failure?.message,
     );
 
     final shortcuts = CallbackShortcuts(
@@ -670,7 +779,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
           key: const ValueKey('document_editor_save'),
           icon: QuarkIcons.save,
           label: saving ? 'Saving...' : 'Save',
-          onPressed: _saves.hasUnsavedEdits && !saving ? _saveDocument : null,
+          onPressed: _saves.hasUnsavedEdits && !saving && !_loading
+              ? _saveDocument
+              : null,
         ),
       // Edit / Done toggle button (#939) with glow hint (#940)
       AnimatedContainer(
@@ -796,7 +907,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   /// prompt is open (#4110). Leaving them drops their draft too.
   Future<bool> _mayLeave() async {
     final leave = await _saves.confirmLeave(() => confirmLeaveUnsaved(context));
-    if (leave && _saves.hasUnsavedEdits) _drafts.discard();
+    if (!mounted) return leave;
+    if (!leave) {
+      unawaited(_askAboutConflict());
+    } else if (_saves.hasUnsavedEdits) {
+      _drafts.discard();
+    }
     return leave;
   }
 }

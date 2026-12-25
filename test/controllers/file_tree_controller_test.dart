@@ -311,4 +311,17 @@ void main() {
       expect(controller.entries, isEmpty);
     },
   );
+
+  test('reloadFile counts only for the file in the pane (#5391)', () {
+    final controller = FileTreeController(
+      fetchFiles: (_, {serials}) async => const [],
+    );
+    addTearDown(controller.dispose);
+    controller.selectFile(_file('a.qdoc'));
+    controller.reloadFile(_file('b.qdoc'));
+    controller.reloadFile(_file('a.qdoc', serial: 'usb'));
+    expect(controller.selectedReloads, 0);
+    controller.reloadFile(_file('a.qdoc'));
+    expect(controller.selectedReloads, 1);
+  });
 }

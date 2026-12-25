@@ -162,6 +162,10 @@ class DocumentDraftController {
     _saves.hasUnsavedEdits ? flush() : _remove();
   }
 
+  /// Follows the document to [path], where its edits were just saved under
+  /// another name on the same drive (#5391).
+  void savedAs(String path) => _path = toRootDir(path);
+
   /// Carries drafts along with a file or folder this app moved from [from] to
   /// [to]: every open document's, and the stored one of a document that is not
   /// open. A stored draft inside a moved folder stays under its old path, since

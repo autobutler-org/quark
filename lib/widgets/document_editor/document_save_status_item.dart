@@ -61,6 +61,11 @@ class DocumentSaveStatusItem extends StatelessWidget {
         status.label,
         tokens.error,
       ),
+      DocumentSaveStatus.changed || DocumentSaveStatus.missing => (
+        QuarkIcons.warning_amber,
+        status.label,
+        tokens.warning,
+      ),
     };
     final item = DocumentStatusItem(icon: icon, label: label, color: color);
     final problem = this.problem;

@@ -100,6 +100,11 @@ class FileTreeController extends ChangeNotifier with SafeNotifier {
   /// The file currently selected for preview in the right pane, or null.
   FileNode? get selectedFile => _selectedFile;
 
+  /// How many times [selectedFile] was replaced through [reloadFile]. The pane
+  /// opens it afresh for each.
+  int get selectedReloads => _selectedReloads;
+  int _selectedReloads = 0;
+
   /// Whether any subfolder is currently expanded.
   bool get hasExpandedFolders => _expandedPaths.isNotEmpty;
 
@@ -294,6 +299,15 @@ class FileTreeController extends ChangeNotifier with SafeNotifier {
       return;
     }
     _selectedFile = file;
+    notifyListeners();
+  }
+
+  /// Opens [file] afresh in the pane if it is the one showing: the app has just
+  /// replaced its content, as a version restore does (#5391).
+  void reloadFile(FileNode file) {
+    final selected = _selectedFile;
+    if (selected == null || !_sameNode(selected, file)) return;
+    _selectedReloads++;
     notifyListeners();
   }
 

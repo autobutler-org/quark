@@ -2869,6 +2869,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                                       relPath: node.apiPath,
                                       name: node.name,
                                       size: node.size,
+                                      onRestored: () =>
+                                          _fileTree.reloadFile(node),
                                     ),
                               onRetryRoot: _refreshFileState,
                               errorBuilder: (context, error) =>
