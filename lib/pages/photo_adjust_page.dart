@@ -146,90 +146,73 @@ class _PhotoAdjustPageState extends State<PhotoAdjustPage> {
             onToggleOriginal: controller.toggleOriginal,
             child: Scaffold(
               body: SafeArea(
-                child: Column(
-                  children: [
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: PhotoEditHistoryBar(
-                        onUndo: controller.canUndo ? controller.undo : null,
-                        onRedo: controller.canRedo ? controller.redo : null,
-                        showingOriginal: controller.showingOriginal,
-                        onShowOriginalChanged: controller.setShowingOriginal,
-                      ),
+                child: QuarkMediaEditLayout(
+                  header: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: PhotoEditHistoryBar(
+                      onUndo: controller.canUndo ? controller.undo : null,
+                      onRedo: controller.canRedo ? controller.redo : null,
+                      showingOriginal: controller.showingOriginal,
+                      onShowOriginalChanged: controller.setShowingOriginal,
                     ),
-                    Expanded(
-                      flex: 3,
-                      child: PhotoAdjustPreview(
-                        image: controller.shownPreview,
-                        isUpdating: controller.isPreviewing,
-                        error: previewError == null
+                  ),
+                  canvas: PhotoAdjustPreview(
+                    image: controller.shownPreview,
+                    isUpdating: controller.isPreviewing,
+                    error: previewError == null
+                        ? null
+                        : Errors.message(previewError, 'show the photo'),
+                  ),
+                  controls: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      PhotoAdjustQuickActions(
+                        autoOn: controller.isAutoOn,
+                        autoLoading: controller.isAutoLoading,
+                        autoValues: controller.autoValues,
+                        onAuto: _toggleAuto,
+                        onCopy: controller.canCopyEdits ? _copyEdits : null,
+                        onPaste: controller.canPasteEdits
+                            ? controller.pasteEdits
+                            : null,
+                      ),
+                      PhotoPresetList(
+                        presets: controller.presets,
+                        isLoading: controller.presetsLoading,
+                        error: presetsError == null
                             ? null
-                            : Errors.message(previewError, 'show the photo'),
+                            : Errors.message(presetsError, 'load your presets'),
+                        onSave: controller.hasChanges ? _savePreset : null,
+                        onApply: controller.applyPreset,
+                        onRename: _renamePreset,
+                        onDelete: _deletePreset,
                       ),
-                    ),
-                    Flexible(
-                      flex: 2,
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            PhotoAdjustQuickActions(
-                              autoOn: controller.isAutoOn,
-                              autoLoading: controller.isAutoLoading,
-                              autoValues: controller.autoValues,
-                              onAuto: _toggleAuto,
-                              onCopy: controller.canCopyEdits
-                                  ? _copyEdits
-                                  : null,
-                              onPaste: controller.canPasteEdits
-                                  ? controller.pasteEdits
-                                  : null,
-                            ),
-                            PhotoPresetList(
-                              presets: controller.presets,
-                              isLoading: controller.presetsLoading,
-                              error: presetsError == null
-                                  ? null
-                                  : Errors.message(
-                                      presetsError,
-                                      'load your presets',
-                                    ),
-                              onSave: controller.hasChanges
-                                  ? _savePreset
-                                  : null,
-                              onApply: controller.applyPreset,
-                              onRename: _renamePreset,
-                              onDelete: _deletePreset,
-                            ),
-                            PhotoAdjustControls(
-                              adjustments: controller.adjustments,
-                              onChanged: controller.setAdjustments,
-                              onChangeEnd: controller.endAdjusting,
-                              channels: controller.channels,
-                              onChannelChanged: controller.setChannel,
-                              hslBand: controller.hslBand,
-                              onHslBandChanged: controller.setHslBand,
-                            ),
-                            PhotoEditHistoryList(
-                              steps: controller.historyLabels,
-                              currentIndex: controller.historyIndex,
-                              onSelect: controller.goToStep,
-                            ),
-                          ],
-                        ),
+                      PhotoAdjustControls(
+                        adjustments: controller.adjustments,
+                        onChanged: controller.setAdjustments,
+                        onChangeEnd: controller.endAdjusting,
+                        channels: controller.channels,
+                        onChannelChanged: controller.setChannel,
+                        hslBand: controller.hslBand,
+                        onHslBandChanged: controller.setHslBand,
                       ),
-                    ),
-                    PhotoEditFinishBar(
-                      hasChanges:
-                          controller.hasChanges && controller.preview != null,
-                      isSaving: controller.isSaving,
-                      onCancel: _cancel,
-                      onSaveCopy: () => _save(asCopy: true),
-                      onSave: controller.canSaveOver
-                          ? () => _save(asCopy: false)
-                          : null,
-                    ),
-                  ],
+                      PhotoEditHistoryList(
+                        steps: controller.historyLabels,
+                        currentIndex: controller.historyIndex,
+                        onSelect: controller.goToStep,
+                      ),
+                    ],
+                  ),
+                  finishBar: PhotoEditFinishBar(
+                    hasChanges:
+                        controller.hasChanges && controller.preview != null,
+                    isSaving: controller.isSaving,
+                    onCancel: _cancel,
+                    onSaveCopy: () => _save(asCopy: true),
+                    onSave: controller.canSaveOver
+                        ? () => _save(asCopy: false)
+                        : null,
+                  ),
                 ),
               ),
             ),

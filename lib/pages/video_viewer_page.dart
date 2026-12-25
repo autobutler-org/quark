@@ -934,54 +934,46 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
                 ),
               )
             : controller != null && isEditingVideo
-            ? Column(
-                children: [
-                  Expanded(flex: 3, child: Center(child: player)),
-                  Flexible(
-                    flex: 2,
-                    child: SingleChildScrollView(
-                      child: VideoEditControls(
-                        tool: videoEdit!.tool,
-                        turnDegrees: videoEdit.pendingRotateDelta,
-                        edits: videoEdit.displayedEdits,
-                        cropAspect: videoEdit.cropAspect,
-                        canBakeRotation: videoEdit.canBakeRotation,
-                        onToolChanged: videoEdit.setTool,
-                        onTurnLeft: videoEdit.turnLeft,
-                        onTurnRight: videoEdit.turnRight,
-                        onToggleFlipHorizontal: videoEdit.toggleFlipHorizontal,
-                        onToggleFlipVertical: videoEdit.toggleFlipVertical,
-                        onResetRotate: videoEdit.canResetRotate
-                            ? videoEdit.resetRotateAndFlip
-                            : null,
-                        onCropAspectChanged: (aspect) =>
-                            videoEdit.setCropAspect(
-                              aspect,
-                              sourceAspectRatio: _orientedAspectRatio(
-                                controller,
-                                videoEdit.displayedEdits,
-                              ),
-                            ),
-                        onResetCrop: videoEdit.displayedEdits.crop.isFull
-                            ? null
-                            : videoEdit.resetCrop,
-                        onColorChanged: videoEdit.setColor,
-                        onResetColor: videoEdit.displayedEdits.color.isIdentity
-                            ? null
-                            : videoEdit.resetColor,
-                      ),
+            ? QuarkMediaEditLayout(
+                canvas: Center(child: player),
+                controls: VideoEditControls(
+                  tool: videoEdit!.tool,
+                  turnDegrees: videoEdit.pendingRotateDelta,
+                  edits: videoEdit.displayedEdits,
+                  cropAspect: videoEdit.cropAspect,
+                  canBakeRotation: videoEdit.canBakeRotation,
+                  onToolChanged: videoEdit.setTool,
+                  onTurnLeft: videoEdit.turnLeft,
+                  onTurnRight: videoEdit.turnRight,
+                  onToggleFlipHorizontal: videoEdit.toggleFlipHorizontal,
+                  onToggleFlipVertical: videoEdit.toggleFlipVertical,
+                  onResetRotate: videoEdit.canResetRotate
+                      ? videoEdit.resetRotateAndFlip
+                      : null,
+                  onCropAspectChanged: (aspect) => videoEdit.setCropAspect(
+                    aspect,
+                    sourceAspectRatio: _orientedAspectRatio(
+                      controller,
+                      videoEdit.displayedEdits,
                     ),
                   ),
-                  PhotoEditFinishBar(
-                    hasChanges: videoEdit.hasChanges,
-                    isSaving: videoEdit.isBusy,
-                    onCancel: _cancelEditMode,
-                    onSaveCopy: videoEdit.canSaveCopy
-                        ? () => _saveVideoEdit(asCopy: true)
-                        : null,
-                    onSave: () => _saveVideoEdit(asCopy: false),
-                  ),
-                ],
+                  onResetCrop: videoEdit.displayedEdits.crop.isFull
+                      ? null
+                      : videoEdit.resetCrop,
+                  onColorChanged: videoEdit.setColor,
+                  onResetColor: videoEdit.displayedEdits.color.isIdentity
+                      ? null
+                      : videoEdit.resetColor,
+                ),
+                finishBar: PhotoEditFinishBar(
+                  hasChanges: videoEdit.hasChanges,
+                  isSaving: videoEdit.isBusy,
+                  onCancel: _cancelEditMode,
+                  onSaveCopy: videoEdit.canSaveCopy
+                      ? () => _saveVideoEdit(asCopy: true)
+                      : null,
+                  onSave: () => _saveVideoEdit(asCopy: false),
+                ),
               )
             : Center(child: player),
       ),

@@ -85,61 +85,51 @@ class _PhotoRetouchPageState extends State<PhotoRetouchPage> {
           },
           child: Scaffold(
             body: SafeArea(
-              child: Column(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: PhotoRetouchCanvas(
-                      image: controller.preview,
-                      error: loadError == null
-                          ? null
-                          : Errors.photoEdit(loadError, 'load the photo'),
-                      regions: controller.regions,
-                      selected: controller.selected,
-                      shape: controller.shape,
-                      onRegionDrawn: controller.addRegion,
-                      onRegionTapped: controller.select,
-                      source: controller.effect.picksSource
-                          ? controller.source
-                          : null,
-                      brushSize: controller.brush.size,
-                      pickingSource: controller.isPickingSource,
-                      onSourcePicked: controller.setSource,
-                      onSourceMoved: controller.moveSelectedSource,
-                    ),
-                  ),
-                  Flexible(
-                    flex: 2,
-                    child: SingleChildScrollView(
-                      child: PhotoRetouchControls(
-                        effect: controller.effect,
-                        shape: controller.shape,
-                        strength: controller.strength,
-                        onEffectChanged: controller.setEffect,
-                        onShapeChanged: controller.setShape,
-                        onStrengthChanged: controller.setStrength,
-                        brush: controller.brush,
-                        onBrushChanged: controller.setBrush,
-                        pickingSource: controller.isPickingSource,
-                        onPickSource: controller.pickSource,
-                        onUndo: controller.canUndo ? controller.undo : null,
-                        onRedo: controller.canRedo ? controller.redo : null,
-                        onRemoveSelected: controller.selected == null
-                            ? null
-                            : controller.removeSelected,
-                      ),
-                    ),
-                  ),
-                  PhotoEditFinishBar(
-                    hasChanges: controller.hasChanges && loadError == null,
-                    isSaving: controller.isSaving,
-                    onCancel: _cancel,
-                    onSaveCopy: () => _save(asCopy: true),
-                    onSave: controller.canSaveOver
-                        ? () => _save(asCopy: false)
-                        : null,
-                  ),
-                ],
+              child: QuarkMediaEditLayout(
+                canvas: PhotoRetouchCanvas(
+                  image: controller.preview,
+                  error: loadError == null
+                      ? null
+                      : Errors.photoEdit(loadError, 'load the photo'),
+                  regions: controller.regions,
+                  selected: controller.selected,
+                  shape: controller.shape,
+                  onRegionDrawn: controller.addRegion,
+                  onRegionTapped: controller.select,
+                  source: controller.effect.picksSource
+                      ? controller.source
+                      : null,
+                  brushSize: controller.brush.size,
+                  pickingSource: controller.isPickingSource,
+                  onSourcePicked: controller.setSource,
+                  onSourceMoved: controller.moveSelectedSource,
+                ),
+                controls: PhotoRetouchControls(
+                  effect: controller.effect,
+                  shape: controller.shape,
+                  strength: controller.strength,
+                  onEffectChanged: controller.setEffect,
+                  onShapeChanged: controller.setShape,
+                  onStrengthChanged: controller.setStrength,
+                  brush: controller.brush,
+                  onBrushChanged: controller.setBrush,
+                  pickingSource: controller.isPickingSource,
+                  onPickSource: controller.pickSource,
+                  onUndo: controller.canUndo ? controller.undo : null,
+                  onRedo: controller.canRedo ? controller.redo : null,
+                  onRemoveSelected: controller.selected == null
+                      ? null
+                      : controller.removeSelected,
+                ),
+                finishBar: PhotoEditFinishBar(
+                  hasChanges: controller.hasChanges && loadError == null,
+                  isSaving: controller.isSaving,
+                  onCancel: _cancel,
+                  onSaveCopy: () => _save(asCopy: true),
+                  onSave: controller.canSaveOver
+                      ? () => _save(asCopy: false)
+                      : null,
+                ),
               ),
             ),
           ),

@@ -89,44 +89,33 @@ class _PhotoGeometryPageState extends State<PhotoGeometryPage> {
           },
           child: Scaffold(
             body: SafeArea(
-              child: Column(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: PhotoGeometryCanvas(
-                      image: controller.image,
-                      isUpdating: controller.isPreviewing,
-                      error: previewError == null
-                          ? null
-                          : Errors.message(previewError, 'show the photo'),
-                      geometry: controller.geometry,
-                      editingCorners: controller.isPlacingCorners,
-                      onCornersChanged: controller.setCorners,
-                    ),
-                  ),
-                  Flexible(
-                    flex: 2,
-                    child: SingleChildScrollView(
-                      child: PhotoGeometryControls(
-                        geometry: controller.geometry,
-                        tool: controller.tool,
-                        matchedLensProfile: controller.matchedLensProfile,
-                        onToolChanged: controller.setTool,
-                        onChanged: controller.setGeometry,
-                      ),
-                    ),
-                  ),
-                  PhotoEditFinishBar(
-                    hasChanges:
-                        controller.hasChanges && controller.image != null,
-                    isSaving: controller.isSaving,
-                    onCancel: _cancel,
-                    onSaveCopy: () => _save(asCopy: true),
-                    onSave: controller.canSaveOver
-                        ? () => _save(asCopy: false)
-                        : null,
-                  ),
-                ],
+              child: QuarkMediaEditLayout(
+                canvas: PhotoGeometryCanvas(
+                  image: controller.image,
+                  isUpdating: controller.isPreviewing,
+                  error: previewError == null
+                      ? null
+                      : Errors.message(previewError, 'show the photo'),
+                  geometry: controller.geometry,
+                  editingCorners: controller.isPlacingCorners,
+                  onCornersChanged: controller.setCorners,
+                ),
+                controls: PhotoGeometryControls(
+                  geometry: controller.geometry,
+                  tool: controller.tool,
+                  matchedLensProfile: controller.matchedLensProfile,
+                  onToolChanged: controller.setTool,
+                  onChanged: controller.setGeometry,
+                ),
+                finishBar: PhotoEditFinishBar(
+                  hasChanges: controller.hasChanges && controller.image != null,
+                  isSaving: controller.isSaving,
+                  onCancel: _cancel,
+                  onSaveCopy: () => _save(asCopy: true),
+                  onSave: controller.canSaveOver
+                      ? () => _save(asCopy: false)
+                      : null,
+                ),
               ),
             ),
           ),

@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 /// Which panel is open in [VideoEditControls] (#4210).
 enum VideoEditTool {
   /// Turn left/right and flip sideways or upside down.
-  rotate('Rotate & Flip'),
+  rotate('Rotate'),
 
   /// Aspect presets and drag-to-frame crop.
   crop('Crop'),

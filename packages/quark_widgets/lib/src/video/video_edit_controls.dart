@@ -1,18 +1,20 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:quark_icons/quark_icons.dart';
 
 import '../models/video_edit.dart';
+import '../core/quark_segmented_choice.dart';
 import '../theme/quark_tokens.dart';
 import 'video_edit_controls/video_color_panel.dart';
 import 'video_edit_controls/video_crop_panel.dart';
 import 'video_edit_controls/video_rotate_panel.dart';
 
-/// The editing controls panel for a video clip: Rotate & Flip, Crop, and
-/// Color (#4210).
+/// The editing controls panel for a video clip: Rotate, Crop, and Color
+/// (#4210).
 ///
-/// Renders a segmented tool selector at the top and the active tool's panel
-/// underneath. All domain state lives in the caller; every interaction reports
-/// out through callbacks.
+/// Renders a full-width tool selector at the top and the active tool's panel
+/// underneath. Each panel is a few short rows that end on the same footer,
+/// so the video keeps most of a phone screen. On a wide window the panel
+/// stops growing at [maxWidth]. All domain state lives in the caller; every
+/// interaction reports out through callbacks.
 ///
 /// Key prefixes: `video_edit_tab_rotate`, `video_edit_tab_crop`,
 /// `video_edit_tab_color`, `video_edit_turn_left`, `video_edit_turn_right`,
@@ -62,6 +64,9 @@ class VideoEditControls extends StatelessWidget {
     super.key,
   });
 
+  /// Widest the panel grows, so its rows stay readable on a desktop window.
+  static const double maxWidth = 560;
+
   /// Currently open tool panel.
   final VideoEditTool tool;
 
@@ -77,7 +82,7 @@ class VideoEditControls extends StatelessWidget {
   /// Whether quarter turns save into the video file for every player.
   final bool canBakeRotation;
 
-  /// Switches between Rotate & Flip, Crop, and Color panels.
+  /// Switches between Rotate, Crop, and Color panels.
   final ValueChanged<VideoEditTool> onToolChanged;
 
   /// Turns the video 90 degrees counterclockwise.
@@ -110,87 +115,65 @@ class VideoEditControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        tokens.spacingMd,
-        tokens.spacingSm,
-        tokens.spacingMd,
-        tokens.spacingXs,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Center(
-            child: SegmentedButton<VideoEditTool>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: VideoEditTool.rotate,
-                  icon: Icon(
-                    QuarkIcons.rotate_90_degrees_cw_outlined,
-                    size: 16,
-                  ),
-                  label: Text(
-                    'Rotate & Flip',
-                    key: ValueKey('video_edit_tab_rotate'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                ButtonSegment(
-                  value: VideoEditTool.crop,
-                  icon: Icon(QuarkIcons.crop, size: 16),
-                  label: Text(
-                    'Crop',
-                    key: ValueKey('video_edit_tab_crop'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                ButtonSegment(
-                  value: VideoEditTool.color,
-                  icon: Icon(QuarkIcons.tune, size: 16),
-                  label: Text(
-                    'Color',
-                    key: ValueKey('video_edit_tab_color'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-              selected: {tool},
-              onSelectionChanged: (selected) {
-                if (selected.isNotEmpty) onToolChanged(selected.first);
-              },
-            ),
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: maxWidth),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            tokens.spacingMd,
+            tokens.spacingSm,
+            tokens.spacingMd,
+            tokens.spacingXs,
           ),
-          SizedBox(height: tokens.spacingMd),
-          switch (tool) {
-            VideoEditTool.rotate => VideoRotatePanel(
-              turnDegrees: turnDegrees,
-              flipHorizontal: edits.flipHorizontal,
-              flipVertical: edits.flipVertical,
-              canBakeRotation: canBakeRotation,
-              onTurnLeft: onTurnLeft,
-              onTurnRight: onTurnRight,
-              onToggleFlipHorizontal: onToggleFlipHorizontal,
-              onToggleFlipVertical: onToggleFlipVertical,
-              onReset: onResetRotate,
-            ),
-            VideoEditTool.crop => VideoCropPanel(
-              aspect: cropAspect,
-              hasCrop: !edits.crop.isFull,
-              onAspectChanged: onCropAspectChanged,
-              onReset: onResetCrop,
-            ),
-            VideoEditTool.color => VideoColorPanel(
-              color: edits.color,
-              onChanged: onColorChanged,
-              onReset: onResetColor,
-            ),
-          },
-        ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              QuarkSegmentedChoice<VideoEditTool>(
+                segments: [
+                  for (final value in VideoEditTool.values)
+                    ButtonSegment(
+                      value: value,
+                      label: Text(
+                        value.label,
+                        key: ValueKey('video_edit_tab_${value.name}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                selected: tool,
+                onChanged: onToolChanged,
+              ),
+              SizedBox(height: tokens.spacingSm),
+              switch (tool) {
+                VideoEditTool.rotate => VideoRotatePanel(
+                  turnDegrees: turnDegrees,
+                  flipHorizontal: edits.flipHorizontal,
+                  flipVertical: edits.flipVertical,
+                  canBakeRotation: canBakeRotation,
+                  onTurnLeft: onTurnLeft,
+                  onTurnRight: onTurnRight,
+                  onToggleFlipHorizontal: onToggleFlipHorizontal,
+                  onToggleFlipVertical: onToggleFlipVertical,
+                  onReset: onResetRotate,
+                ),
+                VideoEditTool.crop => VideoCropPanel(
+                  aspect: cropAspect,
+                  hasCrop: !edits.crop.isFull,
+                  onAspectChanged: onCropAspectChanged,
+                  onReset: onResetCrop,
+                ),
+                VideoEditTool.color => VideoColorPanel(
+                  color: edits.color,
+                  onChanged: onColorChanged,
+                  onReset: onResetColor,
+                ),
+              },
+            ],
+          ),
+        ),
       ),
     );
   }
