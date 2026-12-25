@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/controllers/push_notifications_controller.dart';
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/server_identity.dart';
@@ -1741,6 +1742,7 @@ class AuthService {
     await _forgetVaultBiometricKey();
     await _forgetVaultAutofillCache();
     await _forgetVaultAutofillQuickType();
+    await PushNotificationsController.instance.unregisterCurrentDevice();
     await AppSettings.instance.setSessionToken(null);
     await _forgetDevice();
     if (!signedIn) return;
