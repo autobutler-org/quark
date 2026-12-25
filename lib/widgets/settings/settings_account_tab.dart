@@ -52,6 +52,7 @@ class SettingsAccountTab extends StatelessWidget {
     this.twoFactor,
     this.sessions,
     this.readingApps,
+    this.musicApps,
     this.shareLinks,
     this.onConnectPhone,
     super.key,
@@ -113,6 +114,10 @@ class SettingsAccountTab extends StatelessWidget {
   /// The Reading apps & e-readers (OPDS) card, shown beside [sessions] for
   /// accounts with the Books app grant (#4921); null shows nothing.
   final Widget? readingApps;
+
+  /// The Music player apps (OpenSubsonic) card, shown under [readingApps]
+  /// (#5424); null shows nothing.
+  final Widget? musicApps;
 
   /// The Share links card, shown under [sessions]; null shows nothing (#1338).
   final Widget? shareLinks;
@@ -215,6 +220,7 @@ class SettingsAccountTab extends StatelessWidget {
           ),
           if (sessions != null) ...[sectionGap, sessions!],
           if (readingApps != null) ...[sectionGap, readingApps!],
+          if (musicApps != null) ...[sectionGap, musicApps!],
           if (shareLinks != null) ...[sectionGap, shareLinks!],
           sectionGap,
           if (isAdmin)

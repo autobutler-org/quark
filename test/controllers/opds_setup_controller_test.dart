@@ -1,5 +1,6 @@
-// cspell:ignore opds OPDS KOReader Kobo
+// cspell:ignore opds OPDS KOReader Kobo Symfonium Amperfy
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/device_app_setup_config.dart';
 import 'package:quark/controllers/opds_setup_controller.dart';
 import 'package:quark/models/opds_setup_models.dart';
 import 'package:quark/utils/error_text.dart';
@@ -156,5 +157,50 @@ void main() {
     expect(await controller.revokeDevice(2), isTrue);
     expect(revokedIds, [2]);
     expect(controller.devices, [_paperwhite]);
+  });
+
+  test('music apps fall back to the bare server address and music guides, '
+      'and word their errors for music', () async {
+    final controller = OpdsSetupController(
+      config: DeviceAppSetupConfig.musicApps,
+      list: () async => throw const ApiException(500),
+      getInfo: () async => throw const ApiException(500),
+      create: ({required label, required password}) async =>
+          throw const ApiException(500),
+      revoke: (_) async => throw const ApiException(500),
+      currentUsername: () => 'alice',
+      fallbackBaseUrl: () => 'https://quark.local/',
+    );
+
+    await controller.load();
+    expect(
+      controller.error,
+      Errors.message(const ApiException(500), 'load your music apps'),
+    );
+
+    final fallback = controller.toRevealCredential(includePassword: false);
+    // A Subsonic app adds /rest itself, so the address is the server's own.
+    expect(fallback.addresses.single.url, 'https://quark.local');
+    expect(fallback.username, 'alice');
+    expect(fallback.guides.map((g) => g.client), [
+      'Symfonium (Android)',
+      'Amperfy (iPhone / iPad / Mac)',
+    ]);
+    expect(fallback.tlsNote, DeviceAppSetupConfig.musicApps.fallbackTlsNote);
+
+    expect(
+      await controller.createDevice(label: 'Phone', password: 'pw'),
+      isFalse,
+    );
+    expect(
+      controller.dialogError,
+      Errors.message(const ApiException(500), 'create a music app password'),
+    );
+
+    expect(await controller.revokeDevice(1), isFalse);
+    expect(
+      controller.error,
+      Errors.message(const ApiException(500), 'remove that music app'),
+    );
   });
 }

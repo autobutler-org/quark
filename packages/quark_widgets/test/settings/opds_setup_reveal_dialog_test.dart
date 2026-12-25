@@ -1,4 +1,4 @@
-// cspell:ignore opds OPDS KOReader Kobo
+// cspell:ignore opds OPDS KOReader Kobo Symfonium
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -171,4 +171,65 @@ void main() {
     expect(find.byKey(const ValueKey('opds_setup_password')), findsNothing);
     expect(find.byKey(const ValueKey('opds_setup_tls_note')), findsNothing);
   });
+
+  testBothViewports(
+    'OpdsSetupRevealDialog with music copy uses music words and keys',
+    (tester, size) async {
+      String? copiedPassword;
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: OpdsSetupRevealDialog(
+              copy: DeviceAppCopy.musicApps,
+              credential: const OpdsCreatedCredential(
+                label: 'My phone',
+                password: 'K7M9-P2XQ-4VN8-R3WT-6BHY',
+                username: 'alice',
+                addresses: [
+                  OpdsAddressItem(
+                    kind: 'local',
+                    label: 'Home Wi-Fi',
+                    url: 'https://quark.local',
+                  ),
+                ],
+                guides: [
+                  OpdsGuideItem(
+                    client: 'Symfonium (Android)',
+                    steps: 'Add a Subsonic media provider.',
+                  ),
+                ],
+                tlsNote: 'Android apps can trust the home certificate.',
+              ),
+              onCopyPassword: (text) async => copiedPassword = text,
+              onDone: () {},
+            ),
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.text('Music app ready'), findsOneWidget);
+      expect(find.text('Server address'), findsOneWidget);
+      expect(find.text('Music app password'), findsOneWidget);
+      expect(find.text('Catalog address'), findsNothing);
+      expect(find.textContaining('only opens your music'), findsOneWidget);
+      expect(find.byKey(const ValueKey('music_apps_address')), findsOneWidget);
+      expect(find.byKey(const ValueKey('opds_setup_address')), findsNothing);
+      expect(find.text('https://quark.local'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('music_apps_guide_steps')),
+        findsOneWidget,
+      );
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('music_apps_copy_password')),
+      );
+      await tester.tap(find.byKey(const ValueKey('music_apps_copy_password')));
+      await tester.pump();
+      expect(copiedPassword, 'K7M9-P2XQ-4VN8-R3WT-6BHY');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

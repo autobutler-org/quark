@@ -1,4 +1,4 @@
-// cspell:ignore opds OPDS KOReader Kobo
+// cspell:ignore opds OPDS KOReader Kobo opensubsonic subsonic Symfonium
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -170,5 +170,74 @@ void main() {
     expect(requests.last.method, 'DELETE');
     expect(requests.last.url.path, '/api/v0/auth/device-passwords');
     expect(requests.last.url.queryParameters['scope'], 'books:opds');
+  });
+
+  test('lists and creates music:subsonic device passwords', () async {
+    answer(200, {'devicePasswords': <Object?>[]});
+    await OpdsSetupService.list(scope: OpdsSetupService.musicSubsonicScope);
+    expect(requests.single.url.queryParameters['scope'], 'music:subsonic');
+
+    answer(200, {
+      'id': 9,
+      'label': 'My phone',
+      'scope': 'music:subsonic',
+      'prefix': 'K7M9',
+      'createdAt': '2026-12-24T10:00:00Z',
+      'password': 'K7M9-P2XQ-4VN8-R3WT-6BHY',
+    });
+    final created = await OpdsSetupService.create(
+      label: 'My phone',
+      password: 'ok',
+      scope: OpdsSetupService.musicSubsonicScope,
+      resolveAuthKey: (_, _) async => 'key',
+    );
+    expect(requests.last.method, 'POST');
+    expect(
+      (jsonDecode(requests.last.body) as Map<String, dynamic>)['scope'],
+      'music:subsonic',
+    );
+    expect(created.device.scope, 'music:subsonic');
+    expect(created.password, 'K7M9-P2XQ-4VN8-R3WT-6BHY');
+  });
+
+  test('fetches OpenSubsonic server addresses and setup guides', () async {
+    answer(200, {
+      'restPath': '/rest',
+      'scope': 'music:subsonic',
+      'username': 'alice',
+      'addresses': [
+        {'kind': 'local', 'label': 'Home Wi-Fi', 'url': 'https://quark.local'},
+        {
+          'kind': 'remote',
+          'label': 'Remote access',
+          'url': 'https://quark.tailnet.ts.net',
+        },
+      ],
+      'guides': [
+        {'client': 'Symfonium (Android)', 'steps': 'Add a media provider.'},
+      ],
+      'tlsNote': 'Android apps can trust the home certificate.',
+    });
+
+    final info = await OpdsSetupService.getMusicInfo();
+    expect(requests.single.method, 'GET');
+    expect(requests.single.url.path, '/api/v0/opensubsonic/info');
+    expect(info.catalogPath, '/rest');
+    expect(info.scope, 'music:subsonic');
+    expect(info.username, 'alice');
+    expect(info.addresses.map((a) => a.url), [
+      'https://quark.local',
+      'https://quark.tailnet.ts.net',
+    ]);
+    expect(info.guides.single.client, 'Symfonium (Android)');
+    expect(info.tlsNote, 'Android apps can trust the home certificate.');
+  });
+
+  test('a failed OpenSubsonic setup info load is an ApiException', () async {
+    answer(500, {'error': 'boom'});
+    await expectLater(
+      OpdsSetupService.getMusicInfo(),
+      throwsA(isA<ApiException>()),
+    );
   });
 }

@@ -1,4 +1,4 @@
-// cspell:ignore opds OPDS KOReader Kobo
+// cspell:ignore opds OPDS KOReader Kobo Symfonium Amperfy
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -142,5 +142,61 @@ void main() {
     );
 
     expect(find.byType(QuarkLoader), findsOneWidget);
+  });
+
+  testBothViewports(
+    'OpdsSetupSectionCard with music copy uses music words and keys',
+    (tester, size) async {
+      String? removed;
+      var added = false;
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: OpdsSetupSectionCard(
+              copy: DeviceAppCopy.musicApps,
+              devices: sampleDevices,
+              onAddDevice: () => added = true,
+              onRemoveDevice: (id) => removed = id,
+              onShowGuides: () {},
+            ),
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.byKey(const ValueKey('music_apps_card')), findsOneWidget);
+      expect(find.byKey(const ValueKey('opds_setup_card')), findsNothing);
+      expect(find.text('Music player apps'), findsOneWidget);
+      expect(find.text('Reading apps & e-readers'), findsNothing);
+      expect(find.text('Add music app'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('music_apps_show_guides')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('music_apps_remove_2')));
+      await tester.tap(find.byKey(const ValueKey('music_apps_add')));
+      expect(removed, '2');
+      expect(added, isTrue);
+      expect(tester.takeException(), isNull);
+      await expectTapTargetGuidelines(tester);
+    },
+  );
+
+  testWidgets('OpdsSetupSectionCard with music copy shows its empty text', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      OpdsSetupSectionCard(
+        copy: DeviceAppCopy.musicApps,
+        devices: const [],
+        onAddDevice: () {},
+        onRemoveDevice: (_) {},
+      ),
+    );
+    expect(find.textContaining('No music apps connected yet'), findsOneWidget);
   });
 }

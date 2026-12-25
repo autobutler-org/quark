@@ -7,9 +7,10 @@ import '../models/opds_setup_models.dart';
 import '../theme/quark_tokens.dart';
 import 'opds_setup_reveal_dialog/opds_setup_copy_box.dart';
 
-/// One-time reading app setup dialog showing copyable catalog addresses, a
-/// URL-only QR code toggle for phones and tablets, the account username, the
-/// one-time reading app password, and plain-words setup steps (#4921).
+/// One-time app setup dialog showing copyable addresses, a URL-only QR code
+/// toggle for phones and tablets, the account username, the one-time app
+/// password, and plain-words setup steps: for reading apps (#4921) by default,
+/// or for music apps with [DeviceAppCopy.musicApps] (#5424).
 ///
 /// When [credential.password] is null, renders as a read-only setup
 /// instructions sheet without a password box. The QR code always encodes only
@@ -20,7 +21,8 @@ import 'opds_setup_reveal_dialog/opds_setup_copy_box.dart';
 /// `opds_setup_qr`, `opds_setup_username`, `opds_setup_copy_username`,
 /// `opds_setup_password`, `opds_setup_copy_password`,
 /// `opds_setup_guide_tab_<index>`, `opds_setup_guide_steps`,
-/// `opds_setup_tls_note`, and `opds_setup_reveal_done`.
+/// `opds_setup_tls_note`, and `opds_setup_reveal_done`. With another [copy]
+/// every key starts with its [DeviceAppCopy.keyPrefix] instead.
 ///
 /// ```dart
 /// OpdsSetupRevealDialog(
@@ -47,10 +49,11 @@ import 'opds_setup_reveal_dialog/opds_setup_copy_box.dart';
 /// );
 /// ```
 class OpdsSetupRevealDialog extends StatefulWidget {
-  /// Creates the reading app setup and one-time password reveal dialog.
+  /// Creates the app setup and one-time password reveal dialog.
   const OpdsSetupRevealDialog({
     required this.credential,
     required this.onDone,
+    this.copy = DeviceAppCopy.readingApps,
     this.onCopyAddress,
     this.onCopyUsername,
     this.onCopyPassword,
@@ -61,6 +64,10 @@ class OpdsSetupRevealDialog extends StatefulWidget {
   /// Setup addresses, username, guides, TLS note, and optional one-time
   /// password.
   final OpdsCreatedCredential credential;
+
+  /// Titles, field labels, notes, and key prefix for this kind of app.
+  /// Defaults to reading apps.
+  final DeviceAppCopy copy;
 
   /// Called when the user dismisses the dialog.
   final VoidCallback onDone;
@@ -91,6 +98,8 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
     final tokens = QuarkTokens.of(context);
     final theme = Theme.of(context);
     final cred = widget.credential;
+    final copy = widget.copy;
+    final prefix = copy.keyPrefix;
     final hasPassword = cred.password != null && cred.password!.isNotEmpty;
     final addresses = cred.addresses;
     final addressIndex = addresses.isEmpty
@@ -104,7 +113,7 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
     final selectedGuide = guides.isEmpty ? null : guides[guideIndex];
 
     return AlertDialog(
-      title: Text(hasPassword ? 'Reading app ready' : 'Reading app setup'),
+      title: Text(hasPassword ? copy.readyTitle : copy.setupTitle),
       scrollable: true,
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
@@ -129,7 +138,7 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
                   for (var i = 0; i < addresses.length; i++)
                     ChoiceChip(
                       key: ValueKey(
-                        'opds_setup_address_choice_${addresses[i].kind}_$i',
+                        '${prefix}_address_choice_${addresses[i].kind}_$i',
                       ),
                       label: Text(addresses[i].label),
                       selected: i == addressIndex,
@@ -142,10 +151,10 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
             ],
             if (selectedAddress != null) ...[
               OpdsSetupCopyBox(
-                label: 'Catalog address',
+                label: copy.addressLabel,
                 value: selectedAddress.url,
-                valueKey: const ValueKey('opds_setup_address'),
-                copyKey: const ValueKey('opds_setup_copy_address'),
+                valueKey: ValueKey('${prefix}_address'),
+                copyKey: ValueKey('${prefix}_copy_address'),
                 onCopy: widget.onCopyAddress,
                 copyUnavailableReason: widget.copyUnavailableReason,
               ),
@@ -153,7 +162,7 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton.icon(
-                  key: const ValueKey('opds_setup_qr_toggle'),
+                  key: ValueKey('${prefix}_qr_toggle'),
                   onPressed: () => setState(() => _showQr = !_showQr),
                   icon: const Icon(QuarkIcons.qr_code),
                   label: Text(
@@ -167,17 +176,16 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(tokens.radiusMd),
                     child: QuarkQrCode(
-                      key: const ValueKey('opds_setup_qr'),
+                      key: ValueKey('${prefix}_qr'),
                       data: selectedAddress.url,
-                      semanticLabel: 'OPDS catalog address QR code',
+                      semanticLabel: copy.qrSemanticLabel,
                       size: 168,
                     ),
                   ),
                 ),
                 SizedBox(height: tokens.spacingXs),
                 Text(
-                  'Scans the catalog address only — never includes your '
-                  'password.',
+                  copy.qrNote,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: tokens.mutedForeground,
@@ -190,8 +198,8 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
               OpdsSetupCopyBox(
                 label: 'Username',
                 value: cred.username,
-                valueKey: const ValueKey('opds_setup_username'),
-                copyKey: const ValueKey('opds_setup_copy_username'),
+                valueKey: ValueKey('${prefix}_username'),
+                copyKey: ValueKey('${prefix}_copy_username'),
                 onCopy: widget.onCopyUsername,
                 copyUnavailableReason: widget.copyUnavailableReason,
               ),
@@ -199,20 +207,17 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
             ],
             if (hasPassword) ...[
               OpdsSetupCopyBox(
-                label: 'Reading app password',
+                label: copy.passwordLabel,
                 value: cred.password!,
-                valueKey: const ValueKey('opds_setup_password'),
-                copyKey: const ValueKey('opds_setup_copy_password'),
+                valueKey: ValueKey('${prefix}_password'),
+                copyKey: ValueKey('${prefix}_copy_password'),
                 onCopy: widget.onCopyPassword,
                 copyUnavailableReason: widget.copyUnavailableReason,
                 emphasize: true,
               ),
               SizedBox(height: tokens.spacingXs),
               Text(
-                'Type this in lowercase without dashes if you like — both '
-                'work. Shown once; you can remove this device anytime. It '
-                'only opens your books, never your files, photos, chat, or '
-                'vault.',
+                copy.passwordNote,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: tokens.secondaryForeground,
                 ),
@@ -233,7 +238,7 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
                 children: [
                   for (var i = 0; i < guides.length; i++)
                     ChoiceChip(
-                      key: ValueKey('opds_setup_guide_tab_$i'),
+                      key: ValueKey('${prefix}_guide_tab_$i'),
                       label: Text(guides[i].client),
                       selected: i == guideIndex,
                       onSelected: (_) =>
@@ -251,7 +256,7 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
                 ),
                 child: Text(
                   selectedGuide.steps,
-                  key: const ValueKey('opds_setup_guide_steps'),
+                  key: ValueKey('${prefix}_guide_steps'),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: tokens.foreground,
                   ),
@@ -272,7 +277,7 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
                   Expanded(
                     child: Text(
                       cred.tlsNote,
-                      key: const ValueKey('opds_setup_tls_note'),
+                      key: ValueKey('${prefix}_tls_note'),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: tokens.mutedForeground,
                       ),
@@ -286,7 +291,7 @@ class _OpdsSetupRevealDialogState extends State<OpdsSetupRevealDialog> {
       ),
       actions: [
         FilledButton(
-          key: const ValueKey('opds_setup_reveal_done'),
+          key: ValueKey('${prefix}_reveal_done'),
           onPressed: widget.onDone,
           child: const Text('Done'),
         ),

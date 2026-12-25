@@ -1,5 +1,6 @@
-// cspell:ignore opds OPDS KOReader Kobo PocketBook
+// cspell:ignore opds OPDS
 import 'package:flutter/foundation.dart';
+import 'package:quark/controllers/device_app_setup_config.dart';
 import 'package:quark/models/opds_setup_models.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/opds_setup_service.dart';
@@ -8,33 +9,44 @@ import 'package:quark/utils/relative_time.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// Coordinates the **Reading apps & e-readers** section in Settings > Account
-/// (#4921): listing active `books:opds` device passwords, loading catalog
-/// addresses and setup steps, minting one-time passwords, and revoking devices.
+/// Coordinates one connected-apps section in Settings > Account: listing the
+/// active device passwords of [config]'s scope, loading addresses and setup
+/// steps, minting one-time passwords, and revoking devices. It is **Reading
+/// apps & e-readers** (`books:opds`, #4921) by default and **Music player
+/// apps** (`music:subsonic`, #5424) with [DeviceAppSetupConfig.musicApps].
 ///
 /// Service calls arrive as injectable function parameters defaulting to
 /// [OpdsSetupService], so unit tests pass fakes without a mocking library.
 class OpdsSetupController extends ChangeNotifier with SafeNotifier {
   /// Creates a controller backed by [OpdsSetupService] unless overridden.
   OpdsSetupController({
-    Future<List<OpdsDevicePassword>> Function() list = OpdsSetupService.list,
-    Future<OpdsSetupInfo> Function() getInfo = OpdsSetupService.getInfo,
+    this.config = DeviceAppSetupConfig.readingApps,
+    Future<List<OpdsDevicePassword>> Function()? list,
+    Future<OpdsSetupInfo> Function()? getInfo,
     Future<OpdsCreatedDevicePassword> Function({
-          required String label,
-          required String password,
-        })
-        create =
-        OpdsSetupService.create,
+      required String label,
+      required String password,
+    })?
+    create,
     Future<void> Function(int id) revoke = OpdsSetupService.revoke,
     String? Function()? currentUsername,
     String? Function()? fallbackBaseUrl,
-  }) : _list = list,
-       _getInfo = getInfo,
-       _create = create,
+  }) : _list = list ?? (() => OpdsSetupService.list(scope: config.scope)),
+       _getInfo = getInfo ?? config.getInfo,
+       _create =
+           create ??
+           (({required label, required password}) => OpdsSetupService.create(
+             label: label,
+             password: password,
+             scope: config.scope,
+           )),
        _revoke = revoke,
        _currentUsername =
            currentUsername ?? (() => AppSettings.instance.username),
        _fallbackBaseUrl = fallbackBaseUrl ?? (() => activeBaseUrl);
+
+  /// Which kind of connected app this controller manages.
+  final DeviceAppSetupConfig config;
 
   final Future<List<OpdsDevicePassword>> Function() _list;
   final Future<OpdsSetupInfo> Function() _getInfo;
@@ -55,10 +67,10 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
   String? _error;
   String? _dialogError;
 
-  /// Active `books:opds` device passwords for the signed-in account.
+  /// Active device passwords of [config]'s scope for the signed-in account.
   List<OpdsDevicePassword> get devices => _devices;
 
-  /// Latest OPDS catalog addresses and setup guides from `/api/v0/opds/info`.
+  /// Latest addresses and setup guides from [config]'s setup info endpoint.
   OpdsSetupInfo? get info => _info;
 
   /// Newly created one-time credential waiting to be dismissed from the reveal
@@ -77,48 +89,7 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
   /// User-facing error for the add-device dialog, or null.
   String? get dialogError => _dialogError;
 
-  /// Fallback guides shown if `/api/v0/opds/info` has not loaded yet.
-  static const List<OpdsGuideItem> fallbackGuides = [
-    OpdsGuideItem(
-      client: 'KOReader',
-      steps:
-          'Open the top menu, choose Search, then OPDS catalog, tap +, and '
-          'enter Quark as the name along with the catalog address, your '
-          'username, and your reading app password. You can type the password '
-          'in lowercase without dashes.',
-    ),
-    OpdsGuideItem(
-      client: 'Moon+ Reader',
-      steps:
-          'Open Net Library, tap Add new catalog, enter the catalog address, '
-          'your username, and your reading app password, and turn on Trust '
-          'self-signed SSL if you are on home Wi-Fi.',
-    ),
-    OpdsGuideItem(
-      client: 'Kobo',
-      steps:
-          "Kobo's built-in reader does not support OPDS catalogs on its own. "
-          'Install KOReader on your Kobo, then open the top menu, choose '
-          'Search, then OPDS catalog, tap +, and enter the catalog address, '
-          'your username, and your reading app password.',
-    ),
-    OpdsGuideItem(
-      client: 'PocketBook, iPhone, and iPad apps',
-      steps:
-          'Open your reading app, add an OPDS catalog or network library, and '
-          'enter the catalog address, your username, and your reading app '
-          'password. You can type the password in lowercase without dashes.',
-    ),
-  ];
-
-  /// Fallback TLS compatibility note when `/api/v0/opds/info` is unavailable.
-  static const String fallbackTlsNote =
-      "KOReader and Moon+ Reader work with Quark's home certificate right "
-      'away. Reading apps on iPhone or iPad and some stock PocketBook readers '
-      'need a trusted certificate (such as Remote access or a custom '
-      'certificate).';
-
-  /// Loads active reading app passwords and setup info.
+  /// Loads active device passwords and setup info.
   Future<void> load() async {
     _isLoading = true;
     notifyListeners();
@@ -130,7 +101,7 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
       if (fetchedInfo != null) _info = fetchedInfo;
       _error = null;
     } catch (error) {
-      _error = Errors.message(error, 'load your reading apps');
+      _error = Errors.message(error, config.loadAction);
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -144,7 +115,7 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
-  /// Mints a new reading app password for [label] after confirming [password].
+  /// Mints a new app password for [label] after confirming [password].
   /// Returns true when created (populating [created]).
   Future<bool> createDevice({
     required String label,
@@ -166,7 +137,7 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
       }
       return true;
     } catch (error) {
-      _dialogError = Errors.message(error, 'create a reading app password');
+      _dialogError = Errors.message(error, config.createAction);
       return false;
     } finally {
       _isWorking = false;
@@ -174,7 +145,7 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Revokes the reading app password with [id] and reloads the list.
+  /// Revokes the device password with [id] and reloads the list.
   Future<bool> revokeDevice(int id) async {
     if (_isWorking) return false;
     _isWorking = true;
@@ -185,7 +156,7 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
       _devices = await _list();
       return true;
     } catch (error) {
-      _error = Errors.message(error, 'remove that reading app');
+      _error = Errors.message(error, config.removeAction);
       return false;
     } finally {
       _isWorking = false;
@@ -226,7 +197,7 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
           OpdsAddressItem(
             kind: 'local',
             label: 'Home Wi-Fi',
-            url: '$trimmed/opds',
+            url: '$trimmed${config.fallbackAddressPath}',
           ),
         );
       }
@@ -236,13 +207,13 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
             for (final g in info.guides)
               OpdsGuideItem(client: g.client, steps: g.steps),
           ]
-        : fallbackGuides;
+        : config.fallbackGuides;
     final username = (info?.username.isNotEmpty ?? false)
         ? info!.username
         : (_currentUsername() ?? '');
     final tlsNote = (info?.tlsNote.isNotEmpty ?? false)
         ? info!.tlsNote
-        : fallbackTlsNote;
+        : config.fallbackTlsNote;
 
     return OpdsCreatedCredential(
       label: includePassword ? (_created?.device.label ?? '') : '',
