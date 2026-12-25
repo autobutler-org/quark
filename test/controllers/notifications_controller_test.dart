@@ -101,6 +101,19 @@ void main() {
     await events.close();
   });
 
+  test('hydrates quiet hours automatically on start when signed in', () async {
+    storedQuietHours = const NotificationQuietHours(
+      enabled: true,
+      startMinute: 22 * 60,
+      endMinute: 7 * 60,
+    );
+    session.value = 'token';
+    final controller = build()..start();
+    await pumpEventQueue();
+    expect(controller.preferencesLoaded, isTrue);
+    expect(controller.quietHours.enabled, isTrue);
+  });
+
   test('loads on sign-in and forgets everything on sign-out', () async {
     served = [_due];
     storedDisabled = {'backup_stale'};

@@ -487,6 +487,10 @@ class AppSettings {
   Map<String, Map<String, ({bool auth, bool recovery})>> _keyedAccounts = {};
   SharedPreferences? _prefs;
 
+  /// The loaded [SharedPreferences] instance once [load] has completed, or
+  /// null in unit and widget tests that do not load preferences.
+  SharedPreferences? get loadedPrefs => _prefs;
+
   /// Notifies listeners whenever the session token changes.
   /// The router listens to this to redirect to login when a 401 clears the token.
   final ValueNotifier<String?> sessionTokenNotifier = ValueNotifier(null);
@@ -2221,7 +2225,9 @@ class AppSettings {
       // So is what was kept for reading offline (#5430).
       unawaited(chatReadCacheStorage?.forgetHost(oldAddress));
       // And any private on-device chat message reminders (#5500).
-      unawaited(ChatRemindersController.instance.forgetHost(oldAddress));
+      if (_prefs != null) {
+        await ChatRemindersController.instance.forgetHost(oldAddress);
+      }
     }
     if (username != null) {
       await _prefs?.setString(_usernamesKey, jsonEncode(_usernames));
@@ -2293,9 +2299,11 @@ class AppSettings {
         unawaited(chatSearchStorage?.forget(_hosts[idx].hostAddress));
         unawaited(chatOutboxStorage.forgetHost(_hosts[idx].hostAddress));
         unawaited(chatReadCacheStorage?.forgetHost(_hosts[idx].hostAddress));
-        unawaited(
-          ChatRemindersController.instance.forgetHost(_hosts[idx].hostAddress),
-        );
+        if (_prefs != null) {
+          await ChatRemindersController.instance.forgetHost(
+            _hosts[idx].hostAddress,
+          );
+        }
       }
       if (_usernames.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
         await _prefs?.setString(_usernamesKey, jsonEncode(_usernames));

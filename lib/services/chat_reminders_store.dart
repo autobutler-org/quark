@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:quark/models/chat_message_reminder.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Key-value adapter backing [ChatRemindersStore] so pure-Dart tests run in
@@ -20,49 +20,34 @@ abstract interface class ChatRemindersKeyValue {
   Future<Set<String>> getKeys();
 }
 
-/// Default `SharedPreferences` adapter, resolved lazily on first async call so
-/// constructing [ChatRemindersStore] never touches a platform channel, and
-/// degrading quietly when a widget test has not registered a mock
-/// `SharedPreferences` plugin.
+SharedPreferences? _defaultLoadedPrefs() => AppSettings.instance.loadedPrefs;
+
+/// Default `SharedPreferences` adapter backed by [AppSettings.loadedPrefs], so
+/// constructing [ChatRemindersStore] or running widget tests that never load
+/// `SharedPreferences` never touches a platform channel.
 class SharedPreferencesRemindersKeyValue implements ChatRemindersKeyValue {
-  /// Creates the lazy `SharedPreferences` adapter.
-  const SharedPreferencesRemindersKeyValue();
+  /// Creates the `SharedPreferences` adapter reading [prefs] (defaulting to
+  /// [AppSettings.loadedPrefs]).
+  const SharedPreferencesRemindersKeyValue([this._prefs = _defaultLoadedPrefs]);
+
+  final SharedPreferences? Function() _prefs;
 
   @override
-  Future<String?> getString(String key) async {
-    try {
-      return (await SharedPreferences.getInstance()).getString(key);
-    } on MissingPluginException {
-      return null;
-    }
-  }
+  Future<String?> getString(String key) async => _prefs()?.getString(key);
 
   @override
   Future<void> setString(String key, String value) async {
-    try {
-      await (await SharedPreferences.getInstance()).setString(key, value);
-    } on MissingPluginException {
-      // Widget test without a mocked SharedPreferences channel.
-    }
+    await _prefs()?.setString(key, value);
   }
 
   @override
   Future<void> remove(String key) async {
-    try {
-      await (await SharedPreferences.getInstance()).remove(key);
-    } on MissingPluginException {
-      // Widget test without a mocked SharedPreferences channel.
-    }
+    await _prefs()?.remove(key);
   }
 
   @override
-  Future<Set<String>> getKeys() async {
-    try {
-      return (await SharedPreferences.getInstance()).getKeys();
-    } on MissingPluginException {
-      return const <String>{};
-    }
-  }
+  Future<Set<String>> getKeys() async =>
+      _prefs()?.getKeys() ?? const <String>{};
 }
 
 /// In-memory [ChatRemindersKeyValue] for deterministic unit and widget tests.

@@ -484,6 +484,7 @@ class _SettingsPageState extends State<SettingsPage> {
             themeColor: settings.themeColor.value,
             highContrast: _highContrast,
             activeHostName: hostName,
+            hasHost: hasHost,
             demoMode: _demoMode,
             quietHoursEnabled:
                 NotificationsController.instance.quietHours.enabled,
@@ -494,6 +495,19 @@ class _SettingsPageState extends State<SettingsPage> {
             activeJobs: activeJobs,
             connectionMode: ConnectionController.instance.mode,
             appVersion: appBuildName,
+            supportsPhoneBackup: PhoneBackupController.instance.isSupported,
+            supportsPhotoCache: !kIsWeb,
+            supportsPhoneAlerts:
+                CalendarAlertsController.instance.isSupported ||
+                MorningSummaryController.instance.isSupported ||
+                ChatAlertsController.instance.isSupported,
+            supportsAutofill:
+                VaultAutofillSetting.isSupportedPlatform ||
+                VaultAutofillQuickTypeSetting.isSupportedPlatform,
+            supportsConnectPhone: kIsWeb,
+            canConvertPhotoFormat: canConvertImageToJpeg,
+            hasChat: settings.hasApp(AppId.chat),
+            hasBooks: settings.hasApp(AppId.books),
           ),
           banner: banner,
           header: summaryCard,
@@ -729,7 +743,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onImportCloud: hasHost && signedIn
                   ? () => context.push(AppRoutes.cloudImport)
                   : null,
-              onOpenStorage: hasHost
+              onOpenStorage: hasHost && isAdmin
                   ? () => context.go(AppRoutes.settingsTab(SettingsTab.storage))
                   : null,
               onOpenGoogleDriveImport: hasHost && signedIn

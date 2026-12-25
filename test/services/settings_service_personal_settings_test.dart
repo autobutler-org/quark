@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -303,6 +304,60 @@ void main() {
   });
 
   group('the setters', () {
+    test('coalesces concurrent getMySettings reads into one request', () async {
+      await load();
+      final completer = Completer<http.Response>();
+      answerWith((_) => completer.future);
+
+      final futures = List.generate(6, (_) => SettingsService.getMySettings());
+      completer.complete(
+        http.Response(jsonEncode({'themeColor': 'violet'}), 200),
+      );
+      final results = await Future.wait(futures);
+
+      expect(requests, hasLength(1));
+      expect(results, everyElement({'themeColor': 'violet'}));
+      // Callers receive isolated copies so mutating one cannot corrupt others.
+      results.first['themeColor'] = 'mutated';
+      expect(results.last['themeColor'], 'violet');
+    });
+
+    test(
+      'serializes concurrent updateMySettings writes without clobbering',
+      () async {
+        await load();
+        final stored = <String, dynamic>{'themeColor': 'violet'};
+        final firstGet = Completer<void>();
+        var getCount = 0;
+        answerWith((request) async {
+          if (request.method == 'GET') {
+            getCount++;
+            if (getCount == 1) await firstGet.future;
+            return http.Response(jsonEncode(stored), 200);
+          }
+          stored
+            ..clear()
+            ..addAll(jsonDecode(request.body) as Map<String, dynamic>);
+          return http.Response(jsonEncode(stored), 200);
+        });
+
+        final writeA = SettingsService.updateMySettings(
+          (current) => {...current, 'removeDownloadLocation': false},
+        );
+        final writeB = SettingsService.updateMySettings(
+          (current) => {...current, 'removeDownloadCamera': true},
+        );
+        firstGet.complete();
+        await Future.wait([writeA, writeB]);
+
+        expect(stored, {
+          'themeColor': 'violet',
+          'removeDownloadLocation': false,
+          'removeDownloadCamera': true,
+        });
+      },
+    );
+
     test('signed in, save locally and merge into the account', () async {
       await load();
       final stored = <String, dynamic>{'themeColor': 'violet'};

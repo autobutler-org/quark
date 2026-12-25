@@ -186,6 +186,10 @@ const (
 	// takes one off its saved list (#3562), so its other sessions follow.
 	// Data is a ChatSavedChanged.
 	EventChatSavedChanged EventKind = "chat_saved_changed"
+	// EventChatPinsChanged fires when a message is pinned or unpinned in a
+	// channel (#5497), or when a pinned message is deleted for everyone.
+	// Data is a ChatPinsChanged.
+	EventChatPinsChanged EventKind = "chat_pins_changed"
 	// EventChatEmojiChanged fires when a household emoji is added or removed
 	// (#5366). Path and Data are empty: it never says which, only "fetch GET
 	// /chat/emoji again".
@@ -411,6 +415,17 @@ type ChatSavedChanged struct {
 	Saved bool `json:"saved"`
 	// UserID is the account whose list changed. It is never sent.
 	UserID int64 `json:"-"`
+}
+
+// ChatPinsChanged is the data of a chat_pins_changed event (#5497). Like a
+// message event it reaches only the channel's readers, admins included.
+type ChatPinsChanged struct {
+	ChannelID int64 `json:"channelId"`
+	MessageID int64 `json:"messageId,omitempty"`
+	Pinned    bool  `json:"pinned"`
+	// Audience is the channel's readers, the accounts holding read_messages.
+	// It is never sent.
+	Audience []int64 `json:"-"`
 }
 
 // ChatTyping is the data of a chat_typing event: who is typing where, and

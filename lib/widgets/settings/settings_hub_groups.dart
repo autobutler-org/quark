@@ -55,6 +55,7 @@ List<SettingsHubGroup> settingsHubGroups({
   QuarkThemeColor themeColor = QuarkThemeColor.classic,
   bool highContrast = false,
   String? activeHostName,
+  bool? hasHost,
   bool demoMode = false,
   bool quietHoursEnabled = false,
   String? username,
@@ -64,132 +65,163 @@ List<SettingsHubGroup> settingsHubGroups({
   int activeJobs = 0,
   ConnectionMode? connectionMode,
   String appVersion = '',
-}) => [
-  SettingsHubGroup(
-    title: 'For you',
-    items: [
-      _item(
-        SettingsTab.appearance,
-        QuarkIcons.palette_outlined,
-        'Appearance',
-        _appearanceStatus(
-          themeMode: themeMode,
-          themeColor: themeColor,
-          highContrast: highContrast,
-        ),
-        settings: const [
-          'Theme',
-          'Light and dark mode',
-          'High contrast',
-          'Left-handed mode',
-          'Theme color',
-          "This Quark's default theme color",
-        ],
-      ),
-      _item(
-        SettingsTab.device,
-        QuarkIcons.devices,
-        'This device',
-        _deviceStatus(activeHostName: activeHostName, demoMode: demoMode),
-        settings: const [
-          'Backend hosts',
-          'Manage hosts',
-          'Phone backup',
-          'Photo cache',
-          'Kept albums',
-          'Auto-refresh interval',
-          'Demo mode',
-          'Remote access on this device',
-        ],
-      ),
-      _item(
-        SettingsTab.apps,
-        QuarkIcons.apps,
-        'Apps and notifications',
-        quietHoursEnabled
-            ? 'Quiet hours on · Calendar, photos and music'
-            : 'Calendar, photos, music and notifications',
-        settings: const [
-          'Notifications',
-          'Quiet hours',
-          'Calendar opens on',
-          'New event reminders',
-          'Morning summary',
-          'Calendar color',
-          'Calendar alerts',
-          'Chat alerts',
-          'Photo downloads',
-          'Download privacy',
-          'Photo folders',
-          'Look back',
-          'Shared library',
-          'Photo map',
-          'Music volume leveling',
-          'Music equalizer',
-          'Password autofill',
-          'Import from cloud provider',
-          'Import from Google Drive',
-          'Storage devices',
-        ],
-      ),
-      _accountItem(
-        signedIn: signedIn,
-        username: username,
-        shortRecoveryPhrase: shortRecoveryPhrase,
-        totpEnabled: totpEnabled,
-      ),
-    ],
-  ),
-  SettingsHubGroup(
-    title: 'This Quark',
-    note: showQuark ? 'Changes here apply to the whole household.' : null,
-    items: [
-      if (showQuark) ...[
-        _peopleItem(summary),
-        _storageItem(summary),
-        _healthItem(summary),
-      ],
-      _jobsItem(activeJobs),
-      if (showQuark) ...[
+  bool supportsPhoneBackup = true,
+  bool supportsPhotoCache = true,
+  bool supportsPhoneAlerts = true,
+  bool supportsAutofill = true,
+  bool supportsConnectPhone = true,
+  bool canConvertPhotoFormat = true,
+  bool hasChat = true,
+  bool hasBooks = true,
+}) {
+  final connectedHost = hasHost ?? (activeHostName ?? '').trim().isNotEmpty;
+  final accountOnline = connectedHost && signedIn;
+  return [
+    SettingsHubGroup(
+      title: 'For you',
+      items: [
         _item(
-          SettingsTab.network,
-          QuarkIcons.lan_outlined,
-          'Network and remote access',
-          _networkStatus(connectionMode),
-          settings: const [
-            'Remote access',
-            'Connected devices',
-            'Hostname',
-            'SSH access',
-            'Custom domain',
+          SettingsTab.appearance,
+          QuarkIcons.palette_outlined,
+          'Appearance',
+          _appearanceStatus(
+            themeMode: themeMode,
+            themeColor: themeColor,
+            highContrast: highContrast,
+          ),
+          settings: [
+            'Theme',
+            'Light and dark mode',
+            'High contrast',
+            'Left-handed mode',
+            if (accountOnline) 'Theme color',
+            if (connectedHost && showQuark) "This Quark's default theme color",
           ],
         ),
-        _maintenanceItem(summary),
+        _item(
+          SettingsTab.device,
+          QuarkIcons.devices,
+          'This device',
+          _deviceStatus(activeHostName: activeHostName, demoMode: demoMode),
+          settings: [
+            'Backend hosts',
+            'Manage hosts',
+            if (supportsPhoneBackup && accountOnline) 'Phone backup',
+            if (supportsPhotoCache) ...['Photo cache', 'Kept albums'],
+            'Auto-refresh interval',
+            'Demo mode',
+            if (connectedHost) ...[
+              'Remote access on this device',
+              'Details for support',
+              if (signedIn) 'Connection speed',
+            ],
+          ],
+        ),
+        _item(
+          SettingsTab.apps,
+          QuarkIcons.apps,
+          'Apps and notifications',
+          quietHoursEnabled
+              ? 'Quiet hours on · Calendar, photos and music'
+              : 'Calendar, photos, music and notifications',
+          settings: [
+            if (accountOnline) ...['Notifications', 'Quiet hours'],
+            'Calendar opens on',
+            if (accountOnline) ...[
+              'New event reminders',
+              "Everyone's reminders",
+              if (supportsPhoneAlerts) 'Morning summary',
+              'Calendar color',
+              if (supportsPhoneAlerts) 'Calendar alerts',
+              'Public holidays',
+              if (hasChat) 'Chat nickname',
+              if (hasChat && supportsPhoneAlerts) 'Chat alerts',
+            ],
+            if (canConvertPhotoFormat) 'Photo downloads',
+            'Photo details in downloads',
+            if (accountOnline) ...[
+              'Photo folders',
+              'Looking back',
+              if (showQuark) 'Shared library',
+              'Photo map',
+            ],
+            'Music volume leveling',
+            if (accountOnline) 'Music equalizer',
+            if (accountOnline && showQuark) 'Online lyrics',
+            if (supportsAutofill) 'Password autofill',
+            if (accountOnline) ...[
+              'Import from cloud provider',
+              'Import from Google Drive',
+            ],
+            if (connectedHost && showQuark) 'Storage devices',
+          ],
+        ),
+        _accountItem(
+          signedIn: signedIn,
+          hasHost: connectedHost,
+          username: username,
+          shortRecoveryPhrase: shortRecoveryPhrase,
+          totpEnabled: totpEnabled,
+          supportsConnectPhone: supportsConnectPhone,
+          hasBooks: hasBooks,
+        ),
       ],
-    ],
-  ),
-  SettingsHubGroup(
-    title: 'Help',
-    items: [
-      _item(
-        SettingsTab.about,
-        QuarkIcons.info_outline,
-        'About',
-        appVersion.isNotEmpty
-            ? 'Version $appVersion'
-            : 'Version, help, terms and licenses',
-        settings: const [
-          'App version',
-          'Help and support',
-          'Terms of Service',
-          'Privacy Policy',
-          'API Explorer',
-          'Software Bill of Materials',
+    ),
+    SettingsHubGroup(
+      title: 'This Quark',
+      note: showQuark ? 'Changes here apply to the whole household.' : null,
+      items: [
+        if (showQuark) ...[
+          _peopleItem(summary),
+          _storageItem(summary),
+          _healthItem(summary),
         ],
-      ),
-    ],
-  ),
-];
+        _jobsItem(activeJobs),
+        if (showQuark) ...[
+          _item(
+            SettingsTab.network,
+            QuarkIcons.lan_outlined,
+            'Network and remote access',
+            _networkStatus(connectionMode),
+            settings: const [
+              'Connect a device',
+              'Remote access',
+              'Connected devices',
+              'Device name',
+              'Hostname',
+              'SSH access',
+              'Custom domain',
+              'Details for support',
+            ],
+          ),
+          _maintenanceItem(summary),
+        ],
+      ],
+    ),
+    SettingsHubGroup(
+      title: 'Help',
+      items: [
+        _item(
+          SettingsTab.about,
+          QuarkIcons.info_outline,
+          'About',
+          appVersion.isNotEmpty
+              ? 'Version $appVersion'
+              : 'Version, help, terms and licenses',
+          settings: const [
+            'App version',
+            'Help and support',
+            'Terms of Service',
+            'Privacy Policy',
+            'API Explorer',
+            'Data & Attributions',
+            'Software Bill of Materials',
+          ],
+        ),
+      ],
+    ),
+  ];
+}
 
 String _appearanceStatus({
   required ThemeMode themeMode,
@@ -220,9 +252,12 @@ String _deviceStatus({
 
 SettingsHubItem _accountItem({
   required bool signedIn,
+  required bool hasHost,
   required String? username,
   required bool shortRecoveryPhrase,
   required bool? totpEnabled,
+  required bool supportsConnectPhone,
+  required bool hasBooks,
 }) {
   String description;
   if (!signedIn || username == null || username.isEmpty) {
@@ -244,21 +279,21 @@ SettingsHubItem _accountItem({
         ? 'Short recovery phrase'
         : null,
     badgeTone: SettingsHubBadgeTone.warning,
-    settings: const [
-      'Profile picture',
-      'Quark opens on',
-      'Pinned apps',
-      'Connect a phone',
-      'Two-factor authentication',
-      'Change password',
-      'Recovery phrase',
-      'Sign out',
-      'Sessions',
-      'Reading apps & e-readers',
-      'OPDS',
-      'Share links',
-      'Account and data',
-      'Delete account',
+    settings: [
+      if (signedIn) ...[
+        'Profile picture',
+        if (hasHost) ...['Quark opens on', 'Pinned apps'],
+        if (supportsConnectPhone) 'Connect a phone',
+        if (hasHost) 'Two-factor authentication',
+        'Change password',
+        'Recovery phrase',
+        'Sign out',
+        'Sessions',
+        if (hasHost && hasBooks) ...['Reading apps & e-readers', 'OPDS'],
+        if (hasHost) ...['Music player apps', 'OpenSubsonic', 'Share links'],
+        'Account and data',
+        'Delete account',
+      ],
     ],
   );
 }
@@ -285,6 +320,7 @@ SettingsHubItem _peopleItem(SettingsSummary? summary) {
     badgeLabel: pending > 0 ? description : null,
     settings: const [
       'Requests to join',
+      'Shared photo frames',
       'People',
       'Accounts',
       'Default apps',
@@ -417,6 +453,7 @@ SettingsHubItem _maintenanceItem(SettingsSummary? summary) {
       'Keep it running',
       'Restart this Quark',
       'Rescan music',
+      'Offline map',
       'Beta features',
       'Reset this Quark',
     ],

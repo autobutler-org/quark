@@ -253,11 +253,7 @@ class SettingsAccountTab extends StatelessWidget {
             key: const ValueKey('settings_account_and_data'),
             leading: const Icon(QuarkIcons.person_outline),
             title: const Text('Account and data'),
-            subtitle: Text(
-              isAdmin
-                  ? 'Delete your account or reset this Quark'
-                  : 'Delete your account',
-            ),
+            subtitle: const Text('Import data or delete your account'),
             chevron: true,
             onTap: onOpenAccountAndData,
           ),

@@ -146,7 +146,10 @@ class NotificationsController extends ChangeNotifier {
     _subscription = _events().listen(_onEvent);
     _lifecycle = AppLifecycleListener(onResume: _refetch);
     final session = _sessionToken = _session()..addListener(_onSessionChanged);
-    if (session.value != null) unawaited(load());
+    if (session.value != null) {
+      unawaited(load());
+      unawaited(loadPreferences());
+    }
   }
 
   /// Signing in (or in as someone else) loads that account's notifications;
@@ -165,6 +168,7 @@ class NotificationsController extends ChangeNotifier {
     _schedule(null);
     if (isSignedIn) {
       unawaited(load());
+      unawaited(loadPreferences());
       return;
     }
     _generation++;

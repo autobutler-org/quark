@@ -35,6 +35,7 @@ class ChatBranchPane extends StatelessWidget {
     required this.onCopy,
     required this.onForward,
     required this.onToggleSaved,
+    this.onTogglePinned,
     this.onRemind,
     required this.onDelete,
     required this.onReact,
@@ -65,6 +66,9 @@ class ChatBranchPane extends StatelessWidget {
 
   /// Saves a reply to this account's own list, or takes it off (#3562).
   final ValueChanged<String> onToggleSaved;
+
+  /// Pins a reply in the channel, or unpins it (#5498).
+  final ValueChanged<String>? onTogglePinned;
 
   /// Sets or cancels a private on-device reminder on a reply (#5500).
   final ValueChanged<String>? onRemind;
@@ -145,6 +149,7 @@ class ChatBranchPane extends StatelessWidget {
         onCopy: onCopy,
         onForward: onForward,
         onToggleSaved: onToggleSaved,
+        onTogglePinned: onTogglePinned,
         onRemind: onRemind,
         jumpToId: c.branchJumpId,
         onJumped: c.clearJump,

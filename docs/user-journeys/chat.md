@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), and asking to be brought back to a message with a private on-device reminder (#5500).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), and asking to be brought back to a message with a private on-device reminder (#5500).
 
 ---
 
@@ -2049,6 +2049,58 @@ messages from `bob`. She has never opened `garden` on this device.
 - The web app saves nothing: offline, a browser tab shows only the messages it had already loaded.
 - After more than 500 new messages, the channel opens at its newest messages and older ones load on scrolling up.
 - Messages past a channel's auto-delete period are not shown offline.
+
+---
+
+### JN-CHAT-068: Pin standing facts in a channel and jump back to them
+
+**Preconditions:** `bob` owns `family`, `carol` is a **Member**, and `dave` is a read-only **Viewer**. `bob` posted
+`Guest Wi-Fi: cabin-guest / cedar-brook-42` far back in `family`'s history and, more recently, `Gate code: 4819`.
+
+**Steps:**
+
+1. As `carol`, open the menu on `bob`'s gate code message and choose **Pin message**; scroll up to the Wi-Fi message
+   and choose **Pin message** on it too.
+2. Scroll back to the bottom of `family`, tap **Pinned messages** (badged `2`) in the channel header, and tap the
+   Wi-Fi entry.
+3. As `dave` (read-only **Viewer**), open a message's menu in `family`, then tap **Pinned messages** in the header.
+4. Add a new member `erin` to `family` while every key holder is offline, open `family` as `erin`, and tap **Pinned
+   messages**; then bring `bob` online so `erin` receives the channel key.
+5. As `bob`, delete the gate code message for everyone.
+6. As `carol`, open **Pinned messages** and tap the unpin button on the Wi-Fi message (or choose **Unpin message**
+   from its message menu).
+
+**Expected result:**
+
+- In step 1 both messages gain a **Pinned** mark in the timeline, their menu item changes to **Unpin message**, and
+  the channel header's **Pinned messages** button shows a `2` badge for everyone in `family` without a reload.
+- In step 2 a sheet titled **Pinned messages** lists both pins, most recently pinned first, each showing its author,
+  date, decrypted preview, and `Pinned by carol`. Tapping the Wi-Fi row closes the sheet, loads older pages as needed,
+  scrolls the original message into view, and tints it briefly.
+- In step 3 `dave`'s message menu has no **Pin message** / **Unpin message**, and **Pinned messages** lists the channel's
+  pins read-only with no unpin buttons.
+- In step 4 `erin` sees the pinned rows reading `Waiting for the channel key`; as soon as `bob`'s app grants the key,
+  the rows decrypt in place without reloading.
+- In step 5 the deleted gate code message disappears from everyone's **Pinned messages** list at once and frees its
+  slot toward the 25-pin cap.
+- In step 6 the Wi-Fi message leaves the pin list and the empty state reads **No pinned messages yet** — *Pin Wi-Fi
+  details, codes, or standing household notes to keep them one tap away.*
+
+**Edge cases:**
+
+- Each channel holds up to 25 pinned messages. At `25 / 25`, the sheet shows a notice (`This channel has 25 pinned
+  messages (the maximum). Unpin one to add another.`), and trying to pin a 26th message shows `This channel already
+  has 25 pinned messages. Unpin one to add another.` until one is unpinned or deleted.
+- On a channel with **Hide history from new members** on (JN-CHAT-047), pins sealed before a newcomer joined are
+  withheld from that newcomer.
+- In an anonymous channel (JN-CHAT-035), `Pinned by` names the pinner's alias rather than their account.
+
+**Notes:**
+
+- The Quark stores only which message is pinned, who pinned it, and when — never plaintext
+  ([`docs/chat-security.md`](../chat-security.md)).
+- Keys: `chat_channel_pins`, `chat_channel_pins_badge`, `message_pin_<id>`, `message_pinned_<id>`, `pinned_row_<id>`,
+  `pinned_unpin_<id>`, `pinned_list_count`, `pinned_list_capacity_notice`, `pinned_list_empty`.
 
 ---
 

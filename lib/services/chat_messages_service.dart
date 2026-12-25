@@ -355,6 +355,55 @@ class ChatMessagesService with AuthenticatedService {
     );
   }
 
+  /// Lists channel [channelId]'s live pinned messages (#5498), most recently
+  /// pinned first, up to `maxPins` (25). Each message stays ciphertext for
+  /// this device to open under the channel key.
+  ///
+  /// api: GET /api/v0/chat/channels/{id}/pins
+  static Future<({List<ChatPinnedMessage> pins, int maxPins})> fetchPins(
+    int channelId,
+  ) async {
+    final response = await instance.authenticatedGet(
+      _channelUri(channelId, null, 'pins'),
+    );
+    throwUnlessOk(response, 'fetch pinned messages of channel $channelId');
+    final body = _json(response);
+    return (
+      pins: [
+        for (final p in body['pins'] as List? ?? const [])
+          ChatPinnedMessage.fromJson(p as Map<String, dynamic>),
+      ],
+      maxPins: (body['maxPins'] as num?)?.toInt() ?? 25,
+    );
+  }
+
+  /// Pins message [messageId] in channel [channelId] (#5498) and returns the
+  /// stored pinned entry. At 25 pins, the Quark refuses a new pin with 409.
+  ///
+  /// api: POST /api/v0/chat/channels/{id}/pins
+  static Future<ChatPinnedMessage> pinMessage(
+    int channelId,
+    int messageId,
+  ) async {
+    final response = await instance.authenticatedPost(
+      _channelUri(channelId, null, 'pins'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'messageId': messageId}),
+    );
+    throwUnlessOk(response, 'pin message $messageId in channel $channelId');
+    return ChatPinnedMessage.fromJson(_json(response));
+  }
+
+  /// Unpins message [messageId] in channel [channelId] (#5498).
+  ///
+  /// api: DELETE /api/v0/chat/channels/{id}/pins/{messageId}
+  static Future<void> unpinMessage(int channelId, int messageId) async {
+    final response = await instance.authenticatedDelete(
+      _channelUri(channelId, null, 'pins/$messageId'),
+    );
+    throwUnlessOk(response, 'unpin message $messageId in channel $channelId');
+  }
+
   /// Deletes message [messageId] and returns its tombstone.
   ///
   /// api: DELETE /api/v0/chat/messages/{id}

@@ -10,6 +10,7 @@ import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
+import 'package:quark/controllers/chat_pins_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
@@ -312,6 +313,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatUnreadMentionsController? unreadMentions,
     ChatSearchIndexController? searchIndex,
     ChatChannelPreviewsController? previews,
+    ChatPinsController? pins,
     ChatNicknamesController? nicknames,
     String Function()? deviceKey,
     Future<String?> Function(Uint8List bytes, String fileName) saveBytes =
@@ -419,12 +421,14 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unreadMentions =
         unreadMentions ?? ChatUnreadMentionsController(unread: _unread);
     _previews = previews ?? ChatChannelPreviewsController();
+    _pins = pins ?? ChatPinsController();
     _wasUnlocked = _isUnlocked();
     _keyChanges.addListener(_onKeysChanged);
     _trustStore.addListener(notifyListeners);
     _unread.addListener(notifyListeners);
     _unreadMentions.addListener(notifyListeners);
     _previews.addListener(notifyListeners);
+    _pins.addListener(notifyListeners);
     _nicknameSource.addListener(notifyListeners);
     _searchIndex.addListener(_onSearchIndexChanged);
     _connectionChanges.addListener(_onConnectionChanged);
@@ -616,6 +620,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// Each channel's newest message, opened on this device, for the channel
   /// list (#4675).
   late final ChatChannelPreviewsController _previews;
+
+  /// The open channel's shared pinned messages (#5498).
+  late final ChatPinsController _pins;
+
+  /// The open channel's shared pinned messages controller (#5498).
+  ChatPinsController get pins => _pins;
   late final StreamSubscription<FileEvent> _events;
 
   String? _requested = defaultChannelSlug;
@@ -910,6 +920,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           nicknames: _nicknames,
           labelOf: labelOf,
           isSaved: _branch?.isSaved,
+          isPinned: _pins.isPinned,
           hasReminder: channelId == null
               ? null
               : (id) => _reminders.hasReminder(channelId, id),
@@ -1159,6 +1170,14 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       selectedPermissions.contains(ChatPermission.sendMessages) &&
       !isWaitingForKey;
 
+  /// Whether the signed-in member may pin or unpin messages in the open
+  /// channel (#5498): any Member, Moderator, or Owner who reads the channel.
+  bool get canPinSelected =>
+      canSearch &&
+      (selectedPermissions.contains(ChatPermission.sendMessages) ||
+          selectedPermissions.contains(ChatPermission.deleteMessages) ||
+          selectedPermissions.contains(ChatPermission.manageChannel));
+
   /// Whether the open channel's search bar is showing (#2429).
   bool get isSearching => _isSearching;
 
@@ -1380,6 +1399,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           nicknames: _nicknames,
           labelOf: labelOf,
           isSaved: messages.isSaved,
+          isPinned: _pins.isPinned,
           hasReminder: (id) => _reminders.hasReminder(channel.id, id),
           quoted: (id) => byId[id],
           mentionsMeIn: (rootId) =>
@@ -3258,6 +3278,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     int? me,
     DateTime? now,
     bool Function(int messageId)? isSaved,
+    bool Function(int messageId)? isPinned,
     bool Function(int messageId)? hasReminder,
     ChatTimelineMessage? Function(int messageId)? quoted,
     bool Function(int rootId)? mentionsMeIn,
@@ -3327,6 +3348,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           mentionsMe: mentionsMeIn?.call(message.id) ?? false,
         ),
         isSaved: isSaved?.call(message.id) ?? false,
+        isPinned: isPinned?.call(message.id) ?? message.pinned,
         hasReminder: hasReminder?.call(message.id) ?? false,
         sticker: state == ChatMessageState.ready ? sticker : null,
         deliveryLabel: state == ChatMessageState.ready
@@ -3495,6 +3517,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unread.removeListener(notifyListeners);
     _unreadMentions.dispose();
     _previews.dispose();
+    _pins.dispose();
     _nicknameSource.removeListener(notifyListeners);
     _searchIndex.removeListener(_onSearchIndexChanged);
     _connectionChanges.removeListener(_onConnectionChanged);
@@ -3754,11 +3777,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     if (!channel.canRead) return;
     final messages = _messagesFor(channel.id)..addListener(_onMessagesChanged);
     _messages = messages;
+    _pins.setChannel(channel.id, loadNow: !isLocked);
     if (!isLocked) unawaited(messages.open());
   }
 
   void _closeMessages() {
     _closeBranch();
+    _pins.setChannel(null);
     _messages
       ?..removeListener(_onMessagesChanged)
       ..dispose();
@@ -3896,7 +3921,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       // out of reach while chat was still locked (#5430).
       if (!_channelsLoaded && !_isLoadingChannels) unawaited(_loadChannels());
       final messages = _messages;
-      if (messages != null) unawaited(messages.open());
+      if (messages != null) {
+        unawaited(messages.open());
+        unawaited(_pins.load());
+      }
       final branch = _branch;
       if (branch != null) unawaited(_loadBranch(branch));
     }

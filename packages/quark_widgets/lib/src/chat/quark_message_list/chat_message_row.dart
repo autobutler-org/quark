@@ -48,9 +48,11 @@ import 'chat_message_row/chat_reaction_picker.dart';
 ///
 /// A text message's actions are "Copy text" with [onCopy], "Reply" with
 /// [onReply], "Forward" with [onForward], "Save" with [onToggleSaved]
-/// ("Remove from saved" once [ChatMessageItem.isSaved]), "Remind me…" with
-/// [onRemind] ("Cancel reminder" once [ChatMessageItem.hasReminder]), "Start side
-/// conversation" with [onStartBranch] ("Open side conversation" once it has one), "Add
+/// ("Remove from saved" once [ChatMessageItem.isSaved]), "Pin message" with
+/// [onTogglePinned] ("Unpin message" once [ChatMessageItem.isPinned]),
+/// "Remind me…" with [onRemind] ("Cancel reminder" once
+/// [ChatMessageItem.hasReminder]), "Start side conversation" with
+/// [onStartBranch] ("Open side conversation" once it has one), "Add
 /// reaction" with [onReact], "Edit" with [onEdit], and "Delete" with
 /// [onDelete]. A null callback leaves its
 /// action out, and with all of them null there are none. A message with a
@@ -104,6 +106,7 @@ import 'chat_message_row/chat_reaction_picker.dart';
 /// mentions the reader, `message_body_<id>` on a text message's body,
 /// `message_menu_<id>` on the menu button, `message_copy_<id>`,
 /// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
+/// `message_pin_<id>`, `message_pinned_<id>` on a pinned message's mark,
 /// `message_remind_<id>`, `message_start_branch_<id>`, `message_menu_react_<id>`, `message_edit_<id>`
 /// and `message_delete_<id>` on the menu's entries, those of `ChatMessageQuote`
 /// and `ChatBranchChip`, `message_forwarded_<id>` on the "Forwarded" mark,
@@ -128,6 +131,7 @@ class ChatMessageRow extends StatefulWidget {
     this.onReply,
     this.onForward,
     this.onToggleSaved,
+    this.onTogglePinned,
     this.onRemind,
     this.onOpenQuote,
     this.onStartBranch,
@@ -179,6 +183,11 @@ class ChatMessageRow extends StatefulWidget {
   /// Puts the message on the reader's own saved list, or takes it off when
   /// [ChatMessageItem.isSaved] (#3562). Null leaves "Save" out of the menu.
   final VoidCallback? onToggleSaved;
+
+  /// Pins the message in its channel, or unpins it when
+  /// [ChatMessageItem.isPinned] (#5498). Null leaves "Pin message" out of
+  /// the menu.
+  final VoidCallback? onTogglePinned;
 
   /// Sets or cancels an on-device reminder for this message (#5500). Null
   /// leaves "Remind me…" out of the menu.
@@ -299,6 +308,7 @@ class ChatMessageRow extends StatefulWidget {
     final onReply = this.onReply;
     final onForward = this.onForward;
     final onToggleSaved = this.onToggleSaved;
+    final onTogglePinned = this.onTogglePinned;
     final onRemind = this.onRemind;
     final onStartBranch = this.onStartBranch;
     final onEdit = this.onEdit;
@@ -339,6 +349,18 @@ class ChatMessageRow extends StatefulWidget {
               ? QuarkIcons.saved_message_filled
               : QuarkIcons.saved_message,
           onSelected: onToggleSaved,
+        ),
+      if (onTogglePinned != null)
+        QuarkMenuEntry(
+          key: ValueKey('message_pin_${message.id}'),
+          label: message.isPinned ? 'Unpin message' : 'Pin message',
+          tooltip: message.isPinned
+              ? null
+              : 'Keep it pinned in this channel for everyone',
+          icon: message.isPinned
+              ? QuarkIcons.pinned_message_filled
+              : QuarkIcons.pinned_message,
+          onSelected: onTogglePinned,
         ),
       if (onRemind != null)
         QuarkMenuEntry(
@@ -524,6 +546,7 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
             onReply != null ||
             widget.onForward != null ||
             widget.onToggleSaved != null ||
+            widget.onTogglePinned != null ||
             widget.onRemind != null ||
             onStartBranch != null ||
             onReact != null ||
@@ -685,6 +708,30 @@ class _ChatMessageRowState extends State<ChatMessageRow> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
+                                    if (reacts && message.isPinned)
+                                      Row(
+                                        key: ValueKey(
+                                          'message_pinned_${message.id}',
+                                        ),
+                                        children: [
+                                          Icon(
+                                            QuarkIcons.pinned_message_filled,
+                                            size: 13,
+                                            color: tokens.primary,
+                                          ),
+                                          SizedBox(width: tokens.spacingXs),
+                                          Flexible(
+                                            child: Text(
+                                              'Pinned',
+                                              style: TextStyle(
+                                                color: tokens.primary,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     if (reacts && message.isForwarded)
                                       Row(
                                         key: ValueKey(

@@ -569,6 +569,40 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        MarkReadResult{},
 		Errors:          []int{400, 401, 404, 429, 500},
 	},
+	"GET /chat/channels/{id}/pins": {
+		Summary:     "List a chat channel's pinned messages",
+		Description: "Returns the channel's live pinned messages (#5497), most recently pinned first, capped at 25: each with pinnedAt, pinnedBy, pinnedByName, and the sealed message as GET /chat/channels/{id}/messages serves it, plus pinnedMessageIds and maxPins. The Quark stores zero plaintext: each message's ciphertext stays sealed as its author's client wrote it, and the caller's device opens it under the channel key. Needs read_messages; anyone else gets 404, delegated managers and admins included. In an anonymous channel (#2949), pinnedBy and pinnedByName are the pinner's pseudonym and alias.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Response: ListPinsResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"POST /chat/channels/{id}/pins": {
+		Summary:     "Pin a chat message in its channel",
+		Description: "Adds messageId to the channel's shared pin list (#5497), up to 25 live pins per channel, and returns the pinned entry. The Quark stores only which message, who pinned it, and when, never plaintext. Pinning an already-pinned message returns it unchanged and announces nothing. At 25 pins, pinning another message is refused with 409. Needs read_messages and one of send_messages, delete_messages or manage_channel; a read-only Viewer gets 403, and anyone without read_messages 404, admins included. Publishes chat_pins_changed to the channel's readers on a new pin.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         pinMessageBody{},
+		RequestRequired: true,
+		RequestDesc:     "The message to pin",
+		Response:        PinnedMessage{},
+		Errors:          []int{400, 401, 403, 404, 409, 429, 500},
+	},
+	"DELETE /chat/channels/{id}/pins/{messageId}": {
+		Summary:     "Unpin a chat message in its channel",
+		Description: "Removes messageId from the channel's shared pin list (#5497), freeing a slot toward the 25-pin cap. Unpinning a message in the channel that is not pinned changes nothing and announces nothing. Needs read_messages and one of send_messages, delete_messages or manage_channel; a read-only Viewer gets 403, and anyone without read_messages 404, admins included. Publishes chat_pins_changed to the channel's readers when a pin was removed.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "messageId", In: "path", Type: "integer", Required: true, Description: "Message id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 403, 404, 429, 500},
+	},
 	"PUT /chat/messages/{id}/saved": {
 		Summary:     "Save a chat message to the caller's private list",
 		Description: "Adds the message to the caller's saved list (#3562), a list only the caller's own requests read: no route reads another account's, admins included. The Quark stores which message, not its text: the list serves the ciphertext as the channel holds it, for the caller's device to open. Saving one already saved changes nothing. Needs read_messages on the message's channel, and the message must be live and within the history the caller is served there; anything else gets 404, delegated managers and admins included. A change publishes chat_saved_changed with {messageId, channelId, saved} to the caller's own sessions alone.",
@@ -670,6 +704,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("PUT", "/chat/messages/:id/saved", r.saveMessage),
 		serverutil.ApiRoute("DELETE", "/chat/messages/:id/saved", r.saveMessage),
 		serverutil.ApiRoute("GET", "/chat/saved", r.listSaved),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/pins", r.listPins),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/pins", r.pinMessage),
+		serverutil.ApiRoute("DELETE", "/chat/channels/:id/pins/:messageId", r.unpinMessage),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
 		serverutil.ApiRoute("GET", "/chat/presence", r.getPresence),
 		serverutil.ApiRoute("PUT", "/chat/channels/:id/label", r.setLabel),
@@ -809,6 +846,11 @@ type editMessageBody struct {
 
 // markReadBody names the newest message the caller has read in a channel.
 type markReadBody struct {
+	MessageID int64 `json:"messageId"`
+}
+
+// pinMessageBody names the message to pin in a channel (#5497).
+type pinMessageBody struct {
 	MessageID int64 `json:"messageId"`
 }
 

@@ -59,6 +59,7 @@ class ChatMessageItem {
     this.linkPreview,
     this.isForwarded = false,
     this.isSaved = false,
+    this.isPinned = false,
     this.hasReminder = false,
     this.sticker,
     this.deliveryLabel,
@@ -135,6 +136,10 @@ class ChatMessageItem {
   /// which turns its menu's "Save" into "Remove from saved".
   final bool isSaved;
 
+  /// Whether this message is pinned in its channel (#5498), which marks it
+  /// and turns its menu's "Pin message" into "Unpin message".
+  final bool isPinned;
+
   /// Whether this device holds an active reminder for this message (#5500),
   /// which turns its menu's "Remind me…" into "Cancel reminder".
   final bool hasReminder;
@@ -171,15 +176,17 @@ class ChatMessageItem {
           other.linkPreview == linkPreview &&
           other.isForwarded == isForwarded &&
           other.isSaved == isSaved &&
+          other.isPinned == isPinned &&
           other.hasReminder == hasReminder &&
           other.sticker == sticker &&
           other.deliveryLabel == deliveryLabel;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     authorId,
-    Object.hash(authorName, authorLabel),
+    authorName,
+    authorLabel,
     sentAt,
     body,
     kind,
@@ -194,8 +201,9 @@ class ChatMessageItem {
     linkPreview,
     isForwarded,
     isSaved,
+    isPinned,
     hasReminder,
     sticker,
     deliveryLabel,
-  );
+  ]);
 }

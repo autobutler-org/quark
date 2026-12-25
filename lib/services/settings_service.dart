@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
@@ -111,16 +112,52 @@ class SettingsService with AuthenticatedService {
   static Future<void> setMyThemeColor(String themeColor) =>
       updateMySettings((current) => {...current, 'themeColor': themeColor});
 
-  /// The signed-in user's own settings as the Quark holds them: `themeColor`,
-  /// `disabledNotifications` (left out when every type is on), and whatever
-  /// a newer Quark adds.
+  static Future<Map<String, dynamic>>? _inFlightMySettings;
+  static String? _inFlightMySettingsKey;
+  static Future<void>? _mySettingsWriteTail;
+
+  /// Direct read used by [getMySettings] and [updateMySettings], which carry
+  /// the endpoint's `api:` tag.
   ///
-  /// api: GET /api/v0/settings/me
-  static Future<Map<String, dynamic>> getMySettings() async {
+  /// api: none
+  static Future<Map<String, dynamic>> _fetchMySettingsFresh() async {
     final response = await instance.authenticatedGet(
       apiBaseUri.resolve(_mySettingsPath),
     );
     return _readSettings(response, 'Failed to fetch your settings');
+  }
+
+  /// The signed-in user's own settings as the Quark holds them: `themeColor`,
+  /// `disabledNotifications` (left out when every type is on), and whatever
+  /// a newer Quark adds.
+  ///
+  /// Concurrent reads for the same host and session share a single in-flight
+  /// request, returning a shallow copy per caller so mutating the map cannot
+  /// affect other readers.
+  ///
+  /// api: GET /api/v0/settings/me
+  static Future<Map<String, dynamic>> getMySettings() async {
+    final key =
+        '${AppSettings.instance.activeHost ?? ''}|'
+        '${AppSettings.instance.sessionToken ?? ''}';
+    var pending = _inFlightMySettings;
+    if (pending == null || _inFlightMySettingsKey != key) {
+      late final Future<Map<String, dynamic>> created;
+      created = () async {
+        try {
+          return await _fetchMySettingsFresh();
+        } finally {
+          if (identical(_inFlightMySettings, created)) {
+            _inFlightMySettings = null;
+            _inFlightMySettingsKey = null;
+          }
+        }
+      }();
+      pending = created;
+      _inFlightMySettings = pending;
+      _inFlightMySettingsKey = key;
+    }
+    return Map<String, dynamic>.from(await pending);
   }
 
   /// Saves the signed-in user's own settings as [change] makes them from the
@@ -129,19 +166,33 @@ class SettingsService with AuthenticatedService {
   /// `PUT /settings/me` replaces the settings whole, so every write of one
   /// field goes through here: it reads first and sends the rest back
   /// unchanged. A theme color save that sent only the color would turn every
-  /// notification type back on (#2493).
+  /// notification type back on (#2493). Writes are serialized in order so two
+  /// concurrent toggles cannot read the same snapshot and clobber each other.
   ///
   /// api: PUT /api/v0/settings/me
   static Future<Map<String, dynamic>> updateMySettings(
     Map<String, dynamic> Function(Map<String, dynamic> current) change,
-  ) async {
-    final settings = change(await getMySettings());
-    final response = await instance.authenticatedPut(
-      apiBaseUri.resolve(_mySettingsPath),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(settings),
-    );
-    return _readSettings(response, 'Failed to save your settings');
+  ) {
+    final previous = _mySettingsWriteTail;
+    final done = Completer<void>();
+    _mySettingsWriteTail = done.future;
+    return () async {
+      if (previous != null) await previous;
+      try {
+        final settings = change(await _fetchMySettingsFresh());
+        final response = await instance.authenticatedPut(
+          apiBaseUri.resolve(_mySettingsPath),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(settings),
+        );
+        return _readSettings(response, 'Failed to save your settings');
+      } finally {
+        if (identical(_mySettingsWriteTail, done.future)) {
+          _mySettingsWriteTail = null;
+        }
+        done.complete();
+      }
+    }();
   }
 
   static const _mySettingsPath = '/api/v0/settings/me';
