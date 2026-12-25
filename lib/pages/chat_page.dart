@@ -1142,6 +1142,59 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  /// Asks for this account's label in the open chat and saves it; empty takes
+  /// it away.
+  Future<void> _editLabel() async {
+    _controller.clearSaveError();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => ListenableBuilder(
+        listenable: _controller,
+        builder: (dialogContext, _) => QuarkNameDialog(
+          title: 'Your label in this chat',
+          label: 'Label',
+          submitLabel: 'Save',
+          initialName: _controller.myLabel ?? '',
+          maxLength: ChatController.maxLabelLength,
+          allowEmpty: true,
+          notice: (_) =>
+              'Everyone in this chat sees it beside your name. It is stored '
+              'on your Quark unencrypted.',
+          isSubmitting: _controller.isSaving,
+          error: _controller.saveError == null
+              ? null
+              : Errors.message(_controller.saveError, 'save the label'),
+          onSubmit: (label) async {
+            final saved = await _controller.setLabel(label);
+            if (saved && dialogContext.mounted) {
+              Navigator.of(dialogContext).pop();
+            }
+          },
+          onCancel: () => Navigator.of(dialogContext).pop(),
+        ),
+      ),
+    );
+  }
+
+  /// Clears member [id]'s label in the open chat for them, as an admin may.
+  Future<void> _clearLabel(String id) async {
+    final member = _controller.memberNamed(id);
+    if (member == null) return;
+    final confirmed = await confirmDestructive(
+      context,
+      title: "Clear ${member.name}'s label?",
+      body:
+          '${member.name} has no label in this chat until they choose '
+          'another.',
+      keyPrefix: 'clear_label',
+      confirmLabel: 'Clear',
+    );
+    if (!confirmed) return;
+    final error = await _controller.clearLabel(id);
+    if (error == null || !mounted) return;
+    showMessage(context, Errors.message(error, 'clear the label'));
+  }
+
   /// Clears member [id]'s nickname for them, as an admin may. They can choose
   /// another.
   Future<void> _clearNickname(String id) async {
@@ -1794,6 +1847,8 @@ class _ChatPageState extends State<ChatPage>
                               ? null
                               : _messageMember,
                           onEditAlias: c.canEditAliases ? _editAlias : null,
+                          onEditLabel: c.canEditLabel ? _editLabel : null,
+                          onClearLabel: c.canClearLabels ? _clearLabel : null,
                           onClearNickname: c.canClearNicknames
                               ? _clearNickname
                               : null,

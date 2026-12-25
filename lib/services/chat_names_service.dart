@@ -6,7 +6,7 @@ import 'package:quark/utils/error_text.dart';
 
 /// The names people choose for themselves in chat (#5386), kept unencrypted on
 /// the Quark as usernames are: the nickname each goes by in every channel but
-/// an anonymous one.
+/// an anonymous one, and the label each has in one channel.
 class ChatNamesService with AuthenticatedService {
   ChatNamesService._();
 
@@ -65,5 +65,28 @@ class ChatNamesService with AuthenticatedService {
       _uri('nicknames/$userId'),
     );
     throwUnlessOk(response, 'clear chat nickname of $userId');
+  }
+
+  /// Sets the signed-in account's label in channel [channelId]; a blank one
+  /// clears it. An anonymous channel refuses.
+  ///
+  /// api: PUT /api/v0/chat/channels/{id}/label
+  static Future<void> setLabel(int channelId, String label) async {
+    final response = await instance.authenticatedPut(
+      _uri('channels/$channelId/label'),
+      headers: _jsonHeaders,
+      body: jsonEncode({'label': label}),
+    );
+    throwUnlessOk(response, 'set a label in channel $channelId');
+  }
+
+  /// Clears account [userId]'s label in channel [channelId]. Needs an admin.
+  ///
+  /// api: DELETE /api/v0/chat/channels/{id}/labels/{userId}
+  static Future<void> clearLabel(int channelId, int userId) async {
+    final response = await instance.authenticatedDelete(
+      _uri('channels/$channelId/labels/$userId'),
+    );
+    throwUnlessOk(response, 'clear a label in channel $channelId');
   }
 }

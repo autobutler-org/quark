@@ -258,6 +258,7 @@ class ChatMember {
     this.users = const [],
     this.pseudonymId,
     this.alias,
+    this.label,
   });
 
   /// The account's id, null for a group. In an anonymous channel (#2949),
@@ -279,6 +280,10 @@ class ChatMember {
 
   /// The name the account goes by in an anonymous channel, null elsewhere.
   final String? alias;
+
+  /// The label the account chose for this chat (#5386), null when it chose
+  /// none, and always in an anonymous channel.
+  final String? label;
 
   /// Whether this row is account [id], by account id or pseudonym. A
   /// pseudonym is negative, so the two never collide.
@@ -302,6 +307,7 @@ class ChatMember {
             avatarUpdatedAt: avatarUpdatedAt,
             pseudonymId: pseudonymId,
             alias: alias,
+            label: label,
           ),
         ]
       : users;
@@ -333,6 +339,7 @@ class ChatMember {
     ],
     pseudonymId: (json['pseudonymId'] as num?)?.toInt(),
     alias: json['alias'] as String?,
+    label: json['label'] as String?,
   );
 }
 
@@ -392,6 +399,7 @@ class ChatMemberUser {
     this.avatarUpdatedAt,
     this.pseudonymId,
     this.alias,
+    this.label,
   });
 
   /// The account's id; its [pseudonymId] to a caller who only sees
@@ -410,6 +418,9 @@ class ChatMemberUser {
   /// As [ChatMember.alias].
   final String? alias;
 
+  /// As [ChatMember.label].
+  final String? label;
+
   /// As [ChatMember.isAccount].
   bool isAccount(int? id) => id != null && (this.id == id || pseudonymId == id);
 
@@ -427,5 +438,6 @@ class ChatMemberUser {
     avatarUpdatedAt: (json['avatarUpdatedAt'] as num?)?.toInt(),
     pseudonymId: (json['pseudonymId'] as num?)?.toInt(),
     alias: json['alias'] as String?,
+    label: json['label'] as String?,
   );
 }

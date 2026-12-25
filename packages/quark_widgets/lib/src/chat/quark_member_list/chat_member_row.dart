@@ -7,13 +7,15 @@ import '../../models/chat_member_item.dart';
 import '../../models/chat_permission_preset.dart';
 import '../../models/quark_menu_entry.dart';
 import '../../theme/quark_tokens.dart';
+import '../quark_message_list/chat_message_row/chat_name_label.dart';
 import '../quark_presence_badge.dart';
 
 /// One row of a `QuarkMemberList`: an account with its avatar, or a group
 /// with a chevron that shows whether its accounts are listed under it, and
 /// under the name, the account behind a nickname, or behind an alias when the
 /// viewer may see it,
-/// and the row's permission preset or Custom. An account that
+/// and the row's permission preset or Custom. Above those is the label the
+/// account chose for this chat (#5386), if any. An account that
 /// [ChatMemberItem.isOnline] gets a [QuarkPresenceBadge] on its avatar.
 ///
 /// A part of `QuarkMemberList`, tested through it.
@@ -23,7 +25,8 @@ import '../quark_presence_badge.dart';
 /// `member_remove_<id>` on the remove button,
 /// `member_message_<id>` on the Message button, `member_alias_<id>` on
 /// the alias button, and `member_more_<id>` on the menu, whose rows are
-/// `member_clear_nickname_<id>` and `member_remove_<id>`.
+/// `member_edit_label_<id>`, `member_clear_nickname_<id>`,
+/// `member_clear_label_<id>` and `member_remove_<id>`.
 class ChatMemberRow extends StatelessWidget {
   /// Creates the row for [member].
   const ChatMemberRow({
@@ -36,7 +39,9 @@ class ChatMemberRow extends StatelessWidget {
     this.onRemove,
     this.onMessage,
     this.onEditAlias,
+    this.onEditLabel,
     this.onClearNickname,
+    this.onClearLabel,
     this.onVerify,
     super.key,
   });
@@ -70,9 +75,17 @@ class ChatMemberRow extends StatelessWidget {
   /// leaves the button out.
   final VoidCallback? onEditAlias;
 
-  /// Clears the account's nickname (#5386), from a menu [onRemove] then moves
-  /// into, so the name keeps its room. Null leaves the menu out.
+  /// Asks for the account's own label for this chat (#5386). It, clearing the
+  /// nickname and clearing the label are in a menu, which [onRemove] then moves
+  /// into, so the name keeps its room. Null leaves the row out of the menu; with
+  /// all three null there is no menu.
+  final VoidCallback? onEditLabel;
+
+  /// Clears the account's nickname, as [onEditLabel] describes.
   final VoidCallback? onClearNickname;
+
+  /// Clears the account's label, as [onEditLabel] describes.
+  final VoidCallback? onClearLabel;
 
   /// Opens identity key verification for this account (#2748). Null leaves
   /// the button out.
@@ -86,7 +99,30 @@ class ChatMemberRow extends StatelessWidget {
     final onRemove = this.onRemove;
     final onMessage = this.onMessage;
     final onEditAlias = this.onEditAlias;
-    final onClearNickname = this.onClearNickname;
+    final label = member.label;
+    final menu = [
+      if (onEditLabel != null)
+        QuarkMenuEntry(
+          key: ValueKey('member_edit_label_${member.id}'),
+          label: label == null ? 'Add a label' : 'Change your label',
+          icon: QuarkIcons.edit_outlined,
+          onSelected: onEditLabel,
+        ),
+      if (onClearNickname != null)
+        QuarkMenuEntry(
+          key: ValueKey('member_clear_nickname_${member.id}'),
+          label: 'Clear nickname',
+          icon: QuarkIcons.edit_outlined,
+          onSelected: onClearNickname,
+        ),
+      if (onClearLabel != null)
+        QuarkMenuEntry(
+          key: ValueKey('member_clear_label_${member.id}'),
+          label: 'Clear label',
+          icon: QuarkIcons.edit_outlined,
+          onSelected: onClearLabel,
+        ),
+    ];
     final onVerify = this.onVerify;
     final (
       verifyIcon,
@@ -147,19 +183,26 @@ class ChatMemberRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: TextStyle(color: tokens.foreground),
       ),
-      subtitle: details.isEmpty
+      subtitle: label == null && details.isEmpty
           ? null
-          : Text(
-              details.join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: tokens.mutedForeground),
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (label != null) ChatNameLabel(label),
+                if (details.isNotEmpty)
+                  Text(
+                    details.join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: tokens.mutedForeground),
+                  ),
+              ],
             ),
       trailing:
           onRemove == null &&
               onMessage == null &&
               onEditAlias == null &&
-              onClearNickname == null &&
+              menu.isEmpty &&
               onVerify == null
           ? chevron
           : Row(
@@ -194,18 +237,13 @@ class ChatMemberRow extends StatelessWidget {
                     ),
                     onPressed: onMessage,
                   ),
-                if (onClearNickname != null)
+                if (menu.isNotEmpty)
                   QuarkMenuButton(
                     key: ValueKey('member_more_${member.id}'),
                     tooltip: 'More for ${member.name}',
                     iconSize: 18,
                     entries: [
-                      QuarkMenuEntry(
-                        key: ValueKey('member_clear_nickname_${member.id}'),
-                        label: 'Clear nickname',
-                        icon: QuarkIcons.edit_outlined,
-                        onSelected: onClearNickname,
-                      ),
+                      ...menu,
                       if (onRemove != null)
                         QuarkMenuEntry(
                           key: ValueKey('member_remove_${member.id}'),

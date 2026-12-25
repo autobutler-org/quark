@@ -8455,6 +8455,7 @@ final List<GalleryEntry> registry = [
         id: id,
         authorId: 'bob',
         authorName: 'Bob Byron',
+        authorLabel: 'Treasurer',
         sentAt: now.subtract(const Duration(days: 40)),
         body: body,
         kind: kind,
@@ -9637,16 +9638,25 @@ final List<GalleryEntry> registry = [
           ),
         ),
         // An account with a nickname, as an admin sees it (#5386): its
-        // username under it, and a menu that clears it.
+        // username and label under it, and a menu that clears either. The
+        // reader's own row has a menu for their label.
         SizedBox(
           width: 280,
           height: 200,
           child: QuarkMemberList(
             members: const [
               ChatMemberItem(id: '7', name: 'ada'),
-              ChatMemberItem(id: '8', name: 'Bobby Lee', accountName: 'bob'),
+              ChatMemberItem(
+                id: '8',
+                name: 'Bobby Lee',
+                accountName: 'bob',
+                label: 'Treasurer',
+              ),
             ],
             permissions: ChatPermissionPreset.moderator.permissions,
+            selfId: '7',
+            onEditLabel: () => log('QuarkMemberList.onEditLabel'),
+            onClearLabel: (id) => log('QuarkMemberList.onClearLabel($id)'),
             onRemove: (id) => log('QuarkMemberList.onRemove($id)'),
             onClearNickname: (id) =>
                 log('QuarkMemberList.onClearNickname($id)'),

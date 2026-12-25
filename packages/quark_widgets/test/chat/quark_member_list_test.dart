@@ -429,4 +429,67 @@ void main() {
     expect(find.byKey(const ValueKey('member_remove_7')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  // #5386: a label is its owner's to set and an admin's to clear.
+  testBothViewports('shows labels, with a menu to set or clear them', (
+    tester,
+    size,
+  ) async {
+    final calls = <String>[];
+    await pumpAt(
+      tester,
+      QuarkMemberList(
+        members: const [
+          ChatMemberItem(id: '7', name: 'ada'),
+          ChatMemberItem(
+            id: '8',
+            name: 'Bobby',
+            accountName: 'bob',
+            label: 'Treasurer of everything we own ☂',
+          ),
+          ChatMemberItem(id: '9', name: 'cy'),
+        ],
+        selfId: '7',
+        onMessage: (_) {},
+        onVerifyMember: (_) {},
+        onEditLabel: () => calls.add('edit'),
+        onClearLabel: (id) => calls.add('label $id'),
+        onClearNickname: (id) => calls.add('nickname $id'),
+      ),
+      size: size,
+    );
+
+    expect(
+      find.bySemanticsLabel(RegExp('Label: Treasurer of everything we own ☂')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('member_more_9')), findsNothing);
+    Future<void> choose(String id, String entry) async {
+      await tester.tap(find.byKey(ValueKey('member_more_$id')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('member_${entry}_$id')));
+      await tester.pumpAndSettle();
+    }
+
+    await choose('7', 'edit_label');
+    await choose('8', 'clear_label');
+    await choose('8', 'clear_nickname');
+    expect(calls, ['edit', 'label 8', 'nickname 8']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('only the reader can set a label, and only their own', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      QuarkMemberList(
+        members: const [ChatMemberItem(id: '8', name: 'bob', label: 'Cook')],
+        selfId: '7',
+        onEditLabel: () {},
+      ),
+    );
+    expect(find.text('Cook'), findsOneWidget);
+    expect(find.byKey(const ValueKey('member_more_8')), findsNothing);
+  });
 }
