@@ -166,8 +166,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       leading: const Icon(QuarkIcons.update),
                       title: const Text('Automatic updates'),
                       subtitle: const Text(
-                        'Turn automatic updates on or off, pick a quiet time, '
-                        'and check update status',
+                        'Schedule automatic updates and view status',
                       ),
                       chevron: true,
                       onTap: onOpenUpdates,

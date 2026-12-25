@@ -89,9 +89,8 @@ abstract final class PhoneBackupText {
 
   /// What the section says backup does.
   static const String description =
-      'Every photo and video on this phone is copied to your Quark. '
-      'Nothing is deleted from this phone unless you free up space, and '
-      'nothing is ever deleted from your Quark.';
+      'Copies photos and videos from this phone to your Quark without '
+      'deleting them.';
 
   /// The switch.
   static const String enable = 'Back up this phone';
@@ -113,15 +112,14 @@ abstract final class PhoneBackupText {
   /// What the section says about backing up while Quark is closed on an
   /// iPhone (#4164).
   static const String backgroundNote =
-      'iPhone decides when background backup runs, usually while charging '
-      'on Wi-Fi. Opening Quark always backs up right away.';
+      'iPhone runs background backup mostly while charging on Wi-Fi. '
+      'Opening Quark backs up right away.';
 
   /// What the section says about backing up while Quark is closed on
   /// Android (#4165).
   static const String backgroundNoteAndroid =
-      'With Quark closed, backup runs about every hour and soon after you '
-      'take a photo, when Android allows. Opening Quark always backs up '
-      'right away.';
+      'Android runs background backup periodically when allowed. '
+      'Opening Quark backs up right away.';
 
   /// The storage device row.
   static const String device = 'Storage device';
@@ -145,9 +143,8 @@ abstract final class PhoneBackupText {
 
   /// Under the [toSharedLibrary] switch.
   static const String toSharedLibraryDetail =
-      'Everyone in the shared library will see them. They go to your '
-      "Quark's built-in storage, whatever storage device is chosen above. "
-      'Photos already backed up stay where they are.';
+      'Saved to built-in storage for everyone in the shared library. '
+      'Existing backups stay put.';
 
   /// Shown when the phone lets the app read only some photos.
   static const String limitedAccess =
@@ -227,8 +224,7 @@ abstract final class PhoneBackupText {
   static const String statusTitle = 'Backup status';
 
   /// Under the Settings row that opens the Phone backup screen.
-  static const String statusDetail =
-      "What's on your Quark, what's left, and anything that failed";
+  static const String statusDetail = 'Backed up, remaining, and failed items';
 
   /// Shown on the Phone backup screen while backup is off.
   static const String off =

@@ -110,8 +110,7 @@ class SettingsAppearanceTab extends StatelessWidget {
                   key: const ValueKey('settings_high_contrast'),
                   title: const Text('High contrast'),
                   subtitle: const Text(
-                    'Stronger colors and bolder outlines, so text and '
-                    'buttons are easier to see.',
+                    'Stronger contrast and bolder outlines.',
                   ),
                   value: highContrast,
                   onChanged: onHighContrastChanged,
@@ -123,8 +122,8 @@ class SettingsAppearanceTab extends StatelessWidget {
                   key: const ValueKey('settings_left_handed'),
                   title: const Text('Left-handed mode'),
                   subtitle: const Text(
-                    'Moves the menu button and the menu to the right, and '
-                    'floating buttons to the left.',
+                    'Moves the menu to the right and floating buttons to the '
+                    'left.',
                   ),
                   value: leftHanded,
                   onChanged: onLeftHandedChanged,
@@ -154,7 +153,7 @@ class SettingsAppearanceTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'The theme color for everyone who has not picked their own.',
+                  'Default theme color for accounts without their own.',
                 ),
                 SizedBox(height: tokens.spacingSm),
                 QuarkThemeColorPicker(

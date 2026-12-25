@@ -59,8 +59,7 @@ class PhotoDownloadFormatSetting extends StatelessWidget {
               horizontalTitleGap: tokens.spacingSm,
               title: Text('Original', style: titleStyle),
               subtitle: Text(
-                'The photo exactly as it was taken. iPhone photos stay HEIC, '
-                'which some computers and websites cannot open.',
+                'Saved exactly as it was taken (iPhone photos stay HEIC).',
                 style: subtitleStyle,
               ),
               value: PhotoDownloadFormat.original,
@@ -74,9 +73,7 @@ class PhotoDownloadFormatSetting extends StatelessWidget {
               horizontalTitleGap: tokens.spacingSm,
               title: Text('Most compatible (JPEG)', style: titleStyle),
               subtitle: Text(
-                'HEIC photos download as full-size JPEGs that open anywhere, '
-                'keeping the date they were taken. Other photos are '
-                'unchanged.',
+                'Converts HEIC photos to full-size JPEGs that open anywhere.',
                 style: subtitleStyle,
               ),
               value: PhotoDownloadFormat.compatible,

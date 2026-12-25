@@ -37,20 +37,19 @@ class VaultAutofillQuickTypeSetting extends StatefulWidget {
   /// Plain-language explanation of what turning the switch on stores on this
   /// phone and what stays locked.
   static const String toggleExplanation =
-      'Quark lists the sites and usernames on this phone so you can tap one; '
-      'passwords stay locked until you confirm. To do this, iOS stores site '
-      'addresses and usernames unencrypted on this phone.';
+      'Shows saved sites and usernames above the keyboard; passwords stay '
+      'locked until you confirm. iOS stores site addresses and usernames '
+      'unencrypted on this phone.';
 
   /// Calm follow-up shown when the switch is on, but Quark is not yet turned
   /// on as an AutoFill provider in iPhone Settings.
   static const String enableInPhoneSettingsHint =
-      "To finish, turn on Quark in your phone's Settings under AutoFill & "
-      'Passwords.';
+      'Turn on Quark in iPhone Settings under AutoFill & Passwords to finish.';
 
   /// Calm follow-up shown when the switch is on, but the vault has not been
   /// unlocked yet in this session to build the list.
   static const String unlockVaultHint =
-      'Open Vault and unlock it once so your saved logins can appear.';
+      'Unlock Vault once so your saved logins can appear.';
 
   @override
   State<VaultAutofillQuickTypeSetting> createState() =>

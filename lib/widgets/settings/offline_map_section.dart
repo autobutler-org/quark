@@ -79,9 +79,7 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
         final busy = c.isWorking || progress != null;
         final showRetry = c.hasNoRegions || (error != null && !c.hasLoaded);
         final status = switch (installed) {
-          null =>
-            'No map is downloaded yet, so Locations shows your photos on a '
-                'blank background.',
+          null => 'No map is downloaded yet.',
           final i when !i.isFromCatalog => 'A map added by hand is installed.',
           final i =>
             'Installed: ${i.name} (${StorageDevice.formatBytes(i.bytes)})'
@@ -101,9 +99,8 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
               SizedBox(height: tokens.spacingXs),
             ],
             const Text(
-              'The Locations map is drawn from a map kept on your Quark, '
-              'so no map website sees where you look. Pick your region to '
-              'download it.',
+              'Download a local region map so Locations works completely '
+              'offline.',
             ),
             SizedBox(height: tokens.spacingSm),
             if (c.isLoading)
@@ -199,8 +196,8 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
                 SizedBox(height: tokens.spacingSm),
                 Text(
                   c.justQueued
-                      ? 'Downloading. You can leave this page; its '
-                            'progress also shows in Jobs.'
+                      ? 'Downloading — you can leave this page; progress also '
+                            'shows in Jobs.'
                       : 'Downloading.',
                 ),
               ],

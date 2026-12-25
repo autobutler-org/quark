@@ -46,10 +46,8 @@ class AccessRequestsTile extends StatelessWidget {
     final detail = isBusy
         ? 'Saving...'
         : enabled
-        ? 'People can ask for an account from the sign-in page. An admin '
-              'approves each one.'
-        : "The sign-in page doesn't offer to request an account. Only an "
-              'admin can add one.';
+        ? 'People can ask for an account on the sign-in page (admin approves).'
+        : "Sign-in page doesn't offer account requests.";
 
     return SettingsRow.toggle(
       key: const ValueKey('access_requests_toggle'),

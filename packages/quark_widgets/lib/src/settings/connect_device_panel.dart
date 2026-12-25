@@ -117,9 +117,7 @@ class ConnectDevicePanel extends StatelessWidget {
           ],
         ),
         Text(
-          'To open your Quark on a phone, scan this code with its camera. On '
-          'a computer, copy the link below. Either way there’s no address '
-          'to type.',
+          'Scan with a phone camera or copy the link on a computer.',
           style: caption,
         ),
         Center(
@@ -150,8 +148,7 @@ class ConnectDevicePanel extends StatelessWidget {
           selectable: true,
         ),
         Text(
-          'Your Quark always has this ID. If a device ever shows a different '
-          'ID for your Quark, don’t sign in there — it may not be your Quark.',
+          'If a device ever shows a different ID, don’t sign in there.',
           style: caption,
         ),
         Align(

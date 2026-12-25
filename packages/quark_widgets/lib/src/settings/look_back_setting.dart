@@ -33,9 +33,8 @@ class LookBackSetting extends StatelessWidget {
         key: const ValueKey('settings_look_back'),
         title: const Text('Show photos from this day in earlier years'),
         subtitle: const Text(
-          'A row at the top of Photos with photos taken on this day and '
-          'this week in past years, picked by the date they were taken and '
-          'nothing else. Archived and private photos never appear.',
+          'Shows past photos from this date at the top of Photos. Archived '
+          'and private photos are excluded.',
         ),
         value: enabled,
         onChanged: onChanged,

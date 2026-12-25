@@ -40,26 +40,21 @@ extension NotificationTypeCopy on NotificationType {
 
   /// What the type's switch in Settings turns on.
   String get settingDescription => switch (this) {
-    NotificationType.backupDue =>
-      'Remind me while this Quark has never been backed up.',
-    NotificationType.backupStale =>
-      'Remind me when the last backup is getting old.',
+    NotificationType.backupDue => 'When this Quark has never been backed up.',
+    NotificationType.backupStale => 'When the last backup is out of date.',
     NotificationType.cameraCard =>
-      'Tell me when a camera card with new photos is plugged in.',
-    NotificationType.backupCheckFailed =>
-      'Tell me when the Quark finds a damaged backup.',
-    NotificationType.feedNewEntries =>
-      'Notify me when opted-in feeds have new articles.',
+      'When a camera card with new photos is connected.',
+    NotificationType.backupCheckFailed => 'When a backup fails verification.',
+    NotificationType.feedNewEntries => 'When opted-in feeds have new articles.',
     NotificationType.calendarReminder =>
-      'Remind me of my calendar events when their reminders are due.',
-    NotificationType.oneAdmin =>
-      "Remind me while I'm the only person who can look after this Quark.",
+      'When calendar event reminders are due.',
+    NotificationType.oneAdmin => "When you're the only admin on this Quark.",
     NotificationType.offsiteBackupFailed =>
-      'Tell me when the copy away from home stops working.',
+      'When offsite backup stops working.',
     NotificationType.offsiteBackupStale =>
-      'Remind me when the copy away from home is getting old.',
+      'When offsite backup is out of date.',
     NotificationType.photoComments =>
-      'Tell me when someone comments on a photo in an album I share.',
+      'When someone comments on a shared album.',
   };
 }
 

@@ -100,9 +100,7 @@ class SshAccessPanel extends StatelessWidget {
         SwitchListTile(
           key: const ValueKey('ssh_enabled_switch'),
           title: const Text('Allow SSH sign-in'),
-          subtitle: const Text(
-            'Sign in to this Quark as quark over SSH, on port 22',
-          ),
+          subtitle: const Text('Connect as quark over SSH on port 22.'),
           value: enabled,
           onChanged: active ? onEnabledChanged : null,
         ),
@@ -122,8 +120,7 @@ class SshAccessPanel extends StatelessWidget {
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: tokens.spacingSm),
                   child: Text(
-                    'No keys yet. Add a public key, such as the contents of '
-                    'id_ed25519.pub.',
+                    'No keys yet. Add a public key (e.g. id_ed25519.pub).',
                     style: TextStyle(color: tokens.mutedForeground),
                   ),
                 ),

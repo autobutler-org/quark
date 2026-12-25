@@ -61,8 +61,7 @@ class CalendarPersonColors extends StatelessWidget {
         spacing: tokens.spacingSm,
         children: [
           Text(
-            'Events for one person are drawn in their color, unless someone '
-            'picks another. Events for several people or everyone are gray.',
+            "Default color for each person's events; shared events are gray.",
             style: text.bodyMedium?.copyWith(color: tokens.mutedForeground),
           ),
           if (error != null)

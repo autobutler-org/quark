@@ -52,9 +52,7 @@ class DefaultAppsTile extends StatelessWidget {
               ),
             ),
             const TextSpan(
-              text:
-                  ' · What every account opens unless you give it its own '
-                  'apps.',
+              text: ' · Default for accounts without custom apps.',
             ),
           ],
         ),

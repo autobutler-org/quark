@@ -170,14 +170,13 @@ class RemoteAccessPanel extends StatelessWidget {
             child: busy ?? const Text('Set up remote access'),
           ),
           Text(
-            'About 30 seconds. You can turn it off anytime.',
+            'Takes about 30 seconds; turn off anytime.',
             textAlign: TextAlign.center,
             style: caption,
           ),
         ] else
           Text(
-            'An admin turns this on for the whole household. Ask an admin '
-            'of your Quark to turn it on.',
+            'Ask an admin of your Quark to turn on remote access.',
             key: const ValueKey('remote_access_member_note'),
             style: caption,
           ),
@@ -230,8 +229,7 @@ class RemoteAccessPanel extends StatelessWidget {
             ],
           ),
         Text(
-          'Only admins can change this. It affects everyone in your '
-          'household.',
+          'Only admins can change this (applies to everyone).',
           style: caption,
         ),
       ];

@@ -138,10 +138,10 @@ class PhotoFoldersSettingState extends State<PhotoFoldersSetting> {
               if (folders.folders.isEmpty)
                 Text(
                   folders.mode == PhotoFolderMode.include
-                      ? 'Add the folders Photos should show. Until you add '
-                            'one, every folder shows.'
-                      : 'Every folder shows in Photos. Add a folder to keep '
-                            'its pictures out of Photos; they stay in Files.',
+                      ? 'Add the folders Photos should show (otherwise every '
+                            'folder shows).'
+                      : 'Every folder shows in Photos. Excluded folders still '
+                            'stay in Files.',
                 )
               else
                 for (final (index, rule) in folders.folders.indexed) ...[

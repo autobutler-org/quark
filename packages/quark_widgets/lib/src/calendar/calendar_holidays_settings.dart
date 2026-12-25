@@ -195,13 +195,11 @@ class CalendarHolidaysSettings extends StatelessWidget {
           if (selected.isEmpty) ...[
             Text(
               canEdit
-                  ? 'Show national and regional public holidays on '
-                        "everyone's calendar. Everything works offline on "
-                        'your Quark.'
+                  ? 'Show offline national and regional public holidays on '
+                        'every calendar.'
                   : hasAnyEnabled
-                  ? 'No country public holidays are turned on.'
-                  : 'Public holidays are turned off. An admin can turn them '
-                        'on in Settings.',
+                  ? 'No country public holidays turned on.'
+                  : 'Public holidays are off. An admin can turn them on.',
               style: TextStyle(color: tokens.secondaryForeground),
             ),
             if (canEdit) ...[
@@ -244,9 +242,8 @@ class CalendarHolidaysSettings extends StatelessWidget {
           ] else ...[
             Text(
               canEdit
-                  ? 'Shown quietly on every calendar. Holidays are never '
-                        'editable and never trigger reminders.'
-                  : 'Set by an admin for everyone on this Quark.',
+                  ? 'Read-only holidays shown without reminders.'
+                  : 'Set by an admin for everyone.',
               style: TextStyle(color: tokens.secondaryForeground),
             ),
             SizedBox(height: tokens.spacingSm),
@@ -298,10 +295,7 @@ class CalendarHolidaysSettings extends StatelessWidget {
             SettingsRow.toggle(
               key: const ValueKey('calendar_holidays_show_toggle'),
               title: const Text('Show holidays'),
-              subtitle: const Text(
-                'Show public holidays and observances on your calendar '
-                'across all your devices.',
-              ),
+              subtitle: const Text('Show enabled holidays on your calendar.'),
               value: showHolidays,
               onChanged: onShowHolidaysChanged,
             ),

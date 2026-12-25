@@ -81,8 +81,8 @@ class PhotoCacheSettingState extends State<PhotoCacheSetting> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Photos you open are kept on this device, so they open quickly '
-            'and without a connection. They stay private to this app.'
+            'Opened photos are cached privately on this device for offline '
+            'viewing.'
             '${used == null ? '' : ' Now using ${StorageDevice.formatBytes(used)}.'}',
           ),
           SizedBox(height: tokens.spacingSm),

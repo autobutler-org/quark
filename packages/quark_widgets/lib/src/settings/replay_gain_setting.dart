@@ -33,23 +33,21 @@ class ReplayGainSetting extends StatelessWidget {
   final ValueChanged<ReplayGainMode>? onChanged;
 
   static const _options = [
-    (ReplayGainMode.off, 'Off', 'Every song plays at the volume it was made.'),
+    (ReplayGainMode.off, 'Off', 'Play songs at their original volume.'),
     (
       ReplayGainMode.track,
       'Each song',
-      'Songs play at about the same loudness, whichever album they are from.',
+      'Match loudness across individual songs.',
     ),
     (
       ReplayGainMode.album,
       'Each album',
-      'Albums play at about the same loudness, and quiet songs on an album '
-          'stay quieter than loud ones.',
+      'Match loudness by album while keeping track dynamics.',
     ),
     (
       ReplayGainMode.auto,
       'Automatic',
-      'Each album while you play one in order, each song when you shuffle '
-          'or mix albums.',
+      'By album when played in order; by song when shuffled.',
     ),
   ];
 
@@ -91,9 +89,8 @@ class ReplayGainSetting extends StatelessWidget {
             Padding(
               padding: EdgeInsets.only(top: tokens.spacingSm),
               child: Text(
-                'Leveling uses the ReplayGain values saved in your music '
-                'files. It can only turn loud songs down, never quiet songs '
-                'up, and songs without these values play as they are.',
+                'Uses ReplayGain tags to turn loud songs down, never quiet '
+                'songs up.',
                 style: subtitleStyle,
               ),
             ),

@@ -70,9 +70,8 @@ class HolidayCalendarsList extends StatelessWidget {
         SizedBox(height: tokens.spacingXs),
         Text(
           canEdit
-              ? 'Optional observance calendars shown quietly alongside public '
-                    'holidays for everyone on this Quark.'
-              : 'Set by an admin for everyone on this Quark.',
+              ? 'Optional observance calendars for everyone.'
+              : 'Set by an admin for everyone.',
           style: TextStyle(fontSize: 13, color: tokens.secondaryForeground),
         ),
         SizedBox(height: tokens.spacingXs),

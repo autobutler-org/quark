@@ -91,10 +91,7 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
                 key: const ValueKey('restart_quark_unavailable'),
               )
             else
-              const Text(
-                'Turn Quark off and back on, if something is not '
-                'working the way it should.',
-              ),
+              const Text('Restart Quark if something stops working properly.'),
             SizedBox(height: tokens.spacingSm),
             FilledButton.icon(
               key: const ValueKey('restart_quark_button'),
