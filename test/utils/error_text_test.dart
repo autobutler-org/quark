@@ -91,6 +91,26 @@ void main() {
         "Couldn't upload cat.jpg.",
       );
     });
+
+    test('chatPin maps 409 to the 25-pin cap sentence and delegates others', () {
+      expect(
+        Errors.chatPin(const ApiException(409), 'pin the message'),
+        Errors.chatPinLimitReached,
+      );
+      expect(
+        Errors.chatPin(
+          const MessageException(
+            'This channel already has 25 pinned messages. Unpin one to add another.',
+          ),
+          'pin the message',
+        ),
+        Errors.chatPinLimitReached,
+      );
+      expect(
+        Errors.chatPin(const ApiException(403), 'pin the message'),
+        "You don't have permission to pin the message.",
+      );
+    });
   });
 
   group('Errors.backupRun', () {

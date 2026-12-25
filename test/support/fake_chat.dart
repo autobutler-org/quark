@@ -8,6 +8,7 @@ import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
+import 'package:quark/controllers/chat_pins_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
@@ -21,6 +22,7 @@ import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import 'fake_chat_nicknames.dart';
@@ -551,8 +553,75 @@ class FakeChat {
         keyChanges: keys,
         events: events.stream,
       ),
+      pins: ChatPinsController(
+        fetchPins: (channelId) async => (
+          pins: List<ChatPinnedMessage>.of(
+            pinnedMessages[channelId] ?? const [],
+          ),
+          maxPins: ChatPinsController.defaultMaxPins,
+        ),
+        pinMessage: (channelId, messageId) async {
+          _fail();
+          final current = pinnedMessages[channelId] ?? <ChatPinnedMessage>[];
+          final existing = current
+              .where((p) => p.message.id == messageId)
+              .firstOrNull;
+          if (existing != null) return existing;
+          if (current.length >= ChatPinsController.defaultMaxPins) {
+            throw const ApiException(409, 'pin');
+          }
+          final entry = (opened[channelId]?.fakeEntries ?? entries[channelId])
+              ?.whereType<ChatTimelineMessage>()
+              .where((m) => m.message.id == messageId)
+              .firstOrNull;
+          final msg =
+              entry?.message ??
+              ChatMessage(
+                id: messageId,
+                channelId: channelId,
+                authorId: 7,
+                keyVersion: 1,
+                ciphertext: Uint8List.fromList(utf8.encode(entry?.text ?? '')),
+                createdAt: DateTime.utc(2026, 9, 25),
+              );
+          final created = ChatPinnedMessage(
+            pinnedAt: DateTime.utc(2026, 9, 25, 12),
+            pinnedBy: 7,
+            pinnedByName: 'ada',
+            message: msg.ciphertext == null && entry?.text != null
+                ? ChatMessage(
+                    id: msg.id,
+                    channelId: msg.channelId,
+                    authorId: msg.authorId,
+                    keyVersion: msg.keyVersion,
+                    ciphertext: Uint8List.fromList(utf8.encode(entry!.text!)),
+                    createdAt: msg.createdAt,
+                    rootId: msg.rootId,
+                  )
+                : msg,
+          );
+          pinnedMessages[channelId] = [created, ...current];
+          return created;
+        },
+        unpinMessage: (channelId, messageId) async {
+          _fail();
+          pinnedMessages[channelId] = [
+            for (final p in pinnedMessages[channelId] ?? const [])
+              if (p.message.id != messageId) p,
+          ];
+        },
+        ensureKeys: (_) async => false,
+        openMessage: (message) =>
+            waiting.contains(message.channelId) ? null : message.ciphertext,
+        isUnlocked: () => unlocked,
+        keyChanges: keys,
+        events: events.stream,
+      ),
     );
   }
+
+  /// The pinned messages each channel's fake starts with (#5498).
+  final Map<int, List<ChatPinnedMessage>> pinnedMessages = {};
 
   /// The newest messages of each channel never opened, their text as their
   /// ciphertext, which the unread mentions are counted from.
