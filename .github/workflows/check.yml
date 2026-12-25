@@ -109,6 +109,9 @@ jobs:
       - name: Spellcheck
         run: |
           make check/spelling
+      - name: Mobile latency benchmark smoke tests
+        run: |
+          make test/perf/mobile/gate
 
   check-migrations:
     runs-on: ubuntu-latest

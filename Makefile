@@ -1435,6 +1435,23 @@ test/perf/video: check/db ## Run the ARM64 video performance suite (large contai
 		VIDEO_PERF_BASELINE_ENFORCE="$(VIDEO_PERF_BASELINE_ENFORCE)" \
 		$(GO) test -tags perfvideo -count=1 -timeout 20m -v -run TestVideoPerformanceSuite ./test/performance/video/
 
+# Flags for the mobile latency benchmark, e.g.
+# MOBILE_BENCH_ARGS="--profile lte" or "--target-url https://quark.example.ts.net".
+# test/performance/mobile/README.md lists them all.
+MOBILE_BENCH_ARGS ?=
+
+.PHONY: test/perf/mobile/setup
+test/perf/mobile/setup: ## Install Playwright and Chromium for the mobile latency benchmark
+	cd test/performance/mobile && npm ci && npx playwright install chromium
+
+.PHONY: test/perf/mobile
+test/perf/mobile: ## Run the Playwright mobile latency benchmark against a Quark (MOBILE_BENCH_ARGS=...)
+	node test/performance/mobile/bench.mjs $(MOBILE_BENCH_ARGS)
+
+.PHONY: test/perf/mobile/gate
+test/perf/mobile/gate: ## Run the mobile latency benchmark's smoke tests (no browser or Quark needed)
+	cd test/performance/mobile && node --test
+
 # Simulated clients per level, run in order against one server (#2507).
 STRESS_USERS ?= 100,500,2000
 STRESS_DURATION ?= 30s

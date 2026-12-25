@@ -1,0 +1,13 @@
+{
+  "name": "quark-mobile-latency-benchmark",
+  "private": true,
+  "description": "Playwright mobile latency benchmark for Quark (#4215). See README.md.",
+  "type": "module",
+  "scripts": {
+    "bench": "node bench.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}
