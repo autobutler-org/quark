@@ -254,6 +254,7 @@ func assertCommonEditorRefusals(t *testing.T, h *appGrantHarness, token, blocked
 		{http.MethodDelete, "/api/v0/files?rootDir=shared&filePaths=notes.txt"},
 		{http.MethodPost, "/api/v0/files/convert/document?filePath=shared/note.docx"},
 		{http.MethodPost, "/api/v0/files/convert/xlsx?filePath=shared/sheet.xlsx"},
+		{http.MethodPost, "/api/v0/files/import/odp?filePath=shared/talk.odp"},
 		{http.MethodPost, "/api/v0/files/import/pptx?filePath=shared/talk.pptx"},
 		{http.MethodGet, "/api/v0/files/list-archive?filePath=shared/archive.zip"},
 		{http.MethodPost, "/api/v0/files/extract?filePath=shared/archive.zip"},

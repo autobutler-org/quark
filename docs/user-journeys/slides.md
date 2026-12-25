@@ -602,10 +602,10 @@ same drive as the presentation (`photos/cover.jpg`).
 
 - The import runs as in JN-SL-028 — progress, then the summary if anything was left out — and the presentation opens
   in the editor on the same drive.
-- The entry is offered only on PowerPoint files the Quark can import: not on a legacy `.ppt`, a folder, or a file
-  inside an archive.
-- Tapping a `.pptx`, `.pptm`, or `.ppsx` file opens it in the read-only presentation viewer (JN-SL-043); `.odp` and legacy binary `.ppt` open in the generic viewer (JN-FB-019).
-- **Open as presentation** is always in that menu for a PowerPoint file. It is not behind a switch.
+- The entry is offered only on presentations the Quark can import (`.pptx`, `.pptm`, `.ppsx`, `.odp`): not on a legacy
+  `.ppt`, a folder, or a file inside an archive.
+- Tapping a `.pptx`, `.pptm`, `.ppsx`, or `.odp` file opens it in the read-only presentation viewer (JN-SL-043); legacy binary `.ppt` opens in the generic viewer (JN-FB-019).
+- **Open as presentation** is always in that menu for a supported presentation file. It is not behind a switch.
 
 ---
 
@@ -946,9 +946,9 @@ earlier version of it.
 
 ---
 
-### JN-SL-043: Read a PowerPoint presentation, present it, open it as Quark slides, and inspect its properties
+### JN-SL-043: Read a PowerPoint or OpenDocument presentation, present it, open it as Quark slides, and inspect its properties
 
-**Preconditions:** User is logged in with the Files app grant, and a `.pptx`, `.pptm`, or `.ppsx` file exists on the quark.
+**Preconditions:** User is logged in with the Files app grant, and a `.pptx`, `.pptm`, `.ppsx`, or `.odp` file exists on the quark.
 
 **Steps:**
 
@@ -972,5 +972,5 @@ earlier version of it.
 **Notes:**
 
 - **Open as Quark slides** is hidden when the account does not hold the Slides app grant.
-- Macros in `.pptm` files are never opened.
-- OpenDocument `.odp` files are classified as Presentations in Files and open on `GenericFileViewerPage` at `/view/<path>`, where embedded ODF `meta.xml` properties are displayed (JN-FB-059). Backend ODP slide preview (`#3274`) has not shipped yet, and legacy binary `.ppt` has no reader and stays on the generic viewer.
+- Macros in `.pptm` files and scripts in `.odp` files are never opened.
+- Legacy binary `.ppt` has no reader and stays on the generic viewer (`GenericFileViewerPage` at `/view/<path>`).

@@ -1,14 +1,10 @@
 import 'package:quark/utils/file_kind.dart';
 
 /// The extensions the read-only presentation viewer opens: PowerPoint files
-/// (`.pptx`, `.pptm`, `.ppsx`).
+/// (`.pptx`, `.pptm`, `.ppsx`) and OpenDocument presentations (`.odp`, #3274).
 ///
-/// `.odp` is classified as [FileKind.slideshow] (#3275) but intentionally left
-/// out here while `GET /api/v0/previews/slides` only accepts OOXML PowerPoint
-/// files (#3274); leaving it out routes `.odp` safely to `GenericFileViewerPage`
-/// where `GET /api/v0/previews/properties` reads ODF `meta.xml`. Legacy binary
-/// `.ppt` has no reader and stays on the generic file viewer.
-const presentationViewerExtensions = {'.pptx', '.pptm', '.ppsx'};
+/// Legacy binary `.ppt` has no reader and stays on the generic file viewer.
+const presentationViewerExtensions = {'.pptx', '.pptm', '.ppsx', '.odp'};
 
 /// Whether the file called [name] opens in the read-only presentation viewer
 /// (#3268).

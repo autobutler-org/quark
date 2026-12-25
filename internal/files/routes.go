@@ -56,6 +56,19 @@ type ImportPptxJSON struct {
 	Warnings []ImportWarningJSON `json:"warnings"`
 }
 
+// ImportOdpJSON reports the .qslide an OpenDocument presentation was imported
+// as (#3274). The client opens Path and shows the warnings: what the import
+// left out or approximated.
+type ImportOdpJSON struct {
+	Path string `json:"path"`
+	// MediaDir is the folder the pictures were stored in, empty when the
+	// presentation has none.
+	MediaDir string              `json:"mediaDir,omitempty"`
+	Slides   int                 `json:"slides"`
+	Pictures int                 `json:"pictures"`
+	Warnings []ImportWarningJSON `json:"warnings"`
+}
+
 // ImportWarningJSON is one thing an import left out or approximated, on the
 // slide numbered Slide from 1; 0 is the whole presentation.
 type ImportWarningJSON struct {
@@ -79,7 +92,7 @@ type Deps struct {
 	ZipSlots       *downloadutil.ZipSlots
 }
 
-// SlidesDeps holds the dependencies for the /api/v0/files PowerPoint export
+// SlidesDeps holds the dependencies for the /api/v0/files presentation export
 // and import router.
 type SlidesDeps struct {
 	Database    *db.DatabaseSqlc
@@ -325,6 +338,18 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseDesc:   "Ok",
 		Errors:         []int{400, 403, 404, 500},
 	},
+	"POST /files/import/odp": {
+		Summary:     "Import an OpenDocument presentation as a Quark presentation",
+		Description: "Reads an .odp and writes it as a .qslide, the format the Slides editor opens, in rootDir \u2014 the presentation's own folder when rootDir is left out. Its pictures are copied into a <name>_media folder beside the presentation. Nothing is overwritten: a name already taken is kept, and the import lands under the next free numbered name, as Talk_(1).qslide. What the editor cannot show \u2014 charts, video, audio, animations \u2014 is skipped and listed in the warnings, slide by slide. An encrypted presentation is refused with 400. The .odp file itself is left untouched. Needs read access on it and write access on rootDir; the caller owns what the import created.",
+		Tags:        []string{"files"},
+		Params: []serverutil.ParamSpec{
+			{Name: "filePath", In: "query", Required: true, Description: "Path to the .odp file to import"},
+			{Name: "rootDir", In: "query", Description: "Folder to write the presentation into; defaults to the presentation's folder"},
+			{Name: "serial", In: "query", Description: "Device serial number"},
+		},
+		Response: ImportOdpJSON{},
+		Errors:   []int{400, 403, 404, 500},
+	},
 	"POST /files/import/pptx": {
 		Summary:     "Import a PowerPoint file as a Quark presentation",
 		Description: "Reads a .pptx (or .pptm or .ppsx) and writes it as a .qslide, the format the Slides editor opens, in rootDir \u2014 the PowerPoint file's own folder when rootDir is left out. Its pictures are copied into a <name>_media folder beside the presentation. Nothing is overwritten: a name already taken is kept, and the import lands under the next free numbered name, as Talk_(1).qslide. What the editor cannot show \u2014 charts, tables, SmartArt, video, animations \u2014 is skipped and listed in the warnings, slide by slide. The PowerPoint file itself is left untouched. Needs read access on it and write access on rootDir; the caller owns what the import created.",
@@ -539,7 +564,7 @@ func (r *router) Routes() []*serverutil.Route {
 	}, routeOps)
 }
 
-// slidesRouter holds the PowerPoint export and import routes.
+// slidesRouter holds the presentation export and import routes.
 type slidesRouter struct {
 	deps SlidesDeps
 }
@@ -547,6 +572,7 @@ type slidesRouter struct {
 func (r *slidesRouter) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/files/export/pptx", r.exportPptx, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files/import/odp", r.importOdp, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/import/pptx", r.importPptx, serverutil.WithQueryToken()),
 	}, routeOps)
 }

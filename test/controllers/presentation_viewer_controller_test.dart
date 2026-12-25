@@ -170,6 +170,10 @@ void main() {
       'https://quark.local/part?p=ppt/media/image3.png&f=talks/q1.pptx&s=usb1',
     );
     expect(
+      controller.imageUrl('part:Pictures/100001.png').toString(),
+      'https://quark.local/part?p=Pictures/100001.png&f=talks/q1.pptx&s=usb1',
+    );
+    expect(
       controller.imageUrl('/photos/pic.jpg').toString(),
       'https://quark.local/media/photos/pic.jpg?s=usb1',
     );
