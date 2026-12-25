@@ -1313,6 +1313,9 @@ query cancels any in-flight request. `QuarkBookSearchResults` owns keys `book_se
 - Step 2 hides the ribbon on the next page (which is not bookmarked) and shows it again on returning.
 - Step 3 still shows the ribbon on the bookmarked page when the book reopens.
 - Step 4 keeps the ribbon on whichever page now holds the bookmarked text at the new text size.
+- When the book file is replaced by a revised edition, the ribbon follows the bookmarked text to the page that now
+  holds it (#5447). A bookmark whose text is gone from the new edition draws no ribbon and stays in the notebook as
+  "not found in this edition".
 - Step 5 removes the bookmark and its ribbon at once. If saving or removing still fails after automatic retries, the
   mark reverts and a plain message says what failed.
 

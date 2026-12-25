@@ -166,19 +166,24 @@ paragraph** sit at the top of the screen.
 
 ### Two locator gaps found in the audit
 
-1. **Bookmarks do not yet re-anchor on replaced files.** `toggleBookmark` (`lib/controllers/book_reader_controller.dart:2133`)
-   already saves up to 200 characters of leading text in `excerpt`, but `_resolveAnchorFor`
-   (`lib/controllers/book_reader_controller.dart:2322`) skips bookmarks and only resolves highlights. Extending
-   anchoring to bookmarks is straightforward and makes bookmarks survive revised editions too (Ticket 4).
+Both were closed by Ticket 4 (#5447).
+
+1. **Bookmarks did not re-anchor on replaced files.** `toggleBookmark` already saved up to 200 characters of leading
+   text in `excerpt`, but `_resolveAnchorFor` (`lib/controllers/book_reader_controller.dart`) skipped bookmarks and
+   only resolved highlights. `resolveBookmarkAnchor` (`lib/utils/book_annotation_anchoring.dart`) now resolves a
+   bookmark the way a highlight is resolved: at its stored place when the text there still matches the excerpt, at the
+   closest match in the same chapter or a loaded neighboring one when it moved, and kept in the notebook as `"not
+   found in this edition"` when the text is gone. A bookmark with no excerpt (a picture, a comic page) stays at its
+   stored place.
 2. **Offset unit consistency (UTF-16 code units vs Unicode code points).** Go's `docreadutil` (`Block.Characters`)
    and `GET /books/search` count Unicode code points (runes), whereas Dart's `BookLocator.offset`, `TextPosition`,
    and `BookChapterPaginator` count UTF-16 code units. For ASCII and almost all Latin/European/common CJK text they
-   are identical, and search hits already convert runes to UTF-16 via `BookSearchHit.utf16OffsetForRune`
-   (`book_reader_controller.dart:1062`). However, `_charactersBefore` (`book_reader_controller.dart:3166`) clamps a
-   UTF-16 `offset` against Go's rune `characters`, and scrolling mode estimates `offset` proportionally from scrolled
-   pixel height. **Decision:** standardize `BookLocator.offset` on UTF-16 code units on the client (matching
-   Flutter's `TextPosition`), keep the rune-to-UTF-16 conversion at the Go search boundary, and clamp `_charactersBefore`
-   against the block's UTF-16 length (Ticket 4).
+   are identical, and search hits already convert runes to UTF-16 via `BookSearchHit.utf16OffsetForRune`.
+   `_charactersBefore` used to clamp a UTF-16 `offset` against Go's rune `characters`. **Decision:** `BookLocator.offset`
+   is UTF-16 code units on the client (matching Flutter's `TextPosition`), the rune-to-UTF-16 conversion stays at the
+   Go search boundary, and `_charactersBefore` clamps the offset against the block's UTF-16 length and then counts the
+   text before it the way `Block.Characters` does (code points, line breaks left out), so progress through non-BMP
+   text is not skewed.
 
 ## Decision 4: the block model
 
@@ -411,6 +416,7 @@ API changes.
    **Difficulty: standard (well-scoped extension to `BookPageSlice`, paginator row-splitting, and widget tests).**
 
 4. **`books: re-anchor bookmarks on replaced editions and align UTF-16 locator clamping`** — **Size: S.**
+   **Built (#5447).**
    Extend `book_annotation_anchoring.dart` and `BookReaderController._resolveAnchorFor`
    (`lib/controllers/book_reader_controller.dart:2322`) so saved bookmarks use their existing 200-character `excerpt`
    to re-anchor when a book file is replaced with a revised edition (mirroring highlights), and fix

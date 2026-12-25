@@ -1,19 +1,20 @@
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/reading_annotation.dart';
+import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// How a stored highlight's excerpt resolved against the currently loaded text
-/// of the book (#4870).
+/// How a stored bookmark's or highlight's excerpt resolved against the
+/// currently loaded text of the book (#4870, #5447).
 enum AnnotationAnchorStatus {
-  /// The text at the stored locator still matches the highlight's excerpt.
+  /// The text at the stored locator still matches the mark's excerpt.
   anchored,
 
-  /// The text at the stored locator moved, so the highlight was re-anchored by
+  /// The text at the stored locator moved, so the mark was re-anchored by
   /// searching near it.
   reAnchored,
 
-  /// The chapter(s) holding the highlight have not loaded yet; the stored
-  /// range is kept until they arrive.
+  /// The chapter(s) holding the mark have not loaded yet; the stored place is
+  /// kept until they arrive.
   pending,
 
   /// The chapter loaded, the stored locator did not match, and searching near
@@ -22,7 +23,7 @@ enum AnnotationAnchorStatus {
   unanchored,
 }
 
-/// Resolution result for one highlight annotation.
+/// Resolution result for one bookmark or highlight annotation.
 @immutable
 class ResolvedHighlightAnchor {
   /// Creates a resolution result.
@@ -32,11 +33,12 @@ class ResolvedHighlightAnchor {
   /// current edition of the book.
   static const String notFoundLabel = 'not found in this edition';
 
-  /// How the highlight resolved.
+  /// How the mark resolved.
   final AnnotationAnchorStatus status;
 
   /// The range to draw on the page, or null when [status] is
-  /// [AnnotationAnchorStatus.unanchored].
+  /// [AnnotationAnchorStatus.unanchored]. A bookmark's is collapsed: it starts
+  /// and ends at the bookmarked place.
   final BookLocatorRange? range;
 
   @override
@@ -162,25 +164,105 @@ ResolvedHighlightAnchor resolveHighlightAnchor(
     );
   }
 
-  // Search the stored chapter first (picking the match closest to the stored
-  // locator), then check any loaded neighboring chapters.
-  final storedChapter = storedRange.start.chapter;
-  final inSame = _searchChapterNear(
-    storedChapter,
-    chapters[storedChapter]!,
-    excerpt,
-    preferredBlock: storedRange.start.block,
-    preferredOffset: storedRange.start.offset,
+  final found = _searchNear(excerpt, chapters, storedRange.start);
+  return found == null
+      ? const ResolvedHighlightAnchor(status: AnnotationAnchorStatus.unanchored)
+      : ResolvedHighlightAnchor(
+          status: AnnotationAnchorStatus.reAnchored,
+          range: found,
+        );
+}
+
+/// The text a bookmark at [locator] keeps as its excerpt: what is left of the
+/// block from the locator on, at most
+/// [BookReaderConfig.bookmarkExcerptCharacters] characters. Empty
+/// when the block is missing from [blocks] or holds no prose.
+String bookmarkExcerptAt(
+  List<QuarkDocumentBlock>? blocks,
+  BookLocator locator,
+) {
+  if (blocks == null || locator.block < 0 || locator.block >= blocks.length) {
+    return '';
+  }
+  final plain = annotationBlockPlainText(blocks[locator.block]);
+  if (plain.isEmpty) return '';
+  final from = locator.offset.clamp(0, plain.length);
+  return clampAnnotationRunes(
+    plain.substring(from).trim(),
+    BookReaderConfig.bookmarkExcerptCharacters,
   );
-  if (inSame != null) {
-    return ResolvedHighlightAnchor(
-      status: AnnotationAnchorStatus.reAnchored,
-      range: inSame,
+}
+
+/// Resolves the bookmark [annotation] against the currently loaded [chapters],
+/// so a bookmark follows its text when the book file is replaced by a revised
+/// edition, as a highlight does (#5447).
+///
+/// - If the stored locator is unreadable or points past [chapterCount], returns
+///   [AnnotationAnchorStatus.unanchored].
+/// - If the stored chapter is not yet loaded, returns
+///   [AnnotationAnchorStatus.pending] at the stored place.
+/// - If the bookmark kept no excerpt (a picture, a comic page), or the text at
+///   the stored place still matches it, returns
+///   [AnnotationAnchorStatus.anchored] at the stored place.
+/// - Otherwise searches for the excerpt as [resolveHighlightAnchor] does and
+///   returns [AnnotationAnchorStatus.reAnchored] where the closest match
+///   starts, or [AnnotationAnchorStatus.unanchored] when there is none.
+ResolvedHighlightAnchor resolveBookmarkAnchor(
+  ReadingAnnotation annotation,
+  Map<int, List<QuarkDocumentBlock>> chapters, {
+  int? chapterCount,
+}) {
+  final stored = annotation.startBookLocator;
+  if (stored == null ||
+      stored.chapter < 0 ||
+      (chapterCount != null && stored.chapter >= chapterCount)) {
+    return const ResolvedHighlightAnchor(
+      status: AnnotationAnchorStatus.unanchored,
     );
   }
+  final atStored = BookLocatorRange(start: stored, end: stored);
+  final blocks = chapters[stored.chapter];
+  if (blocks == null) {
+    return ResolvedHighlightAnchor(
+      status: AnnotationAnchorStatus.pending,
+      range: atStored,
+    );
+  }
+  final excerpt = annotation.excerpt;
+  if (excerpt.isEmpty ||
+      _excerptMatches(bookmarkExcerptAt(blocks, stored), excerpt)) {
+    return ResolvedHighlightAnchor(
+      status: AnnotationAnchorStatus.anchored,
+      range: atStored,
+    );
+  }
+  final found = _searchNear(excerpt, chapters, stored)?.start;
+  return found == null
+      ? const ResolvedHighlightAnchor(status: AnnotationAnchorStatus.unanchored)
+      : ResolvedHighlightAnchor(
+          status: AnnotationAnchorStatus.reAnchored,
+          range: BookLocatorRange(start: found, end: found),
+        );
+}
 
+/// Where [excerpt] is in the loaded [chapters]: the match closest to [stored]
+/// in its own chapter, or else one in a loaded neighboring chapter. The
+/// chapter of [stored] has to be loaded.
+BookLocatorRange? _searchNear(
+  String excerpt,
+  Map<int, List<QuarkDocumentBlock>> chapters,
+  BookLocator stored,
+) {
+  final inSame = _searchChapterNear(
+    stored.chapter,
+    chapters[stored.chapter]!,
+    excerpt,
+    preferredBlock: stored.block,
+    preferredOffset: stored.offset,
+  );
+  if (inSame != null) return inSame;
   for (final delta in const [-1, 1]) {
-    final neighbor = storedChapter + delta;
+    final neighbor = stored.chapter + delta;
     final blocks = chapters[neighbor];
     if (blocks == null) continue;
     final found = _searchChapterNear(
@@ -190,17 +272,9 @@ ResolvedHighlightAnchor resolveHighlightAnchor(
       preferredBlock: delta < 0 ? blocks.length : 0,
       preferredOffset: 0,
     );
-    if (found != null) {
-      return ResolvedHighlightAnchor(
-        status: AnnotationAnchorStatus.reAnchored,
-        range: found,
-      );
-    }
+    if (found != null) return found;
   }
-
-  return const ResolvedHighlightAnchor(
-    status: AnnotationAnchorStatus.unanchored,
-  );
+  return null;
 }
 
 bool _excerptMatches(String candidate, String excerpt) {

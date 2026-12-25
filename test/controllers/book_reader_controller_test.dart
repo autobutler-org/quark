@@ -1793,9 +1793,11 @@ void main() {
     BookReaderController openAnnotationsController({
       List<QuarkDocumentBlock> Function(int index)? chapterLoader,
       int retryAttempts = 2,
+      _FakeView? view,
     }) {
       final reader = BookReaderController(
         path: 'books/treasure-island.epub',
+        view: view,
         loadManifest: (path, {serial}) async => const BookManifest(
           title: 'Treasure Island',
           chapterSizes: [100, 100, 100],
@@ -2061,6 +2063,175 @@ void main() {
           ResolvedHighlightAnchor.notFoundLabel,
           'not found in this edition',
         );
+      },
+    );
+
+    ReadingAnnotation bookmarkAt(
+      String id,
+      BookLocator locator, {
+      String excerpt = '',
+    }) => ReadingAnnotation(
+      id: id,
+      relPath: 'books/treasure-island.epub',
+      kind: ReadingAnnotationKind.bookmark,
+      startLocator: ReadingState.encodeBookLocator(locator),
+      progress: 0.1,
+      excerpt: excerpt,
+    );
+
+    test(
+      'a bookmark follows its text in a replaced edition, and one whose text is gone is kept (#5447)',
+      () async {
+        // Saved in an edition where the second paragraph was the first.
+        final moved = bookmarkAt(
+          '11111111-1111-4111-8111-111111111111',
+          const BookLocator(chapter: 0, block: 0, offset: 7),
+          excerpt: 'paragraph has another memorable passage here.',
+        );
+        final unchanged = bookmarkAt(
+          '22222222-2222-4222-8222-222222222222',
+          const BookLocator(chapter: 0, block: 2, offset: 6),
+          excerpt: 'paragraph repeats Call me Ishmael near the end.',
+        );
+        final missing = bookmarkAt(
+          '33333333-3333-4333-8333-333333333333',
+          const BookLocator(chapter: 0, block: 1),
+          excerpt: 'Removed in revised edition',
+        );
+        final picture = bookmarkAt(
+          '44444444-4444-4444-8444-444444444444',
+          const BookLocator(chapter: 0, block: 1, offset: 3),
+        );
+        remoteAnnotations = [moved, unchanged, missing, picture];
+
+        final view = _FakeView();
+        final reader = openAnnotationsController(view: view);
+        await reader.load();
+        reader.keepChapters(0, 0);
+        await pumpEventQueue();
+
+        expect(
+          reader.anchorStatusOf(moved.id),
+          AnnotationAnchorStatus.reAnchored,
+        );
+        expect(
+          reader.anchorStatusOf(unchanged.id),
+          AnnotationAnchorStatus.anchored,
+        );
+        expect(
+          reader.anchorStatusOf(missing.id),
+          AnnotationAnchorStatus.unanchored,
+        );
+        expect(
+          reader.anchorStatusOf(picture.id),
+          AnnotationAnchorStatus.anchored,
+        );
+        // The ribbon is drawn where the text is now, and not at all for the
+        // bookmark whose text is gone.
+        expect(
+          reader.bookmarks,
+          unorderedEquals(const [
+            BookLocator(chapter: 0, block: 1, offset: 7),
+            BookLocator(chapter: 0, block: 2, offset: 6),
+            BookLocator(chapter: 0, block: 1, offset: 3),
+          ]),
+        );
+        expect(reader.annotations, hasLength(4));
+        expect(reader.unanchoredAnnotations.map((a) => a.id), [missing.id]);
+
+        // The page's bookmark button follows the text too.
+        reader.setVisibleRange(
+          BookLocatorRange(
+            start: const BookLocator(chapter: 0, block: 0),
+            end: const BookLocator(chapter: 0, block: 1),
+          ),
+        );
+        expect(reader.currentPageBookmark, isNull);
+        reader.setVisibleRange(
+          BookLocatorRange(
+            start: const BookLocator(chapter: 0, block: 1, offset: 5),
+            end: const BookLocator(chapter: 0, block: 2),
+          ),
+        );
+        expect(reader.currentPageBookmark?.id, moved.id);
+
+        final entries = {
+          for (final entry in reader.notebookEntries) entry.id: entry,
+        };
+        expect(
+          entries[missing.id]?.unanchoredLabel,
+          ResolvedHighlightAnchor.notFoundLabel,
+        );
+        expect(entries[moved.id]?.unanchoredLabel, isNull);
+
+        // A jump from the notebook lands on the text, and goes nowhere for
+        // the bookmark that has none.
+        await reader.goToAnnotation(missing.id);
+        expect(view.jumps, isEmpty);
+        await reader.goToAnnotation(moved.id);
+        expect(view.jumps, const [
+          BookLocator(chapter: 0, block: 1, offset: 7),
+        ]);
+      },
+    );
+
+    test(
+      'a bookmark whose text moved to the next chapter is found once that chapter loads (#5447)',
+      () async {
+        final moved = bookmarkAt(
+          '11111111-1111-4111-8111-111111111111',
+          const BookLocator(chapter: 0, block: 0),
+          excerpt: 'Chapter 1 opens with Call me Ishmael on a cold morning.',
+        );
+        remoteAnnotations = [moved];
+
+        final reader = openAnnotationsController();
+        await reader.load();
+        expect(reader.anchorStatusOf(moved.id), AnnotationAnchorStatus.pending);
+        expect(reader.bookmarks, const [BookLocator(chapter: 0)]);
+
+        reader.keepChapters(0, 1);
+        await pumpEventQueue();
+        expect(
+          reader.anchorStatusOf(moved.id),
+          AnnotationAnchorStatus.reAnchored,
+        );
+        expect(reader.bookmarks, const [BookLocator(chapter: 1)]);
+      },
+    );
+
+    test(
+      'progress through a block of emoji reaches its end only at its end (#5447)',
+      () async {
+        // Ten emoji: ten characters as the Quark counts them, twenty UTF-16
+        // code units as a locator's offset does.
+        final emoji = '\u{1F600}' * 10;
+        final reader = openAnnotationsController(
+          chapterLoader: (index) => [
+            QuarkDocumentParagraph(
+              runs: [QuarkDocumentRun(text: emoji)],
+              characters: 10,
+            ),
+            const QuarkDocumentParagraph(
+              runs: [QuarkDocumentRun(text: 'Line one\nline two.')],
+              characters: 17,
+            ),
+          ],
+        );
+        await reader.load();
+        reader.keepChapters(0, 0);
+        await pumpEventQueue();
+
+        // How far through the chapter's 27 characters a place is.
+        Matcher charactersIn(int count) => closeTo(count / 27 / 3, 1e-9);
+        double at(int block, int offset) => reader.progressAt(
+          BookLocator(chapter: 0, block: block, offset: offset),
+        );
+        expect(at(0, 10), charactersIn(5));
+        expect(at(0, 20), charactersIn(10));
+        expect(at(0, 99), charactersIn(10));
+        // A line break is not one of the Quark's characters.
+        expect(at(1, 9), charactersIn(18));
       },
     );
   });

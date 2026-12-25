@@ -35,6 +35,10 @@ abstract final class BookReaderConfig {
   /// before the way back is forgotten: about three pages of a paperback.
   static const int readOnCharacters = 5000;
 
+  /// How many characters of the page a bookmark keeps as its excerpt, which
+  /// is what finds its place again in a replaced edition of the book.
+  static const int bookmarkExcerptCharacters = 200;
+
   /// The most jumps remembered for going back, so a long session of
   /// following links does not grow without bound.
   static const int keptJumps = 20;

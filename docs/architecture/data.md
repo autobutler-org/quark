@@ -222,7 +222,7 @@ rows, and every row goes with a deleted account.
 keyed by a UUID the client makes so a mark made offline keeps its id when it syncs. A note is a column on either
 kind, not a kind of its own. The start and end locators are opaque like `reading_state.locator`; `progress` is
 the reader's estimate of where the mark starts and is what lists a book's marks in reading order. `excerpt` is the
-marked text, at most 1,000 characters, so a highlight can be re-anchored in a corrected edition and listed
+marked text, at most 1,000 characters, so a bookmark or highlight can be re-anchored in a corrected edition and listed
 without opening the book; a note holds at most 10,000, and one account keeps at most 10,000 marks in a book.
 Every query but the move and the delete-under names the account. Rows follow a moved file, go with a deleted
 one, and go with a deleted account.
