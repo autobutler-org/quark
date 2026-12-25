@@ -124,7 +124,7 @@ class NotificationsList extends StatelessWidget {
             Padding(
               padding: EdgeInsets.only(top: tokens.spacingSm),
               child: Text(
-                'Turn reminders off in Settings → General.',
+                'Turn reminders off in Settings → Apps and notifications.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: tokens.secondaryForeground,
                 ),

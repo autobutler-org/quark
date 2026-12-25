@@ -54,9 +54,9 @@ const (
 // (#2493).
 const BackupStaleAfter = 30 * 24 * time.Hour
 
-// BackupLink is the app route a backup or camera card notification opens: the
-// Quark admin page's Storage tab, where a snapshot backup or an import is started.
-const BackupLink = "/admin/storage"
+// BackupLink is the app route a backup or camera card notification opens:
+// Settings' Storage section, where a snapshot backup or an import is started.
+const BackupLink = "/settings/storage"
 
 // FeedsLink is the app route a feed notification opens.
 const FeedsLink = "/feeds"

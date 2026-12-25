@@ -107,6 +107,67 @@ void main() {
     },
   );
 
+  test('filters search entries by admin role, platform, and app grants', () {
+    final adminGroups = settingsHubGroups(
+      showQuark: true,
+      hasHost: true,
+      signedIn: true,
+      supportsPhoneBackup: true,
+      supportsPhoneAlerts: true,
+      supportsAutofill: true,
+      hasChat: true,
+      hasBooks: true,
+    );
+    expect(findItem(adminGroups, 'apps').settings, contains('Public holidays'));
+    expect(findItem(adminGroups, 'apps').settings, contains('Chat nickname'));
+    expect(findItem(adminGroups, 'apps').settings, contains('Online lyrics'));
+    expect(findItem(adminGroups, 'apps').settings, contains('Storage devices'));
+    expect(
+      findItem(adminGroups, 'maintenance').settings,
+      contains('Offline map'),
+    );
+    expect(
+      findItem(adminGroups, 'account').settings,
+      contains('Music player apps'),
+    );
+
+    final memberWebGroups = settingsHubGroups(
+      showQuark: false,
+      hasHost: true,
+      signedIn: true,
+      supportsPhoneBackup: false,
+      supportsPhotoCache: false,
+      supportsPhoneAlerts: false,
+      supportsAutofill: false,
+      hasChat: false,
+      hasBooks: false,
+    );
+    expect(
+      findItem(memberWebGroups, 'device').settings,
+      isNot(contains('Phone backup')),
+    );
+    expect(
+      findItem(memberWebGroups, 'apps').settings,
+      isNot(contains('Shared library')),
+    );
+    expect(
+      findItem(memberWebGroups, 'apps').settings,
+      isNot(contains('Storage devices')),
+    );
+    expect(
+      findItem(memberWebGroups, 'apps').settings,
+      isNot(contains('Chat alerts')),
+    );
+    expect(
+      findItem(memberWebGroups, 'apps').settings,
+      isNot(contains('Password autofill')),
+    );
+    expect(
+      findItem(memberWebGroups, 'account').settings,
+      isNot(contains('OPDS')),
+    );
+  });
+
   test('settingsHealthSummary produces plain-language status and tone', () {
     expect(
       settingsHealthSummary(hasHost: false, disconnected: false, summary: null),

@@ -52,20 +52,21 @@ The admin-only sections under **This Quark** that this file covers:
 
 **Expected result:**
 
-- Step 1 shows the list of sections on a phone. On a wide window it shows the list beside General.
+- Step 1 shows the list of sections on a phone. On a wide window it shows the list beside Appearance.
 - Each section in step 2 changes the address bar to its own URL (the tables above) and shows that section.
 - On a phone, the back button and the system back button return to the list at `/settings`.
 - Back returns to the previous section.
 - A reload, or opening any section's URL directly, shows that same section.
 - Nothing destructive is on any tab. Delete account sits behind the **Account and data** row at the bottom of the
   Account tab, below Sign out (JN-ST-026). Reset this Quark is the last entry on Settings › Maintenance (JN-ST-027).
-- While the Quark cannot be reached, a banner at the top of the list, and of General, Account and About, says so.
+- While the Quark cannot be reached, a banner at the top of the list, and of Appearance, This device, Apps and
+  notifications, Account and About, says so.
 
 ---
 
 ### JN-ST-002: Add a new quark host
 
-**Preconditions:** User is on the General tab of Settings (`/settings/general`).
+**Preconditions:** User is on the This device section of Settings (`/settings/device`).
 
 **Steps:**
 
@@ -88,7 +89,7 @@ The admin-only sections under **This Quark** that this file covers:
 
 **Steps:**
 
-1. Navigate to `/settings/general`.
+1. Navigate to `/settings/device`.
 2. Tap a non-active host in the list.
 
 **Expected result:**
@@ -104,7 +105,7 @@ The admin-only sections under **This Quark** that this file covers:
 
 **Steps:**
 
-1. Navigate to `/settings/general`.
+1. Navigate to `/settings/device`.
 2. Tap the edit action on a host entry.
 3. Modify the URL or label.
 4. Confirm.
@@ -121,7 +122,7 @@ The admin-only sections under **This Quark** that this file covers:
 
 **Steps:**
 
-1. Navigate to `/settings/general`.
+1. Navigate to `/settings/device`.
 2. Tap the remove/delete action on a non-active host.
 3. Confirm.
 
@@ -138,7 +139,7 @@ The admin-only sections under **This Quark** that this file covers:
 
 **Steps:**
 
-1. Navigate to `/settings/general` and find **Theme**.
+1. Navigate to `/settings/appearance` and find **Theme**.
 2. Pick **System**, **Light** or **Dark**.
 3. Tap the theme toggle in the app bar, on Settings or on any other page.
 
@@ -314,7 +315,7 @@ nobody needs to type or paste it.
 
 **Steps:**
 
-1. Navigate to `/settings/general`.
+1. Navigate to `/settings/apps`.
 2. Tap **Storage devices**.
 
 **Expected result:**
@@ -354,7 +355,7 @@ nobody needs to type or paste it.
 
 ### JN-ST-021: Adjust auto-refresh interval
 
-**Preconditions:** User is on the General tab of Settings (`/settings/general`).
+**Preconditions:** User is on the This device section of Settings (`/settings/device`).
 
 **Steps:**
 
@@ -393,7 +394,7 @@ nobody needs to type or paste it.
 
 ### JN-ST-023: Toggle demo mode
 
-**Preconditions:** User is on the General tab of Settings (`/settings/general`). No quark needs to be configured.
+**Preconditions:** User is on the This device section of Settings (`/settings/device`). No quark needs to be configured.
 
 **Steps:**
 
@@ -614,7 +615,7 @@ The Quark has at least one feature still in beta.
 
 **Steps:**
 
-1. As the member, navigate to `/settings/general` and find **Theme color**, below **Theme**.
+1. As the member, navigate to `/settings/appearance` and find **Theme color**, below **Theme**.
 2. Tap a swatch, then drag the hue slider for a custom color.
 3. As the admin, find **This Quark's default** on the same tab and tap a swatch.
 4. As the member, tap **Use this Quark's default**.
@@ -659,21 +660,21 @@ The Quark has at least one feature still in beta.
   is still being asked it says *Checking remote access…*, and when it can't be asked it says it couldn't load the
   status (#2904).
 - Step 2 closes the sheet. For an admin it opens `/settings/network`, the Quark's remote access; for anyone else
-  `/settings/general`, where **This device** holds this device's own (#4152).
+  `/settings/device`, where **This device** holds this device's own (#4152).
 - Nothing in the sheet names Tailscale, an address, or a raw error.
 
 **Notes:**
 
 - On iOS, Android, and Linux desktop (#4097), the app embeds its own userspace remote-access node (no root, TUN device,
   or system install required). Signing in at home pairs the device automatically and heals itself when needed; signing
-  out stops the node and forgets the pairing (#3785). Both the connection sheet and **This device** on Settings › General
-  offer a switch that pauses or resumes remote access on this device only (worded **Remote access on this phone** on
-  mobile and **Remote access on this computer** on Linux) alongside **Details for support**. A member reaches it there
-  too.
+  out stops the node and forgets the pairing (#3785). Both the connection sheet and **This device** on Settings › This
+  device offer a switch that pauses or resumes remote access on this device only (worded **Remote access on this
+  phone** on mobile and **Remote access on this computer** on Linux) alongside **Details for support**. A member
+  reaches it there too.
 - The macOS and Windows desktop apps show the same connection indicator, with no switch for remote access on this
-  computer and no pause banner. **This device** on Settings › General says, once: remote access isn't available in the
-  desktop app yet, and at home Quark works as usual (#3779). Away from home those builds do not try the Quark's private
-  remote address. macOS and Windows desktop nodes are tracked in #2877.
+  computer and no pause banner. **This device** on Settings › This device says, once: remote access isn't available in
+  the desktop app yet, and at home Quark works as usual (#3779). Away from home those builds do not try the Quark's
+  private remote address. macOS and Windows desktop nodes are tracked in #2877.
 
 ---
 
@@ -683,7 +684,7 @@ The Quark has at least one feature still in beta.
 
 **Steps:**
 
-1. Navigate to `/settings/general` and turn on **Left-handed mode**, below **Theme**.
+1. Navigate to `/settings/appearance` and turn on **Left-handed mode**, below **Theme**.
 2. Tap the brand button, now at the right end of the app bar.
 3. Open Files, then the Vault with the vault unlocked.
 4. Turn **Left-handed mode** off again.
@@ -758,7 +759,7 @@ The Quark has at least one feature still in beta.
 
 **Steps:**
 
-1. Navigate to `/settings/general` and turn on **High contrast**, below **Theme**.
+1. Navigate to `/settings/appearance` and turn on **High contrast**, below **Theme**.
 2. Pick another theme color.
 3. Turn **High contrast** off.
 
@@ -789,7 +790,7 @@ IP) that it has connected to before.
 **Steps:**
 
 1. Reset or reinstall the Quark so it issues itself a new certificate, then open the app.
-2. Navigate to `/settings/general`, or open the host list on the sign-in page.
+2. Navigate to `/settings/device`, or open the host list on the sign-in page.
 3. Open the Quark's menu and choose **Forget certificate**.
 4. Connect again.
 
@@ -889,7 +890,7 @@ systemd, as on the NixOS appliance, or in a container with a restart policy and 
 
 **Steps:**
 
-1. Navigate to `/settings/general` and find **Phone backup**.
+1. Navigate to `/settings/device` and find **Phone backup**.
 2. Turn on **Back up this phone** and answer the phone's question about photo access.
 3. Read **Storage device** and tap it to choose another.
 4. Change **Phone name** and press done.
@@ -975,7 +976,7 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 
 **Steps:**
 
-1. Navigate to `/settings/general` and find **Photo map**.
+1. Navigate to `/settings/apps` and find **Photo map**.
 2. Turn **Show photos on a map** off, then on.
 3. Pick **Map from my own tile server**, type an address with `{z}`, `{x}` and `{y}` in it, and tap **Save**.
 4. Sign in as the same account on another device and open **Photo map** there.
@@ -1098,7 +1099,7 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 1. On **Settings > About** (`/settings/about`), tap **Privacy Policy**, directly below **Terms of Service**.
 2. Use the section chips (**Overview**, **Permissions**, **Security**, **External**) to jump between sections.
 3. On **Terms & Conditions** (`/terms`), tap **Privacy Policy & Security Disclosures** below the plain-English summary.
-4. On **Settings > General > Phone backup** (iOS/Android), tap **How Quark uses photo permissions**.
+4. On **Settings > This device > Phone backup** (iOS/Android), tap **How Quark uses photo permissions**.
 5. On **Settings > Network**, under **Remote access**, tap **Remote access privacy & security**.
 
 **Expected result:**
@@ -1155,7 +1156,7 @@ Network (`/settings/network`).
 
 **Steps:**
 
-1. Navigate to `/settings/general` and tap **Import from cloud provider** (or open `/settings/account`, tap **Account and data**, and tap **Import from cloud provider**).
+1. Navigate to `/settings/apps` and tap **Import from cloud provider** (or open `/settings/account`, tap **Account and data**, and tap **Import from cloud provider**).
 2. On Step 1 (**Choose provider**), select **Google Takeout** and tap **Next: Export instructions**.
 3. On Step 2 (**Export instructions**), review the numbered steps, optionally tap **Open Google Takeout** to open `takeout.google.com`, read the multi-zip tip, and tap **Next: Choose files**.
 4. On Step 3 (**Upload & import**), confirm or pick the destination storage drive (internal storage by default) and the dated destination folder (such as `Google Takeout 2026-12-17`).
@@ -1183,7 +1184,7 @@ Network (`/settings/network`).
 
 **Steps:**
 
-1. Open `/settings/import` from Settings -> General or Settings -> Account -> Account and data.
+1. Open `/settings/import` from Settings -> Apps and notifications or Settings -> Account -> Account and data.
 2. Select the matching provider (for example **Apple iCloud** or **Microsoft OneDrive**) and tap **Next: Export instructions**.
 3. Read the provider-specific export steps and tap **Next: Choose files**.
 4. Choose the destination drive and dated folder, queue one or more `.zip` archives, review the provider handling disclosure, and tap **Start import**.
@@ -1203,7 +1204,7 @@ Network (`/settings/network`).
 
 **Steps:**
 
-1. Open Settings › General and tap **Import from Google Drive** (or navigate to `/settings/google-drive-import`).
+1. Open Settings › Apps and notifications and tap **Import from Google Drive** (or navigate to `/settings/google-drive-import`).
 2. Review the one-time snapshot notice, conversion limits, and Google Photos Takeout note.
 3. Choose a destination drive (internal drive by default, or an attached USB drive with available free space shown).
 4. Authorize read-only Google Drive access (`drive.readonly`) via PKCE using either the operator relay (when configured)
@@ -1280,7 +1281,7 @@ in [nixos-ota.md](../architecture/nixos-ota.md).
 
 ### JN-ST-053: Check how fast this device reaches the Quark
 
-**Preconditions:** Logged in (JN-AUTH-002), on Settings › General (`/settings/general`), with a Quark saved. Works at
+**Preconditions:** Logged in (JN-AUTH-002), on Settings › This device (`/settings/device`), with a Quark saved. Works at
 home and away, on every platform; a member can run it.
 
 **Steps:**

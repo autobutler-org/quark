@@ -112,8 +112,8 @@ func (h harness) list(t *testing.T, user string) []notifications.Notification {
 func TestListNotifications_AdminWithNoBackupIsDue(t *testing.T) {
 	h := newHarness(t)
 	got := h.list(t, "admin")
-	if len(got) != 1 || got[0].Type != notifications.TypeBackupDue || got[0].Link != notifications.BackupLink {
-		t.Fatalf("notifications = %+v, want one backup_due linking to %s", got, notifications.BackupLink)
+	if len(got) != 1 || got[0].Type != notifications.TypeBackupDue || got[0].Link != "/settings/storage" {
+		t.Fatalf("notifications = %+v, want one backup_due linking to /settings/storage", got)
 	}
 }
 
