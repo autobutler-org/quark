@@ -1,5 +1,5 @@
 // cspell:ignore MPRIS
-import 'package:quark/models/music_track.dart';
+import 'package:quark/models/media_session_item.dart';
 import 'package:quark/services/media_session_io.dart'
     if (dart.library.js_interop) 'package:quark/services/media_session_web.dart';
 
@@ -49,9 +49,10 @@ class MediaSessionActions {
   final Duration seekForwardBy;
 }
 
-/// The system's now-playing session for the music player (#4768): it shows
-/// the track to the operating system and routes the system's media controls
-/// back to the player.
+/// The system's now-playing session (#4768): it shows what is playing to the
+/// operating system and routes the system's media controls back to whoever
+/// plays it. The music player and a book being read aloud share the one the
+/// system has, through `MediaSessionCoordinator` (#5429).
 ///
 /// On the web it is the browser's Media Session API, which answers hardware
 /// media keys and the browser's and the OS's media controls. In the native
@@ -64,12 +65,12 @@ abstract class MediaSession {
   /// Routes the system's controls to [actions].
   void bind(MediaSessionActions actions);
 
-  /// Shows [track] as now playing, [playing] or paused, [position] into a
-  /// track [duration] long (zero while it is unknown), at [speed]. [skips]
+  /// Shows [item] as now playing, [playing] or paused, [position] into an
+  /// item [duration] long (zero while it is unknown), at [speed]. [skips]
   /// offers the system's seek-back and seek-forward controls, which only long
   /// audio has.
   void update({
-    required MusicTrack track,
+    required MediaSessionItem item,
     required bool playing,
     required Duration position,
     required Duration duration,

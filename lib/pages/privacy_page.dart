@@ -336,12 +336,15 @@ class _PrivacyPageState extends State<PrivacyPage> {
                               title: 'Background Sync & Media Playback',
                               platforms: 'iOS & Android',
                               purpose:
-                                  'Keeps music playing with lock-screen controls in '
-                                  'the background and lets Phone backup upload '
-                                  'photos while the app is closed, respecting your '
-                                  'Wi-Fi-only and charging-only settings.',
+                                  'Keeps music playing, or a book being read '
+                                  'aloud in your phone\'s own voice, with '
+                                  'lock-screen controls in the background and '
+                                  'lets Phone backup upload photos while the app '
+                                  'is closed, respecting your Wi-Fi-only and '
+                                  'charging-only settings.',
                               whenUsed:
-                                  'Only while playing music or when Phone backup is '
+                                  'Only while playing music, while Read aloud is '
+                                  'reading a book, or when Phone backup is '
                                   'switched on.',
                               isLast: true,
                             ),

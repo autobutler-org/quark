@@ -2,7 +2,9 @@
 
 <!-- cspell:ignore reflowable dlutton Lutton moby ryanheise audioservice AVFoundation AVSpeechSynthesizer AVSpeechUtterance AVSpeechSynthesisVoice AVSpeechSynthesizerDelegate AVAudioSession AVAudioSessionCategoryPlayback MPNowPlayingInfoCenter MPRemoteCommandCenter willSpeakRangeOfSpeechString pauseSpeakingAtBoundary localService voiceschanged onboundary onend onerror onRangeStart UtteranceProgressListener getMaxSpeechInputLength AUDIOFOCUS CONTENT_TYPE_SPEECH becomingNoisyEventStream interruptionEventStream sherpa_onnx ONNX espeak phonemizer VITS OOMs MPRIS noteref WakelockPlus -->
 
-**Status: Proposed, not yet built** (#4912, part of #4829 under #4817). The owner delegated the tool choice ("if
+**Status: Built.** Phase 1 (Tickets 2 to 5) shipped in #5365 and Phase 2 (Ticket 6) in #5429; Ticket 1's
+real-device verification has not been run. What follows is the proposal as written (#4912, part of #4829 under
+#4817). The owner delegated the tool choice ("if
 there's existing tools to do this that's great"). This document sets out the voice-source options and tradeoffs for
 older readers on low-end phones with no subscriptions or cloud services, explains how words and sentences stay
 highlighted in step with the voice, covers speed, sleep timer, voice choice, interruptions, background playback,

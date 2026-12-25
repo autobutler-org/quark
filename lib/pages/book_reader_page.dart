@@ -13,6 +13,7 @@ import 'package:quark/controllers/book_reader_controller.dart';
 import 'package:quark/controllers/read_aloud_controller.dart';
 import 'package:quark/models/book.dart';
 import 'package:quark/models/book_offline_record.dart';
+import 'package:quark/models/media_session_item.dart';
 import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
@@ -163,6 +164,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         onWakelockChanged: _controller.setReadAloudAwake,
         onAnnounce: _announceReadAloud,
         onReachedEnd: _controller.reachEnd,
+        nowReading: _nowReading,
       );
   bool _barsVisible = true;
   bool _hasSelection = false;
@@ -181,6 +183,16 @@ class _BookReaderPageState extends State<BookReaderPage>
     _controller.load();
     unawaited(_readAloud.initialize());
   }
+
+  /// The book as the lock screen shows it while [chapter] is read aloud.
+  MediaSessionItem _nowReading(int chapter) => MediaSessionItem(
+    id: '${widget.deviceSerial}:${widget.filePath}',
+    title: _controller.title,
+    artist: _controller.authors.join(', '),
+    album: _controller.chapterNames.elementAtOrNull(chapter) ?? '',
+    coverPath: widget.filePath,
+    coverSerial: serialOrNull(widget.deviceSerial) ?? '',
+  );
 
   void _followReadAloudLocator(BookLocator locator) {
     _internalReadAloudMove = true;
