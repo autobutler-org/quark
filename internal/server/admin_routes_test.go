@@ -68,6 +68,7 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 	deps.OTASystem = system.OTASystem{
 		Unavailable: func(context.Context) system.Reason { return system.ReasonNotService },
 	}
+	deps.BluetoothBus = system.UnavailableBluetoothBus(system.ReasonNoAdapter)
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	// The graph carries only a database, so a handler the admin reaches may
@@ -148,6 +149,18 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		{http.MethodPost, "/api/v0/photos/index/pause"},
 		{http.MethodPost, "/api/v0/photos/index/resume"},
 	}
+	// Bluetooth reports no adapter, so the admin stops at a 409 or 400 and
+	// the radio is never touched (#5465).
+	bluetooth := []struct{ method, path string }{
+		{http.MethodGet, "/api/v0/system/bluetooth"},
+		{http.MethodPost, "/api/v0/system/bluetooth/scan"},
+		{http.MethodPost, "/api/v0/system/bluetooth/pair"},
+		{http.MethodPost, "/api/v0/system/bluetooth/chime"},
+		{http.MethodPost, "/api/v0/system/bluetooth/devices/AA:BB:CC:DD:EE:01/connect"},
+		{http.MethodPost, "/api/v0/system/bluetooth/devices/AA:BB:CC:DD:EE:01/disconnect"},
+		{http.MethodDelete, "/api/v0/system/bluetooth/devices/AA:BB:CC:DD:EE:01"},
+	}
+	gated = append(gated, bluetooth...)
 	for _, r := range gated {
 		if got := do(r.method, r.path, member.SessionToken); got != http.StatusForbidden {
 			t.Errorf("member %s %s = %d, want 403", r.method, r.path, got)
@@ -158,6 +171,22 @@ func TestAdminGate_ApplianceRoutes(t *testing.T) {
 		// attached, so only 401 and 403 mean the admin was refused.
 		if got := do(r.method, r.path, admin.SessionToken); got == http.StatusUnauthorized || got == http.StatusForbidden {
 			t.Errorf("admin %s %s = %d, want it past the gate", r.method, r.path, got)
+		}
+	}
+
+	// A display session belongs to the admin, yet never reaches the speaker
+	// controls: the kiosk screen is view-only (#5465).
+	adminUser, err := database.Queries.GetUserByUsername(ctx, "admin")
+	if err != nil {
+		t.Fatalf("GetUserByUsername admin: %v", err)
+	}
+	display, err := authutil.NewDisplaySession(ctx, database.Queries, adminUser.ID)
+	if err != nil {
+		t.Fatalf("NewDisplaySession: %v", err)
+	}
+	for _, r := range bluetooth {
+		if got := do(r.method, r.path, display); got != http.StatusForbidden {
+			t.Errorf("display session %s %s = %d, want 403", r.method, r.path, got)
 		}
 	}
 

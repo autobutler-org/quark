@@ -894,12 +894,12 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		eventbus.EventPublicSettingsChanged, eventbus.EventHostnameChanged, eventbus.EventCalendarChanged,
 		eventbus.EventMusicLibraryChanged, eventbus.EventBookLibraryChanged, eventbus.EventBackupChecked,
 		eventbus.EventDictionaryPacksChanged, eventbus.EventChatEmojiChanged,
-		eventbus.EventChatNicknamesChanged, eventbus.EventResync:
+		eventbus.EventChatNicknamesChanged, eventbus.EventResync, eventbus.EventBluetoothChime:
 		return FilterEventResult{Event: evt, Deliver: true}
 	case eventbus.EventBackupStarted, eventbus.EventBackupProgress, eventbus.EventBackupCompleted,
 		eventbus.EventBackupFailed, eventbus.EventBackupDeleted, eventbus.EventBackupScheduleChanged,
 		eventbus.EventDevicesChanged, eventbus.EventAutoUpdateSettingsChanged,
-		eventbus.EventAutoUpdateStatusChanged:
+		eventbus.EventAutoUpdateStatusChanged, eventbus.EventBluetoothChanged:
 		return FilterEventResult{}
 	case eventbus.EventMove:
 		oldReadable, newReadable := readable(evt.Path), readable(evt.NewPath)

@@ -75,6 +75,14 @@ func TestRelayWireEnvelopeRoundTripAllKinds(t *testing.T) {
 			event: Event{Kind: EventDevicesChanged},
 		},
 		{
+			name:  "bluetooth_changed",
+			event: Event{Kind: EventBluetoothChanged},
+		},
+		{
+			name:  "bluetooth_chime",
+			event: Event{Kind: EventBluetoothChime},
+		},
+		{
 			name: "job_queued",
 			event: Event{Kind: EventJobQueued, Data: Job{
 				ID: 11, Kind: "video_transcode", Lane: "copy", Name: "Convert clip",
