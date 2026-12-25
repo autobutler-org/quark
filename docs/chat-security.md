@@ -1370,6 +1370,86 @@ ciphertext, the nonce and `formatVersion`, and nothing else about an item.
 - **Isolation.** Every vault route acts on the caller's own rows, and `vault_changed` reaches only the owner's
   sessions. An admin reads another account's vault as not found.
 
+### Rollback, swap and omission (#3617)
+
+Item encryption keeps an entry secret, but on its own it does not stop the Quark from serving an older copy of an
+item, putting one item's ciphertext under another item's id, or leaving items out. Since #5355 the app signs the
+whole vault list with a manifest and checks it every time it loads the items, on unlock and on refresh.
+
+- **What the manifest covers.** One manifest per vault, kept on the `vault_keys` row (`manifest` and
+  `manifest_counter`). It holds a fingerprint of the vault key, a counter that goes up by one on every write, the
+  writing device's clock time, and every live item's id with a digest of its `formatVersion`, nonce and ciphertext.
+  The whole thing is a keyed BLAKE2b MAC under a key derived from the vault key, so only a device that has opened
+  the vault can make one. The byte layout and domain strings are in `VaultIntegrityCodec` in
+  `lib/services/vault_integrity.dart`. The manifest does not cover the wrapped vault key itself, the item ETags or
+  the timestamps the Quark keeps.
+- **Writes are atomic.** The app writes through `POST /api/v0/vault/commit`: the items to put and delete, the new
+  manifest, and the counter it expects. The Quark applies all of it in one transaction or, when the counter has
+  moved, nothing, and answers 409. It never reads or checks the manifest; it stores the bytes (at most 1 MiB) and
+  hands them back from `GET /api/v0/vault/state` with every item, read in one snapshot. A commit carries at most 250
+  changes, so an import commits in batches.
+- **A pin on each device.** After a check passes, the app keeps a 65-byte head pin for the account: the key
+  fingerprint, the counter, a hash of the manifest and its time. It is not secret. On iOS it is a Keychain item
+  readable after first unlock and only on this device, wiped on the first launch of a new install; on Android it
+  sits under `noBackupFilesDir`, sealed with an AES-256-GCM key in the Android keystore; on desktop it is in the
+  platform's secure storage, or a file in the app's support folder where there is none; on the web it is in
+  `localStorage`. The pin outlives sign-out and an expired session, so a Quark cannot erase it by revoking the
+  device's token. It goes when the Quark is removed from the app, when the account is deleted from this device,
+  when this device sets up a new vault or starts over, and when the app is uninstalled.
+- **What the app checks.** `verifyVaultIntegrity` checks, in order: that a manifest is there, that its MAC and
+  key fingerprint are right and its counter matches the one the Quark reports, that every served item matches its
+  digest with none missing, extra or repeated, and last that it is not behind the pin. Each failure is one of four
+  warnings, worded in `Errors`:
+
+  | What happened | What it means | Warning |
+  | --- | --- | --- |
+  | Counter below the pin, or no manifest where the device had a pin | A rollback, such as a restored backup | "Your vault looks older than it was", with the manifest's date when there is one |
+  | Bad MAC, wrong key fingerprint, counter mismatch, an item missing, extra, repeated or changed | Swapped, dropped, altered or single-item rolled-back entries | "Some entries in your vault don't match what was saved", with counts |
+  | Same counter as the pin, different manifest | Two versions of one write | "Your vault doesn't match what this device last saved" |
+  | A different key fingerprint from the pin | The vault was started over, here or elsewhere | "Your vault was replaced with a different one" |
+
+- **What the app does when it warns.** It never locks the person out: every entry still opens, copies and
+  exports, and the affected rows are marked. Saving is paused, and so is native autofill, whose cached copy is
+  wiped until the warning is settled. The pin is never lowered or replaced on its own. Only **Keep this version**
+  (or **Use this vault** for a replaced vault), after a confirmation, adopts what the Quark served; when there was
+  no valid manifest to adopt, it commits a fresh one over the entries shown.
+- **Unopenable items are counted.** An item that fails to decrypt, or uses a newer layout than this app reads, is
+  reported as "N items couldn't be opened" instead of disappearing from the list.
+- **A first sync trusts what it sees.** A device with no pin, a new phone or a reinstall, takes the served
+  manifest as long as it checks out, without asking, and pins it. A vault with no manifest yet gets one on such a
+  device's first load: the app signs whatever items the Quark served and commits it as counter 1.
+
+### Item ids
+
+New items get a random id from 1 to 2^53 − 1, drawn by the app for a commit and by the Quark (`RandomItemID` in
+`internal/vault/vault_integrity.go`) when `POST /api/v0/vault/items` arrives without one. The primary key of
+`vault_items` is `(user_id, id)`, so two accounts may hold the same id and an id says nothing about how many items
+anyone else made. Items made before #5355 keep the sequential ids they had, because encrypted folder references
+point at them; those still tell the order in which they were made across the household. The column keeps its
+identity default only so a Quark one release older can still write during an upgrade.
+
+### What the checks cannot catch
+
+- **A device that has never seen the vault.** With no pin there is nothing to compare against. A first sync still
+  catches a bad MAC, a manifest made under another key, and items swapped, dropped, added or changed against the
+  manifest it was sent. It cannot tell a consistent older copy, manifest and items rolled back together, from the
+  current one. Nor can it tell that a manifest was stripped: it signs the items it was served, so anything left out
+  before that is left out for good.
+- **Clients that do not check yet.** The browser extension and app versions before #5355 still read and write
+  through the item routes without a manifest. The Quark accepts those writes, and each one clears the vault's
+  manifest, so the next app device that has a pin warns that the vault looks older than it was even when the write
+  was honest. Refusing those writes (design ticket 10) waits for the extension to commit manifests. Native
+  autofill reads the app's cached copy without checking a manifest of its own (design ticket 9); the app wipes
+  that copy while a warning is up and fills it only while none is.
+- **Two devices shown different histories.** A device notices a fork only when it is shown a different manifest
+  at the counter it pinned. A Quark that keeps two devices on separate branches from then on, each moving forward,
+  is not caught, because the devices never compare pins with each other.
+- **The item's own encryption does not name its id.** The additional data binds `formatVersion` but not the id,
+  so the manifest is what catches a swap. Binding the id (a `formatVersion` 2) is deferred.
+- **The web app comes from the Quark.** In a browser the checking code is served by the Quark it checks, and the
+  pin sits in `localStorage` that page can read and clear. On the web the checks catch honest bugs and a restore
+  done behind the app's back, not a malicious Quark.
+
 The threat model below applies as it does to chat: someone with the disk, a backup or the database reads only
 ciphertext, and a malicious running Quark, or the web app it serves, can still capture the password.
 
@@ -1423,6 +1503,10 @@ Quark restarts.
     until the account is recovered, which issues a new one. Argon2id makes each guess cost about 100 ms of a fast
     machine's time, so 2^47 expected guesses are about 450,000 core-years, which parallel hardware can buy, and a
     Quark holding the phrase wrap can guess offline, without the sign-in rate limit.
+- **A vault served stale to a device that has never seen it.** The vault manifest catches a rolled-back,
+  swapped or shortened vault on a device that has checked it before, but a device with no pin trusts the first
+  consistent copy it is shown, and the browser extension does not check at all yet. See
+  [what the checks cannot catch](#what-the-checks-cannot-catch).
 - **Metadata.** The Quark sees who is in which channel, when each message was sent, and how big it is, and
   who reacted to which message and when. For an attachment it sees the ciphertext length and which channel and
   account uploaded it, not the file's name, media type, or key.
