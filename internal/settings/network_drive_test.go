@@ -1,9 +1,14 @@
 package settings_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
+
+	settingspkg "github.com/autobutler-org/quark/internal/settings"
+	"github.com/autobutler-org/quark/internal/testkit"
 )
 
 // TestNetworkDrive_OffUntilAnAdminTurnsItOn checks that the WebDAV network
@@ -33,5 +38,49 @@ func TestNetworkDrive_OffUntilAnAdminTurnsItOn(t *testing.T) {
 		if h.settings.GetNetworkDriveEnabled() != enabled {
 			t.Errorf("after PUT enabled=%v the setting reads %v", enabled, !enabled)
 		}
+	}
+}
+
+type fakeNetworkDriveAdvertiser struct {
+	states []bool
+}
+
+func (f *fakeNetworkDriveAdvertiser) SetEnabled(_ context.Context, enabled bool) error {
+	f.states = append(f.states, enabled)
+	return nil
+}
+
+func TestNetworkDrive_NotifiesAdvertiserUnlessMultiInstance(t *testing.T) {
+	const path = "/api/v0/settings/network-drive"
+
+	adv := &fakeNetworkDriveAdvertiser{}
+	store := testkit.NewSettingsStore(t)
+	engine := testkit.NewTestEngine(testkit.WithRouter(settingspkg.NewAdminRouter(settingspkg.Deps{
+		Settings:               store,
+		Remote:                 settingspkg.NewManager(store),
+		NetworkDriveAdvertiser: adv,
+	})))
+
+	for _, body := range []string{`{"enabled":true}`, `{"enabled":false}`} {
+		if w := doSettingsReq(engine, http.MethodPut, path, []byte(body)); w.Code != http.StatusOK {
+			t.Fatalf("PUT %s = %d: %s", body, w.Code, w.Body.String())
+		}
+	}
+	if want := []bool{true, false}; !slices.Equal(adv.states, want) {
+		t.Errorf("advertiser states = %v, want %v", adv.states, want)
+	}
+
+	miAdv := &fakeNetworkDriveAdvertiser{}
+	miEngine := testkit.NewTestEngine(testkit.WithRouter(settingspkg.NewAdminRouter(settingspkg.Deps{
+		Settings:               store,
+		Remote:                 settingspkg.NewManager(store),
+		MultiInstance:          true,
+		NetworkDriveAdvertiser: miAdv,
+	})))
+	if w := doSettingsReq(miEngine, http.MethodPut, path, []byte(`{"enabled":true}`)); w.Code != http.StatusOK {
+		t.Fatalf("multi-instance PUT = %d: %s", w.Code, w.Body.String())
+	}
+	if len(miAdv.states) != 0 {
+		t.Errorf("multi-instance notified advertiser: %v", miAdv.states)
 	}
 }

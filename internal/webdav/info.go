@@ -13,9 +13,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// filesMountPath is the internal drive's mount point under Prefix.
-const filesMountPath = Prefix + "/files/"
-
 // MountAddress is one copyable server a network drive can connect to.
 type MountAddress struct {
 	// Kind is "local" (mDNS .local), "lan" (private IP fallback), or "remote".
@@ -124,8 +121,8 @@ func (r *router) getSetupInfo(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(SetupInfo{
 		Enabled:        r.deps.Settings != nil && r.deps.Settings.GetNetworkDriveEnabled(),
 		Username:       username,
-		FilesPath:      filesMountPath,
-		HomePath:       (&url.URL{Path: filesMountPath + "users/" + username + "/"}).EscapedPath(),
+		FilesPath:      FilesMountPath,
+		HomePath:       (&url.URL{Path: FilesMountPath + "users/" + username + "/"}).EscapedPath(),
 		ReadScope:      ScopeRead,
 		ReadWriteScope: ScopeReadWrite,
 		Addresses:      addresses,

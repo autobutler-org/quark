@@ -83,12 +83,13 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	storageDeps.DBConfig, _ = db.ConfigFromEnv()
 	autoUpdater := deps.ensureAutoUpdater()
 	settingsDeps := settings.Deps{
-		Database:              deps.Database,
-		EventBus:              deps.EventBus,
-		PairDeviceRateLimiter: deps.PairDeviceRateLimiter,
-		Remote:                deps.Remote,
-		Settings:              deps.Settings,
-		MultiInstance:         deps.MultiInstance,
+		Database:               deps.Database,
+		EventBus:               deps.EventBus,
+		NetworkDriveAdvertiser: deps.WebDAVAdvertiser,
+		PairDeviceRateLimiter:  deps.PairDeviceRateLimiter,
+		Remote:                 deps.Remote,
+		Settings:               deps.Settings,
+		MultiInstance:          deps.MultiInstance,
 		SummaryHealth: func(ctx context.Context) *settings.SummaryHealth {
 			if systemCollector == nil {
 				return nil
@@ -177,6 +178,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	// Basic-auth and transport middleware chain (#3700). It signs in with
 	// per-device passwords from the shared device_passwords table (#5438).
 	webdavDeps := webdav.Deps{
+		Advertiser:   deps.WebDAVAdvertiser,
 		Background:   &deps.Background,
 		Credentials:  deps.WebDAVCredentials,
 		Database:     deps.Database,
@@ -578,8 +580,9 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Database: deps.Database,
 		}),
 		system.NewHostnameRouter(system.HostnameDeps{
-			EventBus:       deps.EventBus,
-			HostnameSystem: deps.HostnameSystem,
+			EventBus:         deps.EventBus,
+			HostnameSystem:   deps.HostnameSystem,
+			WebDAVAdvertiser: deps.WebDAVAdvertiser,
 		}),
 		music.NewAdminRouter(music.AdminDeps{
 			JobQueue: deps.JobQueue,

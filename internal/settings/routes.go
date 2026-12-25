@@ -1,5 +1,7 @@
 package settings
 
+// cspell:ignore webdavs
+
 import (
 	"context"
 
@@ -11,15 +13,22 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 )
 
+// NetworkDriveAdvertiser publishes or withdraws local _webdavs._tcp mDNS
+// discovery when an admin turns the network drive on or off (#5501).
+type NetworkDriveAdvertiser interface {
+	SetEnabled(ctx context.Context, enabled bool) error
+}
+
 // Deps holds the dependencies required by the settings routers.
 type Deps struct {
-	CNAMEResolver         CNAMEResolver
-	Database              *db.DatabaseSqlc
-	EventBus              *eventbus.Bus
-	PairDeviceRateLimiter *ratelimitutil.Limiter
-	Remote                *Manager
-	Settings              *settingsutil.Store
-	MultiInstance         bool
+	CNAMEResolver          CNAMEResolver
+	Database               *db.DatabaseSqlc
+	EventBus               *eventbus.Bus
+	NetworkDriveAdvertiser NetworkDriveAdvertiser
+	PairDeviceRateLimiter  *ratelimitutil.Limiter
+	Remote                 *Manager
+	Settings               *settingsutil.Store
+	MultiInstance          bool
 	// SummaryHealth reads the cached host health snapshot for GET /settings/summary.
 	SummaryHealth func(ctx context.Context) *SummaryHealth
 	// SummaryProtection computes the overall backup protection level for admins.

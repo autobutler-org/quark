@@ -123,6 +123,7 @@ type Deps struct {
 	UploadSessions    *files.SessionStore
 	VFSRegistry       vfs.Registry
 	VideoEdits        *videos.EditStore
+	WebDAVAdvertiser  *system.WebDAVAdvertiser
 	WebDAVCredentials webdav.CredentialVerifier
 	WebDAVLocks       *webdav.LockManager
 	ZipSlots          *downloadutil.ZipSlots
@@ -163,6 +164,16 @@ func NewDeps() *Deps {
 		BookDictionaries:       books.NewBookLookupPackSource(),
 		Remote:                 settings.NewManager(nil),
 	}
+	d.WebDAVAdvertiser = system.NewWebDAVAdvertiser(system.WebDAVAdvertiserParams{
+		Bus:     system.DefaultAvahiWebDAVBus(),
+		TLSPort: servingTLSPort,
+		Hostname: func() (string, error) {
+			if d.HostnameSystem.Hostname == nil {
+				return "", nil
+			}
+			return d.HostnameSystem.Hostname()
+		},
+	})
 	d.Doctor = doctorutil.NewCache(doctorutil.NewCacheParams{
 		RunParams: func() doctorutil.RunParams {
 			return doctorutil.RunParams{
@@ -307,7 +318,15 @@ func (d *Deps) WithMultiInstance() *Deps {
 	d.SSHSystem = system.MultiInstanceSSHSystem()
 	d.HostnameSystem = system.MultiInstanceHostnameSystem()
 	d.BluetoothBus = system.UnavailableBluetoothBus(system.ReasonMultiInstance)
+	d.WebDAVAdvertiser = system.NoopWebDAVAdvertiser()
 	return d
+}
+
+func servingTLSPort() int {
+	if !serverutil.ServingTLS() {
+		return 0
+	}
+	return serverutil.ServingPort()
 }
 
 // WithChatPresence gives d a chat presence tracker (#4636) over its database

@@ -2,9 +2,9 @@
 
 <!-- cspell:ignore webdavs davs davfs GVFS PROPFIND PROPPATCH MKCOL AppleDouble NFD NFC FileSizeLimitInBytes BasicAuthLevel getetag getcontentlength lockdiscovery multistatus oplocks inplace httptest ENOSPC litmus MiXplorer DAVx5 cert4android Crockford tsnet MagicDNS ETager ContentTyper BIGSERIAL -->
 
-**Status: Proposed** (#3700, part of #3619). The owner delegated the tool choice; this pull request adds the design
-document only and changes no app code. The [open questions](#open-questions-for-the-owner) at the end record what
-still needs the owner's sign-off before the implementation tickets are filed and attached to #3619.
+**Status: Implemented** (#3700, part of #3619; settled architecture and `litmus` compliance runbook live in
+[`docs/architecture/webdav.md`](../architecture/webdav.md)). The historical design evaluation and [owner calls](#open-questions-for-the-owner)
+from the original proposal remain below for context.
 
 ## The decision in short
 
@@ -759,7 +759,9 @@ Ordered in landing order so every pull request is small, testable, and independe
    (`internal/dav/dav_integration_test.go`) including streamed multi-GiB heap assertions and dropped-connection checks.
    **Difficulty: hard (security boundary and end-to-end streaming/isolation verification).**
 
-6. **`system: dynamic _webdavs._tcp Avahi discovery over D-Bus`** — **Size: S.**
+6. **`system: dynamic _webdavs._tcp Avahi discovery over D-Bus`** — **Size: S.** *(Shipped in #5501:
+   `internal/system/avahi_webdav.go`, `avahi_webdav_linux.go`, and `avahi_webdav_other.go`, wired into
+   `internal/webdav`, `internal/settings`, `internal/system`, and `internal/server`.)*
    *Waits for: Ticket 5.*
    Add `internal/system/avahi_webdav_linux.go` and `_other.go` publishing `_webdavs._tcp` (port `443`,
    `TXT path=/dav/files/`) via `org.freedesktop.Avahi.Server.EntryGroupNew` only while `networkDriveEnabled` is true
@@ -773,7 +775,9 @@ Ordered in landing order so every pull request is small, testable, and independe
    blocking tickets for any findings.
    **Difficulty: hard (careful cross-package security review).**
 
-8. **`docs: WebDAV compliance checklist (litmus + clients) and plain-language user guides`** — **Size: M.**
+8. **`docs: WebDAV compliance checklist (litmus + clients) and plain-language user guides`** — **Size: M.** *(Shipped
+   in #5501: [`docs/architecture/webdav.md`](../architecture/webdav.md), indexed from
+   [`docs/architecture/README.md`](../architecture/README.md).)*
    *Waits for: Tickets 5 and 7.*
    Promote finalized architecture notes to `docs/architecture/webdav.md` with the `litmus` compliance runbook and
    manual client verification matrix (macOS, Linux, Android, Windows), plus plain-language setup and revocation guides

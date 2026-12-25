@@ -129,6 +129,9 @@ func (r *serviceRuntime) stop(timeout time.Duration) bool {
 	if r.deps != nil && r.deps.UploadSessions != nil {
 		_ = r.deps.UploadSessions.Close()
 	}
+	if r.deps != nil && r.deps.WebDAVAdvertiser != nil {
+		_ = r.deps.WebDAVAdvertiser.Close()
+	}
 
 	done := make(chan struct{})
 	go func() {
@@ -1152,6 +1155,10 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	if err != nil {
 		return fmt.Errorf("failed to bind listener on %s: %w", addr, err)
 	}
+	if tcpAddr, ok := ln.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+		portNum = tcpAddr.Port
+		serverutil.SetServingAddr(portNum, !plainHTTP)
+	}
 
 	// Bind and serve liveness (200) / readiness (503) immediately so load
 	// balancers and supervisors can probe the instance while migrations and
@@ -1267,6 +1274,9 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		signalShutdown()
 		// Before the workers go: a TV would be left on its last photo.
 		deps.Cast.Close()
+		if deps.WebDAVAdvertiser != nil {
+			_ = deps.WebDAVAdvertiser.Close()
+		}
 		rt.stop(budget)
 		deps.Remote.Stop()
 		clearDataTmp("shutdown")
