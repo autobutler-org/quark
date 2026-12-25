@@ -160,7 +160,7 @@ const DisplaySessionKey = "displaySession"
 // ErrDisplayOnly is answered when a display session asks for anything but the
 // photos it shows. It may also list its own calendar events (#4719), which is
 // a route rather than a file.
-var ErrDisplayOnly = errors.New("this screen can only show photos")
+var ErrDisplayOnly = errors.New("this screen can only show photos and play music")
 
 // IsDisplaySession reports whether the request came in on a view-only display
 // session, the one a phone hands to a photo frame (#3435).
@@ -170,10 +170,11 @@ func IsDisplaySession(c *gin.Context) bool {
 }
 
 // RefuseForDisplay answers 403 when a display session asks for a file that is
-// not a photo, and returns nil otherwise. A route that lets a display session
-// in with serverutil.WithDisplayAccess and serves a file by its path checks
-// that path here, so a screen on the wall cannot fetch the account's
-// documents.
+// neither a photo nor a track (#5463), and returns nil otherwise. A route that
+// lets a display session in with serverutil.WithDisplayAccess and serves a
+// file by its path checks that path here, so a screen on the wall cannot fetch
+// the account's documents. Whether the account can read the file is still the
+// route's own check.
 func RefuseForDisplay(c *gin.Context, filePath string) *serverutil.Response {
 	if !IsDisplaySession(c) {
 		return nil
@@ -182,7 +183,8 @@ func RefuseForDisplay(c *gin.Context, filePath string) *serverutil.Response {
 	// SVG is left out: it is a document that can carry script, not a photo.
 	// So is the trash, which no album shows.
 	photo := ext != ".svg" && storageutil.ImageMIMETypeFromExtension(ext) != "application/octet-stream"
-	if photo && !storageutil.IsTrashPath(strings.TrimPrefix(filePath, "/")) {
+	audio := storageutil.AudioMIMETypeFromExtension(ext) != "application/octet-stream"
+	if (photo || audio) && !storageutil.IsTrashPath(strings.TrimPrefix(filePath, "/")) {
 		return nil
 	}
 	return serverutil.Forbidden(ErrDisplayOnly)

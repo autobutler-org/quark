@@ -134,7 +134,7 @@ func TestDisplaySignIn_PhoneApprovesAndScreenCollects(t *testing.T) {
 }
 
 // A display session reaches only routes declared for it, and through them only
-// photos. Everything else, approving another screen included, is 403, and
+// photos and tracks. Everything else, approving another screen included, is 403, and
 // signing out ends it.
 func TestDisplaySignIn_SessionIsViewOnly(t *testing.T) {
 	database := dbtest.NewDB(t)
@@ -146,7 +146,11 @@ func TestDisplaySignIn_SessionIsViewOnly(t *testing.T) {
 	if w.Code != http.StatusOK || decodeBody(t, w)["display"] != true {
 		t.Fatalf("display reads a photo = %d %s, want 200 as a display session", w.Code, w.Body.String())
 	}
-	for _, path := range []string{"/notes/taxes.pdf", "/drawing.svg", "/.trash/beach.jpg/beach.jpg", "/notes"} {
+	// So does a track, to play the account's music (#5463).
+	if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath=/music/song.FLAC", display, nil); w.Code != http.StatusOK {
+		t.Errorf("display reads a track = %d, want 200", w.Code)
+	}
+	for _, path := range []string{"/notes/taxes.pdf", "/notes/archive.zip", "/.trash/song.mp3/song.mp3", "/drawing.svg", "/.trash/beach.jpg/beach.jpg", "/notes"} {
 		if w := testkit.DoBearer(engine, http.MethodGet, "/api/v0/photo?filePath="+path, display, nil); w.Code != http.StatusForbidden {
 			t.Errorf("display reads %s = %d, want 403", path, w.Code)
 		}

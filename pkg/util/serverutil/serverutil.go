@@ -214,7 +214,7 @@ func WithDownloadToken() RouteOption {
 
 // WithDisplayAccess lets a view-only display session, the one a phone hands to
 // a photo frame (#3435), call this route. Only what the frame needs to show
-// photos and its person's calendar (#4719) carries it; a handler that serves a file checks the file with
+// photos, its person's calendar (#4719) and their music library (#5463) carries it; a handler that serves a file checks the file with
 // apiutil.RefuseForDisplay as well.
 func WithDisplayAccess() RouteOption {
 	return func(r *Route) { r.Policy.DisplayAccess = true }
