@@ -45,6 +45,7 @@ bool canChangeFileNode(
 /// PowerPoint file the Quark can import when [AppId.slides] is granted,
 /// Read as a book only on a `.txt` file when [AppId.books] is granted,
 /// Import into Photos only on a Google Takeout export when [AppId.photos] is
+/// granted, Add to calendar only on a calendar file when [AppId.calendar] is
 /// granted, Restore to this phone only on a phone backup folder and only on a
 /// phone, Navigate to folder only in search results, and no Move/Rename or
 /// Delete on the `users` or `groups` folder, a home folder, or a group's
@@ -195,6 +196,12 @@ class FileMenu {
           AppSettings.instance.hasApp(AppId.photos) &&
           TakeoutImportService.isTakeoutExport(item.name))
         entry(FileMenuAction.importGooglePhotos, 'Import into Photos'),
+      if (menuActions.contains(FileMenuAction.addToCalendar) &&
+          !inArchive &&
+          !item.isDir &&
+          AppSettings.instance.hasApp(AppId.calendar) &&
+          isCalendarFile(item.name))
+        entry(FileMenuAction.addToCalendar, 'Add to calendar'),
       if (menuActions.contains(FileMenuAction.navigateToFolder) &&
           isSearchMode &&
           onNavigateToFolder != null)

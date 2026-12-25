@@ -484,6 +484,10 @@ abstract final class Errors {
       'this browser.';
 
   /// A subtitle file too large for the player to hold (#4710).
+  /// A calendar file in Files over what the calendar import takes (#5451).
+  static const String calendarFileTooLarge =
+      'That calendar file is too large to add.';
+
   static const String subtitleTooLarge =
       'This subtitle file is too large to show.';
 

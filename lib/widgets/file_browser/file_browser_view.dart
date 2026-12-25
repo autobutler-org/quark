@@ -61,6 +61,9 @@ enum FileMenuAction {
 
   /// Opens a plain text (`.txt`) file in the book reader (#4911).
   readAsBook,
+
+  /// Adds the events in a calendar file (`.ics`) to the calendar (#5451).
+  addToCalendar,
 }
 
 /// The body of the Files page: the listing of one folder, with sorting, selection, context menus and
@@ -165,6 +168,7 @@ class FileBrowserView extends StatefulWidget {
     FileMenuAction.restoreToPhone,
     FileMenuAction.importGooglePhotos,
     FileMenuAction.editMusicInfo,
+    FileMenuAction.addToCalendar,
     FileMenuAction.navigateToFolder,
   };
 

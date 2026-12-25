@@ -466,6 +466,31 @@ id its file gives it, so a second import updates it, and the file's copy wins (#
 
 ---
 
+### JN-CA-033: Add a calendar file from Files
+
+**Preconditions:** Signed in with access to Files and Calendar, with a calendar file (`.ics`) in Files.
+
+**Steps:**
+
+1. In Files, open the file's three-dot menu, or long-press its row.
+2. Tap **Add to calendar**.
+
+**Expected result:**
+
+- The file's events are imported exactly as JN-CA-015 imports them: a second run updates rather than duplicates.
+- A dialog titled **Added to calendar** shows the file's name and the same summary as JN-CA-015: the counts,
+  one sentence for each reason events were left out, and the named left-out events.
+- **Open calendar** closes the dialog and goes to the Calendar page; **Done** closes it and stays in Files.
+- A file over 8 MiB is refused with "That calendar file is too large to add." before any of it is read.
+- A file that is not a calendar, whatever its name, is refused with a message, and nothing is added.
+- **Add to calendar** is not offered on a folder, on a file inside an archive, on any other kind of file, or to
+  an account that cannot open Calendar.
+
+**Notes:** The app reads the file from the Quark and sends it to the same import as the Sync dialog, so there is
+one import to keep right (#5451). The file itself is left where it is.
+
+---
+
 ### JN-CA-016: Read the week on a phone
 
 **Preconditions:** Signed in on a phone (narrower than 600 dp), with no view chosen in Settings.
