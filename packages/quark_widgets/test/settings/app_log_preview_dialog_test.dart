@@ -28,21 +28,13 @@ void main() {
         size: size,
       );
       expect(tester.takeException(), isNull);
-      expect(find.text('• Passwords or sign-in codes'), findsOneWidget);
+      expect(find.text('• Passwords and sign-in codes'), findsOneWidget);
+      expect(find.text('• File or folder names'), findsOneWidget);
       expect(
-        find.text('• The names of your files and folders'),
-        findsOneWidget,
-      );
-      expect(find.text('Where they go'), findsOneWidget);
-      expect(
-        find.textContaining('Nothing is sent until you choose'),
+        find.textContaining('Nothing is sent automatically'),
         findsOneWidget,
       );
       expect(find.textContaining('support@autobutler.org'), findsOneWidget);
-      expect(
-        find.textContaining('Only the people you send it to can read it'),
-        findsOneWidget,
-      );
       expect(find.textContaining('less than 1 KB'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('app_log_preview_send')),
@@ -81,11 +73,11 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('app_log_preview_send')), findsNothing);
-      expect(find.textContaining('Nothing is sent anywhere'), findsOneWidget);
       expect(
-        find.textContaining('Use Save to a file or Copy below'),
+        find.textContaining('Nothing is sent automatically'),
         findsOneWidget,
       );
+      expect(find.textContaining('Save or copy to share'), findsOneWidget);
       expect(find.textContaining('support@autobutler.org'), findsOneWidget);
     },
   );
@@ -137,7 +129,7 @@ void main() {
       ),
     );
 
-    expect(find.text('There is nothing in the app logs yet.'), findsOneWidget);
+    expect(find.text('No logs recorded yet.'), findsOneWidget);
     expect(find.byKey(const ValueKey('app_log_preview_details')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('copy_button')));
     await tester.tap(find.byKey(const ValueKey('app_log_preview_save')));

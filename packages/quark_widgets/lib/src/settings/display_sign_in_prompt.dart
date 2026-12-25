@@ -103,15 +103,9 @@ class DisplaySignInPrompt extends StatelessWidget {
         icon: QuarkIcons.photo_library,
         headline: unlock ? 'Unlock the screen?' : 'Sign in the screen?',
         subtext: unlock
-            ? 'Someone at the screen wants to choose another album or sign '
-                  'it out. Say yes only if that’s you or someone you trust.'
-            : 'The screen will be able to show your photo albums and your own '
-                  'calendar events, and see what you’re playing and control '
-                  'it: play, pause or skip to the next song. It can’t open '
-                  'your other files or change anything else.'
-                  '${shared ? ' Other people can sign this screen in too, and '
-                            'anyone in front of it can show your albums and '
-                            'calendar and control what you’re playing.' : ''}',
+            ? 'Lets someone at the screen change albums or sign out.'
+            : 'View-only access to your photos, calendar, and media playback.'
+                  '${shared ? ' Shared screen: anyone nearby can view them.' : ''}',
         action: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -136,11 +130,8 @@ class DisplaySignInPrompt extends StatelessWidget {
         icon: QuarkIcons.check_circle_outline,
         headline: unlock ? 'The screen is unlocked' : 'The screen is signed in',
         subtext: unlock
-            ? 'You can put your phone away. The screen now lets you choose '
-                  'an album or sign it out.'
-            : 'You can put your phone away. To sign the screen out, tap the '
-                  'picture on it, choose Sign out, and scan the square it '
-                  'shows with this phone.',
+            ? 'You can now change albums or sign out on the screen.'
+            : 'Tap the screen to change albums or sign out.',
         action: FilledButton(
           key: const ValueKey('display_sign_in_done'),
           onPressed: onDone,

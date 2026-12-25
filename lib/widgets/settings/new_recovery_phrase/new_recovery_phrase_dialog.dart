@@ -112,9 +112,8 @@ class _NewRecoveryPhraseDialogState extends State<NewRecoveryPhraseDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Enter your password to make a new recovery phrase. Your old '
-              'phrase stops working once the new one is made, so replace any '
-              'envelope or copy that holds it.',
+              'Enter your password to replace your recovery phrase. Your old '
+              'phrase will stop working.',
             ),
             const SizedBox(height: 16),
             ChangePasswordField(

@@ -32,10 +32,6 @@ class LookBackSetting extends StatelessWidget {
       child: SettingsRow.toggle(
         key: const ValueKey('settings_look_back'),
         title: const Text('Show photos from this day in earlier years'),
-        subtitle: const Text(
-          'Shows past photos from this date at the top of Photos. Archived '
-          'and private photos are excluded.',
-        ),
         value: enabled,
         onChanged: onChanged,
       ),

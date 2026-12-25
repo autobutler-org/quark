@@ -43,7 +43,7 @@ void main() {
       find.byKey(const ValueKey('connect_device_qr')),
     );
     expect(code.data, _info.pairingLink);
-    expect(find.textContaining('don’t sign in there'), findsOneWidget);
+    expect(find.textContaining('Don’t sign in'), findsOneWidget);
   });
 
   testWidgets('copies the address, the link and the household note', (

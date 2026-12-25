@@ -112,13 +112,11 @@ class PhotoMapSetting extends StatelessWidget {
   };
 
   String _subtitle(PhotoMapTileSource source) => switch (source) {
-    PhotoMapTileSource.quark =>
-      'Private, local tiles. Needs an offline map pack.',
+    PhotoMapTileSource.quark => 'Local offline map pack.',
     PhotoMapTileSource.openStreetMap when !openStreetMapAllowed =>
-      'Turned off for this Quark by its admin.',
-    PhotoMapTileSource.openStreetMap =>
-      'Loads map tiles from OpenStreetMap (never sends photo locations).',
-    PhotoMapTileSource.custom => 'Loads map tiles from your own tile server.',
+      'Disabled by admin.',
+    PhotoMapTileSource.openStreetMap => 'Public tiles; locations stay local.',
+    PhotoMapTileSource.custom => 'Your own tile server.',
   };
 
   @override
@@ -151,9 +149,6 @@ class PhotoMapSetting extends StatelessWidget {
                 SettingsRow.toggle(
                   key: const ValueKey('settings_photo_map'),
                   title: const Text('Show photos on a map'),
-                  subtitle: const Text(
-                    'Shows Locations in Photos using photo GPS tags.',
-                  ),
                   value: enabled,
                   onChanged: onEnabledChanged,
                 ),
@@ -222,9 +217,6 @@ class PhotoMapSetting extends StatelessWidget {
                   SettingsRow.toggle(
                     key: const ValueKey('settings_photo_map_default_enabled'),
                     title: const Text('Show photos on a map by default'),
-                    subtitle: const Text(
-                      'Default for accounts without a personal choice.',
-                    ),
                     value: defaultEnabled,
                     onChanged: onDefaultEnabledChanged,
                   ),
@@ -232,9 +224,6 @@ class PhotoMapSetting extends StatelessWidget {
                   SettingsRow.toggle(
                     key: const ValueKey('settings_photo_map_osm_allowed'),
                     title: const Text('Offer maps from OpenStreetMap'),
-                    subtitle: const Text(
-                      'Allow accounts to use OpenStreetMap tiles.',
-                    ),
                     value: openStreetMapAllowed,
                     onChanged: onOpenStreetMapAllowedChanged,
                   ),

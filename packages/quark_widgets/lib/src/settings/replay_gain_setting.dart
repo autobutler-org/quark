@@ -33,22 +33,10 @@ class ReplayGainSetting extends StatelessWidget {
   final ValueChanged<ReplayGainMode>? onChanged;
 
   static const _options = [
-    (ReplayGainMode.off, 'Off', 'Play songs at their original volume.'),
-    (
-      ReplayGainMode.track,
-      'Each song',
-      'Match loudness across individual songs.',
-    ),
-    (
-      ReplayGainMode.album,
-      'Each album',
-      'Match loudness by album while keeping track dynamics.',
-    ),
-    (
-      ReplayGainMode.auto,
-      'Automatic',
-      'By album when played in order; by song when shuffled.',
-    ),
+    (ReplayGainMode.off, 'Off', null),
+    (ReplayGainMode.track, 'Each song', 'Match song loudness'),
+    (ReplayGainMode.album, 'Each album', 'Match album loudness'),
+    (ReplayGainMode.auto, 'Automatic', 'Album in order, song on shuffle'),
   ];
 
   @override
@@ -82,15 +70,16 @@ class ReplayGainSetting extends StatelessWidget {
                 horizontalTitleGap: tokens.spacingSm,
                 enabled: onChanged != null,
                 title: Text(title, style: titleStyle),
-                subtitle: Text(subtitle, style: subtitleStyle),
+                subtitle: subtitle == null
+                    ? null
+                    : Text(subtitle, style: subtitleStyle),
                 value: value,
               ),
             ],
             Padding(
               padding: EdgeInsets.only(top: tokens.spacingSm),
               child: Text(
-                'Uses ReplayGain tags to turn loud songs down, never quiet '
-                'songs up.',
+                'Turns loud songs down, never quiet songs up.',
                 style: subtitleStyle,
               ),
             ),

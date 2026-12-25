@@ -141,15 +141,18 @@ void main() {
   };
 
   for (final MapEntry(key: name, value: widget) in widgets.entries) {
+    final isDialog = name.endsWith('dialog');
     testLargeText('the $name lays out', (tester, _) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
           home: Scaffold(
-            body: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: widget,
-            ),
+            body: isDialog
+                ? Center(child: widget)
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: widget,
+                  ),
           ),
         ),
       );

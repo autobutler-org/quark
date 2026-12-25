@@ -56,10 +56,7 @@ class DownloadPrivacySetting extends StatelessWidget {
           SettingsRow.toggle(
             key: const ValueKey('settings_download_remove_location'),
             title: const Text('Remove location from photos I download'),
-            subtitle: const Text(
-              'Strips GPS location from downloaded JPEG, PNG, and WebP copies. '
-              'Originals on Quark stay unchanged.',
-            ),
+            subtitle: const Text('Originals stay unchanged.'),
             value: removeLocation,
             onChanged: onRemoveLocationChanged,
           ),
@@ -67,9 +64,6 @@ class DownloadPrivacySetting extends StatelessWidget {
           SettingsRow.toggle(
             key: const ValueKey('settings_download_remove_camera'),
             title: const Text('Also remove camera details'),
-            subtitle: const Text(
-              'Strips camera and lens model and serial numbers.',
-            ),
             value: removeCamera,
             onChanged: onRemoveCameraChanged,
           ),

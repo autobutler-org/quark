@@ -36,23 +36,18 @@ class DeviceAppCopy {
     keyPrefix: 'opds_setup',
     icon: QuarkIcons.menu_book_outlined,
     title: 'Reading apps & e-readers',
-    description:
-        'Connect KOReader, Moon+ Reader, Kobo, and other OPDS reading apps.',
+    description: 'KOReader, Moon+ Reader, Kobo, and OPDS apps.',
     emptyText: 'No reading apps connected yet.',
     addLabel: 'Add reading app',
-    createIntro:
-        'Name the device and enter your Quark password to create a password '
-        'that only opens your books.',
+    createIntro: 'Creates a device password that only opens your books.',
     deviceHint: 'Kindle Paperwhite, Kobo Clara, iPad',
     readyTitle: 'Reading app ready',
     setupTitle: 'Reading app setup',
     addressLabel: 'Catalog address',
     qrSemanticLabel: 'OPDS catalog address QR code',
-    qrNote: 'Contains the catalog address only — never your password.',
+    qrNote: 'Address only — no password.',
     passwordLabel: 'Reading app password',
-    passwordNote:
-        'Shown once; dashes are optional and you can remove this device '
-        'anytime. It only opens your books.',
+    passwordNote: 'Shown once (dashes optional). Only opens your books.',
   );
 
   /// Music player apps that play the music library over OpenSubsonic (#5424).
@@ -60,22 +55,18 @@ class DeviceAppCopy {
     keyPrefix: 'music_apps',
     icon: QuarkIcons.headphones,
     title: 'Music player apps',
-    description: 'Connect Symfonium, Amperfy, and other Subsonic music apps.',
+    description: 'Symfonium, Amperfy, and Subsonic apps.',
     emptyText: 'No music apps connected yet.',
     addLabel: 'Add music app',
-    createIntro:
-        'Name the device and enter your Quark password to create a password '
-        'that only opens your music.',
+    createIntro: 'Creates a device password that only opens your music.',
     deviceHint: 'My phone, iPad, Living room tablet',
     readyTitle: 'Music app ready',
     setupTitle: 'Music app setup',
     addressLabel: 'Server address',
     qrSemanticLabel: 'Music server address QR code',
-    qrNote: 'Contains the server address only — never your password.',
+    qrNote: 'Address only — no password.',
     passwordLabel: 'Music app password',
-    passwordNote:
-        'Shown once; dashes are optional and you can remove this device '
-        'anytime. It only opens your music.',
+    passwordNote: 'Shown once (dashes optional). Only opens your music.',
   );
 
   /// Start of every widget key, such as `opds_setup` or `music_apps`.

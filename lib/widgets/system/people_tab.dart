@@ -361,9 +361,7 @@ class _PeopleTabState extends State<PeopleTab>
     final confirmed = await confirmDestructive(
       context,
       title: 'Delete $username?',
-      body:
-          "$username won't be able to sign in again. The files they own "
-          'stay on this Quark and become yours.',
+      body: "$username can't sign in again. Their files become yours.",
       keyPrefix: 'delete_user',
     );
     if (!confirmed || !mounted) return;
@@ -377,9 +375,8 @@ class _PeopleTabState extends State<PeopleTab>
       context,
       title: 'Make $username an admin?',
       body:
-          "They can open everyone's files and photos, including photos marked "
-          'private, remove accounts, including yours, and reset this Quark. '
-          "They can't open your vault or your private chats.",
+          'Admins can view all files and photos, remove accounts, and reset '
+          'this Quark (never your vault or private chats).',
       keyPrefix: 'promote_user',
       confirmLabel: 'Make admin',
       destructive: false,
@@ -441,8 +438,8 @@ class _PeopleTabState extends State<PeopleTab>
       context,
       title: 'Delete ${group.name}?',
       body:
-          'Whatever was shared with ${group.name} stops being shared with '
-          'its members. Their accounts and their own files stay.',
+          'Stops sharing items with ${group.name}. Member accounts and files '
+          'stay.',
       keyPrefix: 'delete_group',
     );
     if (!confirmed || !mounted) return;

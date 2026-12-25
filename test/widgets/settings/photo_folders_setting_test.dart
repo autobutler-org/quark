@@ -88,7 +88,7 @@ void main() {
       await pump(tester, size);
 
       expect(tester.takeException(), isNull);
-      expect(find.textContaining('Every folder shows'), findsOneWidget);
+      expect(find.textContaining('All folders shown'), findsOneWidget);
     });
   }
 
@@ -141,6 +141,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(stored.folders, isEmpty);
-    expect(find.textContaining('Add the folders Photos'), findsOneWidget);
+    expect(find.textContaining('Add folders to include'), findsOneWidget);
   });
 }

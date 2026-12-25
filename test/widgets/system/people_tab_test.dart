@@ -1292,9 +1292,8 @@ void main() {
     expect(find.text('Make bob an admin?'), findsOneWidget);
     expect(
       find.text(
-        "They can open everyone's files and photos, including photos marked "
-        'private, remove accounts, including yours, and reset this Quark. '
-        "They can't open your vault or your private chats.",
+        'Admins can view all files and photos, remove accounts, and reset '
+        'this Quark (never your vault or private chats).',
       ),
       findsOneWidget,
     );

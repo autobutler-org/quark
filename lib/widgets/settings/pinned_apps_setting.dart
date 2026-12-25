@@ -43,21 +43,19 @@ class PinnedAppsSetting extends StatelessWidget {
 
   String _helperText(bool hasPins) {
     if (availableApps.isEmpty) {
-      return 'No apps are currently enabled on your account.';
+      return 'No apps enabled on your account.';
     }
     if (!hasPins) {
-      return 'Pin apps to keep them at the top of the drawer. Everything else '
-          'moves under More apps.';
+      return 'Pin apps to the top of the drawer.';
     }
     final chosen = landingApp;
     final effectiveLanding = chosen != null && availableApps.contains(chosen)
         ? chosen
         : LandingAppPicker.automaticAppFor(availableApps);
     if (effectiveLanding == null || pinnedApps.contains(effectiveLanding)) {
-      return 'Pinned apps appear at the top of the drawer in this order.';
+      return 'Shown at the top of the drawer in this order.';
     }
-    return 'Pinned apps appear at the top of the drawer in this order, after '
-        '${effectiveLanding.label}.';
+    return 'Shown at the top of the drawer after ${effectiveLanding.label}.';
   }
 
   @override

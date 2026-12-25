@@ -70,8 +70,7 @@ class _TotpDisableDialogState extends State<TotpDisableDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Enter your current password and a 6-digit code from your '
-              'authenticator app to turn off two-factor authentication.',
+              'Enter your password and a 6-digit authenticator code.',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                 color: tokens.secondaryForeground,
               ),

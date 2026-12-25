@@ -149,12 +149,12 @@ void main() {
     await pumpDialog(tester, size: narrowViewport);
 
     expect(find.text(kResetQuarkDropsAccountsIntro), findsOneWidget);
-    expect(find.textContaining('Every account on it goes'), findsOneWidget);
+    expect(find.textContaining('Deletes all accounts'), findsOneWidget);
 
     await tapVisible(tester, database);
 
     expect(find.text(kResetQuarkDropsAccountsIntro), findsNothing);
-    expect(find.textContaining('Every account on it goes'), findsNothing);
+    expect(find.textContaining('Deletes all accounts'), findsNothing);
     expect(find.text(kResetQuarkKeepsAccountsIntro), findsOneWidget);
 
     await tapVisible(tester, database);

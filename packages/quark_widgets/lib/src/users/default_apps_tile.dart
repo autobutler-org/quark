@@ -41,22 +41,9 @@ class DefaultAppsTile extends StatelessWidget {
     return SettingsRow(
       key: const ValueKey('default_apps_tile'),
       title: const Text('Default apps'),
-      subtitle: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(
-              text: summary,
-              style: TextStyle(
-                color: tokens.foreground,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const TextSpan(
-              text: ' · Default for accounts without custom apps.',
-            ),
-          ],
-        ),
-        style: TextStyle(color: tokens.mutedForeground),
+      subtitle: Text(
+        summary,
+        style: TextStyle(color: tokens.foreground, fontWeight: FontWeight.w600),
       ),
       chevron: true,
       onTap: onEdit,

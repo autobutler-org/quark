@@ -70,9 +70,6 @@ class MorningSummarySetting extends StatelessWidget {
                 ? 'Morning summary'
                 : "Tell me each morning what's on today",
           ),
-          subtitle: const Text(
-            "Daily phone alert listing today's reminded events.",
-          ),
           value: enabled,
           onChanged: onChanged,
         ),

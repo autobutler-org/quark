@@ -85,23 +85,15 @@ class AppLogPreviewDialog extends StatelessWidget {
         ? null
         : supportAddress!;
     final whereTheyGo = onSend != null
-        ? 'Nothing is sent until you choose. Send to support opens your '
-              "device's share menu so you can send the log file with your own "
-              'email or messaging app'
-              '${target == null ? '' : ', for example to $target'}. '
-              'Only the people you send it to can read it.'
-        : 'Nothing is sent anywhere. Only the people you send them to can '
-              'read them. Use Save to a file or Copy below to '
-              '${target == null ? 'share them with support' : 'send them to $target'}.';
-    const included = [
-      'When the app started, and how long it took',
-      'Problems the app ran into',
-      'The address of your Quark',
-    ];
+        ? 'Nothing is sent automatically. Send opens your share menu'
+              '${target == null ? '' : ' (e.g. $target)'}.'
+        : 'Nothing is sent automatically. Save or copy to share'
+              '${target == null ? '' : ' with $target'}.';
+    const included = ['Startup and timing', 'Errors', 'Quark address'];
     const excluded = [
-      'Passwords or sign-in codes',
-      'The names of your files and folders',
-      'Your messages, or anything else you wrote',
+      'Passwords and sign-in codes',
+      'File or folder names',
+      'Messages or personal content',
     ];
     return AlertDialog(
       scrollable: true,
@@ -112,29 +104,24 @@ class AppLogPreviewDialog extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'App logs are a record of what this app did on this device. '
-              'Someone helping you with a problem can read them to see what '
-              'went wrong.',
-            ),
+            const Text('Device logs for troubleshooting.'),
             SizedBox(height: tokens.spacingMd),
-            Text('What they include', style: theme.textTheme.titleSmall),
+            Text('Included', style: theme.textTheme.titleSmall),
             for (final item in included) Text('• $item'),
             SizedBox(height: tokens.spacingMd),
-            Text('What they never include', style: theme.textTheme.titleSmall),
+            Text('Never included', style: theme.textTheme.titleSmall),
             for (final item in excluded) Text('• $item'),
             SizedBox(height: tokens.spacingMd),
             if (empty)
-              const Text('There is nothing in the app logs yet.')
+              const Text('No logs recorded yet.')
             else ...[
-              Text('Where they go', style: theme.textTheme.titleSmall),
               Text(whereTheyGo),
               SizedBox(height: tokens.spacingSm),
               Text('Size: ${_size(utf8.encode(text).length)}.'),
               ExpansionTile(
                 key: const ValueKey('app_log_preview_details'),
                 tilePadding: EdgeInsets.zero,
-                title: const Text("Show exactly what's in them"),
+                title: const Text('View log lines'),
                 children: [
                   SizedBox(
                     height: 240,

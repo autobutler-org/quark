@@ -77,10 +77,9 @@ class ConnectPhonePanel extends StatelessWidget {
             Text('Connect a phone', style: theme.textTheme.titleMedium),
             SizedBox(height: tokens.spacingSm),
             const Text(
-              '1. Install the Quark app on your phone.\n'
-              '2. Point your phone’s camera at this code.\n'
-              '3. Tap the link that appears. Your phone opens Quark and signs '
-              'in as you, with nothing to type.',
+              '1. Install Quark on your phone.\n'
+              '2. Scan this QR code.\n'
+              '3. Tap the link to sign in.',
             ),
             gap,
             Center(
@@ -147,8 +146,7 @@ class ConnectPhonePanel extends StatelessWidget {
                 SizedBox(width: tokens.spacingSm),
                 Expanded(
                   child: Text(
-                    'Show this code only to your own phone. Whoever scans it '
-                    'is signed in as you.',
+                    'Only scan with your own phone — signs in as you.',
                     style: TextStyle(color: tokens.mutedForeground),
                   ),
                 ),

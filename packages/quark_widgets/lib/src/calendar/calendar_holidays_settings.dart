@@ -195,11 +195,10 @@ class CalendarHolidaysSettings extends StatelessWidget {
           if (selected.isEmpty) ...[
             Text(
               canEdit
-                  ? 'Show offline national and regional public holidays on '
-                        'every calendar.'
+                  ? 'Offline public holidays for every calendar.'
                   : hasAnyEnabled
-                  ? 'No country public holidays turned on.'
-                  : 'Public holidays are off. An admin can turn them on.',
+                  ? 'No country holidays enabled.'
+                  : 'Off. An admin can enable them.',
               style: TextStyle(color: tokens.secondaryForeground),
             ),
             if (canEdit) ...[
@@ -240,13 +239,13 @@ class CalendarHolidaysSettings extends StatelessWidget {
               ),
             ],
           ] else ...[
-            Text(
-              canEdit
-                  ? 'Read-only holidays shown without reminders.'
-                  : 'Set by an admin for everyone.',
-              style: TextStyle(color: tokens.secondaryForeground),
-            ),
-            SizedBox(height: tokens.spacingSm),
+            if (!canEdit) ...[
+              Text(
+                'Managed by an admin.',
+                style: TextStyle(color: tokens.secondaryForeground),
+              ),
+              SizedBox(height: tokens.spacingSm),
+            ],
             for (final (index, entry) in selected.indexed) ...[
               if (index > 0) Divider(height: 1, color: tokens.border),
               HolidayCountryRow(
@@ -295,7 +294,6 @@ class CalendarHolidaysSettings extends StatelessWidget {
             SettingsRow.toggle(
               key: const ValueKey('calendar_holidays_show_toggle'),
               title: const Text('Show holidays'),
-              subtitle: const Text('Show enabled holidays on your calendar.'),
               value: showHolidays,
               onChanged: onShowHolidaysChanged,
             ),

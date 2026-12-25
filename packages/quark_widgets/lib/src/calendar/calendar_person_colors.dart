@@ -60,10 +60,6 @@ class CalendarPersonColors extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: tokens.spacingSm,
         children: [
-          Text(
-            "Default color for each person's events; shared events are gray.",
-            style: text.bodyMedium?.copyWith(color: tokens.mutedForeground),
-          ),
           if (error != null)
             Text(error, style: text.bodyMedium?.copyWith(color: tokens.error)),
           if (isLoading)

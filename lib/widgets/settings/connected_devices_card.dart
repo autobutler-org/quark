@@ -93,9 +93,8 @@ class ConnectedDevicesCard extends StatelessWidget {
           context,
           title: 'Remove ${deviceLabel(device.userAgent)}?',
           message:
-              'It leaves this list, and comes back the next '
-              'time it talks to your Quark. To sign a '
-              'device out, use Sessions on the Account tab.',
+              'Removes it from this list only. Use Sessions on Account to '
+              'sign a device out.',
           confirmLabel: 'Remove',
         );
         if (confirmed == true) onRemove(device.id);

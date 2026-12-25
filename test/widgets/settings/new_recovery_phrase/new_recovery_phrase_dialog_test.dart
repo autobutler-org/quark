@@ -21,8 +21,7 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(find.textContaining('old phrase stops working'), findsOneWidget);
-    expect(find.textContaining('envelope'), findsOneWidget);
+    expect(find.textContaining('old phrase will stop working'), findsOneWidget);
 
     await tester.enterText(
       find.byKey(const ValueKey('new_recovery_phrase_password_field')),

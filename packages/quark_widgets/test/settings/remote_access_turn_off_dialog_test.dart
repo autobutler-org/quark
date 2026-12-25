@@ -22,10 +22,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Turn off remote access for everyone?'), findsOneWidget);
-    expect(
-      find.textContaining('At home, everything keeps working'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Home Wi-Fi keeps working'), findsOneWidget);
     await tester.tap(
       find.byKey(const ValueKey('remote_access_turn_off_cancel')),
     );

@@ -214,7 +214,7 @@ void main() {
       expect(find.text('Server address'), findsOneWidget);
       expect(find.text('Music app password'), findsOneWidget);
       expect(find.text('Catalog address'), findsNothing);
-      expect(find.textContaining('only opens your music'), findsOneWidget);
+      expect(find.textContaining('Only opens your music'), findsOneWidget);
       expect(find.byKey(const ValueKey('music_apps_address')), findsOneWidget);
       expect(find.byKey(const ValueKey('opds_setup_address')), findsNothing);
       expect(find.text('https://quark.local'), findsOneWidget);

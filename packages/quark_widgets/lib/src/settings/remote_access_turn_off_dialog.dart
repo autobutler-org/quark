@@ -56,21 +56,17 @@ class RemoteAccessTurnOffDialog extends StatelessWidget {
           RemoteAccessTurnOffConsequence(
             icon: QuarkIcons.cloud_off_outlined,
             color: tokens.error,
-            text:
-                "Every device away from home, including other people's "
-                'phones, loses access to this Quark.',
+            text: 'Devices away from home lose access.',
           ),
           RemoteAccessTurnOffConsequence(
             icon: QuarkIcons.home,
             color: tokens.success,
-            text: 'At home, everything keeps working as usual.',
+            text: 'Home Wi-Fi keeps working.',
           ),
           RemoteAccessTurnOffConsequence(
             icon: QuarkIcons.refresh,
             color: tokens.primary,
-            text:
-                "Devices you've added stay added. Turn it back on and they "
-                'reconnect.',
+            text: 'Paired devices reconnect if turned back on.',
           ),
         ],
       ),

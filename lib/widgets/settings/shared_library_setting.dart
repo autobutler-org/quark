@@ -75,8 +75,7 @@ class SharedLibrarySettingState extends State<SharedLibrarySetting> {
                 key: const ValueKey('settings_shared_library'),
                 title: const Text('Turn on'),
                 subtitle: const Text(
-                  'Let members share photos into one family library while '
-                  'keeping other photos private.',
+                  'One shared family library; other photos stay private.',
                 ),
                 value: library.enabled,
                 onChanged: c.canChange

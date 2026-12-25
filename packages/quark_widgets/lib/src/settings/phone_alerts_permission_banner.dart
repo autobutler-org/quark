@@ -59,19 +59,15 @@ class PhoneAlertsPermissionBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    blocked
-                        ? 'Phone notifications are off'
-                        : 'Allow phone notifications',
+                    blocked ? 'Notifications off' : 'Allow notifications',
                     style: theme.textTheme.titleSmall,
                   ),
                   SizedBox(height: tokens.spacingXs),
                   Text(
                     blocked
-                        ? "Allow notifications for Quark in your phone's "
-                              'settings to receive calendar, morning summary, '
-                              'and chat alerts.'
-                        : 'Required for calendar reminders, morning summaries, '
-                              'and chat alerts on this phone.',
+                        ? "Enable notifications for Quark in your phone's "
+                              'settings.'
+                        : 'Needed for phone alerts.',
                     key: ValueKey(
                       blocked
                           ? 'settings_phone_alerts_blocked'

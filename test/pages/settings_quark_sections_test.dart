@@ -112,10 +112,7 @@ void main() {
     for (final tab in SettingsTab.values) {
       expect(row(tab), findsOneWidget, reason: tab.slug);
     }
-    expect(
-      find.text('Changes here apply to the whole household.'),
-      findsOneWidget,
-    );
+    expect(find.text('Applies to the whole household.'), findsOneWidget);
     // The list asks the Quark for no section's data.
     expect(healthCalls(), 0);
     expect(requests, isNot(contains('/api/v0/jobs')));
@@ -309,10 +306,7 @@ void main() {
     ]) {
       expect(row(tab), findsOneWidget, reason: tab.slug);
     }
-    expect(
-      find.text('Changes here apply to the whole household.'),
-      findsNothing,
-    );
+    expect(find.text('Applies to the whole household.'), findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());

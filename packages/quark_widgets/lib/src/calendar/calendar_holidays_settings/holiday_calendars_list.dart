@@ -67,13 +67,13 @@ class HolidayCalendarsList extends StatelessWidget {
             color: tokens.foreground,
           ),
         ),
-        SizedBox(height: tokens.spacingXs),
-        Text(
-          canEdit
-              ? 'Optional observance calendars for everyone.'
-              : 'Set by an admin for everyone.',
-          style: TextStyle(fontSize: 13, color: tokens.secondaryForeground),
-        ),
+        if (!canEdit) ...[
+          SizedBox(height: tokens.spacingXs),
+          Text(
+            'Managed by an admin.',
+            style: TextStyle(fontSize: 13, color: tokens.secondaryForeground),
+          ),
+        ],
         SizedBox(height: tokens.spacingXs),
         for (final cal in visibleCalendars)
           if (canEdit)

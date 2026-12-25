@@ -76,9 +76,6 @@ class MusicEqualizerSetting extends StatelessWidget {
           SettingsRow.toggle(
             key: const ValueKey('settings_music_eq'),
             title: const Text('Use the equalizer'),
-            subtitle: const Text(
-              'Adjust bass, midrange, and treble on this device.',
-            ),
             value: settings.enabled,
             onChanged: onChanged == null
                 ? null
@@ -146,7 +143,7 @@ class MusicEqualizerSetting extends StatelessWidget {
             ),
             if (headroom > 0)
               Text(
-                'Playing $headroom dB quieter to prevent clipping.',
+                'Playing $headroom dB quieter.',
                 key: const ValueKey('settings_music_eq_headroom'),
                 style: muted,
               ),
@@ -164,10 +161,8 @@ class MusicEqualizerSetting extends StatelessWidget {
             SizedBox(height: tokens.spacingSm),
             Text(
               hasLimiter
-                  ? 'Playback lowers automatically for boosts, and a limiter '
-                        'softens loud peaks.'
-                  : 'Playback lowers automatically for boosts. This device has '
-                        'no limiter yet, so lower boosts if you hear clipping.',
+                  ? 'Auto-lowers volume for boosts; a limiter softens peaks.'
+                  : 'Auto-lowers volume for boosts (no limiter yet).',
               key: const ValueKey('settings_music_eq_help'),
               style: muted,
             ),

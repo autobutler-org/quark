@@ -69,40 +69,28 @@ class RemoteAccessSetupView extends StatelessWidget {
             spacing: tokens.spacingSm,
             children: [
               Text('Turn on remote access', style: heading),
-              Text(
-                'Use Quark away from home the same way you use it on your '
-                'Wi‑Fi.',
-                style: muted,
-              ),
+              Text('Use Quark away from home.', style: muted),
             ],
           ),
           const RemoteAccessSetupPoint(
             icon: QuarkIcons.devices,
-            title: 'Works wherever you are',
-            body:
-                "On mobile data, at a friend's house, or traveling. Nothing "
-                'to change on your router.',
+            title: 'Works anywhere',
+            body: 'Mobile data or any Wi‑Fi; no router changes.',
           ),
           const RemoteAccessSetupPoint(
             icon: QuarkIcons.lock_outline,
             title: 'Private to your household',
-            body:
-                'Your Quark gets its own encrypted connection. Only your '
-                "household's devices can use it, and everyone still signs in.",
+            body: 'Encrypted; everyone still signs in.',
           ),
           const RemoteAccessSetupPoint(
             icon: QuarkIcons.home,
-            title: 'Home stays direct',
-            body:
-                'On your Wi‑Fi the app still talks to your Quark directly. '
-                "Remote access is only used when you're away.",
+            title: 'Direct at home',
+            body: 'Uses home Wi‑Fi directly when available.',
           ),
           const RemoteAccessSetupPoint(
             icon: QuarkIcons.pause,
-            title: 'Off whenever you want',
-            body:
-                'Turn it off in Settings whenever you like. At home, your '
-                'Quark keeps working either way.',
+            title: 'Turn off anytime',
+            body: 'Local access always keeps working.',
           ),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,12 +105,6 @@ class RemoteAccessSetupView extends StatelessWidget {
                 key: const ValueKey('remote_access_setup_not_now'),
                 onPressed: onNotNow,
                 child: const Text('Not now'),
-              ),
-              Text(
-                'Included with your Quark. No extra account, no '
-                'subscription, nothing else to install.',
-                textAlign: TextAlign.center,
-                style: muted.copyWith(fontSize: 13),
               ),
             ],
           ),
@@ -146,9 +128,7 @@ class RemoteAccessSetupView extends StatelessWidget {
               style: heading,
             ),
             Text(
-              done
-                  ? 'Your Quark can now be reached away from home.'
-                  : 'This usually takes under a minute.',
+              done ? 'Reachable away from home.' : 'Takes under a minute.',
               style: muted,
             ),
           ],
@@ -183,8 +163,7 @@ class RemoteAccessSetupView extends StatelessWidget {
           )
         else
           Text(
-            'You can close this. Setup keeps going on your Quark, and '
-            "Settings shows when it's ready.",
+            'You can close this — setup continues in the background.',
             textAlign: TextAlign.center,
             style: muted,
           ),

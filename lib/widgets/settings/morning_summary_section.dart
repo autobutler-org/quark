@@ -45,8 +45,7 @@ class MorningSummarySectionState extends State<MorningSummarySection> {
 
   /// What the section says when the phone does not allow the app's alerts.
   static const String blockedNote =
-      "Alerts are off for Quark on this phone. To get the summary, open the "
-      "phone's Settings, find Quark, and allow notifications.";
+      "Allow notifications for Quark in your phone's settings.";
 
   @override
   void initState() {

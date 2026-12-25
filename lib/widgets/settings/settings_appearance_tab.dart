@@ -109,9 +109,6 @@ class SettingsAppearanceTab extends StatelessWidget {
                 SettingsRow.toggle(
                   key: const ValueKey('settings_high_contrast'),
                   title: const Text('High contrast'),
-                  subtitle: const Text(
-                    'Stronger contrast and bolder outlines.',
-                  ),
                   value: highContrast,
                   onChanged: onHighContrastChanged,
                 ),
@@ -121,10 +118,7 @@ class SettingsAppearanceTab extends StatelessWidget {
                 SettingsRow.toggle(
                   key: const ValueKey('settings_left_handed'),
                   title: const Text('Left-handed mode'),
-                  subtitle: const Text(
-                    'Moves the menu to the right and floating buttons to the '
-                    'left.',
-                  ),
+                  subtitle: const Text('Mirror menu and floating buttons.'),
                   value: leftHanded,
                   onChanged: onLeftHandedChanged,
                 ),
@@ -149,20 +143,11 @@ class SettingsAppearanceTab extends StatelessWidget {
           sectionGap,
           QuarkSection(
             title: "This Quark's default",
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Default theme color for accounts without their own.',
-                ),
-                SizedBox(height: tokens.spacingSm),
-                QuarkThemeColorPicker(
-                  key: const ValueKey('settings_quark_theme_color'),
-                  value: quarkThemeColor,
-                  onChanged: (picked) =>
-                      onQuarkThemeColorChanged(picked.storageValue),
-                ),
-              ],
+            child: QuarkThemeColorPicker(
+              key: const ValueKey('settings_quark_theme_color'),
+              value: quarkThemeColor,
+              onChanged: (picked) =>
+                  onQuarkThemeColorChanged(picked.storageValue),
             ),
           ),
         ],

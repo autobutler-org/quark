@@ -112,8 +112,8 @@ class _QuarkTotpSetupDialogState extends State<QuarkTotpSetupDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Scan this QR code with your authenticator app, or enter the '
-              'setup key manually, then enter the 6-digit code to finish.',
+              'Scan with an authenticator app or enter the key, then enter '
+              'the 6-digit code.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: tokens.secondaryForeground,
               ),

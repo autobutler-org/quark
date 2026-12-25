@@ -92,9 +92,8 @@ class TotpSection extends StatelessWidget {
             SizedBox(height: tokens.spacingSm),
             Text(
               enabled
-                  ? 'Requires a 6-digit authenticator code at sign-in. Keep '
-                        'your recovery phrase safe.'
-                  : 'Require a 6-digit authenticator code at sign-in.',
+                  ? '6-digit code required at sign-in.'
+                  : 'Require a 6-digit authenticator code.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: tokens.secondaryForeground,
               ),

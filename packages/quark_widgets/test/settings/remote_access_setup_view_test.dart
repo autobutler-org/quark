@@ -30,7 +30,10 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.text('Turn on remote access'), findsWidgets);
-    expect(find.textContaining('no subscription'), findsOneWidget);
+    expect(
+      find.textContaining('Encrypted; everyone still signs in'),
+      findsOneWidget,
+    );
     await tester.ensureVisible(
       find.byKey(const ValueKey('remote_access_setup_turn_on')),
     );

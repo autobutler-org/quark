@@ -18,13 +18,7 @@ void main() {
     );
 
     expect(find.text('Print household sheet'), findsOneWidget);
-    expect(
-      find.text(
-        "One page to keep with your family's papers. No passwords or secrets "
-        'are printed.',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('Printable family sheet (no passwords).'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('household_sheet_tile')));
     await tester.pump();
     expect(tapped, 1);

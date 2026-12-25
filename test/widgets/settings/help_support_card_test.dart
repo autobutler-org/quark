@@ -142,10 +142,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('app_log_preview_send')), findsNothing);
     expect(find.byKey(const ValueKey('app_log_preview_save')), findsOneWidget);
-    expect(
-      find.textContaining('Use Save to a file or Copy below'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Save or copy to share'), findsOneWidget);
   });
 
   testWidgets('saves the scrubbed log to a file', (tester) async {
@@ -185,7 +182,7 @@ void main() {
     await pumpCard(tester, _FakeSink(''));
     await openLogs(tester);
 
-    expect(find.text('There is nothing in the app logs yet.'), findsOneWidget);
+    expect(find.text('No logs recorded yet.'), findsOneWidget);
   });
 
   testWidgets('offers no logs where none are kept', (tester) async {

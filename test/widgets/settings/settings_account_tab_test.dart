@@ -257,7 +257,7 @@ void main() {
     for (final isAdmin in [false, true]) {
       await pumpTab(tester, isAdmin: isAdmin);
       expect(find.textContaining('reset this Quark'), findsNothing);
-      expect(find.text('Import data or delete your account'), findsOneWidget);
+      expect(find.text('Import or delete account'), findsOneWidget);
     }
   });
 

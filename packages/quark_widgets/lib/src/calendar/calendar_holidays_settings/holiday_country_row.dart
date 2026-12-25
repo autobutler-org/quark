@@ -144,7 +144,6 @@ class HolidayCountryRow extends StatelessWidget {
             SettingsRow.toggle(
               key: ValueKey('calendar_holidays_observances_$index'),
               title: const Text('Include non-public observances'),
-              subtitle: const Text('Optional cultural and seasonal days.'),
               value: entry.observances,
               onChanged: busy ? null : onObservancesChanged,
             ),

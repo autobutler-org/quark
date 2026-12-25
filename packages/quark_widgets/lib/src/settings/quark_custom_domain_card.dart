@@ -228,8 +228,7 @@ class QuarkCustomDomainCard extends StatelessWidget {
                   ),
                   Expanded(
                     child: Text(
-                      'Private remote access only: resolves only on your '
-                      'private network, never on the public internet.',
+                      'Private remote access only — never exposed publicly.',
                       style: caption,
                     ),
                   ),

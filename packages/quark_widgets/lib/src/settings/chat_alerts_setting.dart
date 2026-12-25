@@ -42,9 +42,7 @@ class ChatAlertsSetting extends StatelessWidget {
   });
 
   /// What the section says chat alerts are.
-  static const note =
-      'Chat alerts arrive only while Quark is open (never when closed) and '
-      'show only the channel name.';
+  static const note = 'Only while Quark is open; shows channel name only.';
 
   /// Whether every chat alert is stopped.
   final bool doNotDisturb;
@@ -88,8 +86,7 @@ class ChatAlertsSetting extends StatelessWidget {
               Padding(
                 padding: EdgeInsets.only(top: tokens.spacingSm),
                 child: const Text(
-                  "Your phone isn't letting Quark show alerts. To get them, "
-                  "allow notifications for Quark in your phone's settings.",
+                  "Allow notifications for Quark in your phone's settings.",
                   key: ValueKey('settings_chat_alerts_blocked'),
                 ),
               )
@@ -97,16 +94,13 @@ class ChatAlertsSetting extends StatelessWidget {
               SettingsRow(
                 key: const ValueKey('settings_chat_alerts_allow'),
                 title: const Text('Allow alerts on this phone'),
-                subtitle: const Text("Your phone will ask if that's OK."),
                 onTap: onAllow,
               ),
           ],
           SettingsRow.toggle(
             key: const ValueKey('settings_chat_do_not_disturb'),
             title: const Text('Do Not Disturb'),
-            subtitle: const Text(
-              'Silence chat alerts across all channels on all devices.',
-            ),
+            subtitle: const Text('Mute all chat alerts.'),
             value: doNotDisturb,
             onChanged: onDoNotDisturbChanged,
           ),

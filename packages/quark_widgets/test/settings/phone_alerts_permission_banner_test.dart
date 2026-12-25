@@ -25,7 +25,7 @@ void main() {
       size: size,
     );
 
-    expect(find.text('Allow phone notifications'), findsOneWidget);
+    expect(find.text('Allow notifications'), findsWidgets);
     expect(find.byKey(_allow), findsOneWidget);
     expect(find.byKey(_blocked), findsNothing);
 
@@ -47,7 +47,7 @@ void main() {
       size: size,
     );
 
-    expect(find.text('Phone notifications are off'), findsOneWidget);
+    expect(find.text('Notifications off'), findsOneWidget);
     expect(find.byKey(_blocked), findsOneWidget);
     expect(find.byKey(_allow), findsNothing);
     expect(tester.takeException(), isNull);

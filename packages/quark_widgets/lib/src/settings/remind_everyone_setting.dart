@@ -41,9 +41,6 @@ class RemindEveryoneSetting extends StatelessWidget {
       child: SettingsRow.toggle(
         key: const ValueKey('settings_remind_everyone'),
         title: const Text("Also remind me about everyone else's events"),
-        subtitle: const Text(
-          "Include reminders for other household members' shared events.",
-        ),
         value: enabled,
         onChanged: onChanged,
       ),

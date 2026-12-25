@@ -120,7 +120,7 @@ List<SettingsHubGroup> settingsHubGroups({
               ? 'Sign in to manage alerts'
               : quietHoursEnabled
               ? 'Quiet hours on'
-              : 'In-app, phone and chat alerts',
+              : 'In-app, phone, and chat',
           settings: [
             if (accountOnline) ...[
               'Notifications',
@@ -144,7 +144,7 @@ List<SettingsHubGroup> settingsHubGroups({
           SettingsTab.apps,
           QuarkIcons.apps,
           'Apps',
-          'Navigation, calendar, photos, music and books',
+          'Calendar, photos, music, and books',
           settings: [
             if (accountOnline) ...['Quark opens on', 'Pinned apps'],
             if (hasCalendar) ...[
@@ -209,7 +209,7 @@ List<SettingsHubGroup> settingsHubGroups({
     ),
     SettingsHubGroup(
       title: 'This Quark',
-      note: showQuark ? 'Changes here apply to the whole household.' : null,
+      note: showQuark ? 'Applies to the whole household.' : null,
       items: [
         if (showQuark) ...[
           _peopleItem(summary),
@@ -285,7 +285,7 @@ String _deviceStatus({
   if (host.isEmpty) {
     return demoMode
         ? 'Demo mode · No Quark connected'
-        : 'Hosts, phone backup, photo cache and demo mode';
+        : 'Hosts, backup, and cache';
   }
   return demoMode ? '$host · Demo mode' : host;
 }
@@ -301,7 +301,7 @@ SettingsHubItem _accountItem({
 }) {
   String description;
   if (!signedIn || username == null || username.isEmpty) {
-    description = 'Password, recovery phrase and where you are signed in';
+    description = 'Profile, security, and sessions';
   } else if (shortRecoveryPhrase) {
     description = 'Make a new recovery phrase';
   } else if (totpEnabled == true) {
@@ -348,7 +348,7 @@ SettingsHubItem _peopleItem(SettingsSummary? summary) {
   } else if (active > 0) {
     description = active == 1 ? '1 person' : '$active people';
   } else {
-    description = 'Accounts, groups and requests to join';
+    description = 'Accounts, groups, and requests';
   }
   return _item(
     SettingsTab.people,
@@ -371,7 +371,7 @@ SettingsHubItem _peopleItem(SettingsSummary? summary) {
 }
 
 SettingsHubItem _storageItem(SettingsSummary? summary) {
-  String description = 'Drives and how your files are protected';
+  String description = 'Drives and backups';
   if (summary != null && summary.diskTotalBytes > 0) {
     final free = '${StorageDevice.formatBytes(summary.diskFreeBytes)} free';
     description = switch (summary.protectionLevel) {
@@ -397,7 +397,7 @@ SettingsHubItem _storageItem(SettingsSummary? summary) {
 }
 
 SettingsHubItem _healthItem(SettingsSummary? summary) {
-  var description = 'How the Quark is doing right now';
+  var description = 'System status';
   var badgeCount = 0;
   if (summary != null) {
     if (summary.healthy && summary.alerts.isEmpty) {
@@ -424,7 +424,7 @@ SettingsHubItem _healthItem(SettingsSummary? summary) {
 SettingsHubItem _jobsItem(int activeJobs) {
   final description = activeJobs > 0
       ? '$activeJobs running'
-      : 'Uploads and other work in progress';
+      : 'Background uploads and tasks';
   return _item(
     SettingsTab.jobs,
     QuarkIcons.pending_actions_outlined,
@@ -440,7 +440,7 @@ String _networkStatus(ConnectionMode? mode) => switch (mode) {
   ConnectionMode.local => 'Connected on your home network',
   ConnectionMode.remote => 'Connected through remote access',
   ConnectionMode.offline => 'Not reachable',
-  null => 'Reaching the Quark away from home, and connected devices',
+  null => 'Remote access and devices',
 };
 
 SettingsHubItem _maintenanceItem(SettingsSummary? summary) {

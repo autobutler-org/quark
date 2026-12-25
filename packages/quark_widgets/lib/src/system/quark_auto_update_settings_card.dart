@@ -148,15 +148,15 @@ class QuarkAutoUpdateSettingsCard extends StatelessWidget {
                     }
                   : null,
             ),
-            SizedBox(height: tokens.spacingSm),
-            Text(
-              enabled
-                  ? 'Updates pause if an upload or backup is running.'
-                  : 'Turn on automatic updates to pick a quiet hour.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: tokens.secondaryForeground,
+            if (enabled) ...[
+              SizedBox(height: tokens.spacingSm),
+              Text(
+                'Pauses during uploads or backups.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: tokens.secondaryForeground,
+                ),
               ),
-            ),
+            ],
             if (isSaving) ...[
               SizedBox(height: tokens.spacingSm),
               Row(

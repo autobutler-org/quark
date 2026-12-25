@@ -97,10 +97,7 @@ void main() {
     expect(find.text('0.42.0'), findsOneWidget);
     expect(find.text("What's in this release"), findsOneWidget);
     expect(find.byKey(const ValueKey('updates_managed_note')), findsOneWidget);
-    expect(
-      find.text('OS and Quark updates are managed by NixOS.'),
-      findsOneWidget,
-    );
+    expect(find.text('Managed by NixOS.'), findsOneWidget);
     expect(
       find.byKey(const ValueKey('maintenance_open_updates')),
       findsOneWidget,
