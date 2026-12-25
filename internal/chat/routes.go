@@ -603,6 +603,41 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseStatus: 204,
 		Errors:         []int{401, 403, 404, 429, 500},
 	},
+	"GET /chat/channels/{id}/resources": {
+		Summary:     "List a chat channel's standing resources",
+		Description: "Returns the channel's standing resources (#5537), most recently attached first, capped at 25: each with id, channelId, addedBy, addedByName, keyVersion, ciphertext, nonce, optional signature and signingPubKey, and createdAt, plus maxResources. Each resource's reference and title stay encrypted on the client under keyVersion, so the Quark stores zero plaintext paths or titles, and Files or Photos checks the reader's access independently when opened. Needs read_messages; anyone else gets 404, delegated managers and non-member admins included. In an anonymous channel (#2949), addedBy and addedByName are the attacher's pseudonym and alias.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Response: ListResourcesResult{},
+		Errors:   []int{401, 404, 500},
+	},
+	"POST /chat/channels/{id}/resources": {
+		Summary:     "Attach a sealed standing resource to a chat channel",
+		Description: "Stores a client-encrypted resource reference (base64 ciphertext of at most 8 KiB, 24-byte nonce, keyVersion, and optional 64-byte Ed25519 signature and signingPubKey) in the channel's standing resource list (#5537), up to 25 resources per channel, and returns the stored entry. The Quark stores zero plaintext paths or titles, and attaching an item never grants access to the underlying file or album. At 25 resources, attaching another is refused with 409. Needs read_messages and manage_channel (or an admin reading a non-DM channel); readers without manage_channel get 403, and anyone without read_messages 404, non-member admins and delegated managers included. Publishes chat_resources_changed to the channel's readers.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         addResourceBody{},
+		RequestRequired: true,
+		RequestDesc:     "The encrypted resource reference",
+		ResponseStatus:  201,
+		Response:        ChannelResource{},
+		Errors:          []int{400, 401, 403, 404, 409, 413, 429, 500},
+	},
+	"DELETE /chat/channels/{id}/resources/{resourceId}": {
+		Summary:     "Remove a standing resource from a chat channel",
+		Description: "Removes resourceId from the channel's standing resource list (#5537), freeing a slot toward the 25-resource cap without modifying or deleting any underlying file, folder, or album. Needs read_messages and manage_channel (or an admin reading a non-DM channel); readers without manage_channel get 403, and anyone without read_messages 404, non-member admins and delegated managers included. Publishes chat_resources_changed to the channel's readers.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "resourceId", In: "path", Type: "integer", Required: true, Description: "Resource id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 403, 404, 429, 500},
+	},
 	"PUT /chat/messages/{id}/saved": {
 		Summary:     "Save a chat message to the caller's private list",
 		Description: "Adds the message to the caller's saved list (#3562), a list only the caller's own requests read: no route reads another account's, admins included. The Quark stores which message, not its text: the list serves the ciphertext as the channel holds it, for the caller's device to open. Saving one already saved changes nothing. Needs read_messages on the message's channel, and the message must be live and within the history the caller is served there; anything else gets 404, delegated managers and admins included. A change publishes chat_saved_changed with {messageId, channelId, saved} to the caller's own sessions alone.",
@@ -707,6 +742,9 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/chat/channels/:id/pins", r.listPins),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/pins", r.pinMessage),
 		serverutil.ApiRoute("DELETE", "/chat/channels/:id/pins/:messageId", r.unpinMessage),
+		serverutil.ApiRoute("GET", "/chat/channels/:id/resources", r.listResources),
+		serverutil.ApiRoute("POST", "/chat/channels/:id/resources", r.addResource),
+		serverutil.ApiRoute("DELETE", "/chat/channels/:id/resources/:resourceId", r.removeResource),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
 		serverutil.ApiRoute("GET", "/chat/presence", r.getPresence),
 		serverutil.ApiRoute("PUT", "/chat/channels/:id/label", r.setLabel),
@@ -852,6 +890,16 @@ type markReadBody struct {
 // pinMessageBody names the message to pin in a channel (#5497).
 type pinMessageBody struct {
 	MessageID int64 `json:"messageId"`
+}
+
+// addResourceBody is a standing resource reference encrypted by the caller's
+// client under a channel key version (#5537). Byte fields are base64.
+type addResourceBody struct {
+	KeyVersion    int64  `json:"keyVersion"`
+	Ciphertext    []byte `json:"ciphertext"`
+	Nonce         []byte `json:"nonce"`
+	Signature     []byte `json:"signature,omitempty"`
+	SigningPubKey []byte `json:"signingPubKey,omitempty"`
 }
 
 // pollAnswerBody is a poll answer the caller's client padded to 4 KiB and

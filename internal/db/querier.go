@@ -181,6 +181,12 @@ type Querier interface {
 	// ponytail: it reads every live reply on every list. Keep a per-branch count
 	// if a busy Quark ever makes the list slow.
 	CountChatBranchUnreadForUser(ctx context.Context, userID int64) ([]CountChatBranchUnreadForUserRow, error)
+	// Chat channel resources (#5537): each channel's shared list of up to 25
+	// standing household links. The Quark stores only sealed ciphertext, nonce,
+	// key version, optional Ed25519 signature, who attached it, and when — zero
+	// plaintext paths, album IDs, or titles.
+	// CountChatChannelResources counts a channel's standing resources.
+	CountChatChannelResources(ctx context.Context, channelID int64) (int64, error)
 	// CountChatPinnedMessages counts a channel's live pinned messages.
 	CountChatPinnedMessages(ctx context.Context, channelID int64) (int64, error)
 	// CountChatUnreadForUser counts, per channel, the messages after an account's
@@ -250,6 +256,8 @@ type Querier interface {
 	// account in the channel holds, whatever its case, is a unique violation, and
 	// the caller draws again.
 	CreateChatChannelPseudonym(ctx context.Context, arg CreateChatChannelPseudonymParams) (int64, error)
+	// CreateChatChannelResource inserts one sealed channel resource.
+	CreateChatChannelResource(ctx context.Context, arg CreateChatChannelResourceParams) (int64, error)
 	// CreateChatDirectMessage adds a direct message (#2423) unless one with the
 	// same dm_key already exists, in which case it returns no row: the unique
 	// index on dm_key settles two openers racing. forked is 1
@@ -386,6 +394,9 @@ type Querier interface {
 	// stops hiding its history.
 	DeleteChatChannelJoins(ctx context.Context, channelID int64) error
 	DeleteChatChannelLabel(ctx context.Context, arg DeleteChatChannelLabelParams) (int64, error)
+	// DeleteChatChannelResource removes one resource row from a channel without
+	// touching any underlying file or album.
+	DeleteChatChannelResource(ctx context.Context, arg DeleteChatChannelResourceParams) (int64, error)
 	DeleteChatChannelUserMember(ctx context.Context, arg DeleteChatChannelUserMemberParams) (int64, error)
 	// DeleteChatKeyGrant drops one account's grant of one version, for when the
 	// recipient can't open or verify it (#2486).
@@ -724,6 +735,9 @@ type Querier interface {
 	// GetChatChannelJoinVersion is one account's first key version on a channel
 	// that hides its history.
 	GetChatChannelJoinVersion(ctx context.Context, arg GetChatChannelJoinVersionParams) (int64, error)
+	// GetChatChannelResource reads one channel resource with its attacher's
+	// username.
+	GetChatChannelResource(ctx context.Context, arg GetChatChannelResourceParams) (GetChatChannelResourceRow, error)
 	GetChatDirectMessage(ctx context.Context, dmKey sql.NullString) (ChatChannel, error)
 	GetChatKeyGrant(ctx context.Context, arg GetChatKeyGrantParams) (ChatKeyGrant, error)
 	GetChatMessage(ctx context.Context, id int64) (ChatMessage, error)
@@ -1130,6 +1144,9 @@ type Querier interface {
 	// ListChatChannelPseudonyms is every pseudonym an anonymous channel has handed
 	// out (#2949), for chatutil to show its members by.
 	ListChatChannelPseudonyms(ctx context.Context, channelID int64) ([]ChatChannelPseudonym, error)
+	// ListChatChannelResources lists a channel's standing resources, most recently
+	// attached first.
+	ListChatChannelResources(ctx context.Context, channelID int64) ([]ListChatChannelResourcesRow, error)
 	// ListChatChannelRetentions is every channel or direct message with
 	// auto-delete on, for the sweep (#4361).
 	ListChatChannelRetentions(ctx context.Context) ([]ListChatChannelRetentionsRow, error)
