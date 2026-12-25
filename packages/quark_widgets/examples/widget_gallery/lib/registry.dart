@@ -9655,6 +9655,7 @@ final List<GalleryEntry> registry = [
             ],
             permissions: ChatPermissionPreset.moderator.permissions,
             selfId: '7',
+            onEditNickname: () => log('QuarkMemberList.onEditNickname'),
             onEditLabel: () => log('QuarkMemberList.onEditLabel'),
             onClearLabel: (id) => log('QuarkMemberList.onClearLabel($id)'),
             onRemove: (id) => log('QuarkMemberList.onRemove($id)'),

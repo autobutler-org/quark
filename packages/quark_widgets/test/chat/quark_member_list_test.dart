@@ -453,6 +453,7 @@ void main() {
         onMessage: (_) {},
         onVerifyMember: (_) {},
         onEditLabel: () => calls.add('edit'),
+        onEditNickname: () => calls.add('name'),
         onClearLabel: (id) => calls.add('label $id'),
         onClearNickname: (id) => calls.add('nickname $id'),
       ),
@@ -463,6 +464,19 @@ void main() {
       find.bySemanticsLabel(RegExp('Label: Treasurer of everything we own ☂')),
       findsOneWidget,
     );
+    // The outline clears 3:1; the plain border is close to invisible (#5422).
+    final box = tester.widget<DecoratedBox>(
+      find
+          .ancestor(
+            of: find.text('Treasurer of everything we own ☂'),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect(
+      ((box.decoration as BoxDecoration).border! as Border).top.color,
+      QuarkTokens.of(tester.element(find.byType(QuarkMemberList))).outline,
+    );
     expect(find.byKey(const ValueKey('member_more_9')), findsNothing);
     Future<void> choose(String id, String entry) async {
       await tester.tap(find.byKey(ValueKey('member_more_$id')));
@@ -471,22 +485,46 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await tester.tap(find.byKey(const ValueKey('member_more_7')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose a nickname'));
+    await tester.pumpAndSettle();
     await choose('7', 'edit_label');
     await choose('8', 'clear_label');
     await choose('8', 'clear_nickname');
-    expect(calls, ['edit', 'label 8', 'nickname 8']);
+    expect(calls, ['name', 'edit', 'label 8', 'nickname 8']);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('only the reader can set a label, and only their own', (
+  testWidgets('one menu row changes the reader\'s own nickname', (
     tester,
   ) async {
+    await pumpAt(
+      tester,
+      QuarkMemberList(
+        members: const [
+          ChatMemberItem(id: '7', name: 'Annie', accountName: 'ada'),
+        ],
+        selfId: '7',
+        onEditNickname: () {},
+        onClearNickname: (_) {},
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('member_more_7')));
+    await tester.pumpAndSettle();
+    expect(find.text('Change your nickname'), findsOneWidget);
+    expect(find.text('Clear nickname'), findsNothing);
+  });
+
+  testWidgets('only the reader can set a label or nickname, and only their '
+      'own', (tester) async {
     await pumpAt(
       tester,
       QuarkMemberList(
         members: const [ChatMemberItem(id: '8', name: 'bob', label: 'Cook')],
         selfId: '7',
         onEditLabel: () {},
+        onEditNickname: () {},
       ),
     );
     expect(find.text('Cook'), findsOneWidget);

@@ -325,6 +325,7 @@ void main() {
       expect(shown.whereType<String>().join('\n'), isNot(contains('Bobby')));
       expect(shown, contains('hi @ada and @Fox'));
       expect(c.canClearNicknames, isFalse);
+      expect(c.canEditNickname, isFalse);
     });
   }
 
@@ -347,6 +348,7 @@ void main() {
     expect(c.memberItems.last.members.single.label, 'Cook');
     expect(c.myLabel, isNull);
     expect(c.canEditLabel, isTrue);
+    expect(c.canEditNickname, isTrue);
     expect(c.canClearLabels, isFalse);
 
     final loads = chat.memberLoads;

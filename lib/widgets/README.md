@@ -173,6 +173,10 @@ lib/widgets/
                                 opens QuarkAddEmojiDialog, picks the picture
                                 and adds it through ChatEmojiController
                                 (#5366); reads Errors
+    show_chat_nickname_dialog.dart
+                                a QuarkNameDialog saving the account's
+                                nickname through ChatNicknamesController
+                                (#5422); reads Errors
     show_chat_poll_editor.dart  opens QuarkPollEditor as a sheet or a dialog
                                 and posts through ChatController (#3894)
     show_chat_poll_export.dart  asks a poll export's format and destination;
@@ -526,8 +530,7 @@ lib/widgets/
                                 phone and the Quark (#2427)
     chat_nickname_setting_section.dart
                                 the account's chat nickname (#5386): a row,
-                                and a QuarkNameDialog saving through
-                                ChatNicknamesController
+                                and the dialog in chat/ to change it
     calendar_color_setting.dart hosts CalendarPersonColors around
                                 CalendarColorsController (#4838): the
                                 account's calendar color, and everyone's for

@@ -1924,7 +1924,8 @@ device. `whispers` is an anonymous channel both are in. `bob` has posted in all 
 4. As `ada`, look at `general`, its member list, and the direct message.
 5. As `ada`, type `lunch @bobby` in `general`, tap the suggestion, and send.
 6. As `ada`, open `whispers`.
-7. As `bob`, tap the nickname in Settings, empty the field and tap **Save**.
+7. As `bob`, in `general`'s member list, open the menu on his own row, tap **Change your nickname**, empty the field
+   and tap **Save**.
 
 **Expected result:**
 
@@ -1936,7 +1937,7 @@ device. `whispers` is an anonymous channel both are in. `bob` has posted in all 
 - In step 5 the suggestion reads `@Bobby Lee`, with `bob` beside it, and the message shows `lunch @Bobby Lee`. It
   stands out for `bob`, as any mention of him does.
 - In step 6 `bob` still goes by his alias, and nothing there shows `Bobby Lee`, not even to an admin.
-- In step 7 everyone sees `bob` again.
+- In step 7 the dialog is the one Settings opens, and everyone sees `bob` again.
 
 **Notes:**
 
@@ -1945,6 +1946,8 @@ device. `whispers` is an anonymous channel both are in. `bob` has posted in all 
   is refused with the same words, which don't say whose the name is
   ([`docs/chat-security.md`](../chat-security.md)).
 - A person's own username is allowed, so `bob` can go by `Bob`.
+- Settings and the member list's menu, which reads **Choose a nickname** until there is one, set the same nickname. An
+  anonymous channel's member list doesn't offer it. Key: `member_edit_nickname_<id>`.
 - Nobody can create an account whose username is somebody's nickname.
 - A search finds a mention by `@nickname` once the whole nickname is typed.
 - Picking who to message shows `Bobby Lee (bob)`. A chat alert for a direct message names the person by nickname.

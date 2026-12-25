@@ -19,7 +19,7 @@ class ChatNameLabel extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border.all(color: tokens.border),
+        border: Border.all(color: tokens.outline),
         borderRadius: BorderRadius.circular(tokens.radiusSm),
       ),
       child: Padding(

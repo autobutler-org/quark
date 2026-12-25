@@ -3228,6 +3228,33 @@ void main() {
     });
   }
 
+  // #5422: the nickname is changed where the label is, not only in Settings.
+  testWidgets('a member chooses their nickname from the member list', (
+    tester,
+  ) async {
+    final chat = FakeChat(
+      members: [ChatMember(userId: 7, name: 'ada', permissions: ownerSet)],
+    );
+    await pumpChat(tester, wide, chat: chat);
+
+    await tester.tap(find.byKey(const ValueKey('member_more_7')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('member_edit_nickname_7')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('name_dialog_field')),
+      'Annie',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('name_dialog_submit')));
+    await tester.pumpAndSettle();
+
+    expect(chat.nicknames.requests, contains('set Annie'));
+    expect(find.text('Chat nickname'), findsNothing);
+    expect(find.text('Annie'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   // #5386: a label belongs to one chat and is its owner's to choose.
   testWidgets('a member labels themselves in the open chat', (tester) async {
     final chat = FakeChat(
