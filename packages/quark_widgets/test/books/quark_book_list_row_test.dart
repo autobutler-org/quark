@@ -47,6 +47,33 @@ void main() {
     expect(opened, ['STICK_pride.epub']);
   });
 
+  testBothViewports('a detail takes the place of the progress', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      Align(
+        alignment: Alignment.topCenter,
+        child: QuarkBookListRow(
+          book: const BookItem(
+            id: 'tax.pdf',
+            title: 'Tax guide',
+            isPdf: true,
+            progress: 0.456,
+          ),
+          detail: '12 highlights · 3 notes',
+          onOpen: (_) {},
+        ),
+      ),
+      size: size,
+    );
+
+    expect(find.text('PDF · 12 highlights · 3 notes'), findsOneWidget);
+    expect(find.textContaining('45% read'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testBothViewports('a finished PDF says so in words', (tester, size) async {
     await pumpAt(
       tester,

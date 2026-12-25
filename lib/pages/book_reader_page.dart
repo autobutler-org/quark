@@ -116,9 +116,14 @@ class BookReaderPage extends StatefulWidget {
   /// passes a placeholder to avoid network fetches.
   final QuarkDocumentImageBuilder? imageBuilder;
 
+  /// Whether the book opens with its notebook showing, as it does from the
+  /// Books page's Notes tab (#5454).
+  final bool openNotebook;
+
   const BookReaderPage({
     required this.filePath,
     this.deviceSerial = '',
+    this.openNotebook = false,
     this.controller,
     this.lookupController,
     this.readAloudController,
@@ -179,6 +184,9 @@ class _BookReaderPageState extends State<BookReaderPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     HardwareKeyboard.instance.addHandler(_onKey);
+    if (widget.openNotebook && !_controller.notebookOpen) {
+      _controller.toggleNotebook();
+    }
     _controller.addListener(_onControllerChanged);
     _controller.load();
     unawaited(_readAloud.initialize());

@@ -1277,6 +1277,11 @@ type Querier interface {
 	// Kinds travels as a JSON array in TEXT (db.MarshalStringList) rather than
 	// TEXT[] so sqlc's database/sql backend does not import github.com/lib/pq.
 	ListJobs(ctx context.Context, kinds string) ([]Job, error)
+	// ListMarkedBooks counts an account's marks in each book it has marked
+	// (#5454), the book marked most recently first. notes counts the marks that
+	// carry a note, bookmarks and highlights alike. The title is the library's,
+	// empty for a book it has not indexed.
+	ListMarkedBooks(ctx context.Context, arg ListMarkedBooksParams) ([]ListMarkedBooksRow, error)
 	// ListMotionPhotos returns every photo known to hold an embedded video, for
 	// the listing to badge.
 	ListMotionPhotos(ctx context.Context) ([]ListMotionPhotosRow, error)

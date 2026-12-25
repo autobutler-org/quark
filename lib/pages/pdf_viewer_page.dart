@@ -154,11 +154,16 @@ class PdfViewerPage extends StatefulWidget {
   /// [PdfPageView]. A test passes a placeholder to avoid native rendering.
   final BookPageThumbnailBuilder? thumbnailBuilder;
 
+  /// Whether the PDF opens with its notebook showing, as it does from the
+  /// Books page's Notes tab (#5454).
+  final bool openNotebook;
+
   const PdfViewerPage({
     super.key,
     required this.filePath,
     required this.name,
     this.serial,
+    this.openNotebook = false,
     this.onClose,
     this.controller,
     this.lookupController,
@@ -176,6 +181,7 @@ class PdfViewerPage extends StatefulWidget {
     this.onClose,
   }) : filePath = '',
        serial = null,
+       openNotebook = false,
        controller = null,
        lookupController = null,
        openInBrowser = _launch,
@@ -281,6 +287,10 @@ class _PdfViewerPageState extends State<PdfViewerPage>
       jumpToLocator: _jumpToLocator,
       jumpToMatch: _jumpToMatch,
     );
+    final reader = _reader;
+    if (widget.openNotebook && reader != null && !reader.notebookOpen) {
+      reader.toggleNotebook();
+    }
     _reader?.addListener(_onReaderChanged);
     _reader?.load();
     _reader?.addListener(_onViewChanged);

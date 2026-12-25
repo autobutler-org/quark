@@ -88,6 +88,7 @@ void main() {
     List<({Book book, bool finished})>? finishedCalls,
     Object? finishError,
     BookReadingMode? readingMode,
+    bool openNotebook = false,
   }) async {
     setViewport(tester, size);
     const path = 'books/treasure-island.epub';
@@ -183,6 +184,7 @@ void main() {
             controller: controller,
             openExternal: openExternal ?? (_) {},
             imageBuilder: imageBuilder,
+            openNotebook: openNotebook,
           ),
         ),
       ],
@@ -1903,6 +1905,31 @@ void main() {
       excerpt: 'Words of chapter 3, part 0.',
       color: BookHighlightColor.green,
     );
+
+    // #5454: the Books page's Notes tab opens a book this way.
+    testWidgets('a book opened at its notebook shows it with the marks', (
+      tester,
+    ) async {
+      final (:router, :controller) = await pumpReader(
+        tester,
+        size: const Size(1280, 800),
+        manifest: () async => manifestWithAuthors,
+        initialAnnotations: [bookmarkCh1, highlightCh3],
+        openNotebook: true,
+      );
+
+      expect(controller.notebookOpen, isTrue);
+      expect(find.byKey(const ValueKey('book_notebook_panel')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('book_notebook_entry_hl-ch3')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('book_notebook_close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('book_notebook_panel')), findsNothing);
+      expect(router, isNotNull);
+    });
 
     testWidgets(
       'jumping from the notebook opens the mark and shows the Back chip',
