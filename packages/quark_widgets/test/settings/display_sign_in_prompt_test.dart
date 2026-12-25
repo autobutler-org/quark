@@ -30,8 +30,7 @@ void main() {
     expect(find.text('Sign in the screen?'), findsOneWidget);
     expect(
       find.textContaining(
-        'show your photo albums and your own calendar events, and see what '
-        'you’re playing and control it: play, pause or skip to the next song.',
+        'View-only access to your photos, calendar, and media playback.',
       ),
       findsOneWidget,
     );
@@ -106,8 +105,8 @@ void main() {
     );
 
     expect(find.text('Unlock the screen?'), findsOneWidget);
-    expect(find.textContaining('choose another album or sign'), findsOneWidget);
-    expect(find.textContaining('show your photo albums'), findsNothing);
+    expect(find.textContaining('change albums or sign out'), findsOneWidget);
+    expect(find.textContaining('View-only access'), findsNothing);
     expect(find.text('Unlock the screen'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('display_sign_in_approve')));
     expect(log, ['approve']);
@@ -124,15 +123,12 @@ void main() {
     tester,
   ) async {
     await pumpAt(tester, _prompt(DisplaySignInStatus.ready));
-    expect(find.textContaining('anyone in front of it'), findsNothing);
+    expect(find.textContaining('Shared screen'), findsNothing);
 
     await pumpAt(tester, _prompt(DisplaySignInStatus.ready, shared: true));
-    expect(find.textContaining('show your photo albums'), findsOneWidget);
+    expect(find.textContaining('View-only access'), findsOneWidget);
     expect(
-      find.textContaining(
-        'Other people can sign this screen in too, and anyone in front of it '
-        'can show your albums and calendar and control what you’re playing.',
-      ),
+      find.textContaining('Shared screen: anyone nearby can view them.'),
       findsOneWidget,
     );
   });

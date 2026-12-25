@@ -56,9 +56,7 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
     final confirmed = await confirmAction(
       context,
       title: 'Remove the offline map?',
-      message:
-          'The Locations map will show your photos on a blank background '
-          'until a map is downloaded again.',
+      message: 'Locations will show a blank background until downloaded again.',
       confirmLabel: 'Remove',
       destructive: true,
     );
@@ -98,10 +96,7 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
               ),
               SizedBox(height: tokens.spacingXs),
             ],
-            const Text(
-              'Download a local region map so Locations works completely '
-              'offline.',
-            ),
+            const Text('Download a region map for offline Locations.'),
             SizedBox(height: tokens.spacingSm),
             if (c.isLoading)
               const QuarkLoader(size: 20)
@@ -196,8 +191,7 @@ class _OfflineMapSectionState extends State<OfflineMapSection> {
                 SizedBox(height: tokens.spacingSm),
                 Text(
                   c.justQueued
-                      ? 'Downloading — you can leave this page; progress also '
-                            'shows in Jobs.'
+                      ? 'Downloading (progress also shows in Jobs).'
                       : 'Downloading.',
                 ),
               ],

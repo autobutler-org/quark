@@ -43,8 +43,7 @@ class _SshAccessSectionState extends State<SshAccessSection> {
         context,
         title: 'Turn on SSH access?',
         message:
-            'Anyone on your network with an allowed key can sign in to this '
-            'Quark as quark and run commands on it. Turn it off when you are '
+            'Allows SSH sign-in as quark with an allowed key. Turn off when '
             'done.',
         confirmLabel: 'Turn on',
       );

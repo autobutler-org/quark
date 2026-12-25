@@ -92,33 +92,28 @@ const String kResetQuarkDevicesLabel = 'Quark data on attached drives';
 /// that keeps the accounts uses [kResetQuarkAccountsStayWarning] instead,
 /// because there is no next setup (#3774).
 const String kResetQuarkPartialWarning =
-    'This leaves data on the Quark. Whoever sets it up next will be able to '
-    'reach whatever you leave.';
+    'Leaves data behind that the next person to set up this Quark can open.';
 
 /// What the user reads when a reset keeps the accounts.
 ///
 /// Leaving the database standing is not a return to first-boot setup, so
 /// this must not say someone sets the Quark up next (#3774).
 const String kResetQuarkAccountsStayWarning =
-    'This leaves accounts and settings on the Quark. Those accounts can '
-    'still sign in.';
+    'Accounts and settings stay on this Quark and can still sign in.';
 
 /// The opening line while Accounts and settings is checked.
 ///
 /// That box drops the databases, and the accounts with them, and sends the
 /// Quark back through first-boot setup. It is the only box that does (#3774).
 const String kResetQuarkDropsAccountsIntro =
-    'Returns this Quark to first-boot setup. Every account on it goes, '
-    'yours included, and it has to be set up again. This cannot be undone.';
+    'Deletes all accounts and returns this Quark to setup. Cannot be undone.';
 
 /// The opening line while Accounts and settings is unchecked.
 ///
 /// A reset that leaves the databases standing keeps every account, so this
 /// line must not say they go (#3774).
 const String kResetQuarkKeepsAccountsIntro =
-    'Keeps every account, yours included. This Quark does not return to '
-    'first-boot setup. Anything still checked is erased, and that cannot be '
-    'undone.';
+    'Keeps all accounts. Checked items are permanently erased.';
 
 /// What the user reads when a reset would reach off the appliance and onto a
 /// drive they plugged in (#2052).
@@ -128,9 +123,8 @@ const String kResetQuarkKeepsAccountsIntro =
 /// still be opened. A drive this reset erases cannot be brought back by
 /// anyone.
 const String kResetQuarkDriveWarning =
-    'This erases the Quark data directory on the drives attached right now. '
-    'That is the one part of this reset nothing can bring back — not even a '
-    'backup drive, if the backup is on it.';
+    'Permanently erases the Quark folder on currently attached drives, '
+    'including any backups stored there.';
 
 /// The confirmation body for factory-resetting the appliance (#1762).
 ///
@@ -239,9 +233,7 @@ class _ResetQuarkDialogState extends State<ResetQuarkDialog> {
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             title: const Text('Accounts and settings'),
-            subtitle: const Text(
-              'Every account, album, calendar, and setting on this Quark.',
-            ),
+            subtitle: const Text('Accounts, albums, calendar, and settings.'),
           ),
           CheckboxListTile(
             key: const ValueKey('reset_quark_files'),
@@ -252,9 +244,7 @@ class _ResetQuarkDialogState extends State<ResetQuarkDialog> {
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             title: const Text('Stored files'),
-            subtitle: const Text(
-              'Every photo and document stored on the Quark itself.',
-            ),
+            subtitle: const Text('Photos and documents on this Quark.'),
           ),
           CheckboxListTile(
             key: const ValueKey('reset_quark_devices'),
@@ -266,8 +256,7 @@ class _ResetQuarkDialogState extends State<ResetQuarkDialog> {
             controlAffinity: ListTileControlAffinity.leading,
             title: const Text(kResetQuarkDevicesLabel),
             subtitle: const Text(
-              'Off by default. Only the Quark data directory on drives '
-              'attached right now; anything else on them is left alone.',
+              'Only the Quark folder on attached drives; other files stay.',
             ),
           ),
           const SizedBox(height: 12),

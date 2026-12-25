@@ -153,7 +153,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                     Text(
                       multiInstance
                           ? Errors.updatesManagedByImage
-                          : 'OS and Quark updates are managed by NixOS.',
+                          : 'Managed by NixOS.',
                       key: const ValueKey('updates_managed_note'),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
@@ -165,9 +165,7 @@ class SettingsUpdatesTab extends StatelessWidget {
                       key: const ValueKey('maintenance_open_updates'),
                       leading: const Icon(QuarkIcons.update),
                       title: const Text('Automatic updates'),
-                      subtitle: const Text(
-                        'Schedule automatic updates and view status',
-                      ),
+                      subtitle: const Text('Schedule and status'),
                       chevron: true,
                       onTap: onOpenUpdates,
                     ),

@@ -139,13 +139,11 @@ void main() {
       expect(toggleFinder, findsOneWidget);
       expect(find.text('Show my logins above the keyboard'), findsOneWidget);
       expect(
-        find.textContaining('passwords stay locked until you confirm'),
+        find.textContaining('Passwords stay locked until you confirm'),
         findsOneWidget,
       );
       expect(
-        find.textContaining(
-          'iOS stores site addresses and usernames unencrypted',
-        ),
+        find.textContaining('iOS stores sites and usernames unencrypted'),
         findsOneWidget,
       );
       expect(

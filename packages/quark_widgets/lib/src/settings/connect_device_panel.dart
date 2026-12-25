@@ -73,9 +73,8 @@ class ConnectDevicePanel extends StatelessWidget {
   /// The note **Copy a note for your household** copies: the address and
   /// the ID, and what to do if a device shows another ID.
   static String householdNote(ConnectDeviceInfo info) =>
-      'Our Quark is at ${info.address} — open that on any phone or computer '
-      'at home. Its ID is ${info.fingerprint}. If a device ever shows a '
-      'different ID for our Quark, don’t sign in there.';
+      'Quark: ${info.address} · ID: ${info.fingerprint}. '
+      'Don’t sign in if a device shows a different ID.';
 
   @override
   Widget build(BuildContext context) {
@@ -116,10 +115,7 @@ class ConnectDevicePanel extends StatelessWidget {
             ),
           ],
         ),
-        Text(
-          'Scan with a phone camera or copy the link on a computer.',
-          style: caption,
-        ),
+        Text('Scan on a phone or copy the link.', style: caption),
         Center(
           child: QuarkQrCode(
             key: const ValueKey('connect_device_qr'),
@@ -147,10 +143,7 @@ class ConnectDevicePanel extends StatelessWidget {
           value: info.fingerprint,
           selectable: true,
         ),
-        Text(
-          'If a device ever shows a different ID, don’t sign in there.',
-          style: caption,
-        ),
+        Text('Don’t sign in if a device shows a different ID.', style: caption),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: CopyButton(

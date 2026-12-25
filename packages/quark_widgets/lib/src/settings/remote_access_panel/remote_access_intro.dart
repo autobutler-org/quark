@@ -39,7 +39,7 @@ class RemoteAccessIntro extends StatelessWidget {
                 ),
               ),
               Text(
-                'Encrypted direct connection to your Quark away from home.',
+                'Encrypted access away from home.',
                 style: TextStyle(color: tokens.secondaryForeground),
               ),
             ],

@@ -81,7 +81,7 @@ void main() {
       await pumpList(tester, controller, onOpen: opened.add, size: size);
       expect(tester.takeException(), isNull);
       expect(find.text('Back up this Quark'), findsOneWidget);
-      expect(find.textContaining('has never been backed up'), findsOneWidget);
+      expect(find.textContaining('Never backed up'), findsOneWidget);
       expect(find.text('Your backup is out of date'), findsOneWidget);
       expect(find.textContaining('Sep 1, 2026'), findsOneWidget);
       expect(find.textContaining('Settings → General'), findsNothing);
@@ -162,7 +162,7 @@ void main() {
     );
     await controller.load();
     await pumpList(tester, controller);
-    expect(find.textContaining('The last backup is getting old'), findsOne);
+    expect(find.textContaining('Backup is out of date'), findsOne);
   });
 
   // #4843: a due calendar reminder, one row per occurrence.
@@ -219,8 +219,8 @@ void main() {
     expect(find.text('A backup failed its check'), findsOneWidget);
     expect(
       find.text(
-        'On Dec 8, 2026, the Quark found a backup it could not read. It no '
-        'longer counts as a copy. Open Storage to back up again.',
+        'Unreadable backup found on Dec 8, 2026. Open Storage to back up '
+        'again.',
       ),
       findsOneWidget,
     );
@@ -295,10 +295,7 @@ void main() {
     await pumpList(tester, controller, onOpen: opened.add);
     expect(find.text('Name a second adult'), findsOneWidget);
     expect(
-      find.text(
-        "You're the only person who can look after this Quark. Choose "
-        'someone who could take over.',
-      ),
+      find.text("You're the only admin. Add a second admin in People."),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const ValueKey('notification_tile_one_admin')));

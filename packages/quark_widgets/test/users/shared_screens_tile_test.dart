@@ -43,7 +43,7 @@ void main() {
   // Who sees what is said in words, not left to the switch's color.
   for (final (state, enabled, sentence) in [
     ('On', true, 'Anyone in front of the frame can show'),
-    ('Off', false, 'the first person is signed out'),
+    ('Off', false, 'signs the first person out'),
   ]) {
     testWidgets('says $state and what it means', (tester) async {
       await pumpAt(

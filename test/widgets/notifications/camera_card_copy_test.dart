@@ -26,7 +26,7 @@ void main() {
     expect(notification.type.title, 'Camera card connected');
     expect(
       notification.body(const DefaultMaterialLocalizations()),
-      'It holds 214 photos and 6 videos. Open Storage to import them.',
+      '214 photos and 6 videos ready to import.',
     );
   });
 }

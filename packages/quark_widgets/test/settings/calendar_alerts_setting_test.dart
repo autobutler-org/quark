@@ -22,7 +22,7 @@ void main() {
     );
 
     expect(find.text('Alert me on this phone'), findsOneWidget);
-    expect(find.textContaining('even when the app is closed'), findsOneWidget);
+    expect(find.textContaining('Even when closed'), findsOneWidget);
     expect(tester.widget<SettingsRow>(find.byKey(_switch)).value, isTrue);
 
     await tester.tap(find.byKey(_switch));
@@ -41,7 +41,7 @@ void main() {
     );
 
     expect(
-      find.textContaining("allow notifications for Quark in your phone's"),
+      find.textContaining("Allow notifications for Quark in your phone's"),
       findsOneWidget,
     );
   });

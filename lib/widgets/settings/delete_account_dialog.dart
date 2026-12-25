@@ -8,8 +8,7 @@ import 'package:quark/widgets/settings/confirm_password_field.dart';
 /// A constant so the widget that shows it and the test that guards it cannot
 /// drift apart, and so removing the copy has to happen somewhere visible.
 const String kDeleteAccountFilesWarning =
-    'Your files stay on this Quark. Whoever sets it up next will be able to '
-    'open them. To erase them too, use Reset this Quark instead.';
+    'Your files stay on this Quark. Use Reset this Quark to erase them.';
 
 /// The confirmation body for deleting the signed-in account (#1762).
 ///
@@ -99,15 +98,14 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
         children: [
           Text(
             username == null
-                ? 'Your account will be deleted and you will be signed out '
-                      'everywhere. This cannot be undone.'
-                : 'The account $username will be deleted and you will be '
-                      'signed out everywhere. This cannot be undone.',
+                ? 'Deletes your account and signs you out everywhere. Cannot '
+                      'be undone.'
+                : 'Deletes $username and signs you out everywhere. Cannot be '
+                      'undone.',
           ),
           const SizedBox(height: 12),
           const Text(
-            'If this is the only account, the Quark returns to setup and has '
-            'to be set up again before anyone can use it.',
+            'If this is the only account, this Quark returns to setup.',
           ),
           const SizedBox(height: 12),
           const ErrorBanner(

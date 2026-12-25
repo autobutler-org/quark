@@ -93,10 +93,7 @@ void main() {
     await tester.pump();
 
     expect(tiles, isEmpty);
-    expect(
-      find.text('Turned off for this Quark by its admin.'),
-      findsOneWidget,
-    );
+    expect(find.text('Disabled by admin.'), findsOneWidget);
   });
 
   testWidgets('saves only a template a map can draw from', (tester) async {

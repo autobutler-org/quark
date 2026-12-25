@@ -26,8 +26,8 @@ void main() {
       size: size,
     );
 
-    expect(find.textContaining('only while Quark is open'), findsOneWidget);
-    expect(find.textContaining('never when closed'), findsOneWidget);
+    expect(find.textContaining('Only while Quark is open'), findsOneWidget);
+    expect(find.textContaining('channel name only'), findsOneWidget);
     expect(find.byKey(_allow), findsNothing);
     expect(find.byKey(_blocked), findsNothing);
 

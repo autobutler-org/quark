@@ -80,7 +80,7 @@ void main() {
       expect(find.text('Photo downloads'), findsOneWidget);
       expect(find.text('Most compatible (JPEG)'), findsOneWidget);
       expect(find.textContaining('open anywhere'), findsOneWidget);
-      expect(find.textContaining('exactly as it was taken'), findsOneWidget);
+      expect(find.textContaining('As taken'), findsOneWidget);
       expect(checked(tester, compatible), isTrue);
       expect(checked(tester, original), isFalse);
       expect(tester.takeException(), isNull);

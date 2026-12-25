@@ -29,8 +29,7 @@ void main() {
     expect(find.text('Look up lyrics online'), findsOneWidget);
     expect(
       find.textContaining(
-        'Quark will send the song title, artist, album, and length to '
-        'LRCLIB (lrclib.net)',
+        'Sends title, artist, album, and length to LRCLIB (lrclib.net)',
       ),
       findsOneWidget,
     );

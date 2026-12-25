@@ -163,20 +163,15 @@ class RemoteAccessPanel extends StatelessWidget {
       children = [
         const RemoteAccessIntro(),
         RemoteAccessStatusLine(state: state),
-        if (isAdmin) ...[
+        if (isAdmin)
           FilledButton(
             key: const ValueKey('remote_access_set_up'),
             onPressed: isWorking ? null : onSetUp,
             child: busy ?? const Text('Set up remote access'),
-          ),
+          )
+        else
           Text(
-            'Takes about 30 seconds; turn off anytime.',
-            textAlign: TextAlign.center,
-            style: caption,
-          ),
-        ] else
-          Text(
-            'Ask an admin of your Quark to turn on remote access.',
+            'Ask an admin to enable remote access.',
             key: const ValueKey('remote_access_member_note'),
             style: caption,
           ),
@@ -228,10 +223,7 @@ class RemoteAccessPanel extends StatelessWidget {
               ),
             ],
           ),
-        Text(
-          'Only admins can change this (applies to everyone).',
-          style: caption,
-        ),
+        Text('Admins only · applies to everyone.', style: caption),
       ];
     }
 

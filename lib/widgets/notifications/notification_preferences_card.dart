@@ -187,7 +187,6 @@ class _NotificationPreferencesCardState
             SettingsRow.toggle(
               key: ValueKey('notification_toggle_${type.wire}'),
               title: Text(type.settingTitle),
-              subtitle: Text(type.settingDescription),
               value: controller.isEnabled(type),
               onChanged: controller.isSaving
                   ? null
@@ -199,9 +198,8 @@ class _NotificationPreferencesCardState
               title: const Text('Quiet hours'),
               subtitle: Text(
                 quietHours.enabled
-                    ? 'Pauses feed and photo comment alerts from '
-                          '$startLabel to $endLabel.'
-                    : 'Pause feed and photo comment alerts during set hours.',
+                    ? 'Feeds and photo comments · $startLabel–$endLabel'
+                    : 'Pause feed and photo comment alerts.',
               ),
               value: quietHours.enabled,
               onChanged: controller.isSaving ? null : _toggleQuietHours,
@@ -235,9 +233,7 @@ class _NotificationPreferencesCardState
             SettingsRow.toggle(
               key: const ValueKey('notification_toggle_backups'),
               title: const Text('Backup alerts'),
-              subtitle: const Text(
-                'Missing, outdated, failed, or damaged backups.',
-              ),
+              subtitle: const Text('Missing, stale, or failed.'),
               value: controller.isGroupEnabled(NotificationType.backupTypes),
               onChanged: controller.isSaving
                   ? null
@@ -253,7 +249,6 @@ class _NotificationPreferencesCardState
               SettingsRow.toggle(
                 key: ValueKey('notification_toggle_${type.wire}'),
                 title: Text(type.settingTitle),
-                subtitle: Text(type.settingDescription),
                 value: controller.isEnabled(type),
                 onChanged: controller.isSaving
                     ? null

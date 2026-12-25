@@ -69,7 +69,7 @@ class _RescanMusicSectionState extends State<RescanMusicSection> {
           ),
           SizedBox(height: tokens.spacingXs),
         ],
-        const Text('Rescan every drive if songs are missing from Music.'),
+        const Text('Rescan drives for missing songs.'),
         SizedBox(height: tokens.spacingSm),
         FilledButton.icon(
           key: const ValueKey('rescan_music_button'),

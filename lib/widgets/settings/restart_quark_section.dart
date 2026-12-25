@@ -52,9 +52,7 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
     final confirmed = await confirmAction(
       context,
       title: 'Restart Quark?',
-      message:
-          'Quark will turn off and back on. It will be unavailable for a few '
-          'seconds, and anything in progress, like an upload, will stop.',
+      message: 'Quark will restart and stop active uploads for a few seconds.',
       confirmLabel: 'Restart',
     );
     if (confirmed != true) return;
@@ -91,7 +89,7 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
                 key: const ValueKey('restart_quark_unavailable'),
               )
             else
-              const Text('Restart Quark if something stops working properly.'),
+              const Text('Restart Quark if something stops working.'),
             SizedBox(height: tokens.spacingSm),
             FilledButton.icon(
               key: const ValueKey('restart_quark_button'),

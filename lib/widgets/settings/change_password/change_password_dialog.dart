@@ -117,10 +117,7 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Enter your current password, then choose a new one. You stay '
-              'signed in on this device.',
-            ),
+            const Text('You stay signed in on this device.'),
             const SizedBox(height: 16),
             ChangePasswordField(
               keyPrefix: 'change_password_current',

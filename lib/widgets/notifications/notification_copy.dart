@@ -81,24 +81,20 @@ extension AppNotificationCopy on AppNotification {
     final checkedAt = this.checkedAt;
     final startsAt = this.startsAt;
     return switch (type) {
-      NotificationType.backupDue =>
-        'This Quark has never been backed up. Open Storage to start a backup.',
+      NotificationType.backupDue => 'Never backed up. Open Storage to start.',
       NotificationType.backupStale when lastBackupAt != null =>
-        'The last backup finished on '
-            '${localizations.formatShortDate(lastBackupAt.toLocal())}. '
-            'Open Storage to run another.',
+        'Last backup: ${localizations.formatShortDate(lastBackupAt.toLocal())}. '
+            'Open Storage to back up.',
       NotificationType.backupStale =>
-        'The last backup is getting old. Open Storage to run another.',
+        'Backup is out of date. Open Storage to back up.',
       NotificationType.cameraCard =>
-        'It holds ${cameraCardContents(photos: photos, videos: videos)}. '
-            'Open Storage to import them.',
+        '${cameraCardContents(photos: photos, videos: videos)} ready to import.',
       NotificationType.backupCheckFailed when checkedAt != null =>
-        'On ${localizations.formatShortDate(checkedAt.toLocal())}, the Quark '
-            'found a backup it could not read. It no longer counts as a '
-            'copy. Open Storage to back up again.',
+        'Unreadable backup found on '
+            '${localizations.formatShortDate(checkedAt.toLocal())}. '
+            'Open Storage to back up again.',
       NotificationType.backupCheckFailed =>
-        'The Quark found a backup it could not read. It no longer counts as '
-            'a copy. Open Storage to back up again.',
+        'Unreadable backup found. Open Storage to back up again.',
       NotificationType.feedNewEntries => feedEntriesSummary(
         entryCount: entryCount,
         feedCount: feedCount,
@@ -109,20 +105,18 @@ extension AppNotificationCopy on AppNotification {
       NotificationType.calendarReminder when startsAt != null =>
         '${localizations.formatMediumDate(startsAt)} at '
             '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(startsAt))}',
-      NotificationType.calendarReminder => 'Open the calendar to see it.',
+      NotificationType.calendarReminder => 'Open Calendar to view.',
       NotificationType.oneAdmin =>
-        "You're the only person who can look after this Quark. Choose "
-            'someone who could take over.',
+        "You're the only admin. Add a second admin in People.",
       NotificationType.offsiteBackupFailed =>
         '${OffsiteBackupText.failureAdvice(OffsiteFailure.tryParse(failure))} '
-            'Open Storage to see it.',
+            'Open Storage.',
       NotificationType.offsiteBackupStale when lastBackupAt != null =>
-        'The last copy finished on '
+        'Last offsite copy: '
             '${localizations.formatShortDate(lastBackupAt.toLocal())}. '
-            'Leave your Quark on and connected, or open Storage to copy now.',
+            'Open Storage to copy now.',
       NotificationType.offsiteBackupStale =>
-        'No copy has finished for a long time. Leave your Quark on and '
-            'connected, or open Storage to copy now.',
+        'Offsite backup is out of date. Open Storage to copy now.',
       NotificationType.photoComments => photoCommentsSummary(
         commentCount: commentCount,
         albumName: albumName,

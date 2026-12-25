@@ -30,10 +30,7 @@ class HouseholdSheetTile extends StatelessWidget {
       key: const ValueKey('household_sheet_tile'),
       leading: const Icon(QuarkIcons.print_outlined),
       title: const Text('Print household sheet'),
-      subtitle: const Text(
-        "One page to keep with your family's papers. No passwords or secrets "
-        'are printed.',
-      ),
+      subtitle: const Text('Printable family sheet (no passwords).'),
       chevron: true,
       onTap: onPrint,
     );

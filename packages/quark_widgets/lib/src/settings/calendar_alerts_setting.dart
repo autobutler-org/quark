@@ -51,9 +51,8 @@ class CalendarAlertsSetting extends StatelessWidget {
       title: Text(embedded ? 'Calendar alerts' : 'Alert me on this phone'),
       subtitle: Text(
         enabled && blocked
-            ? "Blocked on this phone — allow notifications for Quark in your phone's settings."
-            : 'Show calendar reminders on this phone, even when the app is '
-                  'closed.',
+            ? "Allow notifications for Quark in your phone's settings."
+            : 'Even when closed.',
       ),
       value: enabled,
       onChanged: onChanged,

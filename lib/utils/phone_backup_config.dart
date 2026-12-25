@@ -89,8 +89,7 @@ abstract final class PhoneBackupText {
 
   /// What the section says backup does.
   static const String description =
-      'Copies photos and videos from this phone to your Quark without '
-      'deleting them.';
+      'Copies photos and videos from this phone to your Quark.';
 
   /// The switch.
   static const String enable = 'Back up this phone';
@@ -99,27 +98,23 @@ abstract final class PhoneBackupText {
   static const String wifiOnly = 'Wi-Fi only';
 
   /// Under the Wi-Fi switch.
-  static const String wifiOnlyDetail =
-      'Wait for Wi-Fi instead of using mobile data.';
+  static const String wifiOnlyDetail = 'Skip mobile data.';
 
   /// The charging switch (#4164).
   static const String chargingOnly = 'Only while charging';
 
   /// Under the charging switch.
-  static const String chargingOnlyDetail =
-      'Back up in the background only while this phone is charging.';
+  static const String chargingOnlyDetail = 'Background backup only.';
 
   /// What the section says about backing up while Quark is closed on an
   /// iPhone (#4164).
   static const String backgroundNote =
-      'iPhone runs background backup mostly while charging on Wi-Fi. '
-      'Opening Quark backs up right away.';
+      'Runs in the background on Wi-Fi while charging, or when Quark opens.';
 
   /// What the section says about backing up while Quark is closed on
   /// Android (#4165).
   static const String backgroundNoteAndroid =
-      'Android runs background backup periodically when allowed. '
-      'Opening Quark backs up right away.';
+      'Runs periodically in the background, or right away when Quark opens.';
 
   /// The storage device row.
   static const String device = 'Storage device';
@@ -134,17 +129,14 @@ abstract final class PhoneBackupText {
   static const String phoneName = 'Phone name';
 
   /// Under the phone name field.
-  static const String phoneNameDetail =
-      'The folder this phone is backed up to, inside "Phone backup".';
+  static const String phoneNameDetail = 'Folder inside "Phone backup".';
 
   /// The switch that sends new photos to the shared library (#4181).
-  static const String toSharedLibrary =
-      'Add new photos from this phone to the shared library';
+  static const String toSharedLibrary = 'Back up new photos to shared library';
 
   /// Under the [toSharedLibrary] switch.
   static const String toSharedLibraryDetail =
-      'Saved to built-in storage for everyone in the shared library. '
-      'Existing backups stay put.';
+      'Saved to built-in storage for the shared library.';
 
   /// Shown when the phone lets the app read only some photos.
   static const String limitedAccess =
@@ -162,8 +154,7 @@ abstract final class PhoneBackupText {
   static const String freeUp = 'Free up space on this phone';
 
   /// Under the [freeUp] row.
-  static const String freeUpDetail =
-      'Remove photos and videos your Quark already holds from this phone.';
+  static const String freeUpDetail = 'Delete backed-up photos from this phone.';
 
   /// The scope choice for items taken more than 30 days ago.
   static const String freeUpOlder = 'Older than 30 days';

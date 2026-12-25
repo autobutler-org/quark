@@ -40,19 +40,16 @@ class LandingAppSetting extends StatelessWidget {
     final automatic = LandingAppPicker.automaticAppFor(availableApps);
     if (chosen != null && !availableApps.contains(chosen)) {
       return automatic == null
-          ? "${chosen.label} isn't available on your account right now, "
-                'so Quark opens on Settings.'
-          : "${chosen.label} isn't available on your account right now, "
-                'so Quark opens on ${automatic.label}.';
+          ? '${chosen.label} unavailable; opens Settings.'
+          : '${chosen.label} unavailable; opens ${automatic.label}.';
     }
     if (availableApps.isEmpty) {
-      return 'Quark opens on Settings when no apps are enabled.';
+      return 'Opens Settings when no apps are enabled.';
     }
     if (chosen == null) {
-      return 'Automatic opens ${automatic!.label} when you sign in.';
+      return 'Opens ${automatic!.label} at sign-in.';
     }
-    return 'Opens ${chosen.label} when you sign in. Direct links still open '
-        'where they point.';
+    return 'Opens ${chosen.label} at sign-in.';
   }
 
   @override

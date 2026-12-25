@@ -33,7 +33,7 @@ void main() {
     expect(find.byKey(const ValueKey('connect_phone_qr')), findsOneWidget);
     expect(find.text('Works once, for 1:35 more.'), findsOneWidget);
     expect(
-      find.textContaining('Show this code only to your own phone.'),
+      find.textContaining('Only scan with your own phone'),
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('connect_phone_new_code')), findsNothing);

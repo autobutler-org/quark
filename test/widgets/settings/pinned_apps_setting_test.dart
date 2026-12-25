@@ -45,10 +45,7 @@ void main() {
         pinnedApps: const [],
         onChanged: (_) {},
       );
-      expect(
-        find.text('No apps are currently enabled on your account.'),
-        findsOneWidget,
-      );
+      expect(find.text('No apps enabled on your account.'), findsOneWidget);
       expect(find.byType(PinnedAppsPicker), findsNothing);
 
       await pumpSetting(
@@ -61,13 +58,7 @@ void main() {
         pinnedApps: const [],
         onChanged: (_) {},
       );
-      expect(
-        find.text(
-          'Pin apps to keep them at the top of the drawer. Everything else '
-          'moves under More apps.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Pin apps to the top of the drawer.'), findsOneWidget);
 
       await pumpSetting(
         tester,
@@ -81,10 +72,7 @@ void main() {
         onChanged: (_) {},
       );
       expect(
-        find.text(
-          'Pinned apps appear at the top of the drawer in this order, after '
-          'Files.',
-        ),
+        find.text('Shown at the top of the drawer after Files.'),
         findsOneWidget,
       );
 
@@ -100,10 +88,7 @@ void main() {
         onChanged: (_) {},
       );
       expect(
-        find.text(
-          'Pinned apps appear at the top of the drawer in this order, after '
-          'Photos.',
-        ),
+        find.text('Shown at the top of the drawer after Photos.'),
         findsOneWidget,
       );
 
@@ -116,7 +101,7 @@ void main() {
         onChanged: (_) {},
       );
       expect(
-        find.text('Pinned apps appear at the top of the drawer in this order.'),
+        find.text('Shown at the top of the drawer in this order.'),
         findsOneWidget,
       );
     },

@@ -29,57 +29,50 @@ void main() {
     );
   }
 
-  testWidgets('lists Automatic and only granted apps, picks app and Automatic', (
-    tester,
-  ) async {
-    final picks = <GrantableApp?>[];
-    GrantableApp? current;
+  testWidgets(
+    'lists Automatic and only granted apps, picks app and Automatic',
+    (tester) async {
+      final picks = <GrantableApp?>[];
+      GrantableApp? current;
 
-    await pumpSetting(
-      tester,
-      availableApps: const {GrantableApp.photos, GrantableApp.chat},
-      selected: current,
-      onChanged: picks.add,
-    );
+      await pumpSetting(
+        tester,
+        availableApps: const {GrantableApp.photos, GrantableApp.chat},
+        selected: current,
+        onChanged: picks.add,
+      );
 
-    expect(find.text('Quark opens on'), findsOneWidget);
-    expect(find.text('Automatic'), findsOneWidget);
-    expect(
-      find.text('Automatic opens Photos when you sign in.'),
-      findsOneWidget,
-    );
+      expect(find.text('Quark opens on'), findsOneWidget);
+      expect(find.text('Automatic'), findsOneWidget);
+      expect(find.text('Opens Photos at sign-in.'), findsOneWidget);
 
-    final dropdown = find.byKey(const ValueKey('settings_landing_app'));
-    await tester.tap(dropdown);
-    await tester.pumpAndSettle();
+      final dropdown = find.byKey(const ValueKey('settings_landing_app'));
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
 
-    expect(find.text('Files'), findsNothing);
-    expect(find.text('Photos'), findsOneWidget);
-    expect(find.text('Chat'), findsOneWidget);
+      expect(find.text('Files'), findsNothing);
+      expect(find.text('Photos'), findsOneWidget);
+      expect(find.text('Chat'), findsOneWidget);
 
-    await tester.tap(find.text('Chat').last);
-    await tester.pumpAndSettle();
-    expect(picks, [GrantableApp.chat]);
+      await tester.tap(find.text('Chat').last);
+      await tester.pumpAndSettle();
+      expect(picks, [GrantableApp.chat]);
 
-    await pumpSetting(
-      tester,
-      availableApps: const {GrantableApp.photos, GrantableApp.chat},
-      selected: GrantableApp.chat,
-      onChanged: picks.add,
-    );
-    expect(
-      find.text(
-        'Opens Chat when you sign in. Direct links still open where they point.',
-      ),
-      findsOneWidget,
-    );
+      await pumpSetting(
+        tester,
+        availableApps: const {GrantableApp.photos, GrantableApp.chat},
+        selected: GrantableApp.chat,
+        onChanged: picks.add,
+      );
+      expect(find.text('Opens Chat at sign-in.'), findsOneWidget);
 
-    await tester.tap(dropdown);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Automatic').last);
-    await tester.pumpAndSettle();
-    expect(picks, [GrantableApp.chat, null]);
-  });
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Automatic').last);
+      await tester.pumpAndSettle();
+      expect(picks, [GrantableApp.chat, null]);
+    },
+  );
 
   testWidgets(
     'shows revoked choice cleanly with automatic fallback explanation and lets user clear it',
@@ -93,12 +86,7 @@ void main() {
       );
 
       expect(find.text('Chat (not available)'), findsOneWidget);
-      expect(
-        find.text(
-          "Chat isn't available on your account right now, so Quark opens on Photos.",
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('Chat unavailable; opens Photos.'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('settings_landing_app')));
       await tester.pumpAndSettle();

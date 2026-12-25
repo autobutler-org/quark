@@ -186,9 +186,7 @@ class SettingsAccountTab extends StatelessWidget {
                       key: const ValueKey('settings_account_connect_phone'),
                       leading: const Icon(QuarkIcons.qr_code),
                       title: const Text('Connect a phone'),
-                      subtitle: const Text(
-                        'Scan a QR code on your phone to sign in.',
-                      ),
+                      subtitle: const Text('Scan a QR code to sign in.'),
                       chevron: true,
                       onTap: onConnectPhone,
                     ),
@@ -228,9 +226,7 @@ class SettingsAccountTab extends StatelessWidget {
               key: const ValueKey('settings_account_users'),
               leading: const Icon(QuarkIcons.group_outlined),
               title: const Text('Users and groups'),
-              subtitle: const Text(
-                'Add accounts, approve requests, and manage groups',
-              ),
+              subtitle: const Text('Accounts, requests, and groups'),
               chevron: true,
               onTap: onOpenUsers,
             )
@@ -239,9 +235,7 @@ class SettingsAccountTab extends StatelessWidget {
               key: ValueKey('settings_account_admin_note'),
               leading: Icon(QuarkIcons.info_outline),
               title: Text('Accounts are managed by an admin'),
-              subtitle: Text(
-                'Ask an admin to add accounts, manage groups, or change yours.',
-              ),
+              subtitle: Text('Ask an admin to add or change accounts.'),
             ),
           // Kept well clear of Sign out, so a mis-tap cannot reach it.
           SizedBox(height: tokens.spacingLg),
@@ -251,7 +245,7 @@ class SettingsAccountTab extends StatelessWidget {
             key: const ValueKey('settings_account_and_data'),
             leading: const Icon(QuarkIcons.person_outline),
             title: const Text('Account and data'),
-            subtitle: const Text('Import data or delete your account'),
+            subtitle: const Text('Import or delete account'),
             chevron: true,
             onTap: onOpenAccountAndData,
           ),

@@ -28,8 +28,7 @@ class ChatNicknameSettingSection extends StatefulWidget {
 
   /// Where a nickname shows, and who can read it.
   static const String explanation =
-      'Shown in all chats except anonymous channels. Stored unencrypted on '
-      'your Quark, like your username.';
+      'Shown in chats (except anonymous). Stored unencrypted.';
 
   @override
   State<ChatNicknameSettingSection> createState() =>

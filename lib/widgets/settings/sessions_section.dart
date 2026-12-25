@@ -52,9 +52,8 @@ class _SessionsSectionState extends State<SessionsSection> {
       context,
       title: session.current ? 'Sign out?' : 'Sign out that session?',
       message: session.current
-          ? 'This is the session you are using. You will need to sign in '
-                'again.'
-          : 'Whoever is using it will need to sign in again.',
+          ? "You'll need to sign in again on this device."
+          : 'That device will need to sign in again.',
       confirmLabel: 'Sign out',
     );
     if (confirmed != true) return;
@@ -66,9 +65,7 @@ class _SessionsSectionState extends State<SessionsSection> {
     final confirmed = await confirmAction(
       context,
       title: 'Sign out everywhere else?',
-      message:
-          'Every other session of your account will need to sign in again. '
-          'This one stays signed in.',
+      message: 'Other sessions will be signed out. This one stays signed in.',
       confirmLabel: 'Sign out',
     );
     if (confirmed != true) return;

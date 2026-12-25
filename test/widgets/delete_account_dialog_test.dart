@@ -55,7 +55,7 @@ void main() {
       await pumpDialog(tester, size: size);
 
       expect(
-        find.textContaining('The account ada will be deleted'),
+        find.textContaining('Deletes ada and signs you out everywhere.'),
         findsOneWidget,
       );
       expect(find.text('Delete my account'), findsOneWidget);
@@ -110,7 +110,7 @@ void main() {
   ) async {
     await pumpDialog(tester, size: narrowViewport);
 
-    expect(find.textContaining('the Quark returns to setup'), findsOneWidget);
+    expect(find.textContaining('this Quark returns to setup'), findsOneWidget);
   });
 
   testWidgets('still asks for the password when no username is known', (
@@ -122,7 +122,10 @@ void main() {
       username: null,
     );
 
-    expect(find.textContaining('Your account will be deleted'), findsOneWidget);
+    expect(
+      find.textContaining('Deletes your account and signs you out everywhere.'),
+      findsOneWidget,
+    );
     await tester.enterText(passwordField, 'hunter2hunter2');
     await tester.pump();
     await tester.tap(submit);
