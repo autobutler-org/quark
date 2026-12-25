@@ -7,6 +7,7 @@ import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
 import 'package:quark/models/audiobook_manifest.dart';
+import 'package:quark/models/media_session_item.dart';
 import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playback_position.dart';
@@ -252,13 +253,13 @@ void main() {
     player.open(media(one.relPath), 'one.mp3');
     await settle(tester);
 
-    expect(session.track, one);
+    expect(session.item?.id, ':${one.relPath}');
     expect(session.playing, isTrue);
 
     await player.stop();
     await tester.pump();
 
-    expect(session.track, isNull);
+    expect(session.item, isNull);
     expect(session.cleared, isTrue);
   });
 
@@ -291,7 +292,7 @@ void main() {
     actions.next();
     await settle(tester);
     expect(player.track, two);
-    expect(session.track, two);
+    expect(session.item?.id, ':${two.relPath}');
 
     actions.previous();
     await settle(tester);
@@ -689,7 +690,7 @@ void main() {
       expect(player.track, two);
       expect(player.player, same(engine));
       expect(player.isPlaying, isTrue);
-      expect(session.track, two);
+      expect(session.item?.id, ':${two.relPath}');
       expect(engine.loads, [
         media(one.relPath),
       ], reason: 'the track it moved on to is not loaded again');
@@ -1175,7 +1176,7 @@ void main() {
 /// Records what the player tells the system's now-playing session.
 class FakeMediaSession implements MediaSession {
   MediaSessionActions? actions;
-  MusicTrack? track;
+  MediaSessionItem? item;
   bool playing = false;
   bool cleared = false;
   bool skips = false;
@@ -1186,14 +1187,14 @@ class FakeMediaSession implements MediaSession {
 
   @override
   void update({
-    required MusicTrack track,
+    required MediaSessionItem item,
     required bool playing,
     required Duration position,
     required Duration duration,
     double speed = 1,
     bool skips = false,
   }) {
-    this.track = track;
+    this.item = item;
     this.speed = speed;
     this.skips = skips;
     this.playing = playing;
@@ -1202,7 +1203,7 @@ class FakeMediaSession implements MediaSession {
 
   @override
   void clear() {
-    track = null;
+    item = null;
     playing = false;
     cleared = true;
   }

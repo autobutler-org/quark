@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:quark/controllers/music_player_controller.dart';
+import 'package:quark/models/media_session_item.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/media_session.dart';
+import 'package:quark/services/media_session_coordinator.dart';
 import 'package:quark/services/read_aloud_audio_session.dart';
 import 'package:quark/services/read_aloud_engine.dart';
 import 'package:quark/utils/error_text.dart';
@@ -28,6 +31,14 @@ enum ReadAloudState {
 /// sentence highlights, speed control, offline voice selection, sleep timer,
 /// headphone/call interruption pauses, and automatic page-following (#4912).
 ///
+/// In the iOS and Android apps it goes on reading with the screen off or the
+/// app in the background (#5429): it shows the book on the lock screen and the
+/// media notification through the app's shared [MediaSession], answers Play,
+/// Pause and back and forward one sentence from there, leaves the page alone
+/// while nobody can see it, and brings the page to the sentence being spoken
+/// when the app comes back. A browser suspends speech in a background tab and
+/// shows no controls for it, so on the web it reports nothing.
+///
 /// Every external dependency (speech engine, audio session, settings, music
 /// handoff, chapter lookup, and clock) is injectable so tests run fast and
 /// deterministically without a mocking library.
@@ -47,6 +58,8 @@ class ReadAloudController extends ChangeNotifier {
     this.onWakelockChanged,
     this.onAnnounce,
     this.onReachedEnd,
+    this.nowReading,
+    MediaSession? mediaSession,
     ReadAloudEngine Function()? createEngine,
     ReadAloudAudioSession Function()? createAudioSession,
     VoidCallback? pauseMusic,
@@ -75,6 +88,9 @@ class ReadAloudController extends ChangeNotifier {
        _deviceLocale = deviceLocale ?? _defaultDeviceLocale,
        _clock = clock ?? DateTime.now,
        _isWeb = isWeb ?? kIsWeb,
+       _session = nowReading == null || (isWeb ?? kIsWeb)
+           ? null
+           : mediaSession ?? MediaSessionCoordinator.instance.join(),
        _skipPausesInTests = sentencePauseScaleFloor == Duration.zero {
     _speed = ReadAloudConfig.clampSpeed(
       (loadSpeed ?? () => AppSettings.instance.readAloudSpeed.value)(),
@@ -89,6 +105,23 @@ class ReadAloudController extends ChangeNotifier {
       (_) => _onAudioInterruption(),
     );
     _musicListenable?.addListener(_onMusicChanged);
+    _session?.bind(
+      MediaSessionActions(
+        play: () => unawaited(resume()),
+        pause: () => unawaited(pause()),
+        next: () => unawaited(nextSentence()),
+        previous: () => unawaited(previousSentence()),
+        // A book read aloud has no timeline to seek along.
+        seekTo: (_) {},
+        seekBackward: () => unawaited(previousSentence()),
+        seekForward: () => unawaited(nextSentence()),
+        // The system session takes these once, from whoever plays first, so
+        // they are the audiobook's and its lock-screen buttons stay right.
+        seekBackwardBy: MusicPlayerController.skipBackBy,
+        seekForwardBy: MusicPlayerController.skipForwardBy,
+      ),
+    );
+    addListener(_reportToSystem);
   }
 
   static String _defaultDeviceLocale() =>
@@ -133,6 +166,11 @@ class ReadAloudController extends ChangeNotifier {
   /// Called when Read Aloud reaches the end of the final chapter.
   final VoidCallback? onReachedEnd;
 
+  /// The book as the lock screen and the media notification show it while
+  /// [chapter] is read: its title, author, chapter name and cover. Null keeps
+  /// Read Aloud off the system's media controls.
+  final MediaSessionItem Function(int chapter)? nowReading;
+
   final ReadAloudEngine _engine;
   final ReadAloudAudioSession _audioSession;
   final VoidCallback _pauseMusic;
@@ -144,6 +182,7 @@ class ReadAloudController extends ChangeNotifier {
   final String Function() _deviceLocale;
   final DateTime Function() _clock;
   final bool _isWeb;
+  final MediaSession? _session;
   final bool _skipPausesInTests;
 
   final ValueNotifier<BookReadAloudHighlight?> _highlight = ValueNotifier(null);
@@ -180,6 +219,11 @@ class ReadAloudController extends ChangeNotifier {
 
   Timer? _pauseBetweenTimer;
   bool _disposed = false;
+
+  /// Whether the app is out of sight: behind another app or a locked screen.
+  bool _inBackground = false;
+  MediaSessionItem? _reportedItem;
+  bool _reportedPlaying = false;
 
   /// Repaint-only listenable carrying the active sentence and word ranges.
   ValueListenable<BookReadAloudHighlight?> get highlight => _highlight;
@@ -743,18 +787,44 @@ class ReadAloudController extends ChangeNotifier {
     if (active) unawaited(stop());
   }
 
-  /// Flushes the saved spoken place when the app leaves the foreground.
+  /// Flushes the saved spoken place when the app leaves the foreground, stops
+  /// moving the page once the app is out of sight, and brings the page to the
+  /// sentence being spoken when the app comes back.
   void onAppLifecycleStateChanged(AppLifecycleState state) {
-    if (_disposed || !active) return;
-    switch (state) {
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-      case AppLifecycleState.detached:
-        _flushCurrentLocator();
-      case AppLifecycleState.resumed:
-        break;
+    if (_disposed) return;
+    final wasInBackground = _inBackground;
+    _inBackground =
+        state == AppLifecycleState.hidden || state == AppLifecycleState.paused;
+    if (!active) return;
+    if (state != AppLifecycleState.resumed) _flushCurrentLocator();
+    // The app comes back into sight through `inactive`, before `resumed`.
+    final spoken = _highlight.value;
+    if (!wasInBackground || _inBackground || spoken == null) return;
+    _followLocator((spoken.wordRange ?? spoken.sentenceRange)?.start);
+  }
+
+  /// Tells the system's media controls what is being read and whether it is
+  /// playing, when either changed.
+  void _reportToSystem() {
+    final session = _session;
+    final describe = nowReading;
+    if (_disposed || session == null || describe == null) return;
+    if (!active) {
+      if (_reportedItem == null) return;
+      _reportedItem = null;
+      session.clear();
+      return;
     }
+    final item = describe(_chapter);
+    if (item == _reportedItem && isPlaying == _reportedPlaying) return;
+    _reportedItem = item;
+    _reportedPlaying = isPlaying;
+    session.update(
+      item: item,
+      playing: isPlaying,
+      position: Duration.zero,
+      duration: Duration.zero,
+    );
   }
 
   Future<void> _beginChapterAt(int chapter, {BookLocator? fromLocator}) async {
@@ -992,7 +1062,11 @@ class ReadAloudController extends ChangeNotifier {
     _pauseBetweenTimer = null;
   }
 
-  void _followLocator(BookLocator locator) {
+  /// Moves the page to [locator], unless the app is out of sight: a page
+  /// turned behind a locked screen animates for nobody, and the page catches
+  /// up when the app comes back.
+  void _followLocator(BookLocator? locator) {
+    if (locator == null || _inBackground) return;
     _followingView = true;
     try {
       onFollowLocator(locator);
@@ -1017,6 +1091,8 @@ class ReadAloudController extends ChangeNotifier {
     _cancelBetweenTimer();
     _cancelSleepTimerInternal();
     _speakSeq++;
+    removeListener(_reportToSystem);
+    if (_reportedItem != null) _session?.clear();
     _musicListenable?.removeListener(_onMusicChanged);
     unawaited(_wordSub.cancel());
     unawaited(_completionSub.cancel());

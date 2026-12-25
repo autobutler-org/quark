@@ -1,22 +1,22 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:quark/models/music_track.dart';
+import 'package:quark/models/media_session_item.dart';
 import 'package:quark/services/media_session_report.dart';
 
 void main() {
-  const track = MusicTrack(relPath: 'a.mp3', title: 'A');
-  const other = MusicTrack(relPath: 'b.mp3', title: 'B');
+  const track = MediaSessionItem(id: 'a.mp3', title: 'A');
+  const other = MediaSessionItem(id: 'b.mp3', title: 'B');
   late DateTime now;
   late MediaSessionReporter reporter;
 
   MediaSessionChange take({
-    MusicTrack t = track,
+    MediaSessionItem t = track,
     bool playing = true,
     Duration position = Duration.zero,
     Duration duration = const Duration(minutes: 3),
     double speed = 1,
     bool skips = false,
   }) => reporter.take(
-    track: t,
+    item: t,
     playing: playing,
     position: position,
     duration: duration,

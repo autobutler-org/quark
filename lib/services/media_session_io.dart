@@ -4,7 +4,7 @@ import 'dart:io' show Platform;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
-import 'package:quark/models/music_track.dart';
+import 'package:quark/models/media_session_item.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/media_session.dart';
 import 'package:quark/services/media_session_report.dart';
@@ -15,8 +15,8 @@ import 'package:quark/services/thumbnail_cache_manager.dart';
 /// `audio_service`.
 MediaSession createMediaSession() => NativeMediaSession();
 
-/// A [MediaSession] over `audio_service` (#4802), which shows the track and
-/// its controls where the system shows them: on Android, the media
+/// A [MediaSession] over `audio_service` (#4802), which shows what is playing
+/// and its controls where the system shows them: on Android, the media
 /// notification, the lock screen and a media foreground service that keeps
 /// the app playing in the background; on iOS, the lock screen and Control
 /// Center; on Linux, MPRIS over D-Bus, which the desktop's media controls
@@ -32,18 +32,18 @@ MediaSession createMediaSession() => NativeMediaSession();
 /// system would work out by itself do.
 class NativeMediaSession implements MediaSession {
   /// Starts the system session with [register] (`audio_service` by default)
-  /// and finds a track's cover with [coverOf] (from the Quark's thumbnails by
+  /// and finds an item's cover with [coverOf] (from the Quark's thumbnails by
   /// default). A test passes fakes for both, and [now] for the clock.
   NativeMediaSession({
     Future<void> Function(MusicAudioHandler handler)? register,
-    Future<Uri?> Function(MusicTrack track)? coverOf,
+    Future<Uri?> Function(MediaSessionItem item)? coverOf,
     DateTime Function()? now,
   }) : _register = register ?? registerWithSystem,
        _coverOf = coverOf ?? coverFile,
        _reporter = MediaSessionReporter(now: now);
 
   final Future<void> Function(MusicAudioHandler handler) _register;
-  final Future<Uri?> Function(MusicTrack track) _coverOf;
+  final Future<Uri?> Function(MediaSessionItem item) _coverOf;
   final MediaSessionReporter _reporter;
 
   /// What the system talks to.
@@ -51,7 +51,7 @@ class NativeMediaSession implements MediaSession {
   final handler = MusicAudioHandler();
 
   Future<void>? _registered;
-  MusicTrack? _track;
+  MediaSessionItem? _item;
   Uri? _cover;
 
   @override
@@ -59,7 +59,7 @@ class NativeMediaSession implements MediaSession {
 
   @override
   void update({
-    required MusicTrack track,
+    required MediaSessionItem item,
     required bool playing,
     required Duration position,
     required Duration duration,
@@ -70,7 +70,7 @@ class NativeMediaSession implements MediaSession {
       debugPrint('The system media controls did not start: $error');
     });
     final change = _reporter.take(
-      track: track,
+      item: item,
       playing: playing,
       position: position,
       duration: duration,
@@ -78,9 +78,9 @@ class NativeMediaSession implements MediaSession {
       skips: skips,
     );
     if (change.track) {
-      _track = track;
+      _item = item;
       _cover = null;
-      if (track.hasCover) unawaited(_findCover(track));
+      if (item.coverPath.isNotEmpty) unawaited(_findCover(item));
     }
     if (change.track || change.duration) _showTrack(duration);
     if (!change.any) return;
@@ -105,36 +105,34 @@ class NativeMediaSession implements MediaSession {
     );
   }
 
-  /// Shows the loaded track, [duration] long, zero while it is unknown.
+  /// Shows the loaded item, [duration] long, zero while it is unknown.
   void _showTrack(Duration duration) {
-    final track = _track;
-    if (track == null) return;
-    final known = duration > Duration.zero
-        ? duration
-        : Duration(milliseconds: track.durationMs);
+    final item = _item;
+    if (item == null) return;
+    final known = duration > Duration.zero ? duration : item.duration;
     handler.mediaItem.add(
       MediaItem(
-        id: '${track.serial}:${track.relPath}',
-        title: track.title,
-        artist: track.artist.isEmpty ? null : track.artist,
-        album: track.album.isEmpty ? null : track.album,
-        genre: track.genre.isEmpty ? null : track.genre,
+        id: item.id,
+        title: item.title,
+        artist: item.artist.isEmpty ? null : item.artist,
+        album: item.album.isEmpty ? null : item.album,
+        genre: item.genre.isEmpty ? null : item.genre,
         duration: known > Duration.zero ? known : null,
         artUri: _cover,
       ),
     );
   }
 
-  /// Adds [track]'s cover once it is found, if [track] is still the one
+  /// Adds [item]'s cover once it is found, if [item] is still the one
   /// loaded.
-  Future<void> _findCover(MusicTrack track) async {
+  Future<void> _findCover(MediaSessionItem item) async {
     Uri? cover;
     try {
-      cover = await _coverOf(track);
+      cover = await _coverOf(item);
     } catch (_) {
-      // No cover: the system shows the track without one.
+      // No cover: the system shows the item without one.
     }
-    if (cover == null || !identical(track, _track)) return;
+    if (cover == null || item != _item) return;
     _cover = cover;
     _showTrack(handler.mediaItem.value?.duration ?? Duration.zero);
   }
@@ -142,7 +140,7 @@ class NativeMediaSession implements MediaSession {
   @override
   void clear() {
     _reporter.reset();
-    _track = null;
+    _item = null;
     _cover = null;
     if (_registered == null) return;
     handler.mediaItem.add(null);
@@ -170,13 +168,13 @@ class NativeMediaSession implements MediaSession {
   static Future<void>? _system;
   static const _defaultSkip = Duration(seconds: 10);
 
-  /// [track]'s cover as a file in the thumbnail cache, for the system to
-  /// show; null for a track without one.
-  static Future<Uri?> coverFile(MusicTrack track) async {
-    if (!track.hasCover || track.relPath.isEmpty) return null;
+  /// [item]'s cover as a file in the thumbnail cache, for the system to
+  /// show; null for an item without one.
+  static Future<Uri?> coverFile(MediaSessionItem item) async {
+    if (item.coverPath.isEmpty) return null;
     final url = FilesService.constructThumbnailUrl(
-      track.relPath,
-      serial: track.serial.isEmpty ? null : track.serial,
+      item.coverPath,
+      serial: item.coverSerial.isEmpty ? null : item.coverSerial,
     );
     final file = await ThumbnailCacheManager.instance.getSingleFile(
       url.toString(),

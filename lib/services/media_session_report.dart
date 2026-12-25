@@ -1,4 +1,4 @@
-import 'package:quark/models/music_track.dart';
+import 'package:quark/models/media_session_item.dart';
 
 /// What changed since the last report a [MediaSessionReporter] took.
 class MediaSessionChange {
@@ -20,7 +20,7 @@ class MediaSessionChange {
     moved: false,
   );
 
-  /// Another track is loaded.
+  /// Another item is loaded, or the loaded one's details changed.
   final bool track;
 
   /// Play or pause changed.
@@ -58,7 +58,7 @@ class MediaSessionReporter {
 
   final DateTime Function() _now;
 
-  MusicTrack? _track;
+  MediaSessionItem? _item;
   bool? _playing;
   double _speed = 1;
   bool? _skips;
@@ -68,7 +68,7 @@ class MediaSessionReporter {
 
   /// Takes one report and says what changed since the one before.
   MediaSessionChange take({
-    required MusicTrack track,
+    required MediaSessionItem item,
     required bool playing,
     required Duration position,
     required Duration duration,
@@ -76,7 +76,7 @@ class MediaSessionReporter {
     required bool skips,
   }) {
     final now = _now();
-    final trackChanged = !identical(track, _track);
+    final trackChanged = item != _item;
     final playingChanged = playing != _playing;
     final durationChanged = duration != _duration;
     final skipsChanged = skips != _skips;
@@ -90,7 +90,7 @@ class MediaSessionReporter {
         durationChanged ||
         speedChanged ||
         (position - expected).abs() > drift;
-    _track = track;
+    _item = item;
     _playing = playing;
     _duration = duration;
     _skips = skips;
@@ -110,7 +110,7 @@ class MediaSessionReporter {
 
   /// Forgets every report, so the next one is all news.
   void reset() {
-    _track = null;
+    _item = null;
     _playing = null;
     _duration = null;
     _skips = null;

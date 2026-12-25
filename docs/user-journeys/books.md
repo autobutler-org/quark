@@ -2512,7 +2512,7 @@ local-only on Web), `audio_session` interruption handling, repaint-only `BookRea
 `QuarkBookReadAloudBar` (`book_read_aloud_bar`, `book_read_aloud_previous`, `book_read_aloud_play_pause`,
 `book_read_aloud_next`, `book_read_aloud_speed`, `book_read_aloud_sleep`, `book_read_aloud_voice`,
 `book_read_aloud_stop`, `book_read_aloud_retry`), and `QuarkBookReadAloudVoiceSheet` (`book_read_aloud_voice_sheet`).
-Phase 2 (screen-off background playback and lock-screen controls via shared `MediaSession`) follows in its own ticket.
+Screen-off playback and lock-screen controls are JN-BK-085.
 
 ---
 
@@ -2545,3 +2545,31 @@ Phase 2 (screen-off background playback and lock-screen controls via shared `Med
 
 **Notes:** Backed by `OpdsSetupService`, `OpdsSetupController`, `OpdsSetupSection`, and the `quark_widgets`
 components `OpdsSetupSectionCard`, `OpdsSetupCreateDialog`, and `OpdsSetupRevealDialog` (#4921).
+
+### JN-BK-085: Keep a book reading aloud with the screen off
+
+**Preconditions:** JN-BK-083 passes in the iOS or Android app, with Read Aloud playing.
+
+**Steps:**
+
+1. Lock the phone, or switch to another app, and listen across a sentence and a chapter boundary.
+2. On the lock screen or the media notification, press **Pause**, **Play**, **Next** and **Previous**; press a
+   headset's play/pause button.
+3. Unlock the phone and return to the book.
+4. With Read Aloud paused, start a song in Music, then stop Read Aloud and look at the lock screen again.
+
+**Expected result:**
+
+- The voice keeps reading with the screen off or the app in the background, and the place is saved as it goes.
+- The lock screen and the Android media notification show the book's title, its author, the chapter being read and
+  the cover. **Pause** and **Play** pause and resume the voice; **Previous** and **Next** go back and forward one
+  sentence.
+- Returning to the app shows the page the voice has reached, with the spoken sentence highlighted; no pages turn
+  while the screen is off.
+- Music and Read Aloud never show at once: whichever started playing last has the controls, and when it stops the
+  other's paused item comes back.
+- In a browser Read Aloud stays a foreground feature and shows no system controls.
+
+**Notes:** Phase 2 of [docs/design/read-aloud.md](../design/read-aloud.md) (#5429). `MediaSessionCoordinator` shares
+the one `audio_service` handler between `MusicPlayerController` and `ReadAloudController`, which both report a
+`MediaSessionItem` to their own `MediaSession`.

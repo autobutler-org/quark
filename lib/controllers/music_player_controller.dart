@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/controllers/video_playback_controller.dart';
 import 'package:quark/models/audiobook_manifest.dart';
+import 'package:quark/models/media_session_item.dart';
 import 'package:quark/models/music_command.dart';
 import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
@@ -13,6 +14,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/media_session.dart';
+import 'package:quark/services/media_session_coordinator.dart';
 import 'package:quark/services/music_engine.dart';
 import 'package:quark/services/music_service.dart';
 import 'package:quark/services/now_playing_reporter.dart';
@@ -92,7 +94,8 @@ class MusicPlayerController extends ChangeNotifier {
   /// plays, [mediaUrl] the URL a track plays from, and
   /// [canAutoplay] says whether playback may start without a press,
   /// [events] carries a photo frame's commands (the app's own stream when
-  /// null), [mediaSession] is the system's now-playing session, [gainOf]
+  /// null), [mediaSession] is the system's now-playing session (its share of
+  /// the app's one when null), [gainOf]
   /// reads a track's ReplayGain values, [replayGainMode] is the leveling
   /// Settings picked, and [loadPosition] and [savePosition] read and store
   /// a long file's resume position, and [longAudioSpeed] and
@@ -125,7 +128,7 @@ class MusicPlayerController extends ChangeNotifier {
            setLongAudioSpeed ?? AppSettings.instance.setLongAudioSpeed,
        _loadPosition = loadPosition,
        _savePosition = savePosition,
-       _session = mediaSession ?? MediaSession(),
+       _session = mediaSession ?? MediaSessionCoordinator.instance.join(),
        _gainOf = gainOf ?? _defaultGainOf,
        _replayGainMode = replayGainMode ?? AppSettings.instance.replayGainMode,
        queue = queue ?? PlayQueueController.instance,
@@ -930,7 +933,7 @@ class MusicPlayerController extends ChangeNotifier {
       _sleepAt = null;
     }
     _session.update(
-      track: track,
+      item: _sessionItem(track),
       playing: false,
       position: Duration.zero,
       duration: Duration.zero,
@@ -1118,12 +1121,24 @@ class MusicPlayerController extends ChangeNotifier {
     unawaited(_engine?.setEqualizer(_equalizer.value));
   }
 
+  /// [track] as the system's now-playing session shows it.
+  static MediaSessionItem _sessionItem(MusicTrack track) => MediaSessionItem(
+    id: '${track.serial}:${track.relPath}',
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    genre: track.genre,
+    duration: Duration(milliseconds: track.durationMs),
+    coverPath: track.hasCover ? track.relPath : '',
+    coverSerial: track.serial,
+  );
+
   void _onEngineValue() {
     final value = player?.value;
     final track = _loaded;
     if (value == null || track == null) return;
     _session.update(
-      track: track,
+      item: _sessionItem(track),
       playing: value.playing,
       position: value.position,
       duration: value.duration,

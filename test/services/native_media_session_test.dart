@@ -2,23 +2,23 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:quark/models/music_track.dart';
+import 'package:quark/models/media_session_item.dart';
 import 'package:quark/services/media_session.dart';
 import 'package:quark/services/media_session_io.dart';
 import 'package:quark/services/music_audio_handler.dart';
 
 void main() {
-  const track = MusicTrack(
-    relPath: 'Music/a.mp3',
+  const track = MediaSessionItem(
+    id: ':Music/a.mp3',
     title: 'A',
     artist: 'Artist',
     album: 'Album',
-    durationMs: 180000,
+    duration: Duration(minutes: 3),
   );
-  const covered = MusicTrack(
-    relPath: 'Music/b.mp3',
+  const covered = MediaSessionItem(
+    id: ':Music/b.mp3',
     title: 'B',
-    hasCover: true,
+    coverPath: 'Music/b.mp3',
   );
 
   late List<String> calls;
@@ -41,13 +41,13 @@ void main() {
   );
 
   void update(
-    MusicTrack t, {
+    MediaSessionItem t, {
     bool playing = true,
     Duration position = Duration.zero,
     Duration duration = const Duration(minutes: 3),
     bool skips = false,
   }) => session.update(
-    track: t,
+    item: t,
     playing: playing,
     position: position,
     duration: duration,
@@ -61,7 +61,7 @@ void main() {
     covers = {};
     session = NativeMediaSession(
       register: (handler) async => registered.add(handler),
-      coverOf: (t) => (covers[t.relPath] = Completer<Uri?>()).future,
+      coverOf: (t) => (covers[t.coverPath] = Completer<Uri?>()).future,
       now: () => now,
     );
     session.bind(actions());
@@ -83,7 +83,7 @@ void main() {
       coverOf: (_) async => null,
     );
     failing.update(
-      track: track,
+      item: track,
       playing: true,
       position: Duration.zero,
       duration: Duration.zero,
@@ -156,10 +156,10 @@ void main() {
     await pumpEventQueue();
     expect(session.handler.mediaItem.value!.artUri, Uri.file('/cache/b.jpg'));
 
-    const again = MusicTrack(
-      relPath: 'Music/c.mp3',
+    const again = MediaSessionItem(
+      id: ':Music/c.mp3',
       title: 'C',
-      hasCover: true,
+      coverPath: 'Music/c.mp3',
     );
     update(again);
     expect(session.handler.mediaItem.value!.artUri, isNull);

@@ -2,7 +2,7 @@
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import 'package:quark/models/music_track.dart';
+import 'package:quark/models/media_session_item.dart';
 import 'package:quark/services/media_session.dart';
 import 'package:quark/services/media_session_report.dart';
 import 'package:web/web.dart' as web;
@@ -61,7 +61,7 @@ class BrowserMediaSession implements MediaSession {
 
   @override
   void update({
-    required MusicTrack track,
+    required MediaSessionItem item,
     required bool playing,
     required Duration position,
     required Duration duration,
@@ -71,7 +71,7 @@ class BrowserMediaSession implements MediaSession {
     final session = _session;
     if (session == null) return;
     final change = _reporter.take(
-      track: track,
+      item: item,
       playing: playing,
       position: position,
       duration: duration,
@@ -86,9 +86,9 @@ class BrowserMediaSession implements MediaSession {
     if (change.track) {
       session.metadata = web.MediaMetadata(
         web.MediaMetadataInit(
-          title: track.title,
-          artist: track.artist,
-          album: track.album,
+          title: item.title,
+          artist: item.artist,
+          album: item.album,
         ),
       );
     }
