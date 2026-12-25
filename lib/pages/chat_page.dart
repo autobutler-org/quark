@@ -39,6 +39,7 @@ import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_search_results.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
 import 'package:quark/widgets/chat/show_add_household_emoji.dart';
+import 'package:quark/widgets/chat/show_chat_nickname_dialog.dart';
 import 'package:quark/widgets/chat/show_chat_poll_editor.dart';
 import 'package:quark/widgets/chat/show_chat_poll_export.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
@@ -1847,6 +1848,12 @@ class _ChatPageState extends State<ChatPage>
                               ? null
                               : _messageMember,
                           onEditAlias: c.canEditAliases ? _editAlias : null,
+                          onEditNickname: c.canEditNickname
+                              ? () => showChatNicknameDialog(
+                                  context,
+                                  c.nicknameSource,
+                                )
+                              : null,
                           onEditLabel: c.canEditLabel ? _editLabel : null,
                           onClearLabel: c.canClearLabels ? _clearLabel : null,
                           onClearNickname: c.canClearNicknames

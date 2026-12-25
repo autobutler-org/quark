@@ -1473,6 +1473,13 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       .where((m) => m.id == memberId)
       .firstOrNull;
 
+  /// Everyone's nicknames, for the dialog that changes this account's.
+  ChatNicknamesController get nicknameSource => _nicknameSource;
+
+  /// Whether the member list offers this account its own nickname (#5422):
+  /// where it may label itself, on a Quark that has nicknames.
+  bool get canEditNickname => canEditLabel && _nicknameSource.isSupported;
+
   /// Whether the member list offers to clear nicknames: to an admin, and never
   /// in an anonymous channel, which shows none.
   bool get canClearNicknames => isAdmin && !isSelectedAnonymous;

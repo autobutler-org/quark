@@ -25,7 +25,8 @@ import '../quark_presence_badge.dart';
 /// `member_remove_<id>` on the remove button,
 /// `member_message_<id>` on the Message button, `member_alias_<id>` on
 /// the alias button, and `member_more_<id>` on the menu, whose rows are
-/// `member_edit_label_<id>`, `member_clear_nickname_<id>`,
+/// `member_edit_nickname_<id>`, `member_edit_label_<id>`,
+/// `member_clear_nickname_<id>`,
 /// `member_clear_label_<id>` and `member_remove_<id>`.
 class ChatMemberRow extends StatelessWidget {
   /// Creates the row for [member].
@@ -39,6 +40,7 @@ class ChatMemberRow extends StatelessWidget {
     this.onRemove,
     this.onMessage,
     this.onEditAlias,
+    this.onEditNickname,
     this.onEditLabel,
     this.onClearNickname,
     this.onClearLabel,
@@ -75,10 +77,13 @@ class ChatMemberRow extends StatelessWidget {
   /// leaves the button out.
   final VoidCallback? onEditAlias;
 
-  /// Asks for the account's own label for this chat (#5386). It, clearing the
-  /// nickname and clearing the label are in a menu, which [onRemove] then moves
-  /// into, so the name keeps its room. Null leaves the row out of the menu; with
-  /// all three null there is no menu.
+  /// Asks for the account's own nickname (#5422), as [onEditLabel] describes.
+  final VoidCallback? onEditNickname;
+
+  /// Asks for the account's own label for this chat (#5386). It, the nickname
+  /// and clearing either are in a menu, which [onRemove] then moves into, so the
+  /// name keeps its room. Null leaves the row out of the menu; with all four
+  /// null there is no menu.
   final VoidCallback? onEditLabel;
 
   /// Clears the account's nickname, as [onEditLabel] describes.
@@ -101,6 +106,15 @@ class ChatMemberRow extends StatelessWidget {
     final onEditAlias = this.onEditAlias;
     final label = member.label;
     final menu = [
+      if (onEditNickname != null)
+        QuarkMenuEntry(
+          key: ValueKey('member_edit_nickname_${member.id}'),
+          label: member.accountName == null
+              ? 'Choose a nickname'
+              : 'Change your nickname',
+          icon: QuarkIcons.person_outline,
+          onSelected: onEditNickname,
+        ),
       if (onEditLabel != null)
         QuarkMenuEntry(
           key: ValueKey('member_edit_label_${member.id}'),
