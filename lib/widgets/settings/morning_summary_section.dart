@@ -20,6 +20,7 @@ class MorningSummarySection extends StatefulWidget {
   const MorningSummarySection({
     this.controller,
     this.showPermissionStatus = true,
+    this.embedded = false,
     super.key,
   });
 
@@ -29,6 +30,9 @@ class MorningSummarySection extends StatefulWidget {
   /// Whether to show the per-section blocked note under the switch. False when
   /// a shared [PhoneAlertsPermissionBannerSection] sits above it.
   final bool showPermissionStatus;
+
+  /// Whether to render directly inside a parent [QuarkSection].
+  final bool embedded;
 
   @override
   State<MorningSummarySection> createState() => MorningSummarySectionState();
@@ -71,6 +75,7 @@ class MorningSummarySectionState extends State<MorningSummarySection> {
         final busy = !c.hasLoaded || c.isSaving;
         return MorningSummarySetting(
           enabled: c.enabled,
+          embedded: widget.embedded,
           timeLabel: CalendarLabels.time(
             DateTime(2000, 1, 1, minute ~/ 60, minute % 60),
             use24Hour: use24Hour,

@@ -651,6 +651,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       settings.hasApp(AppId.calendar)
                   ? const CalendarAlertsSettingSection(
                       showPermissionStatus: false,
+                      embedded: true,
                     )
                   : null,
               // An alert this phone shows each morning (#4852), mobile only.
@@ -659,7 +660,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       hasHost &&
                       signedIn &&
                       settings.hasApp(AppId.calendar)
-                  ? const MorningSummarySection(showPermissionStatus: false)
+                  ? const MorningSummarySection(
+                      showPermissionStatus: false,
+                      embedded: true,
+                    )
                   : null,
               // Account-wide Chat Do Not Disturb works on every platform;
               // phone-only alert copy appears only on iOS and Android (#5469).
@@ -755,10 +759,6 @@ class _SettingsPageState extends State<SettingsPage> {
               calendarHolidays:
                   hasHost && signedIn && settings.hasApp(AppId.calendar)
                   ? const CalendarHolidaysSettingSection()
-                  : null,
-              // The name people see in chat (#5386), for an account with Chat.
-              chatNickname: hasHost && signedIn && settings.hasApp(AppId.chat)
-                  ? const ChatNicknameSettingSection()
                   : null,
               photoDownloadFormat: settings.photoDownloadFormat.value,
               // Only a device that can convert HEIC acts on the choice.
@@ -878,13 +878,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   builder: (context, _) => SettingsProfileCard(
                     userId: AppSettings.instance.userId.value,
                     username: AppSettings.instance.username ?? '',
+                    roleLabel: isAdmin ? 'Admin' : 'Member',
                     avatarVersion: AppSettings.instance.avatarUpdatedAt.value,
                     isBusy: _avatarBusy,
                     error: _avatarError,
                     onPick: _pickAvatar,
                     onRemove: _removeAvatar,
+                    onSignOut: _signOut,
                   ),
                 ),
+                chatNickname: hasHost && signedIn && settings.hasApp(AppId.chat)
+                    ? const ChatNicknameSettingSection()
+                    : null,
                 signedIn: AppSettings.instance.sessionToken != null,
                 isAdmin: isAdmin,
                 twoFactor: hasHost && settings.sessionToken != null

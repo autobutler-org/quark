@@ -2,13 +2,14 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/widgets/host_manager.dart';
 import 'package:quark/widgets/layout/remote_access_pause_banner.dart';
+import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:tailnet_flutter/tailnet_flutter.dart';
 
-/// The This device section of Settings (#5170): backend hosts, auto-refresh
-/// interval, phone photo backup (#4162), local photo cache and kept albums
-/// (#4221, #4222), demo mode (#1746), and this device's own remote access
-/// switch and diagnostics (#4152).
+/// The This device section of Settings (#5170, #5516), bucketed into
+/// **Connection** (backend hosts and this device's remote access), **Photos on
+/// this device** (phone photo backup, local photo cache, and kept albums), and
+/// **App** (auto-refresh interval and demo mode).
 ///
 /// Every "manage hosts" link in the app and the legacy `/settings/general`
 /// redirect land here.
@@ -71,6 +72,7 @@ class SettingsDeviceTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final theme = Theme.of(context);
     final onDevice = runsOnDeviceNode ?? EmbeddedTunnel.runsOnDeviceNode;
     final thisPhone = onDevice
         ? this.thisPhone
@@ -79,51 +81,101 @@ class SettingsDeviceTab extends StatelessWidget {
         : null;
     final sectionGap = SizedBox(height: tokens.spacingMd);
 
+    final groups =
+        <({String key, String title, IconData icon, List<Widget> items})>[
+          (
+            key: 'connection',
+            title: 'Connection',
+            icon: QuarkIcons.lan_outlined,
+            items: [
+              QuarkSection(
+                title: 'Backend hosts',
+                child: HostManager(onChanged: onHostsChanged),
+              ),
+              if (thisPhone != null)
+                QuarkSection(
+                  key: const ValueKey('settings_this_device'),
+                  title: 'Remote access',
+                  child: thisPhone,
+                ),
+            ],
+          ),
+          (
+            key: 'photos',
+            title: 'Photos on this device',
+            icon: QuarkIcons.photo_library,
+            items: [?phoneBackup, ?photoCache],
+          ),
+          (
+            key: 'app',
+            title: 'App',
+            icon: QuarkIcons.tune,
+            items: [
+              QuarkSection(
+                title: 'Auto-refresh interval',
+                child: QuarkDropdownField<int>(
+                  initialValue: refreshIntervalSeconds,
+                  items: const [
+                    DropdownMenuItem(value: 0, child: Text('Disabled')),
+                    DropdownMenuItem(value: 10, child: Text('10 seconds')),
+                    DropdownMenuItem(value: 15, child: Text('15 seconds')),
+                    DropdownMenuItem(value: 30, child: Text('30 seconds')),
+                    DropdownMenuItem(value: 60, child: Text('1 minute')),
+                    DropdownMenuItem(value: 120, child: Text('2 minutes')),
+                    DropdownMenuItem(value: 300, child: Text('5 minutes')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) onRefreshIntervalChanged(v);
+                  },
+                ),
+              ),
+              SettingsRow.toggle(
+                title: const Text('Demo mode'),
+                subtitle: const Text(
+                  'Shows sample photos and albums without touching your files.',
+                ),
+                value: demoMode,
+                onChanged: onDemoModeChanged,
+              ),
+            ],
+          ),
+        ];
+
+    final visibleGroups = [
+      for (final group in groups)
+        if (group.items.isNotEmpty) group,
+    ];
+
     return ListView(
       padding: EdgeInsets.all(tokens.spacingMd),
       children: [
         if (header != null) ...[header!, sectionGap],
-        QuarkSection(
-          title: 'Backend hosts',
-          child: HostManager(onChanged: onHostsChanged),
-        ),
-        if (phoneBackup != null) ...[sectionGap, phoneBackup!],
-        if (photoCache != null) ...[sectionGap, photoCache!],
-        sectionGap,
-        QuarkSection(
-          title: 'Auto-refresh interval',
-          child: QuarkDropdownField<int>(
-            initialValue: refreshIntervalSeconds,
-            items: const [
-              DropdownMenuItem(value: 0, child: Text('Disabled')),
-              DropdownMenuItem(value: 10, child: Text('10 seconds')),
-              DropdownMenuItem(value: 15, child: Text('15 seconds')),
-              DropdownMenuItem(value: 30, child: Text('30 seconds')),
-              DropdownMenuItem(value: 60, child: Text('1 minute')),
-              DropdownMenuItem(value: 120, child: Text('2 minutes')),
-              DropdownMenuItem(value: 300, child: Text('5 minutes')),
+        for (final (groupIndex, group) in visibleGroups.indexed) ...[
+          if (groupIndex > 0) ...[
+            SizedBox(height: tokens.spacingLg),
+            Divider(height: 1, color: tokens.border),
+            SizedBox(height: tokens.spacingMd),
+          ],
+          Row(
+            key: ValueKey('settings_device_group_${group.key}'),
+            children: [
+              Icon(group.icon, size: 18, color: tokens.mutedForeground),
+              SizedBox(width: tokens.spacingSm),
+              Expanded(
+                child: Text(
+                  group.title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ],
-            onChanged: (v) {
-              if (v != null) onRefreshIntervalChanged(v);
-            },
           ),
-        ),
-        sectionGap,
-        SettingsRow.toggle(
-          title: const Text('Demo mode'),
-          subtitle: const Text(
-            'Shows sample photos and albums without touching your files.',
-          ),
-          value: demoMode,
-          onChanged: onDemoModeChanged,
-        ),
-        if (thisPhone != null) ...[
-          sectionGap,
-          QuarkSection(
-            key: const ValueKey('settings_this_device'),
-            title: 'Remote access',
-            child: thisPhone,
-          ),
+          SizedBox(height: tokens.spacingSm),
+          for (final (index, item) in group.items.indexed) ...[
+            if (index > 0) sectionGap,
+            item,
+          ],
         ],
       ],
     );

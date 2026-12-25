@@ -6,8 +6,8 @@ import 'package:quark/widgets/settings/photo_download_format_setting.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Apps section of Settings (#5170, #5470): app navigation (opening app
-/// and pinned apps), per-app settings grouped cleanly by app (Calendar, Chat,
+/// The Apps section of Settings (#5170, #5470, #5516): app navigation (opening
+/// app and pinned apps), per-app settings grouped cleanly by app (Calendar,
 /// Photos, Music, Books, Vault), and data import shortcuts.
 class SettingsAppsTab extends StatelessWidget {
   /// Creates the Apps section.
@@ -19,7 +19,6 @@ class SettingsAppsTab extends StatelessWidget {
     this.newEventReminders,
     this.calendarColor,
     this.calendarHolidays,
-    this.chatNickname,
     this.photoDownloadFormat = PhotoDownloadFormat.original,
     this.onPhotoDownloadFormatChanged,
     this.downloadPrivacy,
@@ -60,9 +59,6 @@ class SettingsAppsTab extends StatelessWidget {
 
   /// Household public holidays picker and personal show/hide toggle (#4887).
   final Widget? calendarHolidays;
-
-  /// The nickname the account goes by in chat (#5386).
-  final Widget? chatNickname;
 
   /// What downloading a HEIC photo saves (#4188).
   final PhotoDownloadFormat photoDownloadFormat;
@@ -162,11 +158,6 @@ class SettingsAppsTab extends StatelessWidget {
           ?calendarColor,
           ?calendarHolidays,
         ],
-      ),
-      (
-        title: 'Chat',
-        icon: QuarkIcons.forum_outlined,
-        items: <Widget>[?chatNickname],
       ),
       (
         title: 'Photos',

@@ -19,6 +19,7 @@ class CalendarAlertsSettingSection extends StatelessWidget {
   const CalendarAlertsSettingSection({
     this.controller,
     this.showPermissionStatus = true,
+    this.embedded = false,
     super.key,
   });
 
@@ -29,6 +30,9 @@ class CalendarAlertsSettingSection extends StatelessWidget {
   /// shared [PhoneAlertsPermissionBannerSection] sits above it.
   final bool showPermissionStatus;
 
+  /// Whether to render directly inside a parent [QuarkSection].
+  final bool embedded;
+
   @override
   Widget build(BuildContext context) {
     final alerts = controller ?? CalendarAlertsController.instance;
@@ -37,6 +41,7 @@ class CalendarAlertsSettingSection extends StatelessWidget {
       builder: (context, _) => CalendarAlertsSetting(
         enabled: alerts.enabled,
         blocked: showPermissionStatus && alerts.isBlocked,
+        embedded: embedded,
         onChanged: alerts.setEnabled,
       ),
     );

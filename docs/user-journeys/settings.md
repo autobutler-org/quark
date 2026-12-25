@@ -15,7 +15,7 @@ Old links still work: `/settings/general` opens `/settings/device` (where backen
 and `/settings/features` open `/settings/maintenance`, and `/admin/<tab>` opens `/settings/<tab>`.
 
 The list has three groups, with live status lines and count badges drawn from local state and one lightweight summary
-call (`GET /api/v0/settings/summary`). **For you**: Appearance, This device, Notifications, Apps, and Account.
+call (`GET /api/v0/settings/summary`). **For you**: Account, Appearance, Notifications, Apps, and This device.
 **This Quark**, under the line "Changes here apply to the whole household.": People ([users.md](users.md)), Storage
 and backups ([storage-devices.md](storage-devices.md)), Health ([health.md](health.md)), Jobs ([jobs.md](jobs.md)),
 Network and remote access, and Updates and maintenance. **Help**: About. Every **This Quark** section but Jobs is
@@ -23,11 +23,11 @@ admin-only, and a member's list shows Jobs alone there.
 
 | Section | URL | Holds |
 | --- | --- | --- |
+| **Account** | `/settings/account` | Profile card (avatar, username, role, picture controls, and **Sign out**), **Chat nickname** ([JN-CHAT-064](chat.md)), two-factor authentication, **Sign-in & security** (Connect a phone, Change password, New recovery phrase), Sessions, Share links, Users and groups / admin note, then an **Account and data** row at the bottom that leads to **Import from cloud provider** and Delete account |
 | **Appearance** | `/settings/appearance` | Theme (System, Light, Dark), high contrast, left-handed mode, personal theme color, and (for admins) this Quark's default theme color |
-| **This device** | `/settings/device` | Backend hosts, phone backup, photo cache and kept albums, auto-refresh interval, demo mode, and **This device**: this device's own remote access |
-| **Notifications** | `/settings/notifications` | Unified phone notification permission banner on mobile, on-device **Calendar alerts** and **Morning summary** on mobile, account-wide **Chat alerts** (Do Not Disturb on all platforms), in-app bell toggles with **Quiet hours**, and admin alerts (consolidated **Backup alerts**, camera card, and only one admin) |
-| **Apps** | `/settings/apps` | Grouped by feature: **Navigation** (**Quark opens on**, **Pinned apps**), **Calendar** defaults ([JN-CA-011](calendar.md), [JN-CA-023](calendar.md)), **Chat** nickname ([JN-CHAT-064](chat.md)), **Photos** defaults (download format, download privacy, photo folders, look-back, shared library, photo map with admin shortcut to Offline map), **Music** defaults (volume leveling, equalizer, online lyrics, **Music player apps** / OpenSubsonic), **Books** (**Reading apps & e-readers** / OPDS), **Vault** (**Password autofill** on mobile), and **Import** (**Import from cloud provider** and **Import from Google Drive**) |
-| **Account** | `/settings/account` | Profile picture, two-factor authentication, **Sign-in & security** (Connect a phone, Change password, New recovery phrase, Sign out), Sessions, Share links, Users and groups / admin note, then an **Account and data** row at the bottom that leads to **Import from cloud provider** and Delete account |
+| **Notifications** | `/settings/notifications` | Unified phone notification permission banner on mobile, **This phone** (**Calendar alerts** and **Morning summary** on mobile), account-wide **Chat alerts** (Do Not Disturb on all platforms), in-app bell toggles with **Quiet hours**, and admin alerts (consolidated **Backup alerts**, camera card, and only one admin) |
+| **Apps** | `/settings/apps` | Grouped by feature: **Navigation** (**Quark opens on**, **Pinned apps**), **Calendar** defaults ([JN-CA-011](calendar.md), [JN-CA-023](calendar.md)), **Photos** defaults (download format, download privacy, photo folders, look-back, shared library, photo map with admin shortcut to Offline map), **Music** defaults (volume leveling, equalizer, online lyrics, **Music player apps** / OpenSubsonic), **Books** (**Reading apps & e-readers** / OPDS), **Vault** (**Password autofill** on mobile), and **Import** (**Import from cloud provider** and **Import from Google Drive**) |
+| **This device** | `/settings/device` | Grouped into **Connection** (backend hosts and this device's remote access), **Photos on this device** (phone backup, photo cache, and kept albums), and **App** (auto-refresh interval and demo mode) |
 | **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, Privacy Policy, API Explorer, data attributions, and the software bill of materials |
 
 The admin-only sections under **This Quark** that this file covers:

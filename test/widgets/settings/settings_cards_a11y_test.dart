@@ -99,11 +99,13 @@ void main() {
     'profile': SettingsProfileCard(
       userId: 1,
       username: 'ada',
+      roleLabel: 'Admin',
       avatarVersion: null,
       isBusy: false,
       error: null,
       onPick: () {},
       onRemove: () {},
+      onSignOut: () {},
     ),
     'pinned apps': PinnedAppsSetting(
       availableApps: const {
