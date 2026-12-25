@@ -41,6 +41,7 @@ import 'package:quark/services/local_trust_overrides_stub.dart'
     if (dart.library.io) 'package:quark/services/local_trust_overrides_io.dart';
 import 'package:quark/services/video_playback_backend.dart';
 import 'package:quark/utils/app_log.dart';
+import 'package:quark/utils/document_draft_store.dart';
 import 'package:quark/utils/first_frame_gate.dart';
 import 'package:quark/utils/startup.dart';
 import 'package:quark/utils/startup_config.dart';
@@ -135,6 +136,8 @@ Future<void> _startServices() async {
   unawaited(FileBrowserCache.instance.hydrate());
   unawaited(PhotosListCache.instance.hydrate());
   unawaited(AlbumsCache.instance.hydrate());
+  // Drops unsaved document drafts past their age or size limit (#5390).
+  unawaited(documentDraftStore.sweep());
   // Quarks on the local network serve self-signed certificates. Install the
   // trust policy after settings load so it can consult the configured host.
   installLocalTrustHttpOverrides();

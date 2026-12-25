@@ -10,7 +10,9 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill_to_pdf/flutter_quill_to_pdf.dart';
 import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
+import 'package:quark/controllers/document_draft_controller.dart';
 import 'package:quark/controllers/document_save_controller.dart';
+import 'package:quark/models/document_draft.dart';
 import 'package:quark/models/document_save.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/router.dart';
@@ -22,6 +24,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark/utils/rename_doc_sheet.dart';
+import 'package:quark/widgets/document_editor/document_draft_dialog.dart';
 import 'package:quark/widgets/document_editor/document_editor_body.dart';
 import 'package:quark/widgets/document_editor/document_more_sheet.dart';
 import 'package:quark/widgets/document_editor/highlight_picker_dialog.dart';
@@ -103,7 +106,10 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   bool get _autoSaveEnabled => AppSettings.instance.documentAutoSave.value;
 
   // Saving, retrying and the save status (#5389).
-  late final DocumentSaveController _saves;
+  late DocumentSaveController _saves;
+
+  // Unsaved edits kept on this device, and where the document is (#5390).
+  late DocumentDraftController _drafts;
 
   // Word count. `toPlainText()` walks the whole document, so it is recomputed
   // on a debounce and published through a notifier — the count changing
@@ -119,7 +125,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   // Focus restoration across a browser tab switch (#1856)
   AppLifecycleState _lifecycleState = AppLifecycleState.resumed;
 
-  String get _displayName => _nameFromPath(widget.filePath);
+  String get _displayName => fileNameWithoutExtension(_drafts.path, '.qdoc');
 
   @override
   void initState() {
@@ -127,14 +133,47 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     WidgetsBinding.instance.addObserver(this);
     _controller = QuillController.basic();
     _prepareController(_controller);
+    _openSession();
+    AppSettings.instance.documentDarkPage.addListener(_onPrefsChanged);
+    AppSettings.instance.documentAutoSave.addListener(_onPrefsChanged);
+    _loadDocument();
+  }
+
+  /// The router and a browser's Back can hand this page another document. A
+  /// rename made here has already moved [_drafts], and keeps the editor as is.
+  @override
+  void didUpdateWidget(DocumentEditorPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.filePath == oldWidget.filePath &&
+        widget.deviceSerial == oldWidget.deviceSerial) {
+      return;
+    }
+    if (toRootDir(widget.filePath) == _drafts.path &&
+        serialOrNull(widget.deviceSerial) == _drafts.serial) {
+      return;
+    }
+    _closeSession();
+    _isReadOnly = !widget.startInEditMode;
+    _openSession();
+    _loadDocument();
+  }
+
+  void _openSession() {
     _saves = DocumentSaveController(
       encode: _encodeDocument,
       save: _upload,
       autoSave: AppSettings.instance.documentAutoSave,
     )..addListener(_onSavesChanged);
-    AppSettings.instance.documentDarkPage.addListener(_onPrefsChanged);
-    AppSettings.instance.documentAutoSave.addListener(_onPrefsChanged);
-    _loadDocument();
+    _drafts = DocumentDraftController(
+      path: widget.filePath,
+      serial: widget.deviceSerial,
+      saves: _saves,
+    );
+  }
+
+  void _closeSession() {
+    _drafts.dispose();
+    _saves.dispose();
   }
 
   @override
@@ -142,7 +181,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     WidgetsBinding.instance.removeObserver(this);
     AppSettings.instance.documentDarkPage.removeListener(_onPrefsChanged);
     AppSettings.instance.documentAutoSave.removeListener(_onPrefsChanged);
-    _saves.dispose();
+    _closeSession();
     _hintTimer?.cancel();
     _wordCountTimer?.cancel();
     _docChanges?.cancel();
@@ -152,8 +191,6 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     _scrollController.dispose();
     super.dispose();
   }
-
-  String _nameFromPath(String path) => fileNameWithoutExtension(path, '.qdoc');
 
   /// The editor's own way out when nothing was pushed underneath it.
   ///
@@ -170,11 +207,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   Future<void> _leave() async {
     if (!await _mayLeave() || !mounted) return;
     context.go(
-      AppRoutes.leaveFile(
-        context,
-        widget.filePath,
-        serial: widget.deviceSerial,
-      ),
+      AppRoutes.leaveFile(context, _drafts.path, serial: widget.deviceSerial),
     );
   }
 
@@ -229,6 +262,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final previous = _lifecycleState;
     _lifecycleState = state;
+    if (state != AppLifecycleState.resumed) _drafts.flush();
     if (shouldRefocusEditorOnResume(
       previous: previous,
       current: state,
@@ -244,56 +278,78 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     ..readOnly = _isReadOnly
     ..onReplaceText = documentTypedShortcuts(controller);
 
+  /// Loads the document at [DocumentDraftController.path] and offers the edits
+  /// this device kept for it. Gives up when another document was opened in the
+  /// meantime.
   Future<void> _loadDocument() async {
+    final session = _drafts;
+    bool gone() => !mounted || !identical(session, _drafts);
     setState(() {
       _loading = true;
       _error = null;
     });
 
     try {
-      final bytes = await FilesService.downloadFileBytes(
-        widget.filePath,
-        serial: serialOrNull(widget.deviceSerial),
-      );
-
-      if (!mounted) return;
-
-      if (bytes == null || bytes.isEmpty) {
-        setState(() => _loading = false);
-        _listenForEdits();
-        if (!_isReadOnly) _focusEditor();
-        return;
-      }
-
-      final jsonString = utf8.decode(bytes);
-      final jsonData = jsonDecode(jsonString) as Map<String, dynamic>?;
-
-      Document doc;
-      if (jsonData != null && jsonData['ops'] is List) {
-        doc = Document.fromJson(jsonData['ops'] as List);
-      } else {
-        doc = Document();
-      }
-
-      if (!mounted) return;
-      final controller = QuillController(
-        document: doc,
-        selection: const TextSelection.collapsed(offset: 0),
-      );
-      _prepareController(controller);
-      setState(() {
-        _controller = controller;
-        _loading = false;
-      });
-      _wordCount.value = _countWords(doc.toPlainText());
-      _listenForEdits();
+      final bytes = await _download() ?? Uint8List(0);
+      if (gone()) return;
+      _show(_documentFrom(bytes));
+      _saves.opened(bytes);
+      final draft = await session.pending(bytes);
+      if (gone()) return;
+      setState(() => _loading = false);
+      if (draft != null) await _offerDraft(draft);
+      if (gone()) return;
       if (!_isReadOnly) _focusEditor();
     } catch (e) {
-      if (!mounted) return;
+      if (gone()) return;
       setState(() {
         _loading = false;
         _error = e;
       });
+    }
+  }
+
+  Future<Uint8List?> _download() =>
+      FilesService.downloadFileBytes(_drafts.path, serial: _drafts.serial);
+
+  Document _documentFrom(Uint8List bytes) {
+    if (bytes.isEmpty) return Document();
+    final json = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>?;
+    final ops = json?['ops'];
+    return ops is List ? Document.fromJson(ops) : Document();
+  }
+
+  /// Puts [document] in the editor and follows its edits.
+  void _show(Document document) {
+    final controller = QuillController(
+      document: document,
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    _prepareController(controller);
+    setState(() => _controller = controller);
+    _wordCount.value = _countWords(document.toPlainText());
+    _listenForEdits();
+  }
+
+  /// Asks whether to bring [draft] back. Restored edits are unsaved ones, so
+  /// the document opens for editing and saves them as any others.
+  Future<void> _offerDraft(DocumentDraft draft) async {
+    final session = _drafts;
+    final restore = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) =>
+          DocumentDraftDialog(name: _displayName, writtenAt: draft.writtenAt),
+    );
+    if (restore == null || !mounted || !identical(session, _drafts)) return;
+    if (!restore) return session.discard();
+    try {
+      final document = _documentFrom(draft.bytes);
+      _isReadOnly = false;
+      _show(document);
+      session.restored(draft);
+    } catch (e) {
+      showMessage(context, Errors.message(e, 'restore the unsaved edits'));
     }
   }
 
@@ -331,6 +387,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
     // Do not mark dirty or schedule auto-save in read-only mode
     if (_isReadOnly) return;
     _saves.markEdited();
+    _drafts.edited();
     _wordCountTimer?.cancel();
     _wordCountTimer = Timer(_wordCountDelay, _recountWords);
   }
@@ -359,10 +416,10 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   }
 
   Future<void> _upload(Uint8List bytes) => FilesService.uploadBytes(
-    parentPath(widget.filePath),
+    parentPath(_drafts.path),
     '$_displayName.qdoc',
     bytes,
-    serial: serialOrNull(widget.deviceSerial),
+    serial: _drafts.serial,
     overwrite: true,
   );
 
@@ -387,9 +444,9 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
 
       final List<FileNode> siblings;
       try {
-        final serial = serialOrNull(widget.deviceSerial);
+        final serial = _drafts.serial;
         siblings = await FilesService.getFiles(
-          parentPath(widget.filePath),
+          parentPath(_drafts.path),
           serials: serial == null ? null : [serial],
         );
       } catch (e) {
@@ -399,7 +456,7 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
       }
       if (!mounted) return;
 
-      final apiPath = widget.filePath.trim().replaceAll(RegExp(r'^/+|/+$'), '');
+      final apiPath = _drafts.path;
       final renamed = await renameDocOrSheet(
         context,
         FileNode(
@@ -736,9 +793,12 @@ class _DocumentEditorPageState extends State<DocumentEditorPage>
   }
 
   /// Asks before leaving unsaved edits, with auto-save held while the
-  /// prompt is open (#4110).
-  Future<bool> _mayLeave() =>
-      _saves.confirmLeave(() => confirmLeaveUnsaved(context));
+  /// prompt is open (#4110). Leaving them drops their draft too.
+  Future<bool> _mayLeave() async {
+    final leave = await _saves.confirmLeave(() => confirmLeaveUnsaved(context));
+    if (leave && _saves.hasUnsavedEdits) _drafts.discard();
+    return leave;
+  }
 }
 
 // Produces "#AARRGGBB" matching flutter_quill's BackgroundAttribute storage format.

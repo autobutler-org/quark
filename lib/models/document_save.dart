@@ -1,8 +1,13 @@
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
+
+/// The SHA-256 of a document's [bytes] in hex, as the Quark compares it when a
+/// save says which copy it started from.
+String documentSha256(List<int> bytes) => sha256.convert(bytes).toString();
 
 /// Where a document's edits stand, as the editor's status shows it (#5389).
 enum DocumentSaveStatus {

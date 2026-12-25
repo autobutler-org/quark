@@ -73,6 +73,7 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
   ConnectionMode? _lastMode;
   int _revision = 0;
   DocumentSnapshot? _lastSaved;
+  String _baseSha256 = documentSha256(const []);
 
   /// The newest content the user asked to save that has not landed.
   DocumentSnapshot? _asked;
@@ -94,6 +95,10 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
   /// What the last save that landed sent, or null before the first.
   DocumentSnapshot? get lastSaved => _lastSaved;
 
+  /// The SHA-256 of the copy on the Quark the edits start from: what
+  /// [opened] was given, then what the last save that landed sent.
+  String get baseSha256 => _baseSha256;
+
   /// Why the last save did not land, or null once one has.
   DocumentSaveFailure? get failure => _failure;
 
@@ -110,6 +115,18 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
   /// The document as it stands.
   DocumentSnapshot snapshot() =>
       DocumentSnapshot(revision: _revision, bytes: _encode());
+
+  /// Takes [bytes], as just loaded from the Quark, as the copy the edits start
+  /// from. Empty for a new document.
+  void opened(List<int> bytes) => _baseSha256 = documentSha256(bytes);
+
+  /// Counts edits brought back from an earlier session, which started from the
+  /// copy with [baseSha256]. An unknown one stands for an empty document, which
+  /// no document with anything to lose matches.
+  void restoredEdits(String? baseSha256) {
+    _baseSha256 = baseSha256 ?? documentSha256(const []);
+    markEdited();
+  }
 
   /// Counts an edit and restarts the auto-save countdown.
   void markEdited() {
@@ -178,6 +195,7 @@ class DocumentSaveController extends ChangeNotifier with SafeNotifier {
       await _save(sent.bytes);
       if (isDisposed) return false;
       _lastSaved = sent;
+      _baseSha256 = documentSha256(sent.bytes);
       if ((_asked?.revision ?? 0) <= sent.revision) _asked = null;
       _failure = null;
       _attempts = 0;

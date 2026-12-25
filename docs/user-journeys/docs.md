@@ -159,3 +159,71 @@ Covers the Docs page (`/docs`), the document editor for `.qdoc` files, and the r
   when they asked. Later edits stay **Unsaved**.
 - After **Done**, a save that did not land keeps its status and **Save** instead of **Read-only**.
 - Nothing is retried while "Leave without saving?" is open. Leaving drops the retry.
+
+---
+
+### JN-DOC-009: Unsaved edits leave a device with their account or Quark
+
+**Preconditions:** A phone or desktop app holds a draft: unsaved edits to a document, kept on the device until the
+save lands (JN-DOC-010). A second account exists on the same Quark.
+
+**Steps:**
+
+1. Sign out, then sign in again with the same account.
+2. With a new draft, let the session expire (for example, revoke it from another device), then sign in with the same
+   account.
+3. With the session expired again, sign in with the second account.
+4. With a new draft, remove the Quark from Backend hosts.
+
+**Expected result:**
+
+- After step 1 the draft is gone.
+- After step 2 the draft is still there. The user did not choose to sign out, and the edits have not been saved.
+- After step 3 the first account's draft is gone, and it stays gone when that account signs in again.
+- After step 4 every account's drafts for that Quark are gone, whether or not anyone was signed in.
+
+**Notes:**
+
+- Drafts are encrypted files under a random key per Quark and account, kept in the platform keystore and deleted
+  before the files. File names are hashes. Drafts are kept out of device backups.
+- A draft is kept for 30 days. One document's draft is at most 10 MiB and all of them together 50 MiB; the oldest go
+  first.
+- Deleting the account erases its drafts too. Switching between saved Quarks erases nothing.
+- Drafts follow a Quark whose `.local` name changed, and one whose address is edited when its Quark ID is pinned and
+  unchanged. Any other change of address erases them.
+- A damaged draft is deleted and treated as no draft. When the keystore cannot be read the draft is left for later.
+- The web app keeps drafts in memory only, and never writes document text to browser storage.
+
+---
+
+### JN-DOC-010: Get unsaved edits back after the app closed
+
+**Preconditions:** A phone or desktop app has a document open for editing (JN-DOC-004), and the Quark is off the network.
+
+**Steps:**
+
+1. Type in the document, then close the app, or let the system close it.
+2. Bring the Quark back and open the document again.
+3. Tap **Restore**.
+4. Repeat steps 1 and 2, and tap **Discard**.
+5. Type again with the Quark away, go back, and tap **Leave**. Open the document again once the Quark is back.
+
+**Expected result:**
+
+- After step 2 the document loads, and **Restore unsaved edits?** says when the edits were made. It waits for an answer.
+- After step 3 the document holds the edits and is open for editing. They count as unsaved: auto-save sends them, and with
+  auto-save off they stay **Unsaved** until the user saves.
+- After step 4 the document is as it is on the Quark, and the edits are gone.
+- After step 5 nothing is offered. **Leave** gives the edits up.
+
+**Notes:**
+
+- The draft is written within a second of an edit, and at once when the app goes to the background or the document closes
+  without **Leave**, such as when another file is picked in the Files split view. Keeping a draft is not a save, so it
+  happens with auto-save off too.
+- The draft is removed once a save lands with nothing newer unsaved. A draft that says the same as the document on the
+  Quark is removed without asking.
+- Renaming or moving the document in the app takes its draft along. A draft does not follow a document inside a folder
+  that is renamed or moved while the document is closed, or a document renamed on another device.
+- The web app keeps drafts in memory only, so they last until the tab closes.
+- With the Quark away, opening the document shows the usual error and offers nothing. The draft waits.
