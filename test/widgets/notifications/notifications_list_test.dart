@@ -86,7 +86,7 @@ void main() {
       expect(find.textContaining('Sep 1, 2026'), findsOneWidget);
       expect(find.textContaining('Settings → General'), findsNothing);
       expect(
-        find.text('Turn reminders off in Settings → Apps and notifications.'),
+        find.text('Manage notifications in Settings → Notifications.'),
         findsOneWidget,
       );
 

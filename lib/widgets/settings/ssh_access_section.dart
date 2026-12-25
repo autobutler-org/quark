@@ -83,6 +83,7 @@ class _SshAccessSectionState extends State<SshAccessSection> {
       builder: (context, _) {
         final status = _controller.status;
         return Card(
+          margin: EdgeInsets.zero,
           child: SshAccessPanel(
             isLoading: _controller.isLoading && status == null,
             isWorking: _controller.isWorking,

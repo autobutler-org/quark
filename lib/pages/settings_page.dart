@@ -71,6 +71,7 @@ import 'package:quark/widgets/settings/settings_account_tab.dart';
 import 'package:quark/widgets/settings/settings_appearance_tab.dart';
 import 'package:quark/widgets/settings/settings_apps_tab.dart';
 import 'package:quark/widgets/settings/settings_device_tab.dart';
+import 'package:quark/widgets/settings/settings_notifications_tab.dart';
 import 'package:quark/widgets/photo_locations/photo_map_settings.dart';
 import 'package:quark/widgets/settings/remote_access_measure_card.dart';
 import 'package:quark/widgets/settings/this_phone_card.dart';
@@ -508,8 +509,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 VaultAutofillQuickTypeSetting.isSupportedPlatform,
             supportsConnectPhone: kIsWeb,
             canConvertPhotoFormat: canConvertImageToJpeg,
+            hasCalendar: settings.hasApp(AppId.calendar),
             hasChat: settings.hasApp(AppId.chat),
+            hasPhotos: settings.hasApp(AppId.photos),
+            hasMusic: settings.hasApp(AppId.music),
             hasBooks: settings.hasApp(AppId.books),
+            hasVault: settings.hasApp(AppId.vault),
+            hasFeeds: settings.hasApp(AppId.feeds),
           ),
           banner: banner,
           header: summaryCard,
@@ -627,7 +633,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     )
                   : null,
             ),
-            SettingsTab.apps => SettingsAppsTab(
+            SettingsTab.notifications => SettingsNotificationsTab(
               header: banner,
               // One shared OS notification permission banner for all phone
               // alert features (#5469).
@@ -636,6 +642,29 @@ class _SettingsPageState extends State<SettingsPage> {
                       hasHost &&
                       signedIn
                   ? const PhoneAlertsPermissionBannerSection()
+                  : null,
+              // The phone's own calendar alerts belong to this device (#4845).
+              calendarAlerts:
+                  CalendarAlertsController.instance.isSupported &&
+                      hasHost &&
+                      signedIn &&
+                      settings.hasApp(AppId.calendar)
+                  ? const CalendarAlertsSettingSection(
+                      showPermissionStatus: false,
+                    )
+                  : null,
+              // An alert this phone shows each morning (#4852), mobile only.
+              morningSummary:
+                  MorningSummaryController.instance.isSupported &&
+                      hasHost &&
+                      signedIn &&
+                      settings.hasApp(AppId.calendar)
+                  ? const MorningSummarySection(showPermissionStatus: false)
+                  : null,
+              // Account-wide Chat Do Not Disturb works on every platform;
+              // phone-only alert copy appears only on iOS and Android (#5469).
+              chatAlerts: hasHost && signedIn && settings.hasApp(AppId.chat)
+                  ? const ChatAlertsSettingSection(showPermissionStatus: false)
                   : null,
               // Every signed-in account configures bell notifications for its
               // granted apps; admin operational alerts stay hidden for
@@ -649,90 +678,151 @@ class _SettingsPageState extends State<SettingsPage> {
                       hasPhotos: settings.hasApp(AppId.photos),
                     )
                   : null,
+            ),
+            SettingsTab.apps => SettingsAppsTab(
+              header: banner,
+              landingApp: hasHost && signedIn
+                  ? ListenableBuilder(
+                      listenable: Listenable.merge([
+                        AppSettings.instance.apps,
+                        AppSettings.instance.landingApp,
+                      ]),
+                      builder: (context, _) {
+                        final selectedId =
+                            AppSettings.instance.landingApp.value;
+                        return LandingAppSetting(
+                          availableApps: GrantableApp.fromIds(
+                            AppSettings.instance.selectableApps,
+                          ),
+                          selected: selectedId == null
+                              ? null
+                              : GrantableApp.byId(selectedId),
+                          isBusy: _landingAppBusy,
+                          error: _landingAppError,
+                          onChanged: _setLandingApp,
+                        );
+                      },
+                    )
+                  : null,
+              pinnedApps: hasHost && signedIn
+                  ? ListenableBuilder(
+                      listenable: Listenable.merge([
+                        AppSettings.instance.apps,
+                        AppSettings.instance.landingApp,
+                        AppSettings.instance.pinnedApps,
+                      ]),
+                      builder: (context, _) {
+                        final available = GrantableApp.fromIds(
+                          AppSettings.instance.selectableApps,
+                        );
+                        final landingId = AppSettings.instance.landingApp.value;
+                        final pinned = [
+                          for (final id
+                              in AppSettings.instance.pinnedApps.value)
+                            if (GrantableApp.byId(id) case final app?
+                                when available.contains(app))
+                              app,
+                        ];
+                        return PinnedAppsSetting(
+                          availableApps: available,
+                          pinnedApps: pinned,
+                          landingApp: landingId == null
+                              ? null
+                              : GrantableApp.byId(landingId),
+                          isBusy: _pinnedAppsBusy,
+                          error: _pinnedAppsError,
+                          onChanged: _setPinnedApps,
+                        );
+                      },
+                    )
+                  : null,
               defaultCalendarView: settings.defaultCalendarView.value,
-              onDefaultCalendarViewChanged: settings.setDefaultCalendarView,
+              onDefaultCalendarViewChanged: settings.hasApp(AppId.calendar)
+                  ? settings.setDefaultCalendarView
+                  : null,
               // A new event's reminder belongs to the account (#4850).
-              newEventReminders: hasHost && signedIn
+              newEventReminders:
+                  hasHost && signedIn && settings.hasApp(AppId.calendar)
                   ? const NewEventReminderSettingSection()
                   : null,
-              // An alert this phone shows (#4852), so iOS and Android only.
-              morningSummary:
-                  MorningSummaryController.instance.isSupported &&
-                      hasHost &&
-                      signedIn &&
-                      settings.hasApp(AppId.calendar)
-                  ? const MorningSummarySection(showPermissionStatus: false)
-                  : null,
               // The calendar color belongs to the account (#4838).
-              calendarColor: hasHost && signedIn
+              calendarColor:
+                  hasHost && signedIn && settings.hasApp(AppId.calendar)
                   ? const CalendarColorSetting()
-                  : null,
-              // The phone's own calendar alerts belong to this device, and
-              // there is nothing to alert about signed out (#4845).
-              calendarAlerts:
-                  CalendarAlertsController.instance.isSupported &&
-                      hasHost &&
-                      signedIn &&
-                      settings.hasApp(AppId.calendar)
-                  ? const CalendarAlertsSettingSection(
-                      showPermissionStatus: false,
-                    )
                   : null,
               // Household public holidays selection and personal visibility
               // toggle (#4887).
-              calendarHolidays: hasHost && signedIn
+              calendarHolidays:
+                  hasHost && signedIn && settings.hasApp(AppId.calendar)
                   ? const CalendarHolidaysSettingSection()
                   : null,
               // The name people see in chat (#5386), for an account with Chat.
               chatNickname: hasHost && signedIn && settings.hasApp(AppId.chat)
                   ? const ChatNicknameSettingSection()
                   : null,
-              // Account-wide Chat Do Not Disturb works on every platform;
-              // phone-only alert copy appears only on iOS and Android (#5469).
-              chatAlerts: hasHost && signedIn && settings.hasApp(AppId.chat)
-                  ? const ChatAlertsSettingSection(showPermissionStatus: false)
-                  : null,
               photoDownloadFormat: settings.photoDownloadFormat.value,
               // Only a device that can convert HEIC acts on the choice.
-              onPhotoDownloadFormatChanged: canConvertImageToJpeg
+              onPhotoDownloadFormatChanged:
+                  canConvertImageToJpeg && settings.hasApp(AppId.photos)
                   ? _setPhotoDownloadFormat
                   : null,
-              downloadPrivacy: DownloadPrivacySetting(
-                removeLocation: settings.removeDownloadLocation.value,
-                removeCamera: settings.removeDownloadCamera.value,
-                onRemoveLocationChanged: (on) => _savePersonalSetting(
-                  SettingsService.setMyRemoveDownloadLocation(on),
-                ),
-                onRemoveCameraChanged: (on) => _savePersonalSetting(
-                  SettingsService.setMyRemoveDownloadCamera(on),
-                ),
-              ),
+              downloadPrivacy: settings.hasApp(AppId.photos)
+                  ? DownloadPrivacySetting(
+                      removeLocation: settings.removeDownloadLocation.value,
+                      removeCamera: settings.removeDownloadCamera.value,
+                      onRemoveLocationChanged: (on) => _savePersonalSetting(
+                        SettingsService.setMyRemoveDownloadLocation(on),
+                      ),
+                      onRemoveCameraChanged: (on) => _savePersonalSetting(
+                        SettingsService.setMyRemoveDownloadCamera(on),
+                      ),
+                    )
+                  : null,
               // Photo folders belong to the account (#4172).
-              photoFolders: hasHost && signedIn
+              photoFolders: hasHost && signedIn && settings.hasApp(AppId.photos)
                   ? const PhotoFoldersSetting()
                   : null,
               // The look-back belongs to the account (#3497).
-              lookBack: hasHost && signedIn
+              lookBack: hasHost && signedIn && settings.hasApp(AppId.photos)
                   ? const LookBackSettingSection()
                   : null,
               // The shared library is the Quark's, so an admin's (#4181).
-              sharedLibrary: hasHost && signedIn && isAdmin
+              sharedLibrary:
+                  hasHost &&
+                      signedIn &&
+                      isAdmin &&
+                      settings.hasApp(AppId.photos)
                   ? SharedLibrarySetting(
                       onChanged:
                           PhoneBackupController.instance.refreshSharedLibrary,
                     )
                   : null,
-              // The photo map follows the account (#4277), so it is not
-              // offered signed out.
-              photoMap: hasHost && signedIn ? const PhotoMapSettings() : null,
+              // The photo map follows the account (#4277), linking admins
+              // directly to Offline map management in Maintenance (#5470).
+              photoMap: hasHost && signedIn && settings.hasApp(AppId.photos)
+                  ? PhotoMapSettings(
+                      onManageOfflineMap: isAdmin
+                          ? () => widget.onTabSelected != null
+                                ? widget.onTabSelected!(SettingsTab.maintenance)
+                                : context.go(
+                                    AppRoutes.settingsTab(
+                                      SettingsTab.maintenance,
+                                    ),
+                                  )
+                          : null,
+                    )
+                  : null,
               // Leveling belongs to this device, signed in or not (#4765).
-              musicLeveling: ReplayGainSetting(
-                mode: settings.replayGainMode.value,
-                onChanged: settings.setReplayGainMode,
-              ),
+              musicLeveling: settings.hasApp(AppId.music)
+                  ? ReplayGainSetting(
+                      mode: settings.replayGainMode.value,
+                      onChanged: settings.setReplayGainMode,
+                    )
+                  : null,
               // The equalizer belongs to the account on this device (#4766).
               // The web's engine has a limiter; native libmpv has none yet.
-              musicEqualizer: hasHost && signedIn
+              musicEqualizer:
+                  hasHost && signedIn && settings.hasApp(AppId.music)
                   ? MusicEqualizerSetting(
                       settings: settings.musicEqualizer.value,
                       hasLimiter: kIsWeb,
@@ -741,12 +831,23 @@ class _SettingsPageState extends State<SettingsPage> {
                   : null,
               // Whether lyrics may be looked up online is the household's
               // call, so an admin's. Off until one turns it on.
-              lyricsLookup: hasHost && signedIn && isAdmin
+              lyricsLookup:
+                  hasHost && signedIn && isAdmin && settings.hasApp(AppId.music)
                   ? const LyricsLookupSettingSection()
+                  : null,
+              musicApps: hasHost && signedIn && settings.hasApp(AppId.music)
+                  ? const OpdsSetupSection(
+                      config: DeviceAppSetupConfig.musicApps,
+                    )
+                  : null,
+              readingApps: hasHost && signedIn && settings.hasApp(AppId.books)
+                  ? const OpdsSetupSection()
                   : null,
               // Password autofill service chooser on Android (#3600) and
               // opt-in QuickType login suggestions on iOS (#3599).
-              vaultAutofill: VaultAutofillSetting.isSupportedPlatform
+              vaultAutofill: !settings.hasApp(AppId.vault)
+                  ? null
+                  : VaultAutofillSetting.isSupportedPlatform
                   ? const VaultAutofillSetting()
                   : VaultAutofillQuickTypeSetting.isSupportedPlatform &&
                         hasHost &&
@@ -755,9 +856,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   : null,
               onImportCloud: hasHost && signedIn
                   ? () => context.push(AppRoutes.cloudImport)
-                  : null,
-              onOpenStorage: hasHost && isAdmin
-                  ? () => context.go(AppRoutes.settingsTab(SettingsTab.storage))
                   : null,
               onOpenGoogleDriveImport: hasHost && signedIn
                   ? () => context.push(AppRoutes.googleDriveImport)
@@ -787,62 +885,6 @@ class _SettingsPageState extends State<SettingsPage> {
                     onRemove: _removeAvatar,
                   ),
                 ),
-                landingApp: hasHost && settings.sessionToken != null
-                    ? ListenableBuilder(
-                        listenable: Listenable.merge([
-                          AppSettings.instance.apps,
-                          AppSettings.instance.landingApp,
-                        ]),
-                        builder: (context, _) {
-                          final selectedId =
-                              AppSettings.instance.landingApp.value;
-                          return LandingAppSetting(
-                            availableApps: GrantableApp.fromIds(
-                              AppSettings.instance.selectableApps,
-                            ),
-                            selected: selectedId == null
-                                ? null
-                                : GrantableApp.byId(selectedId),
-                            isBusy: _landingAppBusy,
-                            error: _landingAppError,
-                            onChanged: _setLandingApp,
-                          );
-                        },
-                      )
-                    : null,
-                pinnedApps: hasHost && settings.sessionToken != null
-                    ? ListenableBuilder(
-                        listenable: Listenable.merge([
-                          AppSettings.instance.apps,
-                          AppSettings.instance.landingApp,
-                          AppSettings.instance.pinnedApps,
-                        ]),
-                        builder: (context, _) {
-                          final available = GrantableApp.fromIds(
-                            AppSettings.instance.selectableApps,
-                          );
-                          final landingId =
-                              AppSettings.instance.landingApp.value;
-                          final pinned = [
-                            for (final id
-                                in AppSettings.instance.pinnedApps.value)
-                              if (GrantableApp.byId(id) case final app?
-                                  when available.contains(app))
-                                app,
-                          ];
-                          return PinnedAppsSetting(
-                            availableApps: available,
-                            pinnedApps: pinned,
-                            landingApp: landingId == null
-                                ? null
-                                : GrantableApp.byId(landingId),
-                            isBusy: _pinnedAppsBusy,
-                            error: _pinnedAppsError,
-                            onChanged: _setPinnedApps,
-                          );
-                        },
-                      )
-                    : null,
                 signedIn: AppSettings.instance.sessionToken != null,
                 isAdmin: isAdmin,
                 twoFactor: hasHost && settings.sessionToken != null
@@ -863,14 +905,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 sessions: SessionsSection(
                   onSignedOut: () => context.go(AppRoutes.login),
                 ),
-                readingApps: hasHost && signedIn && settings.hasApp(AppId.books)
-                    ? const OpdsSetupSection()
-                    : null,
-                musicApps: hasHost && signedIn
-                    ? const OpdsSetupSection(
-                        config: DeviceAppSetupConfig.musicApps,
-                      )
-                    : null,
                 shareLinks: hasHost && signedIn
                     ? const ShareLinksSection()
                     : null,

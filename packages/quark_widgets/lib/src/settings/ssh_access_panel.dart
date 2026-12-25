@@ -99,7 +99,7 @@ class SshAccessPanel extends StatelessWidget {
       children: [
         SwitchListTile(
           key: const ValueKey('ssh_enabled_switch'),
-          title: const Text('SSH access'),
+          title: const Text('Allow SSH sign-in'),
           subtitle: const Text(
             'Sign in to this Quark as quark over SSH, on port 22',
           ),

@@ -28,8 +28,6 @@ void main() {
     required bool isAdmin,
     bool signedIn = true,
     bool shortRecoveryPhrase = false,
-    Widget? landingApp,
-    Widget? pinnedApps,
     bool canConnectPhone = false,
     Size size = wideViewport,
   }) async {
@@ -41,8 +39,6 @@ void main() {
           body: SettingsAccountTab(
             signedIn: signedIn,
             isAdmin: isAdmin,
-            landingApp: landingApp,
-            pinnedApps: pinnedApps,
             onSignOut: () => calls.add('sign out'),
             onChangePassword: () => calls.add('change password'),
             shortRecoveryPhrase: shortRecoveryPhrase,
@@ -144,35 +140,21 @@ void main() {
   }
 
   testWidgets('nobody signed in has no password to change', (tester) async {
-    await pumpTab(
-      tester,
-      isAdmin: false,
-      signedIn: false,
-      landingApp: const Text('Quark opens on'),
-      pinnedApps: const Text('Pinned apps slot'),
-    );
+    await pumpTab(tester, isAdmin: false, signedIn: false);
 
     expect(tester.takeException(), isNull);
     expect(changePasswordRow, findsNothing);
     expect(newPhraseRow, findsNothing);
-    expect(find.text('Quark opens on'), findsNothing);
-    expect(find.text('Pinned apps slot'), findsNothing);
     expect(find.text('Not signed in'), findsOneWidget);
   });
 
-  testWidgets('renders landingApp and pinnedApps cards when signed in', (
+  testWidgets('groups sign-in actions under Sign-in & security', (
     tester,
   ) async {
-    await pumpTab(
-      tester,
-      isAdmin: false,
-      landingApp: const Text('Quark opens on slot'),
-      pinnedApps: const Text('Pinned apps slot'),
-    );
+    await pumpTab(tester, isAdmin: false);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('Quark opens on slot'), findsOneWidget);
-    expect(find.text('Pinned apps slot'), findsOneWidget);
+    expect(find.text('Sign-in & security'), findsOneWidget);
   });
 
   for (final size in [narrowViewport, wideViewport]) {

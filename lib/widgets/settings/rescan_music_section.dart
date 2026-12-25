@@ -13,10 +13,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 class RescanMusicSection extends StatefulWidget {
   /// Creates the card. [rescan] is for tests; it queues the real scan when
   /// left out.
-  const RescanMusicSection({this.rescan = MusicService.rescan, super.key});
+  const RescanMusicSection({
+    this.rescan = MusicService.rescan,
+    this.embedded = false,
+    super.key,
+  });
 
   /// Queues the scan.
   final Future<void> Function() rescan;
+
+  /// When true, renders a titled card directly inside a parent [QuarkSection]
+  /// instead of nesting another [QuarkSection].
+  final bool embedded;
 
   @override
   State<RescanMusicSection> createState() => _RescanMusicSectionState();
@@ -49,28 +57,47 @@ class _RescanMusicSectionState extends State<RescanMusicSection> {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final status = _status;
-    return SettingsCallout(
-      title: 'Music library',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Look through every drive for music again, if a song is missing '
-            'from Music.',
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.embedded) ...[
+          Text(
+            'Music library',
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
           ),
-          SizedBox(height: tokens.spacingSm),
-          FilledButton.icon(
-            key: const ValueKey('rescan_music_button'),
-            onPressed: _busy ? null : _rescan,
-            icon: const Icon(QuarkIcons.music_note),
-            label: const Text('Rescan music library'),
-          ),
-          if (status != null) ...[
-            SizedBox(height: tokens.spacingSm),
-            Text(status, key: const ValueKey('rescan_music_status')),
-          ],
+          SizedBox(height: tokens.spacingXs),
         ],
-      ),
+        const Text(
+          'Look through every drive for music again, if a song is missing '
+          'from Music.',
+        ),
+        SizedBox(height: tokens.spacingSm),
+        FilledButton.icon(
+          key: const ValueKey('rescan_music_button'),
+          onPressed: _busy ? null : _rescan,
+          icon: const Icon(QuarkIcons.music_note),
+          label: const Text('Rescan music library'),
+        ),
+        if (status != null) ...[
+          SizedBox(height: tokens.spacingSm),
+          Text(status, key: const ValueKey('rescan_music_status')),
+        ],
+      ],
     );
+    if (widget.embedded) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: tokens.spacingMd),
+        child: Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: EdgeInsets.all(tokens.spacingMd),
+            child: content,
+          ),
+        ),
+      );
+    }
+    return SettingsCallout(title: 'Music library', child: content);
   }
 }

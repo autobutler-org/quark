@@ -886,9 +886,10 @@ enum VideosTab implements RouteTab {
   final String slug;
 }
 
-/// The Settings page's sections (#2350, #5166, #5170), each with its own URL.
+/// The Settings page's sections (#2350, #5166, #5170, #5470), each with its
+/// own URL.
 ///
-/// Appearance, This device, Apps and notifications, Account and About are this
+/// Appearance, This device, Notifications, Apps, Account and About are this
 /// device and this account. This device holds the backend hosts every "manage
 /// hosts" link points at (and `/settings/general` redirects there). The rest
 /// are the whole Quark's, a page of their own called Quark admin until
@@ -896,6 +897,7 @@ enum VideosTab implements RouteTab {
 enum SettingsTab implements RouteTab {
   appearance('appearance'),
   device('device'),
+  notifications('notifications'),
   apps('apps'),
   account('account'),
   people('people'),

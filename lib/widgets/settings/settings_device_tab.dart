@@ -122,7 +122,7 @@ class SettingsDeviceTab extends StatelessWidget {
           sectionGap,
           QuarkSection(
             key: const ValueKey('settings_this_device'),
-            title: 'This device',
+            title: 'Remote access',
             child: thisPhone,
           ),
         ],

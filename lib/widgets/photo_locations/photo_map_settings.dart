@@ -23,10 +23,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// ```
 class PhotoMapSettings extends StatefulWidget {
   /// Creates the section. A test passes its own [controller].
-  const PhotoMapSettings({this.controller, super.key});
+  const PhotoMapSettings({this.controller, this.onManageOfflineMap, super.key});
 
   /// The setting; a new [PhotoMapSettingsController] when null.
   final PhotoMapSettingsController? controller;
+
+  /// Opens Offline map management in Maintenance for admins. Null hides it.
+  final VoidCallback? onManageOfflineMap;
 
   @override
   State<PhotoMapSettings> createState() => PhotoMapSettingsState();
@@ -69,6 +72,7 @@ class PhotoMapSettingsState extends State<PhotoMapSettings> {
           onEnabledChanged: c.setEnabled,
           onTilesChanged: c.setTiles,
           onCustomTileUrlSaved: c.setCustomTileUrl,
+          onManageOfflineMap: admin ? widget.onManageOfflineMap : null,
           onDefaultEnabledChanged: admin ? c.setDefaultEnabled : null,
           onOpenStreetMapAllowedChanged: admin
               ? c.setOpenStreetMapAllowed

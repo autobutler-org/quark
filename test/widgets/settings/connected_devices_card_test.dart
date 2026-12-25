@@ -74,7 +74,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text('Client connections'));
+    await tester.tap(find.text('Connected devices'));
     await tester.pumpAndSettle();
     return removed;
   }

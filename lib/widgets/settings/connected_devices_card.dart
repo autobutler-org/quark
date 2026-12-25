@@ -53,7 +53,7 @@ class ConnectedDevicesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RecordListCard(
-      title: 'Client connections',
+      title: 'Connected devices',
       subtitle: isLoading
           ? 'Loading...'
           : error != null

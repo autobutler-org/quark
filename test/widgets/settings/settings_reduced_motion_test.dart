@@ -95,7 +95,7 @@ void main() {
       await tester.pump();
       // The devices list sits behind an expansion tile. No pumpAndSettle:
       // a loader never settles.
-      final collapsed = find.text('Client connections');
+      final collapsed = find.text('Connected devices');
       if (collapsed.evaluate().isNotEmpty) {
         await tester.tap(collapsed);
         await tester.pump(const Duration(seconds: 1));

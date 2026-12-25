@@ -213,7 +213,7 @@ void main() {
     tester,
   ) async {
     const backupsToggle = ValueKey('notification_toggle_backups');
-    await pumpSettings(tester, isAdmin: true, tab: SettingsTab.apps);
+    await pumpSettings(tester, isAdmin: true, tab: SettingsTab.notifications);
     expect(tester.widget<SettingsRow>(find.byKey(backupsToggle)).value, isTrue);
 
     await tester.tap(find.byKey(backupsToggle));
@@ -254,7 +254,7 @@ void main() {
   testWidgets(
     'a member sees feed notifications and quiet hours without admin backup switches',
     (tester) async {
-      await pumpSettings(tester, tab: SettingsTab.apps);
+      await pumpSettings(tester, tab: SettingsTab.notifications);
       expect(find.byType(SwitchListTile), findsWidgets);
       expect(
         find.byKey(const ValueKey('notification_toggle_backups')),

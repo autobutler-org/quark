@@ -6,26 +6,20 @@ import 'package:quark/widgets/settings/photo_download_format_setting.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Apps and notifications section of Settings (#5170): per-app defaults
-/// split out from the old General tab — notifications (#2493, #3717), Calendar
-/// defaults (#2521, #4838, #4845, #4850, #4852), Photos defaults (#3497,
-/// #3557, #4172, #4181, #4188, #4496), Music defaults (#4765, #4766) and the
-/// household's online lyrics switch, and
-/// cloud import / storage shortcuts (#904, #3985).
+/// The Apps section of Settings (#5170, #5470): app navigation (opening app
+/// and pinned apps), per-app settings grouped cleanly by app (Calendar, Chat,
+/// Photos, Music, Books, Vault), and data import shortcuts.
 class SettingsAppsTab extends StatelessWidget {
-  /// Creates the Apps and notifications section.
+  /// Creates the Apps section.
   const SettingsAppsTab({
-    this.phoneAlertsPermission,
-    this.notifications,
+    this.landingApp,
+    this.pinnedApps,
     this.defaultCalendarView,
     this.onDefaultCalendarViewChanged,
     this.newEventReminders,
-    this.morningSummary,
     this.calendarColor,
-    this.calendarAlerts,
     this.calendarHolidays,
     this.chatNickname,
-    this.chatAlerts,
     this.photoDownloadFormat = PhotoDownloadFormat.original,
     this.onPhotoDownloadFormatChanged,
     this.downloadPrivacy,
@@ -36,19 +30,20 @@ class SettingsAppsTab extends StatelessWidget {
     this.musicLeveling,
     this.musicEqualizer,
     this.lyricsLookup,
+    this.musicApps,
+    this.readingApps,
     this.vaultAutofill,
     this.onImportCloud,
-    this.onOpenStorage,
     this.onOpenGoogleDriveImport,
     this.header,
     super.key,
   });
 
-  /// Shared OS notification permission status banner on mobile; null hides it.
-  final Widget? phoneAlertsPermission;
+  /// Opening-app preference ("Quark opens on", #4120).
+  final Widget? landingApp;
 
-  /// Notification switches and quiet hours; null hides the section.
-  final Widget? notifications;
+  /// Drawer pinned-apps preference (#4662).
+  final Widget? pinnedApps;
 
   /// The view Calendar opens on, or null for the screen's own choice.
   final CalendarView? defaultCalendarView;
@@ -60,23 +55,14 @@ class SettingsAppsTab extends StatelessWidget {
   /// Default reminder for newly created calendar events (#4850).
   final Widget? newEventReminders;
 
-  /// Daily morning summary settings on phones (#4852).
-  final Widget? morningSummary;
-
   /// Account's calendar color (#4838).
   final Widget? calendarColor;
-
-  /// On-device calendar alerts switch (#4845).
-  final Widget? calendarAlerts;
 
   /// Household public holidays picker and personal show/hide toggle (#4887).
   final Widget? calendarHolidays;
 
   /// The nickname the account goes by in chat (#5386).
   final Widget? chatNickname;
-
-  /// On-device chat alerts settings (#2427).
-  final Widget? chatAlerts;
 
   /// What downloading a HEIC photo saves (#4188).
   final PhotoDownloadFormat photoDownloadFormat;
@@ -109,14 +95,17 @@ class SettingsAppsTab extends StatelessWidget {
   /// Household switch for looking up lyrics online, for admins.
   final Widget? lyricsLookup;
 
-  /// Password autofill service control on Android (#3600).
+  /// Connected music player apps (OpenSubsonic, #5424).
+  final Widget? musicApps;
+
+  /// Connected reading apps & e-readers (OPDS, #4921).
+  final Widget? readingApps;
+
+  /// Password autofill service control on Android (#3600) or QuickType on iOS.
   final Widget? vaultAutofill;
 
   /// Opens the guided cloud provider import wizard (#904).
   final VoidCallback? onImportCloud;
-
-  /// Opens Settings' Storage section.
-  final VoidCallback? onOpenStorage;
 
   /// Opens the Google Drive library import screen (#3985).
   final VoidCallback? onOpenGoogleDriveImport;
@@ -128,6 +117,7 @@ class SettingsAppsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final theme = Theme.of(context);
     final onDefaultCalendarViewChanged = this.onDefaultCalendarViewChanged;
     final onPhotoDownloadFormatChanged = this.onPhotoDownloadFormatChanged;
     final sectionGap = SizedBox(height: tokens.spacingMd);
@@ -144,15 +134,6 @@ class SettingsAppsTab extends StatelessWidget {
           chevron: true,
           onTap: onImportCloud,
         ),
-      if (onOpenStorage != null)
-        SettingsRow(
-          key: const ValueKey('settings_open_storage'),
-          leading: const Icon(QuarkIcons.storage),
-          title: const Text('Storage devices'),
-          subtitle: const Text('View, mount and rename drives'),
-          chevron: true,
-          onTap: onOpenStorage,
-        ),
       if (onOpenGoogleDriveImport != null)
         SettingsRow(
           key: const ValueKey('settings_open_google_drive_import'),
@@ -166,57 +147,120 @@ class SettingsAppsTab extends StatelessWidget {
         ),
     ];
 
-    final sections = <Widget>[
-      ?header,
-      ?phoneAlertsPermission,
-      ?notifications,
-      if (onDefaultCalendarViewChanged != null)
-        CalendarViewSetting(
-          value: defaultCalendarView,
-          onChanged: onDefaultCalendarViewChanged,
-        ),
-      ?newEventReminders,
-      ?morningSummary,
-      ?calendarColor,
-      ?calendarAlerts,
-      ?calendarHolidays,
-      ?chatNickname,
-      ?chatAlerts,
-      if (onPhotoDownloadFormatChanged != null)
-        PhotoDownloadFormatSetting(
-          value: photoDownloadFormat,
-          onChanged: onPhotoDownloadFormatChanged,
-        ),
-      ?downloadPrivacy,
-      ?photoFolders,
-      ?lookBack,
-      ?sharedLibrary,
-      ?photoMap,
-      ?musicLeveling,
-      ?musicEqualizer,
-      ?lyricsLookup,
-      ?vaultAutofill,
-      if (importRows.isNotEmpty)
-        QuarkSection(
-          title: 'Import and storage',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (index, row) in importRows.indexed) ...[
-                if (index > 0) const Divider(height: 1),
-                row,
+    final groups = <({String title, IconData icon, List<Widget> items})>[
+      (
+        title: 'Navigation',
+        icon: QuarkIcons.apps,
+        items: <Widget>[?landingApp, ?pinnedApps],
+      ),
+      (
+        title: 'Calendar',
+        icon: QuarkIcons.calendar_today_outlined,
+        items: <Widget>[
+          if (onDefaultCalendarViewChanged != null)
+            CalendarViewSetting(
+              value: defaultCalendarView,
+              onChanged: onDefaultCalendarViewChanged,
+            ),
+          ?newEventReminders,
+          ?calendarColor,
+          ?calendarHolidays,
+        ],
+      ),
+      (
+        title: 'Chat',
+        icon: QuarkIcons.forum_outlined,
+        items: <Widget>[?chatNickname],
+      ),
+      (
+        title: 'Photos',
+        icon: QuarkIcons.photo_library,
+        items: <Widget>[
+          if (onPhotoDownloadFormatChanged != null)
+            PhotoDownloadFormatSetting(
+              value: photoDownloadFormat,
+              onChanged: onPhotoDownloadFormatChanged,
+            ),
+          ?downloadPrivacy,
+          ?photoFolders,
+          ?lookBack,
+          ?sharedLibrary,
+          ?photoMap,
+        ],
+      ),
+      (
+        title: 'Music',
+        icon: QuarkIcons.music_note,
+        items: <Widget>[
+          ?musicLeveling,
+          ?musicEqualizer,
+          ?lyricsLookup,
+          ?musicApps,
+        ],
+      ),
+      (
+        title: 'Books',
+        icon: QuarkIcons.menu_book_outlined,
+        items: <Widget>[?readingApps],
+      ),
+      (
+        title: 'Vault',
+        icon: QuarkIcons.lock_outline,
+        items: <Widget>[?vaultAutofill],
+      ),
+      (
+        title: 'Import',
+        icon: QuarkIcons.cloud_sync_outlined,
+        items: <Widget>[
+          if (importRows.isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (index, row) in importRows.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  row,
+                ],
               ],
-            ],
-          ),
-        ),
+            ),
+        ],
+      ),
+    ];
+
+    final visibleGroups = [
+      for (final group in groups)
+        if (group.items.isNotEmpty) group,
     ];
 
     return ListView(
       padding: EdgeInsets.all(tokens.spacingMd),
       children: [
-        for (final (index, section) in sections.indexed) ...[
-          if (index > 0) sectionGap,
-          section,
+        if (header != null) ...[header!, sectionGap],
+        for (final (groupIndex, group) in visibleGroups.indexed) ...[
+          if (groupIndex > 0) ...[
+            SizedBox(height: tokens.spacingLg),
+            Divider(height: 1, color: tokens.border),
+            SizedBox(height: tokens.spacingMd),
+          ],
+          Row(
+            key: ValueKey('settings_apps_group_${group.title.toLowerCase()}'),
+            children: [
+              Icon(group.icon, size: 18, color: tokens.mutedForeground),
+              SizedBox(width: tokens.spacingSm),
+              Expanded(
+                child: Text(
+                  group.title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: tokens.spacingSm),
+          for (final (index, item) in group.items.indexed) ...[
+            if (index > 0) sectionGap,
+            item,
+          ],
         ],
       ],
     );
