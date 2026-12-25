@@ -35,33 +35,38 @@ class PhoneCalendarSyncController extends ChangeNotifier with SafeNotifier {
     ValueListenable<String?> Function()? session,
     DateTime Function()? clock,
     Duration changeDebounce = PhoneCalendarSyncConfig.changeDebounce,
-  }) : _clock = clock ?? DateTime.now,
+  }) : _providedEngine = engine,
+       _providedPhoneCalendar = phoneCalendar,
+       _providedLedgerStore = ledgerStore,
+       _clock = clock ?? DateTime.now,
        _currentScope = currentScope ?? _defaultScope,
        _serverEvents = serverEvents ?? _defaultServerEvents,
        _session = session ?? _defaultSession,
-       _changeDebounce = changeDebounce {
-    final resolvedCalendar =
-        phoneCalendar ?? engine?.phoneCalendar ?? PhoneCalendar.platform;
-    final resolvedStore =
-        ledgerStore ?? engine?.ledgerStore ?? PhoneCalendarLedgerStore.platform;
-    _phoneCalendar = resolvedCalendar;
-    _ledgerStore = resolvedStore;
-    _engine =
-        engine ??
-        PhoneCalendarSyncEngine(
-          phoneCalendar: resolvedCalendar,
-          ledgerStore: resolvedStore,
-          clock: _clock,
-        );
-  }
+       _changeDebounce = changeDebounce;
 
   /// App-wide singleton started at launch in `main.dart`.
   static final PhoneCalendarSyncController instance =
       PhoneCalendarSyncController();
 
-  late final PhoneCalendar _phoneCalendar;
-  late final PhoneCalendarLedgerStore _ledgerStore;
-  late final PhoneCalendarSyncEngine _engine;
+  final PhoneCalendarSyncEngine? _providedEngine;
+  final PhoneCalendar? _providedPhoneCalendar;
+  final PhoneCalendarLedgerStore? _providedLedgerStore;
+
+  late final PhoneCalendar _phoneCalendar =
+      _providedPhoneCalendar ??
+      _providedEngine?.phoneCalendar ??
+      PhoneCalendar.platform;
+  late final PhoneCalendarLedgerStore _ledgerStore =
+      _providedLedgerStore ??
+      _providedEngine?.ledgerStore ??
+      PhoneCalendarLedgerStore.platform;
+  late final PhoneCalendarSyncEngine _engine =
+      _providedEngine ??
+      PhoneCalendarSyncEngine(
+        phoneCalendar: _phoneCalendar,
+        ledgerStore: _ledgerStore,
+        clock: _clock,
+      );
   final PhoneCalendarSyncScope? Function() _currentScope;
   final Stream<FileEvent> Function() _serverEvents;
   final ValueListenable<String?> Function() _session;

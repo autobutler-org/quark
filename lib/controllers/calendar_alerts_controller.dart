@@ -84,8 +84,7 @@ class CalendarAlertsController extends ChangeNotifier {
        _isPhoneSyncHealthy =
            isPhoneSyncHealthy ??
            (() => PhoneCalendarSyncController.instance.isHealthy),
-       _phoneSyncListenable =
-           phoneSyncListenable ?? PhoneCalendarSyncController.instance;
+       _providedPhoneSyncListenable = phoneSyncListenable;
 
   /// The app's one controller.
   static final CalendarAlertsController instance = CalendarAlertsController();
@@ -120,7 +119,8 @@ class CalendarAlertsController extends ChangeNotifier {
   final Future<bool> Function() _loadRemindEveryone;
   final DateTime Function() _clock;
   final bool Function() _isPhoneSyncHealthy;
-  final Listenable? _phoneSyncListenable;
+  final Listenable? _providedPhoneSyncListenable;
+  Listenable? _phoneSyncListenable;
 
   StreamSubscription<FileEvent>? _subscription;
   ValueListenable<String?>? _sessionToken;
@@ -182,6 +182,8 @@ class CalendarAlertsController extends ChangeNotifier {
     _lifecycle = AppLifecycleListener(onResume: _onResume);
     _sessionToken = _session()..addListener(_onSessionChanged);
     _lastPausedForPhoneSync = pausedForPhoneSync;
+    _phoneSyncListenable =
+        _providedPhoneSyncListenable ?? PhoneCalendarSyncController.instance;
     _phoneSyncListenable?.addListener(_onPhoneSyncChanged);
     try {
       _state = await _loadState();

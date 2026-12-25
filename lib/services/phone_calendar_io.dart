@@ -24,11 +24,7 @@ PhoneCalendar phoneCalendarPlatform() =>
 /// and writes here; iOS sends and takes the rule's parts as `repeat`. A save
 /// carries both and each phone reads its own.
 class ChannelPhoneCalendar implements PhoneCalendar {
-  ChannelPhoneCalendar._() {
-    _channel.setMethodCallHandler((call) async {
-      if (call.method == 'changed') _changes.add(null);
-    });
-  }
+  ChannelPhoneCalendar._();
 
   /// The one instance: the channel has a single handler for what the phone
   /// sends back.
@@ -36,7 +32,19 @@ class ChannelPhoneCalendar implements PhoneCalendar {
 
   static const _channel = MethodChannel('org.autobutler.quark/phone_calendar');
 
-  final _changes = StreamController<void>.broadcast();
+  bool _handlerAttached = false;
+
+  late final _changes = StreamController<void>.broadcast(
+    onListen: _ensureHandler,
+  );
+
+  void _ensureHandler() {
+    if (_handlerAttached || BindingBase.debugBindingType() == null) return;
+    _handlerAttached = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'changed') _changes.add(null);
+    });
+  }
 
   @override
   bool get isSupported => true;
