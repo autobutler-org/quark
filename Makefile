@@ -349,6 +349,11 @@ build/backend: internal/server/public/stub.txt generate/backend ## Build backend
 	mkdir -p ./build
 	$(GO) build $(GO_LDFLAGS) -o $(EXE) $(ENTRYPOINT)
 
+.PHONY: build/push-relay
+build/push-relay: ## Build the stateless zero-knowledge APNs wake relay
+	mkdir -p ./build
+	$(GO) build $(GO_LDFLAGS) -o ./build/push-relay ./cmd/push-relay
+
 internal/server/public/stub.txt: ## Ensure public directory exists for embedding
 	mkdir -p ./internal/server/public
 	touch ./internal/server/public/stub.txt
