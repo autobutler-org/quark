@@ -15,6 +15,9 @@ import 'quark_book_cover.dart';
 /// compact `QuarkBookCover`, so the words beside it say "PDF" and
 /// "Finished" rather than a badge and a check too small to read. The cover
 /// image comes from [coverBuilder], asked only when [BookItem.hasCover].
+/// A list about something other than progress passes [detail], which takes
+/// the progress line's place: the Books page's Notes tab says how many
+/// highlights, notes and bookmarks the book holds.
 ///
 /// When any of the menu's callbacks is set, a three-dot menu ends the row,
 /// also opened by a long press, offering **About this book**, **Mark as finished**, **Mark as
@@ -56,6 +59,7 @@ class QuarkBookListRow extends StatelessWidget {
     this.saveOfflineLabel = 'Save on this phone',
     this.removeOfflineLabel = 'Remove from this phone',
     this.savedOfflineLabel = 'Saved on this phone',
+    this.detail,
     this.selected,
     super.key,
   });
@@ -112,6 +116,10 @@ class QuarkBookListRow extends StatelessWidget {
   /// Plain badge label shown on saved books.
   final String savedOfflineLabel;
 
+  /// Words for the row's last line, in place of how far along the book is.
+  /// Null shows the progress.
+  final String? detail;
+
   /// Whether [book] is selected while books are being selected; null when
   /// they are not, which draws no check.
   final bool? selected;
@@ -128,7 +136,7 @@ class QuarkBookListRow extends StatelessWidget {
     final status = [
       if (book.isPdf) 'PDF',
       if (book.isAudiobook) 'Audiobook',
-      book.progressLabel,
+      detail ?? book.progressLabel,
     ].where((part) => part.isNotEmpty).join(' · ');
     final selected = this.selected;
     final hasMenu =

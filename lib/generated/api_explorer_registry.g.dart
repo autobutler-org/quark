@@ -19935,6 +19935,27 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['ReadingAnnotationsService.list'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/reading/annotations/books',
+    inSwagger: true,
+    tags: ['reading'],
+    summary: 'List the books the caller has marked',
+    description: 'Returns the books the caller holds bookmarks or highlights in, the one marked most recently first, each with its title in the library, how many bookmarks and highlights it holds, how many of those carry a note, and when one was last made or changed. At most 200 books. Books that are gone, on a device that is not attached, or that the caller can no longer read are left out; their marks are kept. Another account\'s marks are never counted.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"items":{"additionalProperties":false,"properties":{"bookmarks":{"format":"int64","type":"integer"},"deviceSerial":{"type":"string"},"highlights":{"format":"int64","type":"integer"},"lastMarkedAt":{"type":"string"},"name":{"type":"string"},"notes":{"format":"int64","type":"integer"},"relPath":{"type":"string"},"title":{"type":"string"}},"required":["deviceSerial","relPath","name","title","bookmarks","highlights","notes","lastMarkedAt"],"type":"object"},"type":["array","null"]}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ReadingAnnotationsService.listMarkedBooks'],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/reading/annotations/{id}',
     inSwagger: true,

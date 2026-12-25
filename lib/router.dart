@@ -628,12 +628,18 @@ class AppRoutes {
   ///
   /// [from] is the location it is being opened from, for [editorOrigin]:
   /// closing the book returns there, Books for a book opened in Books.
-  static String bookReaderPath(String path, {String? serial, String? from}) =>
-      _editorUrl(
-        '$bookReader/${encodeFilePath(path)}',
-        serial: serial,
-        from: from,
-      );
+  /// [notebook] opens the book with its notebook showing (#5454).
+  static String bookReaderPath(
+    String path, {
+    String? serial,
+    String? from,
+    bool notebook = false,
+  }) => _editorUrl(
+    '$bookReader/${encodeFilePath(path)}',
+    serial: serial,
+    from: from,
+    notebook: notebook,
+  );
 
   /// Build a URL for an audiobook (`.m4b` or audiobook folder) in the
   /// audiobook player (#4932).
@@ -651,12 +657,18 @@ class AppRoutes {
   ///
   /// [from] is the location it is being opened from, for [editorOrigin]: the
   /// viewer closes back to it rather than to the file's folder (#1678).
-  static String viewFilePath(String path, {String? serial, String? from}) =>
-      _editorUrl(
-        '$viewFile/${encodeFilePath(path)}',
-        serial: serial,
-        from: from,
-      );
+  /// [notebook] opens a PDF with its notebook showing (#5454).
+  static String viewFilePath(
+    String path, {
+    String? serial,
+    String? from,
+    bool notebook = false,
+  }) => _editorUrl(
+    '$viewFile/${encodeFilePath(path)}',
+    serial: serial,
+    from: from,
+    notebook: notebook,
+  );
 
   /// The Photos page showing the album [link] names (see `albumLink`), or All
   /// photos for null.
@@ -756,18 +768,20 @@ class AppRoutes {
     from: from,
   );
 
-  /// [base] with the `?serial=`, `?slide=` and `?from=` the editor routes
-  /// read, each only when given.
+  /// [base] with the `?serial=`, `?slide=`, `?notebook=` and `?from=` the
+  /// editor routes read, each only when given.
   static String _editorUrl(
     String base, {
     String? serial,
     int? slide,
     String? from,
+    bool notebook = false,
   }) {
     final query = [
       if (serial != null && serial.isNotEmpty)
         'serial=${Uri.encodeQueryComponent(serial)}',
       if (slide != null) 'slide=$slide',
+      if (notebook) '$notebookParam=1',
       // `/` is legal in a query and stays readable in the address bar, as in
       // [photosAlbum].
       if (from != null && from.isNotEmpty)
@@ -776,6 +790,11 @@ class AppRoutes {
     ];
     return query.isEmpty ? base : '$base?${query.join('&')}';
   }
+
+  /// The query parameter that opens a book or a PDF with its notebook of
+  /// bookmarks, highlights and notes showing (#5454), as the Books page's
+  /// Notes tab does.
+  static const notebookParam = 'notebook';
 
   /// The query parameter on an editor's URL carrying the location it was
   /// opened from (#2403). Every entry point opens an editor with `go`, at its
@@ -839,13 +858,15 @@ enum MusicTab implements RouteTab {
   final String slug;
 }
 
-/// The Books page's tabs (#4893, #4895, #4918): every book, the books by
-/// author and by series, the reader's own collections, and reading insights.
+/// The Books page's tabs (#4893, #4895, #4918, #5454): every book, the books
+/// by author and by series, the reader's own collections, the books the
+/// reader has marked, and reading insights.
 enum BooksTab implements RouteTab {
   library('library'),
   authors('authors'),
   series('series'),
   collections('collections'),
+  notes('notes'),
   insights('insights');
 
   const BooksTab(this.slug);
@@ -1142,6 +1163,9 @@ final router = GoRouter(
       builder: (context, state) => FileViewerPage(
         filePath: state.pathParameters['path'] ?? '',
         serial: state.uri.queryParameters['serial'] ?? '',
+        openNotebook: state.uri.queryParameters.containsKey(
+          AppRoutes.notebookParam,
+        ),
       ),
     ),
     GoRoute(
@@ -1610,6 +1634,9 @@ final router = GoRouter(
           key: ValueKey(state.uri.toString()),
           filePath: filePath,
           deviceSerial: deviceSerial,
+          openNotebook: state.uri.queryParameters.containsKey(
+            AppRoutes.notebookParam,
+          ),
         );
       },
     ),

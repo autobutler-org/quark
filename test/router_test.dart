@@ -1164,16 +1164,35 @@ void main() {
       expect(AppRoutes.bookCollection(3), '/books/collections/3');
     });
 
-    // #4893, #4918: Authors and Series come after the Library, then Collections
-    // and Insights.
-    test('are Library, Authors, Series, Collections and Insights', () {
+    // #4893, #4918, #5454: Authors and Series come after the Library, then
+    // Collections, Notes and Insights.
+    test('are Library, Authors, Series, Collections, Notes and Insights', () {
       expect(BooksTab.values.map(AppRoutes.booksTab), [
         '/books/library',
         '/books/authors',
         '/books/series',
         '/books/collections',
+        '/books/notes',
         '/books/insights',
       ]);
+    });
+
+    // #5454: the Notes tab opens a book with its notebook showing.
+    test('a book and a PDF can be opened at their notebook', () {
+      expect(
+        AppRoutes.bookReaderPath(
+          'books/a novel.epub',
+          serial: 'STICK',
+          from: '/books/notes',
+          notebook: true,
+        ),
+        '/read/books/a%20novel.epub?serial=STICK&notebook=1&from=/books/notes',
+      );
+      expect(
+        AppRoutes.viewFilePath('papers/manual.pdf', notebook: true),
+        '/view/papers/manual.pdf?notebook=1',
+      );
+      expect(AppRoutes.bookReaderPath('a.epub'), '/read/a.epub');
     });
 
     test('an author and a series have links of their own', () {

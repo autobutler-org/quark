@@ -158,6 +158,34 @@ ORDER BY
     created_at,
     id;
 
+-- ListMarkedBooks counts an account's marks in each book it has marked
+-- (#5454), the book marked most recently first. notes counts the marks that
+-- carry a note, bookmarks and highlights alike. The title is the library's,
+-- empty for a book it has not indexed.
+-- name: ListMarkedBooks :many
+SELECT
+    ba.device_serial,
+    ba.rel_path,
+    CAST(COUNT(*) FILTER (WHERE ba.kind = 'bookmark') AS BIGINT) AS bookmarks,
+    CAST(COUNT(*) FILTER (WHERE ba.kind = 'highlight') AS BIGINT) AS highlights,
+    CAST(COUNT(*) FILTER (WHERE ba.note <> '') AS BIGINT) AS notes,
+    CAST(MAX(ba.updated_at) AS TIMESTAMPTZ) AS last_marked_at,
+    CAST(COALESCE(MAX(bl.title), '') AS TEXT) AS title
+FROM
+    book_annotations AS ba
+    LEFT JOIN book_library AS bl ON bl.device_serial = ba.device_serial
+    AND bl.rel_path = ba.rel_path
+WHERE
+    ba.user_id = sqlc.arg(user_id)
+GROUP BY
+    ba.device_serial,
+    ba.rel_path
+ORDER BY
+    last_marked_at DESC,
+    ba.device_serial,
+    ba.rel_path
+LIMIT sqlc.arg('limit');
+
 -- GetBookAnnotationOwner reads who holds an id and on which book, whatever
 -- the account, so an upsert can tell a new id from one already in use.
 -- name: GetBookAnnotationOwner :one

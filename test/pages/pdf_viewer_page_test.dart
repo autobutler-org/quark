@@ -1115,6 +1115,7 @@ void main() {
     Future<PdfReaderController> pumpMarks(
       WidgetTester tester, {
       List<ReadingAnnotation> stored = const [],
+      bool openNotebook = false,
     }) async {
       final controller = marksReader(stored: stored);
       addTearDown(controller.dispose);
@@ -1123,6 +1124,7 @@ void main() {
         PdfViewerPage(
           filePath: 'papers/report.pdf',
           name: 'report.pdf',
+          openNotebook: openNotebook,
           controller: controller,
           loadTipsSeen: () => true,
         ),
@@ -1184,6 +1186,31 @@ void main() {
       expect(notebook.isOpen, isTrue);
       expect(notebook.entries.single.chapterTitle, 'Page 2');
       expect(find.text('kept words'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    // #5454: the Books page's Notes tab opens a PDF this way.
+    testWidgets('a PDF opened at its notebook shows it with the marks', (
+      tester,
+    ) async {
+      await pumpMarks(
+        tester,
+        openNotebook: true,
+        stored: [
+          ReadingAnnotation(
+            id: 'b',
+            relPath: 'papers/report.pdf',
+            kind: ReadingAnnotationKind.bookmark,
+            startLocator: const PdfLocator(page: 3).encode(),
+          ),
+        ],
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      final notebook = tester.widget<QuarkBookNotebook>(
+        find.byType(QuarkBookNotebook),
+      );
+      expect(notebook.isOpen, isTrue);
+      expect(notebook.entries.single.chapterTitle, 'Page 3');
       await tester.pumpWidget(const SizedBox());
     });
 
