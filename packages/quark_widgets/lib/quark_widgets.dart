@@ -291,6 +291,7 @@ export 'src/music/music_cover_art.dart';
 export 'src/music/music_history_item.dart';
 export 'src/music/music_history_row.dart';
 export 'src/music/music_library_empty_state.dart';
+export 'src/music/music_lyrics_editor_dialog.dart';
 export 'src/music/music_lyrics_view.dart';
 export 'src/music/music_mini_player.dart';
 export 'src/music/music_player_lyrics_layout.dart';

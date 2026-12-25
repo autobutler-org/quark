@@ -29,9 +29,15 @@ import 'music_lyrics_view/music_lyrics_resume_pill.dart';
 /// [isLoading] shows a loader, [error] shows that message (the caller writes
 /// it), and no lines show a plain-language empty state.
 ///
+/// A caller who may change the song's lyrics passes [onAdd], which puts an
+/// **Add lyrics** button on the empty state, and [onEdit], which puts an edit
+/// button in the corner of lyrics that are shown.
+///
 /// Key prefixes: `music_lyrics_view` on the scroll view,
-/// `music_lyrics_line_<index>` on each line, and `music_lyrics_resume_follow`
-/// on the floating button shown while manual scrolling pauses auto-follow.
+/// `music_lyrics_line_<index>` on each line, `music_lyrics_resume_follow`
+/// on the floating button shown while manual scrolling pauses auto-follow,
+/// `music_lyrics_add` on the empty state's button, and `music_lyrics_edit`
+/// on the edit button.
 ///
 /// ```dart
 /// MusicLyricsView(
@@ -50,6 +56,8 @@ class MusicLyricsView extends StatefulWidget {
     this.isLoading = false,
     this.error,
     this.onSeek,
+    this.onAdd,
+    this.onEdit,
     this.height,
     super.key,
   });
@@ -80,6 +88,14 @@ class MusicLyricsView extends StatefulWidget {
   /// Called with a synced line's time when it is tapped. Null leaves the
   /// lines without a tap action.
   final ValueChanged<Duration>? onSeek;
+
+  /// Called when the person taps **Add lyrics** on the empty state. Null
+  /// leaves the empty state without a button.
+  final VoidCallback? onAdd;
+
+  /// Called when the person taps the edit button on lyrics that are shown.
+  /// Null leaves the button out.
+  final VoidCallback? onEdit;
 
   /// Optional fixed height. When null, fills the parent's bounded height (or
   /// [defaultHeight] in an unbounded parent).
@@ -235,6 +251,8 @@ class _MusicLyricsViewState extends State<MusicLyricsView> {
     final tokens = QuarkTokens.of(context);
     final error = widget.error;
     final onSeek = widget.synced ? widget.onSeek : null;
+    final onAdd = widget.onAdd;
+    final onEdit = widget.onEdit;
     final fixedHeight = widget.height;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -259,10 +277,19 @@ class _MusicLyricsViewState extends State<MusicLyricsView> {
                   ),
                 )
               : widget.lines.isEmpty
-              ? const EmptyStateWidget(
+              ? EmptyStateWidget(
                   icon: QuarkIcons.lyrics,
                   headline: 'No lyrics for this song yet',
-                  subtext: 'No lyrics are saved with this song.',
+                  subtext: onAdd == null
+                      ? 'No lyrics are saved with this song.'
+                      : 'You can add lyrics yourself.',
+                  action: onAdd == null
+                      ? null
+                      : FilledButton.tonal(
+                          key: const ValueKey('music_lyrics_add'),
+                          onPressed: onAdd,
+                          child: const Text('Add lyrics'),
+                        ),
                 )
               : Stack(
                   children: [
@@ -341,6 +368,18 @@ class _MusicLyricsViewState extends State<MusicLyricsView> {
                         ),
                       ),
                     ),
+                    if (onEdit != null)
+                      Positioned(
+                        top: tokens.spacingXs,
+                        right: tokens.spacingXs,
+                        child: IconButton(
+                          key: const ValueKey('music_lyrics_edit'),
+                          icon: const Icon(QuarkIcons.edit_outlined),
+                          tooltip: 'Edit lyrics',
+                          color: tokens.mutedForeground,
+                          onPressed: onEdit,
+                        ),
+                      ),
                     if (widget.synced && _userScrolling)
                       Positioned(
                         left: tokens.spacingMd,

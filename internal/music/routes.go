@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Deps holds the dependencies used by the music router.
@@ -34,8 +35,11 @@ type Deps struct {
 	// VFSRegistry opens a track and the lyrics files beside it.
 	VFSRegistry vfs.Registry
 	// FileVersions snapshots an internal-drive audio file before rewriting its
-	// embedded tags (#4370).
+	// embedded tags (#4370), and a lyrics file before replacing it.
 	FileVersions *versions.Store
+	// Background tracks the cleanup that follows trashing a lyrics file, so
+	// shutdown waits for it; nil runs it untracked.
+	Background *sync.WaitGroup
 }
 
 // AdminDeps holds the dependencies used by the admin music router.
@@ -474,6 +478,9 @@ func (r *router) Routes() []*serverutil.Route {
 	for k, v := range smartPlaylistRouteOps {
 		ops[k] = v
 	}
+	for k, v := range lyricsEditRouteOps {
+		ops[k] = v
+	}
 	return serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("GET", "/music/tracks", r.listTracks),
 		serverutil.ApiRoute("PUT", "/music/tracks/rating", r.setTrackRating),
@@ -489,6 +496,8 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/music/search", r.searchMusic),
 		serverutil.ApiRoute("GET", "/music/status", r.getStatus),
 		serverutil.ApiRoute("GET", "/music/lyrics", r.getLyrics),
+		serverutil.ApiRoute("PUT", "/music/lyrics", r.saveLyrics),
+		serverutil.ApiRoute("DELETE", "/music/lyrics", r.deleteLyrics),
 		serverutil.ApiRoute("GET", "/music/gain", r.getGain),
 		serverutil.ApiRoute("GET", "/music/tags", r.getTags),
 		serverutil.ApiRoute("PATCH", "/music/tags", r.updateTags),

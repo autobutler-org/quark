@@ -38,12 +38,15 @@ enum LyricsLookupStage {
 /// The step shown is the caller's, [stage] in and the callbacks out:
 /// [onStart] from the offer (or to try again after nothing was found),
 /// [onSearch] with the details the person confirmed, [onSave] to keep what
-/// was found, and [onCancel] to go back to the offer. [error] is the caller's
-/// sentence for a failed search or save. When [height] is null the panel
+/// was found, and [onCancel] to go back to the offer. [onAdd], for a caller
+/// who may change the song's lyrics, adds **Add lyrics** beside the offer for
+/// typing them instead. [error] is the caller's sentence for a failed search
+/// or save. When [height] is null the panel
 /// fills its parent's bounded height and falls back to [defaultHeight] in an
 /// unbounded parent.
 ///
-/// Keys: `lyrics_lookup_find` on the offer's button, `lyrics_lookup_retry`
+/// Keys: `lyrics_lookup_find` and `lyrics_lookup_add` on the offer's
+/// buttons, `lyrics_lookup_retry`
 /// and `lyrics_lookup_close` after a search with nothing to show,
 /// `lyrics_lookup_title`, `lyrics_lookup_artist`, `lyrics_lookup_album`,
 /// `lyrics_lookup_send` and `lyrics_lookup_cancel` while confirming,
@@ -78,6 +81,7 @@ class LyricsLookupPanel extends StatelessWidget {
     this.onSearch,
     this.onSave,
     this.onCancel,
+    this.onAdd,
     this.height,
     super.key,
   });
@@ -121,6 +125,10 @@ class LyricsLookupPanel extends StatelessWidget {
   /// Called when the person backs out of a step.
   final VoidCallback? onCancel;
 
+  /// Called when the person taps **Add lyrics** on the offer, to type them
+  /// instead of looking them up. Null leaves the button out.
+  final VoidCallback? onAdd;
+
   /// Optional fixed height. When null, fills the parent's bounded height (or
   /// [defaultHeight] in an unbounded parent).
   final double? height;
@@ -156,13 +164,27 @@ class LyricsLookupPanel extends StatelessWidget {
           LyricsLookupStage.offer => EmptyStateWidget(
             icon: QuarkIcons.lyrics,
             headline: 'No lyrics for this song yet',
-            subtext:
-                'No lyrics are saved with this song. You can look for them '
-                'on $service.',
-            action: FilledButton.tonal(
-              key: const ValueKey('lyrics_lookup_find'),
-              onPressed: onStart,
-              child: const Text('Find lyrics online'),
+            subtext: onAdd == null
+                ? 'No lyrics are saved with this song. You can look for them '
+                      'on $service.'
+                : 'You can add lyrics yourself, or look for them on $service.',
+            action: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: tokens.spacingSm,
+              runSpacing: tokens.spacingSm,
+              children: [
+                if (onAdd != null)
+                  TextButton(
+                    key: const ValueKey('lyrics_lookup_add'),
+                    onPressed: onAdd,
+                    child: const Text('Add lyrics'),
+                  ),
+                FilledButton.tonal(
+                  key: const ValueKey('lyrics_lookup_find'),
+                  onPressed: onStart,
+                  child: const Text('Find lyrics online'),
+                ),
+              ],
             ),
           ),
           LyricsLookupStage.confirm => LyricsLookupConfirmForm(

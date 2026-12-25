@@ -103,4 +103,151 @@ void main() {
     expect(controller.error, isNull);
     expect(controller.lines.single.text, 'back');
   });
+
+  // #5445: the lyrics editor.
+  group('editing', () {
+    test('the editor\'s text keeps each synced line\'s time', () async {
+      final controller = LyricsController(
+        fetch: ({required relPath, serial}) async => const MusicLyrics(
+          source: 'embedded',
+          synced: true,
+          lines: [
+            (time: Duration(milliseconds: 1500), text: 'Hello'),
+            (time: Duration(minutes: 61, seconds: 5), text: ''),
+          ],
+        ),
+      );
+      await controller.load(one);
+
+      expect(controller.editText, '[00:01.50]Hello\n[61:05.00]');
+      expect(controller.canRemove, isFalse);
+    });
+
+    test('plain lyrics are edited as plain lines', () async {
+      final controller = LyricsController(
+        fetch: ({required relPath, serial}) async => const MusicLyrics(
+          source: 'lrc',
+          synced: false,
+          lines: [
+            (time: Duration.zero, text: 'Hello'),
+            (time: Duration.zero, text: 'World'),
+          ],
+        ),
+      );
+      await controller.load(one);
+
+      expect(controller.editText, 'Hello\nWorld');
+      expect(controller.canRemove, isTrue);
+    });
+
+    test(
+      'save sends the text for the track and shows what came back',
+      () async {
+        final sent = <(String, String?, String)>[];
+        final controller = LyricsController(
+          fetch: ({required relPath, serial}) async => null,
+          save: ({required relPath, required text, serial}) async {
+            sent.add((relPath, serial, text));
+            return lyricsOf('saved', editable: true);
+          },
+        );
+        await controller.load(two);
+
+        final save = controller.save(two, 'saved');
+        expect(controller.isSaving, isTrue);
+        expect(await save, isTrue);
+
+        expect(sent, [('Music/two.mp3', 'USB1', 'saved')]);
+        expect(controller.isSaving, isFalse);
+        expect(controller.saveError, isNull);
+        expect(controller.lines.single.text, 'saved');
+        expect(controller.source, 'lrc');
+        expect(controller.editable, isTrue);
+      },
+    );
+
+    test(
+      'a save for a song the queue left behind changes nothing shown',
+      () async {
+        final slow = Completer<MusicLyrics>();
+        final controller = LyricsController(
+          fetch: ({required relPath, serial}) async =>
+              relPath == two.relPath ? lyricsOf('two') : null,
+          save: ({required relPath, required text, serial}) => slow.future,
+        );
+        await controller.load(one);
+
+        final save = controller.save(one, 'for one');
+        await controller.load(two);
+        slow.complete(lyricsOf('for one'));
+
+        expect(await save, isTrue);
+        expect(controller.lines.single.text, 'two');
+      },
+    );
+
+    test('a failed save is a sentence and keeps the lyrics shown', () async {
+      Object failure = ApiException(413, 'save lyrics');
+      final controller = LyricsController(
+        fetch: ({required relPath, serial}) async => lyricsOf('kept'),
+        save: ({required relPath, required text, serial}) async =>
+            throw failure,
+      );
+      await controller.load(one);
+
+      expect(await controller.save(one, 'long'), isFalse);
+      expect(controller.saveError, Errors.lyricsTooLong);
+      expect(controller.lines.single.text, 'kept');
+      expect(controller.isSaving, isFalse);
+
+      failure = ApiException(500, 'save lyrics');
+      expect(await controller.save(one, 'again'), isFalse);
+      expect(
+        controller.saveError,
+        Errors.message(ApiException(500, ''), 'save the lyrics'),
+      );
+
+      controller.clearSaveError();
+      expect(controller.saveError, isNull);
+    });
+
+    test('remove takes the lyrics file away and loads what is left', () async {
+      final removed = <(String, String?)>[];
+      MusicLyrics? onDisk = lyricsOf('file');
+      final controller = LyricsController(
+        fetch: ({required relPath, serial}) async => onDisk,
+        remove: ({required relPath, serial}) async {
+          removed.add((relPath, serial));
+          onDisk = const MusicLyrics(
+            source: 'embedded',
+            synced: false,
+            lines: [(time: Duration.zero, text: 'inside the song')],
+          );
+        },
+      );
+      await controller.load(one);
+
+      expect(await controller.remove(one), isTrue);
+
+      expect(removed, [('Music/one.mp3', null)]);
+      expect(controller.lines.single.text, 'inside the song');
+      expect(controller.canRemove, isFalse);
+    });
+
+    test('a failed remove is a sentence and keeps the lyrics shown', () async {
+      final controller = LyricsController(
+        fetch: ({required relPath, serial}) async => lyricsOf('kept'),
+        remove: ({required relPath, serial}) async =>
+            throw ApiException(500, 'remove lyrics'),
+      );
+      await controller.load(one);
+
+      expect(await controller.remove(one), isFalse);
+      expect(
+        controller.saveError,
+        Errors.message(ApiException(500, ''), 'remove the lyrics'),
+      );
+      expect(controller.lines.single.text, 'kept');
+    });
+  });
 }

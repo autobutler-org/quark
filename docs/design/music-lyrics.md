@@ -13,6 +13,12 @@ wait for sign-off from Brandon, James, and Elrond before follow-up tickets are f
 lookup against `lrclib.net` after the person confirms what is sent, and saving to a `.lrc` file only on **Save**
 (`docs/user-journeys/music.md`, JN-MU-027). The custom server URL from Option L1 is not built; the host is fixed.
 
+**Update (#5445):** The sidecar half of Tickets 3 and 4 is built: `PUT` and `DELETE /api/v0/music/lyrics` save and
+trash the `.lrc` beside a track, and the player has an editor for typing, pasting, fixing and removing lyrics
+(JN-MU-029). The request carries the lyrics as `text` rather than `lines`, so the Quark's one LRC parser reads what
+a person pastes. Still open from those tickets: the **Sync timing** tab, saving inside the audio file (`target`,
+`removeSidecar`), carrying a `.lrc` along on rename, and **Edit lyrics** in track menus.
+
 ## The problem
 
 Reading lyrics while a song plays is one of the most repeated requests across self-hosted and commercial music

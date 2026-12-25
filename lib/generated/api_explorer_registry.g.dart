@@ -13463,6 +13463,117 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['MusicService.lyrics'],
   ),
   ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/music/lyrics',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Save a track\'s lyrics',
+    description: 'Writes lyrics a person typed or pasted to a .lrc file beside the audio file with the same name, replacing the one already there, and answers with them as GET /music/lyrics now would. The audio file is not touched: a .lrc beside a track is read ahead of the track\'s own tags and a .txt, so the saved lyrics are the ones shown from then on. text is read as a .lrc file is: a [mm:ss.xx] time before a line makes the lyrics synced, and text with no times is plain lines. It must be UTF-8 with at least one word, at most 256 KiB and fewer than 2000 lines. A lyrics file on the internal drive is kept in version history before it is replaced. Publishes an upload event for the lyrics file. Needs write access on the audio file and on the lyrics file (403 otherwise); 404 for a file the caller cannot read.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The track and its lyrics',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_SaveLyricsRequest.json"],"format":"uri","readOnly":true,"type":"string"},"relPath":{"type":"string"},"serial":{"type":"string"},"text":{"type":"string"}},"required":["serial","relPath","text"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/music_LyricsResponse.json"],"format":"uri","readOnly":true,"type":"string"},"canEmbed":{"type":"boolean"},"editable":{"type":"boolean"},"lyrics":{"additionalProperties":false,"properties":{"lines":{"items":{"additionalProperties":false,"properties":{"text":{"type":"string"},"timeMs":{"format":"int64","type":"integer"}},"required":["timeMs","text"],"type":"object"},"type":["array","null"]},"source":{"enum":["lrc","embedded","txt"],"type":"string"},"synced":{"type":"boolean"}},"required":["source","synced","lines"],"type":"object"}},"required":["lyrics","editable","canEmbed"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.saveLyrics'],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/music/lyrics',
+    inSwagger: true,
+    tags: ['music'],
+    summary: 'Remove a track\'s lyrics file',
+    description: 'Moves the .lrc file beside an audio file to the trash, where it can be restored from. Lyrics in the audio file\'s own tags or in a .txt beside it stay, and GET /music/lyrics answers with those next. Publishes trash_changed and a delete event for the lyrics file. Needs write access on the audio file and on the lyrics file (403 otherwise); 404 for a file the caller cannot read or a track with no .lrc beside it.',
+    parameters: [
+      ApiParameter(
+        name: 'relPath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'The audio file\'s path within the device\'s files namespace',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'The device holding the file; the internal drive when absent',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['MusicService.deleteLyrics'],
+  ),
+  ApiEndpoint(
     method: 'POST',
     path: '/api/v0/music/lyrics/lookup',
     inSwagger: true,

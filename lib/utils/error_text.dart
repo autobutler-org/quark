@@ -1124,6 +1124,18 @@ abstract final class Errors {
     _ => message(error, action),
   };
 
+  /// Lyrics past what the Quark keeps for one song: its 413 for saving
+  /// lyrics a person typed or pasted.
+  static const String lyricsTooLong =
+      'These lyrics are too long to save. Shorten them, then try again.';
+
+  /// A failed save of lyrics a person typed or pasted. [action] is as in
+  /// [message].
+  static String lyricsSave(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 413) => lyricsTooLong,
+    _ => message(error, action),
+  };
+
   /// A playlist file larger than Quark's 4 MiB playlist limit (#3001).
   static const String playlistTooLarge =
       'That playlist file is too large. Playlist files can be at most 4 MB.';

@@ -23,6 +23,7 @@ Widget _panel(
   List<String>? log,
   List<LyricsLookupDetails>? sent,
   bool canSave = true,
+  bool canAdd = false,
   bool isSaving = false,
   String? error,
 }) => LyricsLookupPanel(
@@ -37,6 +38,7 @@ Widget _panel(
   onSearch: (d) => sent?.add(d),
   onSave: canSave ? () => log?.add('save') : null,
   onCancel: () => log?.add('cancel'),
+  onAdd: canAdd ? () => log?.add('add') : null,
 );
 
 /// The steps of looking one song's lyrics up online.
@@ -69,6 +71,24 @@ void main() {
 
     expect(log, ['start']);
     expect(sent, isEmpty);
+    expect(find.byKey(const ValueKey('lyrics_lookup_add')), findsNothing);
+  });
+
+  testBothViewports('the offer lets someone who may add lyrics type them', (
+    tester,
+    size,
+  ) async {
+    final log = <String>[];
+    await pumpAt(
+      tester,
+      _panel(LyricsLookupStage.offer, log: log, canAdd: true),
+      size: size,
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('add lyrics yourself'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('lyrics_lookup_add')));
+    expect(log, ['add']);
   });
 
   testWidgets('confirming shows what is sent and sends the edited details', (
