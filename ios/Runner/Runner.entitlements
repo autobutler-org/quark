@@ -10,13 +10,19 @@
 	<array>
 		<string>group.org.autobutler.quark</string>
 	</array>
+	<!-- APNs push notifications for zero-knowledge wake pings (#5526). -->
+	<key>aps-environment</key>
+	<string>production</string>
 	<key>keychain-access-groups</key>
 	<array>
 		<!-- Keep Runner's own group first so existing flutter_secure_storage
 		     items (session tokens and chat identity seeds) stay private to
-		     Runner and unreachable by the AutoFill extension (#3633). -->
+		     Runner and unreachable by extensions (#3633). -->
 		<string>$(AppIdentifierPrefix)org.autobutler.quark</string>
 		<string>$(AppIdentifierPrefix)org.autobutler.quark.shared</string>
+		<!-- Isolated group shared solely with NotificationServiceExtension for
+		     the narrow read-only wake secret (#5526). -->
+		<string>$(AppIdentifierPrefix)org.autobutler.quark.push</string>
 	</array>
 </dict>
 </plist>

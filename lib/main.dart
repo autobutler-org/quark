@@ -33,6 +33,7 @@ import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/push_notifications_controller.dart';
 import 'package:quark/controllers/phone_calendar_sync_controller.dart';
 import 'package:quark/controllers/vault_autofill_controller.dart';
 import 'package:quark/controllers/vault_autofill_quicktype_controller.dart';
@@ -218,6 +219,8 @@ Future<void> _startServices() async {
   // Opt-in zero-Google Android foreground service for instant chat alerts
   // (#5525). Does nothing off Android.
   unawaited(InstantChatServiceController.instance.start());
+  // Zero-knowledge iOS APNs wake registration (#5526). Does nothing off iOS.
+  unawaited(PushNotificationsController.instance.start());
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();
   // Opens the chat messages saved for search once chat unlocks (#2429). Before

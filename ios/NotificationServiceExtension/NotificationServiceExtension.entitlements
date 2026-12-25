@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Isolated Keychain group holding only the narrow per-device wake
+	     secret and Quark URL/cert pin (#5526). Never shares Runner's private
+	     session/chat group or CredentialProvider's vault group. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)org.autobutler.quark.push</string>
+	</array>
+</dict>
+</plist>

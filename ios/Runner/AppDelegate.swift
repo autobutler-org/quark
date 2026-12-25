@@ -3,6 +3,7 @@ import BackgroundTasks
 import CoreMotion
 import Flutter
 import Network
+import Security
 import UIKit
 import UserNotifications
 
@@ -33,6 +34,7 @@ import UserNotifications
       withId: "org.autobutler.quark/hdr_photo_view")
     PhoneBackupBackground.shared.attach(messenger: messenger, isApp: true)
     NotificationSyncBackground.shared.attach(messenger: messenger, isApp: true)
+    PushBridge.shared.attach(messenger: messenger)
     LocalAlerts.shared.attach(messenger: messenger)
     PhoneCalendarChannel.shared.attach(messenger: messenger)
     GyroscopeChannel.shared.attach(messenger: messenger)
@@ -68,6 +70,23 @@ import UserNotifications
     }
     PhoneBackupUploads.shared.eventsCompletion = completionHandler
     PhoneBackupUploads.shared.reconnect()
+  }
+
+  /// Forwards the APNs device token to Dart for zero-knowledge wake registration (#5526).
+  override func application(
+    _ application: UIApplication,
+    didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+  ) {
+    PushBridge.shared.didRegister(deviceToken: deviceToken)
+  }
+
+  /// APNs registration fails cleanly in builds whose provisioning profile does
+  /// not yet include Push Notifications; periodic background sync still runs.
+  override func application(
+    _ application: UIApplication,
+    didFailToRegisterForRemoteNotificationsWithError error: Error
+  ) {
+    NSLog("[PushBridge] Remote notification registration unavailable: \(error.localizedDescription)")
   }
 }
 
@@ -485,6 +504,133 @@ final class NotificationSyncBackground: NSObject {
     }
     headless = engine
     headlessChannel = channel
+  }
+}
+
+/// Bridges iOS APNs registration and isolated wake-context Keychain storage to
+/// Dart on `org.autobutler.quark/push` (#5526).
+///
+/// Only the narrow read-only wake secret, Quark URL, and optional TLS cert pin
+/// are written here — never full session tokens, chat keys, or vault keys.
+final class PushBridge: NSObject {
+  static let shared = PushBridge()
+
+  private static let channelName = "org.autobutler.quark/push"
+  private static let keychainService = "org.autobutler.quark.push.wake"
+  private static let keychainAccount = "active"
+  private static let pushAccessGroupSuffix = "org.autobutler.quark.push"
+
+  private var channel: FlutterMethodChannel?
+  private var pendingTokenHex: String?
+
+  func attach(messenger: FlutterBinaryMessenger) {
+    let ch = FlutterMethodChannel(name: Self.channelName, binaryMessenger: messenger)
+    ch.setMethodCallHandler { [weak self] call, result in
+      self?.handle(call, result: result)
+    }
+    channel = ch
+    if let token = pendingTokenHex {
+      pendingTokenHex = nil
+      sendToken(token)
+    }
+  }
+
+  func didRegister(deviceToken: Data) {
+    let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+    if channel == nil {
+      pendingTokenHex = hex
+      return
+    }
+    sendToken(hex)
+  }
+
+  private func sendToken(_ hex: String) {
+    #if DEBUG
+      let sandbox = true
+    #else
+      let sandbox = false
+    #endif
+    DispatchQueue.main.async {
+      self.channel?.invokeMethod("onToken", arguments: ["token": hex, "sandbox": sandbox])
+    }
+  }
+
+  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    let args = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "registerForRemoteNotifications":
+      DispatchQueue.main.async {
+        UIApplication.shared.registerForRemoteNotifications()
+        result(nil)
+      }
+    case "saveWakeContext":
+      guard let baseUrl = args["baseUrl"] as? String,
+        let wakeToken = args["wakeToken"] as? String
+      else {
+        result(FlutterError(code: "bad_args", message: "baseUrl and wakeToken", details: nil))
+        return
+      }
+      var payload: [String: String] = ["baseUrl": baseUrl, "wakeToken": wakeToken]
+      if let pin = args["pinnedCertSha256"] as? String, !pin.isEmpty {
+        payload["pinnedCertSha256"] = pin
+      }
+      guard let data = try? JSONSerialization.data(withJSONObject: payload) else {
+        result(FlutterError(code: "encode_failed", message: "json encode", details: nil))
+        return
+      }
+      saveKeychainData(data)
+      result(nil)
+    case "clearWakeContext":
+      deleteKeychainData()
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func sharedAccessGroup() -> String? {
+    guard let prefix = Bundle.main.object(forInfoDictionaryKey: "AppIdentifierPrefix") as? String,
+      !prefix.isEmpty,
+      !prefix.contains("$(")
+    else {
+      return nil
+    }
+    return prefix + Self.pushAccessGroupSuffix
+  }
+
+  private func baseQuery(accessGroup: String?) -> [String: Any] {
+    var query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: Self.keychainService,
+      kSecAttrAccount as String: Self.keychainAccount,
+    ]
+    if let group = accessGroup {
+      query[kSecAttrAccessGroup as String] = group
+    }
+    return query
+  }
+
+  private func saveKeychainData(_ data: Data) {
+    let group = sharedAccessGroup()
+    deleteKeychainData()
+    var addQuery = baseQuery(accessGroup: group)
+    addQuery[kSecValueData as String] = data
+    addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    let status = SecItemAdd(addQuery as CFDictionary, nil)
+    if status == errSecMissingEntitlement && group != nil {
+      // Fall back to default access group in builds before portal entitlements are wired.
+      var fallback = baseQuery(accessGroup: nil)
+      fallback[kSecValueData as String] = data
+      fallback[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      _ = SecItemAdd(fallback as CFDictionary, nil)
+    }
+  }
+
+  private func deleteKeychainData() {
+    if let group = sharedAccessGroup() {
+      _ = SecItemDelete(baseQuery(accessGroup: group) as CFDictionary)
+    }
+    _ = SecItemDelete(baseQuery(accessGroup: nil) as CFDictionary)
   }
 }
 
