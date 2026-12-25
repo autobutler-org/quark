@@ -55,7 +55,7 @@ GO := $(shell which go)
 # renovate: datasource=go depName=github.com/alphawavesystems/flutter-probe
 PROBE_VERSION := v0.35.0
 # renovate: datasource=go depName=github.com/sqlc-dev/sqlc
-SQLC_VERSION := v1.31.1
+SQLC_VERSION := v1.32.0
 # renovate: datasource=go depName=github.com/swaggo/swag
 SWAG_VERSION := v1.16.6
 # renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
