@@ -763,13 +763,13 @@ func TestMoveToPostgres_KeepsAppGrantsFromSQLite(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"7:files"}; !slices.Equal(got, want) {
+	if want := []string{"7:feeds", "7:files", "7:music", "7:videos"}; !slices.Equal(got, want) {
 		t.Errorf("user_app_grants = %v, want %v", got, want)
 	}
 	for _, table := range result.Tables {
 		if table.Table == "user_app_grants" && (table.Backfilled || table.Skipped || len(table.Checksum) != 64 ||
-			!slices.Equal(table.Upgraded, []string{"104_user_apps_customized"})) {
-			t.Errorf("user_app_grants = %+v, want copied, verified and upgraded by 104_user_apps_customized", table)
+			!slices.Equal(table.Upgraded, []string{"104_user_apps_customized", "126_grant_music_videos_feeds"})) {
+			t.Errorf("user_app_grants = %+v, want copied, verified and upgraded by 104 and 112", table)
 		}
 	}
 	// Neither holds every app, so both keep their own rather than follow the

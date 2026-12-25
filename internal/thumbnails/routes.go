@@ -42,20 +42,26 @@ var errPDFNeedsClient = errors.New("the device does not render PDFs")
 
 // thumbnailApps returns which app grants authorize a thumbnail for filePath.
 // Photos and videos belong to Files and Photos (as does cover art for the
-// track a display session is playing), and a book's cover to Files and Books;
-// 3D models, other audio covers, and unknown extensions require Files
-// (#4115).
+// track a display session is playing), a video also to Videos, a track's cover
+// to Files and Music (#5325), and a book's cover to Files and Books; 3D models
+// and unknown extensions require Files (#4115).
 func thumbnailApps(filePath string, nowPlaying bool) []string {
 	ext := strings.ToLower(filepath.Ext(filePath))
 	fileType := storageutil.DetermineFileTypeFromPath("file" + ext)
-	if fileType == storageutil.FileTypeImage || fileType == storageutil.FileTypeVideo {
+	if fileType == storageutil.FileTypeImage {
 		return []string{authutil.AppFiles, authutil.AppPhotos}
+	}
+	if fileType == storageutil.FileTypeVideo {
+		return []string{authutil.AppFiles, authutil.AppPhotos, authutil.AppVideos}
 	}
 	if photos.IsBook(filePath) || fileType == storageutil.FileTypeGeneric {
 		return []string{authutil.AppFiles, authutil.AppBooks}
 	}
-	if nowPlaying && music.IsAudioPath(filePath) {
-		return []string{authutil.AppFiles, authutil.AppPhotos}
+	if music.IsAudioPath(filePath) {
+		if nowPlaying {
+			return []string{authutil.AppFiles, authutil.AppMusic, authutil.AppPhotos}
+		}
+		return []string{authutil.AppFiles, authutil.AppMusic}
 	}
 	return []string{authutil.AppFiles}
 }

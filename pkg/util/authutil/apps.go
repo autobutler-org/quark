@@ -13,10 +13,12 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 )
 
-// Stable ids for every everyday drawer app (#4113, #4115, #4116).
+// Stable ids for every everyday drawer app (#4113, #4115, #4116, #5325).
 const (
 	AppFiles    = "files"
 	AppPhotos   = "photos"
+	AppMusic    = "music"
+	AppVideos   = "videos"
 	AppCalendar = "calendar"
 	AppDocs     = "docs"
 	AppSheets   = "sheets"
@@ -24,13 +26,18 @@ const (
 	AppBooks    = "books"
 	AppChat     = "chat"
 	AppVault    = "vault"
+	AppFeeds    = "feeds"
 )
 
 // grantableApps lists every everyday drawer app id in canonical order
-// (#4113, #4116).
+// (#4113, #4116). Feeds comes last because an account without a landing app
+// opens on the first of these it holds, and accounts gained Feeds after the
+// others (#5325).
 var grantableApps = []string{
 	AppFiles,
 	AppPhotos,
+	AppMusic,
+	AppVideos,
 	AppCalendar,
 	AppDocs,
 	AppSheets,
@@ -38,6 +45,7 @@ var grantableApps = []string{
 	AppBooks,
 	AppChat,
 	AppVault,
+	AppFeeds,
 }
 
 // ErrInvalidApp refuses an unknown grantable app id (#4116).

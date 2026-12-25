@@ -27,7 +27,8 @@ func editorAppForFileType(fileType storageutil.FileType) string {
 }
 
 // FileTypeReadApps returns the app grants allowed to read files of fileType,
-// always including [authutil.AppFiles] (#4121).
+// always including [authutil.AppFiles] (#4121). Music and Videos open the audio
+// and video files they list without Files (#5325).
 func FileTypeReadApps(fileType storageutil.FileType) []string {
 	if app := editorAppForFileType(fileType); app != "" {
 		return []string{authutil.AppFiles, app}
@@ -35,7 +36,14 @@ func FileTypeReadApps(fileType storageutil.FileType) []string {
 	if storageutil.IsBookFileType(fileType) {
 		return []string{authutil.AppFiles, authutil.AppBooks}
 	}
-	return []string{authutil.AppFiles}
+	switch fileType {
+	case storageutil.FileTypeAudio:
+		return []string{authutil.AppFiles, authutil.AppMusic}
+	case storageutil.FileTypeVideo:
+		return []string{authutil.AppFiles, authutil.AppVideos}
+	default:
+		return []string{authutil.AppFiles}
+	}
 }
 
 // FileReadApps returns the app grants allowed to read filePath by extension
@@ -44,14 +52,14 @@ func FileTypeReadApps(fileType storageutil.FileType) []string {
 func FileReadApps(filePath string) []string {
 	if audiobookutil.IsSingleFileAudiobook(filePath) ||
 		(audiobookutil.IsAudioFile(filePath) && audiobookutil.InAudiobookLibraryDir(audiobookutil.FolderOf(filePath))) {
-		return []string{authutil.AppFiles, authutil.AppBooks}
+		return append(FileTypeReadApps(storageutil.FileTypeAudio), authutil.AppBooks)
 	}
 	return FileTypeReadApps(storageutil.DetermineFileTypeFromPath(filePath))
 }
 
 // FileWriteApps returns the app grants allowed to create, modify, move, or
 // delete filePath by extension (#4121). Books grants read-only access to books,
-// so PDFs and EPUBs still require [authutil.AppFiles] for writes.
+// as Music and Videos do to their media, so those files still require [authutil.AppFiles] for writes.
 func FileWriteApps(filePath string) []string {
 	if app := editorAppForFileType(storageutil.DetermineFileTypeFromPath(filePath)); app != "" {
 		return []string{authutil.AppFiles, app}

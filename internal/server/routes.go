@@ -261,32 +261,11 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			JobQueue: deps.JobQueue,
 			Storage:  deps.StorageService,
 		}),
-		music.NewRouter(music.Deps{
-			Database:     deps.Database,
-			EventBus:     deps.EventBus,
-			FileVersions: deps.FileVersions,
-			JobQueue:     deps.JobQueue,
-			NowPlaying:   nowPlaying,
-			Storage:      deps.StorageService,
-			VFSRegistry:  deps.VFSRegistry,
-		}),
-		music.NewLyricsLookupRouter(music.LyricsLookupDeps{
-			Database:    deps.Database,
-			EventBus:    deps.EventBus,
-			Settings:    deps.Settings,
-			Storage:     deps.StorageService,
-			VFSRegistry: deps.VFSRegistry,
-		}),
 		opensubsonic.NewRouter(opensubsonicDeps),
 		notifications.NewRouter(notifications.Deps{
 			Database:    deps.Database,
 			JobQueue:    deps.JobQueue,
 			VFSRegistry: deps.VFSRegistry,
-		}),
-		feeds.NewRouter(feeds.Deps{
-			Database:   deps.Database,
-			EventBus:   deps.EventBus,
-			SyncEngine: deps.FeedSync,
 		}),
 		settings.NewRouter(settingsDeps),
 		sharedlibrary.NewSettingsRouter(sharedLibraryDeps),
@@ -313,7 +292,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	}
 
 	mountAppRouters(
-		[]string{authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides, authutil.AppBooks},
+		[]string{authutil.AppFiles, authutil.AppDocs, authutil.AppSheets, authutil.AppSlides, authutil.AppBooks, authutil.AppMusic, authutil.AppVideos},
 		files.NewRouter(files.Deps{
 			Background:     &deps.Background,
 			Database:       deps.Database,
@@ -447,6 +426,37 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}),
 	)
 
+	// Files, Photos and Books play music too: a track opened in Files, a
+	// slideshow's soundtrack, an audiobook (#5325).
+	mountAppRouters(
+		[]string{authutil.AppMusic, authutil.AppFiles, authutil.AppPhotos, authutil.AppBooks},
+		music.NewRouter(music.Deps{
+			Database:     deps.Database,
+			EventBus:     deps.EventBus,
+			FileVersions: deps.FileVersions,
+			JobQueue:     deps.JobQueue,
+			NowPlaying:   nowPlaying,
+			Storage:      deps.StorageService,
+			VFSRegistry:  deps.VFSRegistry,
+		}),
+		music.NewLyricsLookupRouter(music.LyricsLookupDeps{
+			Database:    deps.Database,
+			EventBus:    deps.EventBus,
+			Settings:    deps.Settings,
+			Storage:     deps.StorageService,
+			VFSRegistry: deps.VFSRegistry,
+		}),
+	)
+
+	mountAppRouters(
+		[]string{authutil.AppFeeds},
+		feeds.NewRouter(feeds.Deps{
+			Database:   deps.Database,
+			EventBus:   deps.EventBus,
+			SyncEngine: deps.FeedSync,
+		}),
+	)
+
 	mountAppRouters(
 		[]string{authutil.AppCalendar},
 		calendar.NewRouter(calendar.Deps{
@@ -521,12 +531,12 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	// A book's cover is a thumbnail too (#4888): the handler narrows each
 	// file kind to the apps it belongs to.
 	mountAppRouters(
-		[]string{authutil.AppFiles, authutil.AppPhotos, authutil.AppBooks},
+		[]string{authutil.AppFiles, authutil.AppPhotos, authutil.AppBooks, authutil.AppMusic, authutil.AppVideos},
 		thumbnailsRouter,
 	)
 
 	mountAppRouters(
-		[]string{authutil.AppFiles, authutil.AppPhotos, authutil.AppBooks},
+		[]string{authutil.AppFiles, authutil.AppPhotos, authutil.AppBooks, authutil.AppMusic, authutil.AppVideos},
 		playback.NewRouter(playback.Deps{
 			Database:    deps.Database,
 			Storage:     deps.StorageService,
@@ -535,7 +545,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	)
 
 	mountAppRouters(
-		[]string{authutil.AppFiles, authutil.AppPhotos},
+		[]string{authutil.AppVideos, authutil.AppFiles, authutil.AppPhotos},
 		videos.NewRouter(videos.Deps{
 			Database:              deps.Database,
 			Edits:                 deps.VideoEdits,
