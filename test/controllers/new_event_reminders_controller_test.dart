@@ -94,13 +94,35 @@ void main() {
   });
 
   test('a failed remind everyone save turns it back off', () async {
+    var notified = 0;
     final c = NewEventRemindersController(
       loadMySettings: () async => const {},
       updateMySettings: (_) async => throw Exception('offline'),
+      onRemindEveryoneChanged: () => notified++,
     );
     await c.load();
     await c.setRemindEveryone(true);
     expect(c.remindEveryone, isFalse);
     expect(c.error, isNotNull);
+    expect(notified, 0);
+  });
+
+  test('notifies alert controllers after remind everyone saves', () async {
+    Map<String, dynamic> stored = {};
+    var notified = 0;
+    final c = NewEventRemindersController(
+      loadMySettings: () async => stored,
+      updateMySettings: (change) async => stored = change(stored),
+      onRemindEveryoneChanged: () => notified++,
+    );
+    await c.load();
+    await c.setRemindEveryone(true);
+    expect(notified, 1);
+
+    await c.setTimed(30);
+    expect(notified, 1, reason: 'default reminder change does not resync');
+
+    await c.setRemindEveryone(false);
+    expect(notified, 2);
   });
 }

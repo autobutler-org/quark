@@ -158,6 +158,18 @@ void main() {
       findItem(memberWebGroups, 'apps').settings,
       isNot(contains('Chat alerts')),
     );
+
+    final webWithChat = settingsHubGroups(
+      showQuark: false,
+      hasHost: true,
+      signedIn: true,
+      supportsPhoneAlerts: false,
+      hasChat: true,
+    );
+    expect(
+      findItem(webWithChat, 'apps').settings,
+      containsAll(['Chat alerts', 'Do Not Disturb']),
+    );
     expect(
       findItem(memberWebGroups, 'apps').settings,
       isNot(contains('Password autofill')),

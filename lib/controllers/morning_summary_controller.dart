@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart'
 import 'package:quark/controllers/calendar_controller.dart'
     show ListCalendarEventsFn;
 import 'package:quark/controllers/followed_calendars_controller.dart';
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/new_event_reminders_controller.dart';
 import 'package:quark/models/calendar_event.dart';
 import 'package:quark/models/calendar_view.dart';
@@ -52,20 +53,32 @@ typedef SaveMorningSummaryFn =
 class MorningSummaryController extends ChangeNotifier
     with SafeNotifier, WidgetsBindingObserver {
   MorningSummaryController({
+    LocalAlertsPermissionController? permission,
     this.listEvents = CalendarService.listEvents,
     this.loadMySettings = SettingsService.getMySettings,
     this.username = _username,
     this.scheduleAlert = LocalAlerts.schedule,
     this.cancelAlert = LocalAlerts.cancel,
-    this.areAllowed = LocalAlerts.areAllowed,
-    this.requestPermission = LocalAlerts.requestPermission,
+    AskLocalAlertsFn? areAllowed,
+    AskLocalAlertsFn? requestPermission,
     this.loadSettings = MorningSummaryPrefs.load,
     this.saveSettings = MorningSummaryPrefs.save,
     this.isSignedIn = _isSignedIn,
     this.use24Hour = _use24Hour,
     bool Function()? isSupported,
+    Stream<FileEvent> Function() events = _appEvents,
     this.clock = DateTime.now,
-  }) : _isSupported = isSupported ?? (() => LocalAlerts.isSupported);
+  }) : _permission =
+           permission ??
+           (areAllowed == null &&
+                   requestPermission == null &&
+                   isSupported == null
+               ? LocalAlertsPermissionController.instance
+               : null),
+       areAllowed = areAllowed ?? LocalAlerts.areAllowed,
+       requestPermission = requestPermission ?? LocalAlerts.requestPermission,
+       _eventsSource = events,
+       _isSupported = isSupported ?? (() => LocalAlerts.isSupported);
 
   /// The app's one summary, which Settings shows and `main` starts.
   static final MorningSummaryController instance = MorningSummaryController();
@@ -77,6 +90,7 @@ class MorningSummaryController extends ChangeNotifier
   /// date as yyyymmdd, so it never meets an event's reminder.
   static const int idBase = 1000000000;
 
+  final LocalAlertsPermissionController? _permission;
   final ListCalendarEventsFn listEvents;
   final LoadMySettingsFn loadMySettings;
   final String? Function() username;
@@ -90,12 +104,15 @@ class MorningSummaryController extends ChangeNotifier
   final bool Function() use24Hour;
   final DateTime Function() clock;
   final bool Function() _isSupported;
+  final Stream<FileEvent> Function() _eventsSource;
 
   static bool _isSignedIn() => AppSettings.instance.sessionToken != null;
 
   static bool _use24Hour() => PlatformDispatcher.instance.alwaysUse24HourFormat;
 
   static String? _username() => AppSettings.instance.username;
+
+  static Stream<FileEvent> _appEvents() => EventsService.instance.events;
 
   bool _enabled = false;
   int _minuteOfDay = MorningSummaryPrefs.defaultMinuteOfDay;
@@ -104,12 +121,16 @@ class MorningSummaryController extends ChangeNotifier
   Future<void>? _loading;
   bool _hasLoaded = false;
   bool _started = false;
+  bool _listeningToPermission = false;
   StreamSubscription<FileEvent>? _events;
   Future<void>? _planning;
   bool _planAgain = false;
 
   /// Whether this platform can show the summary: iOS and Android.
-  bool get isSupported => _isSupported();
+  bool get isSupported => _permission?.isSupported ?? _isSupported();
+
+  /// Whether [start] has been called on a supported platform.
+  bool get isStarted => _started;
 
   /// Whether the summary is on for this phone.
   bool get enabled => _enabled;
@@ -118,7 +139,20 @@ class MorningSummaryController extends ChangeNotifier
   int get minuteOfDay => _minuteOfDay;
 
   /// Whether the phone refuses the app's alerts, so the summary cannot show.
-  bool get alertsBlocked => _alertsBlocked;
+  bool get alertsBlocked {
+    final permission = _permission;
+    if (permission != null) {
+      return permission.isBlocked ||
+          (_enabled && permission.hasLoaded && !permission.isAllowed);
+    }
+    return _alertsBlocked;
+  }
+
+  void _listenToPermission() {
+    if (_listeningToPermission || _permission == null) return;
+    _listeningToPermission = true;
+    _permission.addListener(_onPermissionChanged);
+  }
 
   /// Whether a change is being saved.
   bool get isSaving => _isSaving;
@@ -133,7 +167,12 @@ class MorningSummaryController extends ChangeNotifier
     final settings = await loadSettings();
     _enabled = settings.enabled;
     _minuteOfDay = settings.minuteOfDay;
-    if (_enabled) _alertsBlocked = !await areAllowed();
+    if (_permission != null) {
+      _listenToPermission();
+      await _permission.start();
+    } else if (_enabled) {
+      _alertsBlocked = !await areAllowed();
+    }
     _hasLoaded = true;
     notifyListeners();
   }
@@ -146,10 +185,16 @@ class MorningSummaryController extends ChangeNotifier
     WidgetsBinding.instance.addObserver(this);
     AppSettings.instance.sessionTokenNotifier.addListener(replan);
     AppSettings.instance.activeHostNotifier.addListener(replan);
-    _events = EventsService.instance.events.listen((event) {
-      if (event.kind == 'calendar_changed') replan();
+    _listenToPermission();
+    _events = _eventsSource().listen((event) {
+      if (event.kind == 'calendar_changed' || event.kind == 'resync') replan();
     });
     replan();
+  }
+
+  void _onPermissionChanged() {
+    notifyListeners();
+    if (_started) replan();
   }
 
   @override
@@ -161,6 +206,11 @@ class MorningSummaryController extends ChangeNotifier
   }
 
   Future<void> _recheckAllowed() async {
+    if (_permission != null) {
+      await _permission.refresh();
+      _onPermissionChanged();
+      return;
+    }
     if (!_enabled) return;
     final blocked = !await areAllowed();
     if (blocked == _alertsBlocked) return;
@@ -172,10 +222,15 @@ class MorningSummaryController extends ChangeNotifier
   /// phone's permission first, and stays off when refused.
   Future<void> setEnabled(bool on) async {
     await load();
-    if (on && !await requestPermission()) {
-      _alertsBlocked = true;
-      notifyListeners();
-      return;
+    if (on) {
+      final allowed = _permission != null
+          ? await _permission.requestPermission()
+          : await requestPermission();
+      if (!allowed) {
+        _alertsBlocked = true;
+        notifyListeners();
+        return;
+      }
     }
     _alertsBlocked = false;
     await _save(enabled: on, minuteOfDay: _minuteOfDay);
@@ -376,6 +431,10 @@ class MorningSummaryController extends ChangeNotifier
 
   @override
   void dispose() {
+    if (_listeningToPermission) {
+      _permission?.removeListener(_onPermissionChanged);
+      _listeningToPermission = false;
+    }
     if (_started) {
       WidgetsBinding.instance.removeObserver(this);
       AppSettings.instance.sessionTokenNotifier.removeListener(replan);

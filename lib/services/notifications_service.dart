@@ -91,13 +91,20 @@ class NotificationsService with AuthenticatedService {
 
   /// Turns [type] on or off for the account and returns the types that are
   /// off afterwards. Every other setting, and every other type, is kept.
-  static Future<Set<String>> setEnabled(
-    NotificationType type,
+  static Future<Set<String>> setEnabled(NotificationType type, bool enabled) =>
+      setGroupEnabled([type], enabled);
+
+  /// Turns every type in [types] on or off together in one settings update and
+  /// returns the types that are off afterwards. Every other setting and
+  /// unknown type key is preserved.
+  static Future<Set<String>> setGroupEnabled(
+    Iterable<NotificationType> types,
     bool enabled,
   ) async {
+    final wires = {for (final type in types) type.wire};
     final saved = await SettingsService.updateMySettings((current) {
       final disabled = _disabledIn(current);
-      enabled ? disabled.remove(type.wire) : disabled.add(type.wire);
+      enabled ? disabled.removeAll(wires) : disabled.addAll(wires);
       return {...current, _disabledKey: disabled.toList()};
     });
     return _disabledIn(saved);

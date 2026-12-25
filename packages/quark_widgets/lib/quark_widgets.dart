@@ -614,6 +614,7 @@ export 'src/settings/opds_setup_reveal_dialog.dart';
 export 'src/settings/opds_setup_section_card.dart';
 export 'src/settings/calendar_alerts_setting.dart';
 export 'src/settings/chat_alerts_setting.dart';
+export 'src/settings/phone_alerts_permission_banner.dart';
 export 'src/settings/feature_flag_tile.dart';
 export 'src/settings/music_equalizer_setting.dart';
 export 'src/settings/photo_map_setting.dart';

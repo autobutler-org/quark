@@ -16,10 +16,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// ```
 class CalendarAlertsSettingSection extends StatelessWidget {
   /// Creates the section. A test passes its own [controller].
-  const CalendarAlertsSettingSection({this.controller, super.key});
+  const CalendarAlertsSettingSection({
+    this.controller,
+    this.showPermissionStatus = true,
+    super.key,
+  });
 
   /// The alerts; the app's [CalendarAlertsController] when null.
   final CalendarAlertsController? controller;
+
+  /// Whether to repeat the phone-blocked notice on this row. False when a
+  /// shared [PhoneAlertsPermissionBannerSection] sits above it.
+  final bool showPermissionStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +36,7 @@ class CalendarAlertsSettingSection extends StatelessWidget {
       listenable: alerts,
       builder: (context, _) => CalendarAlertsSetting(
         enabled: alerts.enabled,
-        blocked: alerts.isBlocked,
+        blocked: showPermissionStatus && alerts.isBlocked,
         onChanged: alerts.setEnabled,
       ),
     );

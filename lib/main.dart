@@ -27,6 +27,7 @@ import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/upload_sessions_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/phone_calendar_sync_controller.dart';
@@ -156,6 +157,9 @@ Future<void> _startServices() async {
   // Backs up the phone's photos while the app is open (#4162). Does
   // nothing off iOS and Android, or with backup off.
   PhoneBackupController.instance.start();
+  // Tracks OS notification permission once for every phone alert controller
+  // (#5469). Does nothing off iOS and Android.
+  unawaited(LocalAlertsPermissionController.instance.start());
   // Plans the phone's morning summary of the calendar (#4852). Does nothing
   // off iOS and Android, or with the summary off.
   MorningSummaryController.instance.start();
@@ -168,8 +172,8 @@ Future<void> _startServices() async {
   // with the calendar. Does nothing off iOS and Android. Not awaited: the
   // first sync loads events.
   unawaited(CalendarAlertsController.instance.start());
-  // Alerts for new chat messages while the app is open (#2427). Does nothing
-  // off iOS and Android. Not awaited: it reads the account's settings.
+  // Account-wide chat alert preferences on every platform, plus phone alerts
+  // while the app is open on iOS and Android (#2427, #5469).
   unawaited(ChatAlertsController.instance.start());
   // Not awaited: a cached chat identity is not worth holding the first frame.
   ChatKeysController.instance.start();

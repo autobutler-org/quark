@@ -125,7 +125,11 @@ List<SettingsHubGroup> settingsHubGroups({
               ? 'Quiet hours on · Calendar, photos and music'
               : 'Calendar, photos, music and notifications',
           settings: [
-            if (accountOnline) ...['Notifications', 'Quiet hours'],
+            if (accountOnline) ...[
+              'Notifications',
+              'Quiet hours',
+              if (showQuark) 'Backup alerts',
+            ],
             'Calendar opens on',
             if (accountOnline) ...[
               'New event reminders',
@@ -134,8 +138,11 @@ List<SettingsHubGroup> settingsHubGroups({
               'Calendar color',
               if (supportsPhoneAlerts) 'Calendar alerts',
               'Public holidays',
-              if (hasChat) 'Chat nickname',
-              if (hasChat && supportsPhoneAlerts) 'Chat alerts',
+              if (hasChat) ...[
+                'Chat nickname',
+                'Chat alerts',
+                'Do Not Disturb',
+              ],
             ],
             if (canConvertPhotoFormat) 'Photo downloads',
             'Photo details in downloads',

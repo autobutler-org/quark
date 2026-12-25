@@ -11,12 +11,15 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
-/// #2493: the Settings switches that turn each notification type on or off.
+/// #2493, #5469: the Settings switches for in-app notifications, quiet hours,
+/// and consolidated admin alerts.
 void main() {
-  const dueToggle = ValueKey('notification_toggle_backup_due');
-  const staleToggle = ValueKey('notification_toggle_backup_stale');
-  const feedToggle = ValueKey('notification_toggle_feed_new_entries');
+  const backupsToggle = ValueKey('notification_toggle_backups');
+  const cameraToggle = ValueKey('notification_toggle_camera_card');
   const oneAdminToggle = ValueKey('notification_toggle_one_admin');
+  const calendarToggle = ValueKey('notification_toggle_calendar_reminder');
+  const feedToggle = ValueKey('notification_toggle_feed_new_entries');
+  const photoCommentsToggle = ValueKey('notification_toggle_photo_comments');
   const quietToggle = ValueKey('notification_quiet_hours_toggle');
   const quietStart = ValueKey('notification_quiet_hours_start');
   const quietEnd = ValueKey('notification_quiet_hours_end');
@@ -30,6 +33,11 @@ void main() {
   NotificationsController build({
     Future<Set<String>> Function()? read,
     Future<Set<String>> Function(NotificationType type, bool enabled)? save,
+    Future<Set<String>> Function(
+      Iterable<NotificationType> types,
+      bool enabled,
+    )?
+    saveGroup,
     Future<NotificationQuietHours> Function(NotificationQuietHours hours)?
     saveQuiet,
   }) {
@@ -52,6 +60,14 @@ void main() {
             enabled ? stored.remove(type.wire) : stored.add(type.wire);
             return {...stored};
           },
+      saveGroupEnabled:
+          saveGroup ??
+          (types, enabled) async {
+            if (saveError != null) throw saveError!;
+            final wires = {for (final t in types) t.wire};
+            enabled ? stored.removeAll(wires) : stored.addAll(wires);
+            return {...stored};
+          },
       saveQuietHours:
           saveQuiet ??
           (hours) async {
@@ -61,6 +77,7 @@ void main() {
           },
       events: () => const Stream<FileEvent>.empty(),
       session: () => ValueNotifier('token'),
+      utcOffsetMinutes: () => 0,
     );
     addTearDown(controller.dispose);
     return controller;
@@ -77,6 +94,9 @@ void main() {
     WidgetTester tester,
     NotificationsController controller, {
     bool isAdmin = true,
+    bool hasCalendar = true,
+    bool hasFeeds = true,
+    bool hasPhotos = true,
     Size size = const Size(1280, 800),
   }) async {
     setViewport(tester, size);
@@ -90,6 +110,9 @@ void main() {
               NotificationPreferencesCard(
                 controller: controller,
                 isAdmin: isAdmin,
+                hasCalendar: hasCalendar,
+                hasFeeds: hasFeeds,
+                hasPhotos: hasPhotos,
               ),
             ],
           ),
@@ -103,35 +126,33 @@ void main() {
       tester.widget<SettingsRow>(find.byKey(key)).value!;
 
   for (final size in [const Size(360, 640), const Size(1280, 800)]) {
-    testWidgets('shows a switch per type and saves a flip (${size.width})', (
+    testWidgets('consolidates backup switches and saves flips (${size.width})', (
       tester,
     ) async {
-      stored = {'backup_stale'};
       await pumpCard(tester, build(), size: size);
       expect(tester.takeException(), isNull);
-      expect(find.text('Notifications'), findsOneWidget);
+      expect(find.text('In-app notifications'), findsOneWidget);
+      expect(find.text('Admin alerts'), findsOneWidget);
       expect(find.byType(Card), findsNothing);
-      expect(
-        find.byType(Divider),
-        findsNWidgets(NotificationType.values.length),
-      );
-      expect(
-        find.byType(SwitchListTile),
-        findsNWidgets(NotificationType.values.length + 1),
-      );
-      expect(isOn(tester, dueToggle), isTrue);
-      expect(isOn(tester, staleToggle), isFalse);
+      // 3 personal + Quiet hours + 3 admin (Backup alerts, Camera card, Only one admin) = 7
+      expect(find.byType(SwitchListTile), findsNWidgets(7));
+      expect(isOn(tester, backupsToggle), isTrue);
+      expect(isOn(tester, cameraToggle), isTrue);
       expect(isOn(tester, oneAdminToggle), isTrue);
 
-      await tester.tap(find.byKey(dueToggle));
+      await tester.ensureVisible(find.byKey(backupsToggle));
+      await tester.tap(find.byKey(backupsToggle));
       await tester.pumpAndSettle();
-      expect(stored, {'backup_stale', 'backup_due'});
-      expect(isOn(tester, dueToggle), isFalse);
+      expect(
+        stored,
+        equals({for (final t in NotificationType.backupTypes) t.wire}),
+      );
+      expect(isOn(tester, backupsToggle), isFalse);
 
-      await tester.tap(find.byKey(staleToggle));
+      await tester.tap(find.byKey(backupsToggle));
       await tester.pumpAndSettle();
-      expect(stored, {'backup_due'});
-      expect(isOn(tester, staleToggle), isTrue);
+      expect(stored, isEmpty);
+      expect(isOn(tester, backupsToggle), isTrue);
     });
 
     testWidgets('a refused save flips back and says why (${size.width})', (
@@ -139,10 +160,11 @@ void main() {
     ) async {
       saveError = const ApiException(500);
       await pumpCard(tester, build(), size: size);
-      await tester.tap(find.byKey(dueToggle));
+      await tester.ensureVisible(find.byKey(backupsToggle));
+      await tester.tap(find.byKey(backupsToggle));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(isOn(tester, dueToggle), isTrue);
+      expect(isOn(tester, backupsToggle), isTrue);
       expect(
         find.text(Errors.message(const ApiException(500), 'save the setting')),
         findsOneWidget,
@@ -175,7 +197,7 @@ void main() {
       await tester.tap(find.byKey(retry));
       await tester.pumpAndSettle();
       expect(find.byKey(retry), findsNothing);
-      expect(isOn(tester, dueToggle), isTrue);
+      expect(isOn(tester, backupsToggle), isTrue);
     });
   }
 
@@ -186,7 +208,6 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-        // The Settings tab scrolls its cards, as pumpCard's ListView does.
         home: Scaffold(
           body: SingleChildScrollView(
             child: NotificationPreferencesCard(controller: controller),
@@ -198,41 +219,48 @@ void main() {
     expect(find.byType(QuarkLoader), findsOneWidget);
     expect(find.byType(SwitchListTile), findsNothing);
 
-    answer.complete({'backup_due'});
+    answer.complete({for (final t in NotificationType.backupTypes) t.wire});
     await tester.pumpAndSettle();
     expect(find.byType(QuarkLoader), findsNothing);
-    expect(isOn(tester, dueToggle), isFalse);
+    expect(isOn(tester, backupsToggle), isFalse);
   });
 
   testWidgets('the switches are disabled while a save is in flight', (
     tester,
   ) async {
     final answer = Completer<Set<String>>();
-    await pumpCard(tester, build(save: (_, _) => answer.future));
-    await tester.tap(find.byKey(dueToggle));
+    await pumpCard(tester, build(saveGroup: (_, _) => answer.future));
+    await tester.ensureVisible(find.byKey(backupsToggle));
+    await tester.tap(find.byKey(backupsToggle));
     await tester.pump();
-    expect(isOn(tester, dueToggle), isFalse, reason: 'flips at once');
+    expect(isOn(tester, backupsToggle), isFalse, reason: 'flips at once');
     expect(
-      tester.widget<SettingsRow>(find.byKey(staleToggle)).onChanged,
+      tester.widget<SettingsRow>(find.byKey(oneAdminToggle)).onChanged,
       isNull,
     );
-    answer.complete({'backup_due'});
+    answer.complete({for (final t in NotificationType.backupTypes) t.wire});
     await tester.pumpAndSettle();
     expect(
-      tester.widget<SettingsRow>(find.byKey(staleToggle)).onChanged,
+      tester.widget<SettingsRow>(find.byKey(oneAdminToggle)).onChanged,
       isNotNull,
     );
   });
 
   testWidgets(
-    'non-admin sees only feed notifications and quiet hours, and toggling quiet hours reveals start/end pickers',
+    'non-admin sees only granted app toggles and accurate quiet hours',
     (tester) async {
       await pumpCard(tester, build(), isAdmin: false);
-      expect(find.byKey(dueToggle), findsNothing);
-      expect(find.byKey(staleToggle), findsNothing);
+      expect(find.byKey(backupsToggle), findsNothing);
+      expect(find.byKey(cameraToggle), findsNothing);
       expect(find.byKey(oneAdminToggle), findsNothing);
+      expect(find.byKey(calendarToggle), findsOneWidget);
       expect(find.byKey(feedToggle), findsOneWidget);
+      expect(find.byKey(photoCommentsToggle), findsOneWidget);
       expect(find.byKey(quietToggle), findsOneWidget);
+      expect(
+        find.textContaining('feed and photo comment alerts'),
+        findsOneWidget,
+      );
       expect(find.byKey(quietStart), findsNothing);
       expect(find.byKey(quietEnd), findsNothing);
 
@@ -243,4 +271,21 @@ void main() {
       expect(find.byKey(quietEnd), findsOneWidget);
     },
   );
+
+  testWidgets('hides switches and quiet hours for apps not granted', (
+    tester,
+  ) async {
+    await pumpCard(
+      tester,
+      build(),
+      isAdmin: false,
+      hasCalendar: true,
+      hasFeeds: false,
+      hasPhotos: false,
+    );
+    expect(find.byKey(calendarToggle), findsOneWidget);
+    expect(find.byKey(feedToggle), findsNothing);
+    expect(find.byKey(photoCommentsToggle), findsNothing);
+    expect(find.byKey(quietToggle), findsNothing);
+  });
 }

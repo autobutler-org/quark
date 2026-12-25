@@ -10560,12 +10560,32 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhoneAlertsPermissionBanner',
+    group: 'Settings',
+    build: (context, log) => Column(
+      children: [
+        PhoneAlertsPermissionBanner(
+          blocked: false,
+          onAllow: () => log('PhoneAlertsPermissionBanner.onAllow'),
+        ),
+        const SizedBox(height: 12),
+        const PhoneAlertsPermissionBanner(blocked: true),
+      ],
+    ),
+  ),
+  GalleryEntry(
     name: 'ChatAlertsSetting',
     group: 'Settings',
     build: (context, log) => Column(
       children: [
         ChatAlertsSetting(
           doNotDisturb: false,
+          onDoNotDisturbChanged: (on) =>
+              log('ChatAlertsSetting.onDoNotDisturbChanged($on)'),
+        ),
+        ChatAlertsSetting(
+          doNotDisturb: false,
+          showPhoneAlerts: false,
           onDoNotDisturbChanged: (on) =>
               log('ChatAlertsSetting.onDoNotDisturbChanged($on)'),
         ),
