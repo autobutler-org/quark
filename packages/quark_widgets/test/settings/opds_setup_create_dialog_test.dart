@@ -110,4 +110,45 @@ void main() {
       isNull,
     );
   });
+
+  testBothViewports(
+    'OpdsSetupCreateDialog with music copy uses music words and keys',
+    (tester, size) async {
+      String? submittedLabel;
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: OpdsSetupCreateDialog(
+              copy: DeviceAppCopy.musicApps,
+              onSubmit: (label, _) => submittedLabel = label,
+              onCancel: () {},
+            ),
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.text('Add music app'), findsOneWidget);
+      expect(find.textContaining('only opens your music'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('opds_setup_label_field')),
+        findsNothing,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('music_apps_label_field')),
+        ' My phone ',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('music_apps_password_field')),
+        'quark-password',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('music_apps_create_submit')));
+      expect(submittedLabel, 'My phone');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

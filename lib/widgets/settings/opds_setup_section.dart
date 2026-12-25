@@ -1,20 +1,33 @@
 // cspell:ignore opds OPDS KOReader Kobo
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/device_app_setup_config.dart';
 import 'package:quark/controllers/opds_setup_controller.dart';
 import 'package:quark/models/opds_setup_models.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The **Reading apps & e-readers** section on Settings > Account (#4921):
-/// lists active `books:opds` device passwords, opens the add-device flow with
-/// password confirmation and one-time reveal (including KOReader, Moon+ Reader,
-/// and Kobo setup steps), and revokes individual devices after confirmation.
+/// One connected-apps section on Settings > Account: lists the active device
+/// passwords of one scope, opens the add-device flow with password
+/// confirmation and one-time reveal (including per-app setup steps), and
+/// revokes individual devices after confirmation.
+///
+/// It is **Reading apps & e-readers** (`books:opds`, #4921) by default and
+/// **Music player apps** (`music:subsonic`, #5424) with
+/// [DeviceAppSetupConfig.musicApps].
 ///
 /// Owns an [OpdsSetupController] unless [controller] is injected by a test.
 class OpdsSetupSection extends StatefulWidget {
   /// Creates the section, using the real service unless [controller] is given.
-  const OpdsSetupSection({this.controller, super.key});
+  const OpdsSetupSection({
+    this.config = DeviceAppSetupConfig.readingApps,
+    this.controller,
+    super.key,
+  });
+
+  /// Which kind of connected app the section manages. An injected
+  /// [controller] carries its own, which wins.
+  final DeviceAppSetupConfig config;
 
   /// Injected for tests. Created and disposed here when null.
   final OpdsSetupController? controller;
@@ -25,7 +38,9 @@ class OpdsSetupSection extends StatefulWidget {
 
 class _OpdsSetupSectionState extends State<OpdsSetupSection> {
   late final OpdsSetupController _controller =
-      widget.controller ?? OpdsSetupController();
+      widget.controller ?? OpdsSetupController(config: widget.config);
+
+  DeviceAppSetupConfig get _config => _controller.config;
 
   @override
   void initState() {
@@ -50,6 +65,7 @@ class _OpdsSetupSectionState extends State<OpdsSetupSection> {
         builder: (ctx, _) {
           if (_controller.created == null) {
             return OpdsSetupCreateDialog(
+              copy: _config.copy,
               isWorking: _controller.isWorking,
               error: _controller.dialogError,
               onCancel: () => Navigator.of(ctx).pop(),
@@ -58,15 +74,19 @@ class _OpdsSetupSectionState extends State<OpdsSetupSection> {
             );
           }
           return OpdsSetupRevealDialog(
+            copy: _config.copy,
             credential: _controller.toRevealCredential(includePassword: true),
-            onCopyAddress: (text) =>
-                copyToClipboard(ctx, text, message: 'Catalog address copied'),
+            onCopyAddress: (text) => copyToClipboard(
+              ctx,
+              text,
+              message: _config.addressCopiedMessage,
+            ),
             onCopyUsername: (text) =>
                 copyToClipboard(ctx, text, message: 'Username copied'),
             onCopyPassword: (text) => copyToClipboard(
               ctx,
               text,
-              message: 'Reading app password copied',
+              message: _config.passwordCopiedMessage,
             ),
             copyUnavailableReason: clipboardUnavailableReason,
             onDone: () => Navigator.of(ctx).pop(),
@@ -81,9 +101,10 @@ class _OpdsSetupSectionState extends State<OpdsSetupSection> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => OpdsSetupRevealDialog(
+        copy: _config.copy,
         credential: _controller.toRevealCredential(includePassword: false),
         onCopyAddress: (text) =>
-            copyToClipboard(ctx, text, message: 'Catalog address copied'),
+            copyToClipboard(ctx, text, message: _config.addressCopiedMessage),
         onCopyUsername: (text) =>
             copyToClipboard(ctx, text, message: 'Username copied'),
         copyUnavailableReason: clipboardUnavailableReason,
@@ -106,10 +127,8 @@ class _OpdsSetupSectionState extends State<OpdsSetupSection> {
     final confirmed = await confirmDestructive(
       context,
       title: 'Remove $name?',
-      body:
-          "That device won't be able to browse or download books from your "
-          'Quark until you add it again.',
-      keyPrefix: 'opds_setup_revoke',
+      body: _config.removeBody,
+      keyPrefix: '${_config.copy.keyPrefix}_revoke',
       confirmLabel: 'Remove',
     );
     if (!confirmed || !mounted) return;
@@ -121,6 +140,7 @@ class _OpdsSetupSectionState extends State<OpdsSetupSection> {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) => OpdsSetupSectionCard(
+        copy: _config.copy,
         devices: _controller.toDeviceItems(),
         isLoading: _controller.isLoading,
         isWorking: _controller.isWorking,

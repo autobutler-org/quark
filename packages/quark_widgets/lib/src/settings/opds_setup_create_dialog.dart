@@ -3,18 +3,22 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/quark_loader.dart';
 import '../core/quark_password_field.dart';
+import '../models/opds_setup_models.dart';
 import '../theme/quark_tokens.dart';
 
-/// Dialog body for creating a scoped OPDS reading app password (#4921).
+/// Dialog body for creating a scoped device password: an OPDS reading app
+/// password (#4921) by default, or a music app password with
+/// [DeviceAppCopy.musicApps] (#5424).
 ///
 /// Asks for a friendly device label and re-confirms the account's current
-/// Quark password before minting a one-time reading app password. Pure data
+/// Quark password before minting a one-time app password. Pure data
 /// in, callbacks out: the caller derives the auth key, calls the API, and
 /// passes [isWorking] and [error] back in.
 ///
 /// Key prefixes: `opds_setup_label_field`, `opds_setup_password_field`,
 /// `opds_setup_password_visibility`, `opds_setup_create_error`,
-/// `opds_setup_create_cancel`, and `opds_setup_create_submit`.
+/// `opds_setup_create_cancel`, and `opds_setup_create_submit`. With another
+/// [copy] every key starts with its [DeviceAppCopy.keyPrefix] instead.
 ///
 /// ```dart
 /// OpdsSetupCreateDialog(
@@ -23,10 +27,11 @@ import '../theme/quark_tokens.dart';
 /// );
 /// ```
 class OpdsSetupCreateDialog extends StatefulWidget {
-  /// Creates the add-reading-app dialog body.
+  /// Creates the add-device dialog body.
   const OpdsSetupCreateDialog({
     required this.onSubmit,
     required this.onCancel,
+    this.copy = DeviceAppCopy.readingApps,
     this.isWorking = false,
     this.error,
     super.key,
@@ -34,6 +39,10 @@ class OpdsSetupCreateDialog extends StatefulWidget {
 
   /// Called with the trimmed device label and entered current Quark password.
   final void Function(String label, String password) onSubmit;
+
+  /// Title, intro sentence, device-name hint, and key prefix for this kind of
+  /// app. Defaults to reading apps.
+  final DeviceAppCopy copy;
 
   /// Called when the user cancels without creating a password.
   final VoidCallback onCancel;
@@ -75,9 +84,11 @@ class _OpdsSetupCreateDialogState extends State<OpdsSetupCreateDialog> {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final theme = Theme.of(context);
+    final copy = widget.copy;
+    final prefix = copy.keyPrefix;
 
     return AlertDialog(
-      title: const Text('Add reading app'),
+      title: Text(copy.addLabel),
       scrollable: true,
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
@@ -87,38 +98,37 @@ class _OpdsSetupCreateDialogState extends State<OpdsSetupCreateDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Name the device and enter your current Quark password to '
-                'create a password that only opens your books.',
+                copy.createIntro,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: tokens.secondaryForeground,
                 ),
               ),
               SizedBox(height: tokens.spacingMd),
               TextField(
-                key: const ValueKey('opds_setup_label_field'),
+                key: ValueKey('${prefix}_label_field'),
                 controller: _labelController,
                 enabled: !widget.isWorking,
                 autofocus: true,
                 maxLength: 64,
                 textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Device name',
-                  hintText: 'Kindle Paperwhite, Kobo Clara, iPad',
+                  hintText: copy.deviceHint,
                   counterText: '',
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => _passwordFocus.requestFocus(),
               ),
               SizedBox(height: tokens.spacingMd),
               QuarkPasswordField(
-                key: const ValueKey('opds_setup_password_field'),
+                key: ValueKey('${prefix}_password_field'),
                 controller: _passwordController,
                 focusNode: _passwordFocus,
                 enabled: !widget.isWorking,
                 labelText: 'Current Quark password',
                 visibilityLabel: 'current password',
-                visibilityKey: const ValueKey('opds_setup_password_visibility'),
+                visibilityKey: ValueKey('${prefix}_password_visibility'),
                 autofillHints: const [AutofillHints.password],
                 textInputAction: TextInputAction.done,
                 onChanged: (_) => setState(() {}),
@@ -128,7 +138,7 @@ class _OpdsSetupCreateDialogState extends State<OpdsSetupCreateDialog> {
                 SizedBox(height: tokens.spacingSm),
                 Text(
                   widget.error!,
-                  key: const ValueKey('opds_setup_create_error'),
+                  key: ValueKey('${prefix}_create_error'),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: tokens.error,
                   ),
@@ -140,12 +150,12 @@ class _OpdsSetupCreateDialogState extends State<OpdsSetupCreateDialog> {
       ),
       actions: [
         TextButton(
-          key: const ValueKey('opds_setup_create_cancel'),
+          key: ValueKey('${prefix}_create_cancel'),
           onPressed: widget.isWorking ? null : widget.onCancel,
           child: const Text('Cancel'),
         ),
         FilledButton(
-          key: const ValueKey('opds_setup_create_submit'),
+          key: ValueKey('${prefix}_create_submit'),
           onPressed: _canSubmit ? _submit : null,
           child: widget.isWorking
               ? const QuarkLoader(size: 20)

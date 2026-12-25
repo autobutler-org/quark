@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/device_app_setup_config.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/change_password_controller.dart';
@@ -837,6 +838,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 readingApps: hasHost && signedIn && settings.hasApp(AppId.books)
                     ? const OpdsSetupSection()
+                    : null,
+                musicApps: hasHost && signedIn
+                    ? const OpdsSetupSection(
+                        config: DeviceAppSetupConfig.musicApps,
+                      )
                     : null,
                 shareLinks: hasHost && signedIn
                     ? const ShareLinksSection()

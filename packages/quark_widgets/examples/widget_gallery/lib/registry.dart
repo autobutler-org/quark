@@ -9822,6 +9822,28 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'OpdsSetupSectionCard (music apps)',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: OpdsSetupSectionCard(
+        copy: DeviceAppCopy.musicApps,
+        devices: const [
+          OpdsDeviceItem(
+            id: '1',
+            label: 'My phone',
+            prefix: 'K7M9',
+            createdLabel: '2 days ago',
+            lastUsedLabel: 'Last used 5m ago',
+          ),
+        ],
+        onAddDevice: () => log('OpdsSetupSectionCard.onAddDevice'),
+        onRemoveDevice: (id) => log('OpdsSetupSectionCard.onRemoveDevice($id)'),
+        onShowGuides: () => log('OpdsSetupSectionCard.onShowGuides'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'OpdsSetupCreateDialog',
     group: 'Settings',
     build: (context, log) => OpdsSetupCreateDialog(

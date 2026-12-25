@@ -2357,13 +2357,13 @@ abstract final class Errors {
       "Your current password isn't right.";
 
   /// Creating a device password when the account already holds the maximum of
-  /// 20 active passwords (#4921).
+  /// 20 active passwords, counted across reading and music apps (#4921).
   static const String tooManyDevicePasswords =
-      'You already have the maximum of 20 reading app passwords. Remove one '
-      'before adding another.';
+      'You already have 20 passwords for reading and music apps, the most '
+      'an account can keep. Remove one before adding another.';
 
-  /// Submitting an empty or invalid device label for a reading app password
-  /// (#4921).
+  /// Submitting an empty or invalid device label for a reading or music app
+  /// password (#4921).
   static const String invalidDevicePasswordLabel =
       'Enter a device name up to 64 characters.';
 

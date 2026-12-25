@@ -643,7 +643,9 @@ lib/widgets/
                                 OpdsSetupSectionCard, OpdsSetupCreateDialog,
                                 and OpdsSetupRevealDialog: reading app OPDS
                                 device passwords with one-time reveal, setup
-                                guides, and confirmed removal (#4921)
+                                guides, and confirmed removal (#4921); with
+                                DeviceAppSetupConfig.musicApps it is the
+                                Music player apps card (#5424)
     sessions_section.dart       hosts SessionsController: the account's sessions,
                                 signing one out or all the others, each
                                 behind a confirmation

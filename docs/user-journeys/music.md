@@ -651,8 +651,14 @@ Wi-Fi or Quark Remote Access.
 `getMusicFolders`, `getIndexes`, `getMusicDirectory`, `getGenres`, `getArtists`, `getArtist`, `getAlbumList2`,
 `getAlbum`, `getSong`, `search3`, `stream`, `download`, `getCoverArt`, `scrobble`, `getPlaylists`, and `getPlaylist`.
 Device passwords are managed at `/api/v0/auth/device-passwords` (reusing the shared `device_passwords` store from
-#4921) and setup addresses and plain-language instructions come from `GET /api/v0/opensubsonic/info`. Settings UI
-follows in a separate frontend ticket.
+#4921) and setup addresses and plain-language instructions come from `GET /api/v0/opensubsonic/info`. In the app
+this is the **Music player apps** card on Settings > Account (#5424): **Add music app** asks for a device name and
+the current Quark password, then shows the server address, username, one-time password and setup steps once;
+**Setup instructions** shows the same without a password; the bin on a row removes that device after a
+confirmation. Keys: `music_apps_card`, `music_apps_add`, `music_apps_show_guides`, `music_apps_device_<id>`,
+`music_apps_remove_<id>`, `music_apps_revoke_confirm`, `music_apps_label_field`, `music_apps_password_field`,
+`music_apps_create_submit`, `music_apps_address`, `music_apps_copy_address`, `music_apps_username`,
+`music_apps_password`, `music_apps_copy_password`, `music_apps_guide_tab_<index>`, and `music_apps_reveal_done`.
 
 ---
 

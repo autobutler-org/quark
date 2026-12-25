@@ -64,7 +64,9 @@ void main() {
   /// Settings never settles — its SBOM section keeps a spinner turning — so
   /// pump far enough for every Quark-bound load to finish.
   Future<void> pumpSettings(WidgetTester tester) async {
-    setViewport(tester, const Size(1200, 2400));
+    // Tall enough that the lazy list builds every Account card and the row
+    // under them.
+    setViewport(tester, const Size(1200, 3200));
 
     // Settings overflows its own app bar by 28px at any viewport — the brand
     // button against a fixed `leadingWidth` — with or without this change.
