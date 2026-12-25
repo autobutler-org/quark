@@ -6,9 +6,10 @@ Provider extension (`org.autobutler.quark.CredentialProvider`, #3598).
 ## Architecture
 
 - **Zero duplicated crypto and zero third-party dependencies.** Decryption
-  (XChaCha20-Poly1305), keyed BLAKE2b-128 fingerprints, host matching, snapshot
-  decoding, and Keychain access are shared from
-  `ios/Shared/VaultAutofillReader.swift` (#3597).
+  (XChaCha20-Poly1305), keyed BLAKE2b-128 fingerprints, BLAKE2b-256 manifest
+  MAC and sorted per-item digest verification, host matching, snapshot
+  decoding, and Keychain vault-key + 65-byte head-pin access are shared from
+  `ios/Shared/VaultAutofillReader.swift` (#3597, #5486).
 - **No Argon2id and no network calls.** Per the autofill design (#3633), the
   extension never derives keys from the vault password and never contacts the
   Quark server. When the cached vault key is missing, invalidated, or stale,
@@ -65,11 +66,12 @@ completes and the project can be wired in Xcode.
 2. Add `ios/Runner/Runner.entitlements` to the `Runner` group and set
    `CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements` for `Debug`,
    `Profile`, and `Release` on the `Runner` target.
-3. Add `AppIdentifierPrefix = $(AppIdentifierPrefix)` to `ios/Runner/Info.plist`
-   and pass `kSecAttrAccessGroup` (`"<AppIdentifierPrefix>org.autobutler.quark.shared"`)
-   in `ios/Runner/VaultKeystoreChannel.swift` so biometric vault keys are stored
-   in the shared access group (leaving `flutter_secure_storage` items in
-   `Runner`'s private first group).
+3. Add `AppIdentifierPrefix = $(AppIdentifierPrefix)` to `ios/Runner/Info.plist`.
+   `ios/Runner/VaultKeystoreChannel.swift` automatically resolves
+   `"<AppIdentifierPrefix>org.autobutler.quark.shared"` when that key is set so
+   biometric vault keys and 65-byte head pins (`org.autobutler.quark.vault_head`)
+   are stored in the shared access group (leaving `flutter_secure_storage` items
+   in `Runner`'s private first group).
 
 ### 3. Add the `CredentialProvider` Target in Xcode
 

@@ -243,6 +243,22 @@ class VaultController extends ChangeNotifier {
   /// Current verified (or observed) manifest counter on the Quark.
   int get manifestCounter => _manifestCounter;
 
+  /// Verifies the keyed BLAKE2b-256 MAC of [manifestBytes] when this controller
+  /// currently holds the open vault key in memory (#5486). Returns `true` when
+  /// locked (in which case `VaultAutofillController` verifies unkeyed structure,
+  /// item digests, and head pin, and native autofill verifies the keyed MAC
+  /// under the biometric vault key before decrypting any credential).
+  bool verifyManifestMacIfUnlocked(Uint8List manifestBytes) {
+    final key = _key;
+    final crypto = _crypto;
+    if (key == null || crypto == null) return true;
+    return VaultIntegrityCodec.parseAndVerify(
+          hasher: AccountCryptoVaultIntegrityHasher(crypto, key),
+          bytes: manifestBytes,
+        ) !=
+        null;
+  }
+
   /// Entry IDs flagged by [integrityAlert] as changed, swapped, or unexpected.
   Set<int> get affectedEntryIds => _integrityAlert?.affectedItemIds ?? const {};
 

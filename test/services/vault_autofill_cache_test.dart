@@ -108,6 +108,8 @@ void main() {
         'username': 'grace',
         'keyFingerprint': base64Encode(fingerprint),
         'syncedAt': '2026-10-20T12:30:00.000Z',
+        'counter': 0,
+        'manifest': null,
         'items': serverJson,
       });
 
@@ -118,6 +120,8 @@ void main() {
       expect(decoded.username, 'grace');
       expect(decoded.keyFingerprint, fingerprint);
       expect(decoded.syncedAt, syncedAt);
+      expect(decoded.counter, 0);
+      expect(decoded.manifest, isNull);
       expect(decoded.items, hasLength(2));
       expect(decoded.items[0].id, 7);
       expect(decoded.items[0].ciphertext, items[0].ciphertext);
@@ -129,6 +133,43 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'round-trips non-zero manifest counter and binary manifest and decodes legacy omitted fields',
+      () {
+        final manifestBytes = Uint8List.fromList(
+          List.generate(92, (i) => (i * 7) & 0xff),
+        );
+        final syncedAt = DateTime.utc(2026, 12, 24, 9, 15);
+        final encoded = VaultAutofillCache.encode(
+          host: 'https://quark.local',
+          username: 'grace',
+          keyFingerprint: fingerprint,
+          counter: 9007199254740991,
+          manifest: manifestBytes,
+          items: const [],
+          syncedAt: syncedAt,
+        );
+        final decoded = VaultAutofillCache.decode(encoded);
+        expect(decoded, isNotNull);
+        expect(decoded!.counter, 9007199254740991);
+        expect(decoded.manifest, manifestBytes);
+
+        // Pre-#5486 JSON without counter or manifest keys defaults to 0 and null.
+        final legacyRaw = jsonEncode({
+          'schema': VaultAutofillCache.schema,
+          'host': 'https://quark.local',
+          'username': 'grace',
+          'keyFingerprint': base64Encode(fingerprint),
+          'syncedAt': syncedAt.toIso8601String(),
+          'items': const <Object>[],
+        });
+        final legacyDecoded = VaultAutofillCache.decode(legacyRaw);
+        expect(legacyDecoded, isNotNull);
+        expect(legacyDecoded!.counter, 0);
+        expect(legacyDecoded.manifest, isNull);
+      },
+    );
 
     test(
       'validates encode inputs and rejects malformed payloads on decode',
@@ -179,6 +220,53 @@ void main() {
           ),
           isNull,
         );
+        expect(
+          () => VaultAutofillCache.encode(
+            host: 'https://quark.local',
+            username: 'grace',
+            keyFingerprint: fingerprint,
+            counter: -1,
+            items: const [],
+            syncedAt: DateTime.utc(2026),
+          ),
+          throwsRangeError,
+        );
+        expect(
+          () => VaultAutofillCache.encode(
+            host: 'https://quark.local',
+            username: 'grace',
+            keyFingerprint: fingerprint,
+            counter: 1,
+            manifest: Uint8List(0),
+            items: const [],
+            syncedAt: DateTime.utc(2026),
+          ),
+          throwsArgumentError,
+        );
+        for (final badExtra in [
+          {'counter': -1},
+          {'counter': null},
+          {'counter': 1.5},
+          {'counter': '1'},
+          {'manifest': ''},
+          {'manifest': 42},
+        ]) {
+          expect(
+            VaultAutofillCache.decode(
+              jsonEncode({
+                'schema': 1,
+                'host': 'https://quark.local',
+                'username': 'grace',
+                'keyFingerprint': base64Encode(fingerprint),
+                'syncedAt': '2026-10-20T12:00:00.000Z',
+                'items': const <Object>[],
+                ...badExtra,
+              }),
+            ),
+            isNull,
+            reason: '$badExtra',
+          );
+        }
       },
     );
   });

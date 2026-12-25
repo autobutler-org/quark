@@ -49,8 +49,12 @@ public enum VaultCrypto {
   /// Length in bytes of a vault key's keyed BLAKE2b fingerprint.
   public static let fingerprintBytes = 16
 
+  /// Length in bytes of BLAKE2b-256 manifest keys, MACs, item digests, and head hashes.
+  public static let digestBytes = 32
+
   private static let itemAdPrefix = Data("quark-vault-item-v1".utf8)
   private static let fingerprintMessage = Data("quark-vault-key-fingerprint-v1".utf8)
+  private static let manifestKeyMessage = Data("quark-vault-manifest-key-v1".utf8)
 
   /// Opens `nonce (24 bytes) || XChaCha20-Poly1305(secret)` under `wrapKey`
   /// (`AccountCrypto.unwrapVaultKey` / `unwrapWithKey`). Returns `nil` if
@@ -95,6 +99,28 @@ public enum VaultCrypto {
   public static func fingerprint(vaultKey: Data) -> Data? {
     guard vaultKey.count == keyBytes else { return nil }
     return blake2b(outLen: fingerprintBytes, key: vaultKey, message: fingerprintMessage)
+  }
+
+  /// Derives the 32-byte manifest MAC key from a 32-byte `vaultKey`
+  /// (`BLAKE2b-256(key = vaultKey, message = "quark-vault-manifest-key-v1")`,
+  /// #5486). The caller must zero the returned `Data` via ``wipe(_:)``.
+  public static func manifestKey(vaultKey: Data) -> Data? {
+    guard vaultKey.count == keyBytes else { return nil }
+    return blake2b(outLen: digestBytes, key: vaultKey, message: manifestKeyMessage)
+  }
+
+  /// Computes the 32-byte keyed BLAKE2b-256 MAC of `body` under the derived
+  /// manifest key for `vaultKey` (`AccountCryptoVaultIntegrityHasher.manifestMac`,
+  /// #5486), wiping the intermediate key immediately.
+  public static func manifestMac(body: Data, vaultKey: Data) -> Data? {
+    guard var derivedKey = manifestKey(vaultKey: vaultKey) else { return nil }
+    defer { wipe(&derivedKey) }
+    return blake2b(outLen: digestBytes, key: derivedKey, message: body)
+  }
+
+  /// Computes an unkeyed 32-byte BLAKE2b-256 digest of `message` (#5486).
+  public static func hash256(_ message: Data) -> Data {
+    blake2b(outLen: digestBytes, key: Data(), message: message)
   }
 
   /// Deterministic opaque account identifier matching Dart's
@@ -776,7 +802,7 @@ public struct VaultCiphertextItem: Equatable, Sendable {
 }
 
 /// Decoded shared autofill cache snapshot written by `VaultAutofillCache.encode`
-/// (`lib/services/vault_autofill_cache.dart`, #3596).
+/// (`lib/services/vault_autofill_cache.dart`, #3596, #5486).
 public struct VaultAutofillSnapshot: Equatable, Sendable {
   /// Cache JSON schema version supported by this reader.
   public static let schema = 1
@@ -789,6 +815,8 @@ public struct VaultAutofillSnapshot: Equatable, Sendable {
   public let username: String
   public let keyFingerprint: Data
   public let syncedAt: Date
+  public let counter: Int64
+  public let manifest: Data?
   public let items: [VaultCiphertextItem]
 
   public init(
@@ -797,13 +825,17 @@ public struct VaultAutofillSnapshot: Equatable, Sendable {
     username: String,
     keyFingerprint: Data,
     syncedAt: Date,
-    items: [VaultCiphertextItem]
+    items: [VaultCiphertextItem],
+    counter: Int64 = 0,
+    manifest: Data? = nil
   ) {
     self.schema = schema
     self.host = host
     self.username = username
     self.keyFingerprint = keyFingerprint
     self.syncedAt = syncedAt
+    self.counter = counter
+    self.manifest = manifest
     self.items = items
   }
 
@@ -814,6 +846,9 @@ public struct VaultAutofillSnapshot: Equatable, Sendable {
 
   /// Parses an encoded `vault-autofill/<accountKey>.json` payload, or returns
   /// `nil` if malformed or using an unsupported schema.
+  ///
+  /// Pre-#5486 cache files that omit `counter` and `manifest` decode with
+  /// `counter == 0` and `manifest == nil`.
   public static func decode(_ data: Data) -> VaultAutofillSnapshot? {
     guard
       case let .object(root)? = try? JSONDecoder().decode(VaultJSONValue.self, from: data)
@@ -834,6 +869,34 @@ public struct VaultAutofillSnapshot: Equatable, Sendable {
         return nil
       }
 
+      let counter: Int64
+      if root["counter"] == nil {
+        counter = 0
+      } else {
+        let parsedCounter = try root.requiredExactInt("counter")
+        guard parsedCounter >= 0, parsedCounter <= VaultIntegrity.maxSafeInt else {
+          return nil
+        }
+        counter = parsedCounter
+      }
+
+      let manifest: Data?
+      switch root["manifest"] {
+      case nil, .null?:
+        manifest = nil
+      case let .string(manifestRaw)?:
+        guard !manifestRaw.isEmpty,
+          let decoded = Data(base64Encoded: manifestRaw),
+          !decoded.isEmpty,
+          decoded.count <= VaultIntegrity.maxManifestBytes
+        else {
+          return nil
+        }
+        manifest = decoded
+      default:
+        return nil
+      }
+
       var items: [VaultCiphertextItem] = []
       items.reserveCapacity(itemsRaw.count)
       for element in itemsRaw {
@@ -843,7 +906,9 @@ public struct VaultAutofillSnapshot: Equatable, Sendable {
           let ciphertext = Data(base64Encoded: ctRaw),
           let nonceRaw = try item.optionalString("nonce"),
           let nonce = Data(base64Encoded: nonceRaw),
-          let version = try item.optionalExactInt("formatVersion")
+          let version = try item.optionalExactInt("formatVersion"),
+          version >= Int64(Int32.min),
+          version <= Int64(Int32.max)
         else {
           return nil
         }
@@ -863,7 +928,9 @@ public struct VaultAutofillSnapshot: Equatable, Sendable {
         username: username,
         keyFingerprint: keyFingerprint,
         syncedAt: syncedAt,
-        items: items
+        items: items,
+        counter: counter,
+        manifest: manifest
       )
     } catch {
       return nil
@@ -969,6 +1036,445 @@ private extension Dictionary where Key == String, Value == VaultJSONValue {
       throw VaultJSONValue.WrongType()
     }
   }
+
+  func requiredExactInt(_ key: String) throws -> Int64 {
+    switch self[key] {
+    case let .int(value)?:
+      return value
+    case let .double(value)?:
+      guard value.isFinite,
+        let converted = Int64(exactly: value)
+      else {
+        throw VaultJSONValue.WrongType()
+      }
+      return converted
+    default:
+      throw VaultJSONValue.WrongType()
+    }
+  }
+}
+
+// MARK: - Vault Manifest & Head Pin Verification
+
+/// Fixed 65-byte non-secret head pin kept per `(host, username)` in the iOS
+/// Keychain (`org.autobutler.quark.vault_head`, #3617, #5486).
+///
+/// Binary layout (version 1):
+/// - byte 0: version (`1`)
+/// - bytes 1..16: `keyFp` (16 bytes)
+/// - bytes 17..24: `counter` (big-endian unsigned 64-bit, in `1..2^53 - 1`)
+/// - bytes 25..56: `headHash` (32 bytes)
+/// - bytes 57..64: `writtenAtMillis` (big-endian unsigned 64-bit)
+public struct VaultIntegrityPin: Equatable, Sendable {
+  public static let version: UInt8 = 1
+  public static let byteLength = 65
+
+  public let keyFp: Data
+  public let counter: Int64
+  public let headHash: Data
+  public let writtenAtMillis: Int64
+
+  public init(keyFp: Data, counter: Int64, headHash: Data, writtenAtMillis: Int64) {
+    self.keyFp = keyFp
+    self.counter = counter
+    self.headHash = headHash
+    self.writtenAtMillis = writtenAtMillis
+  }
+
+  /// Encodes this pin into its canonical 65-byte representation.
+  public func encode() -> Data {
+    precondition(keyFp.count == VaultCrypto.fingerprintBytes)
+    precondition(headHash.count == VaultCrypto.digestBytes)
+    precondition(counter >= 1 && counter <= VaultIntegrity.maxSafeInt)
+    precondition(writtenAtMillis >= 0 && writtenAtMillis <= VaultIntegrity.maxSafeInt)
+    var buf = [UInt8](repeating: 0, count: Self.byteLength)
+    buf[0] = Self.version
+    let fpBytes = [UInt8](keyFp)
+    for i in 0..<VaultCrypto.fingerprintBytes {
+      buf[1 + i] = fpBytes[i]
+    }
+    VaultIntegrity.writeBe64(counter, into: &buf, offset: 17)
+    let headBytes = [UInt8](headHash)
+    for i in 0..<VaultCrypto.digestBytes {
+      buf[25 + i] = headBytes[i]
+    }
+    VaultIntegrity.writeBe64(writtenAtMillis, into: &buf, offset: 57)
+    return Data(buf)
+  }
+
+  /// Decodes a 65-byte head pin, or returns `nil` if malformed or using an
+  /// unsupported version.
+  public static func decode(_ data: Data) -> VaultIntegrityPin? {
+    guard data.count == byteLength else { return nil }
+    let bytes = [UInt8](data)
+    guard bytes[0] == version,
+      let counter = VaultIntegrity.readBe64(bytes, offset: 17),
+      counter >= 1,
+      let writtenAtMillis = VaultIntegrity.readBe64(bytes, offset: 57)
+    else {
+      return nil
+    }
+    return VaultIntegrityPin(
+      keyFp: Data(bytes[1..<17]),
+      counter: counter,
+      headHash: Data(bytes[25..<57]),
+      writtenAtMillis: writtenAtMillis
+    )
+  }
+
+  public static func == (lhs: VaultIntegrityPin, rhs: VaultIntegrityPin) -> Bool {
+    lhs.counter == rhs.counter
+      && lhs.writtenAtMillis == rhs.writtenAtMillis
+      && VaultCrypto.constantTimeEqual(lhs.keyFp, rhs.keyFp)
+      && VaultCrypto.constantTimeEqual(lhs.headHash, rhs.headHash)
+  }
+}
+
+/// Outcome of reading an account's stored head pin from the iOS Keychain.
+///
+/// Distinguishes ``absent`` (`errSecItemNotFound`, eligible for Trust On First
+/// Use) from ``corrupt`` (unreadable or malformed Keychain item, which must fail
+/// closed rather than silently downgrading to TOFU).
+public enum VaultHeadPinReadResult: Equatable, Sendable {
+  case absent
+  case present(VaultIntegrityPin)
+  case corrupt
+}
+
+/// One `(id, itemDigest)` entry inside a parsed ``VaultIntegrityManifest``.
+public struct VaultIntegrityManifestEntry: Equatable, Sendable {
+  public let id: Int64
+  public let digest: Data
+
+  public init(id: Int64, digest: Data) {
+    self.id = id
+    self.digest = digest
+  }
+
+  public static func == (
+    lhs: VaultIntegrityManifestEntry,
+    rhs: VaultIntegrityManifestEntry
+  ) -> Bool {
+    lhs.id == rhs.id && VaultCrypto.constantTimeEqual(lhs.digest, rhs.digest)
+  }
+}
+
+/// A parsed vault manifest (`lib/services/vault_integrity.dart`, #3617, #5486).
+public struct VaultIntegrityManifest: Equatable, Sendable {
+  public let keyFp: Data
+  public let counter: Int64
+  public let writtenAtMillis: Int64
+  public let entries: [VaultIntegrityManifestEntry]
+  public let rawBytes: Data
+  public let headHash: Data
+}
+
+/// Binary manifest parser, item-digest calculator, and head-pin verifier pinned
+/// to `lib/services/vault_integrity.dart` (#3617, #5486).
+public enum VaultIntegrity {
+  /// Maximum safe positive JSON integer ID (`2^53 - 1`).
+  public static let maxSafeInt: Int64 = 0x1fff_ffff_ffff_ffff
+
+  /// Upper bound on a serialized manifest (1 MiB).
+  public static let maxManifestBytes = 1 << 20
+
+  public static let digestBytes = VaultCrypto.digestBytes
+  public static let entryBytes = 8 + digestBytes
+  public static let headerBytes = 60
+  public static let fixedOverheadBytes = headerBytes + digestBytes
+
+  private static let manifestPrefix = [UInt8]("quark-vault-manifest-v1\0".utf8)
+  private static let itemDigestPrefix = [UInt8]("quark-vault-item-digest-v1\0".utf8)
+  private static let headHashPrefix = [UInt8]("quark-vault-head-v1\0".utf8)
+
+  public static func readBe32(_ bytes: [UInt8], offset: Int) -> UInt32 {
+    (UInt32(bytes[offset]) << 24)
+      | (UInt32(bytes[offset + 1]) << 16)
+      | (UInt32(bytes[offset + 2]) << 8)
+      | UInt32(bytes[offset + 3])
+  }
+
+  public static func readBe64(_ bytes: [UInt8], offset: Int) -> Int64? {
+    guard offset >= 0, offset + 8 <= bytes.count else { return nil }
+    let high = UInt64(readBe32(bytes, offset: offset))
+    let low = UInt64(readBe32(bytes, offset: offset + 4))
+    guard high <= 0x001f_ffff else { return nil }
+    return Int64((high << 32) | low)
+  }
+
+  public static func writeBe32(_ value: UInt32, into bytes: inout [UInt8], offset: Int) {
+    bytes[offset] = UInt8((value >> 24) & 0xff)
+    bytes[offset + 1] = UInt8((value >> 16) & 0xff)
+    bytes[offset + 2] = UInt8((value >> 8) & 0xff)
+    bytes[offset + 3] = UInt8(value & 0xff)
+  }
+
+  public static func writeBe64(_ value: Int64, into bytes: inout [UInt8], offset: Int) {
+    precondition(value >= 0 && value <= maxSafeInt)
+    let unsigned = UInt64(value)
+    writeBe32(UInt32((unsigned >> 32) & 0xffff_ffff), into: &bytes, offset: offset)
+    writeBe32(UInt32(unsigned & 0xffff_ffff), into: &bytes, offset: offset + 4)
+  }
+
+  /// Computes the 32-byte domain-separated item digest for `item`, or returns
+  /// `nil` if `item.id` or `item.formatVersion` is out of range.
+  public static func itemDigest(_ item: VaultCiphertextItem) -> Data? {
+    guard item.id >= 1,
+      item.id <= maxSafeInt,
+      item.formatVersion >= 1,
+      Int64(item.formatVersion) <= 0xffff_ffff,
+      Int64(item.nonce.count) <= 0xffff_ffff,
+      Int64(item.ciphertext.count) <= 0xffff_ffff
+    else {
+      return nil
+    }
+    let total = itemDigestPrefix.count + 8 + 4 + 4 + item.nonce.count + 4 + item.ciphertext.count
+    var buffer = [UInt8](repeating: 0, count: total)
+    var offset = 0
+    for b in itemDigestPrefix {
+      buffer[offset] = b
+      offset += 1
+    }
+    writeBe64(item.id, into: &buffer, offset: offset)
+    offset += 8
+    writeBe32(UInt32(item.formatVersion), into: &buffer, offset: offset)
+    offset += 4
+    writeBe32(UInt32(item.nonce.count), into: &buffer, offset: offset)
+    offset += 4
+    item.nonce.withUnsafeBytes { raw in
+      for i in 0..<raw.count { buffer[offset + i] = raw[i] }
+    }
+    offset += item.nonce.count
+    writeBe32(UInt32(item.ciphertext.count), into: &buffer, offset: offset)
+    offset += 4
+    item.ciphertext.withUnsafeBytes { raw in
+      for i in 0..<raw.count { buffer[offset + i] = raw[i] }
+    }
+    return VaultCrypto.hash256(Data(buffer))
+  }
+
+  /// Computes `BLAKE2b-256("quark-vault-head-v1\0" || manifest)`.
+  public static func headHash(_ manifest: Data) -> Data {
+    var buffer = Data(capacity: headHashPrefix.count + manifest.count)
+    buffer.append(contentsOf: headHashPrefix)
+    buffer.append(manifest)
+    return VaultCrypto.hash256(buffer)
+  }
+
+  /// Parses `data`, verifies framing, checks the keyed BLAKE2b-256 MAC under
+  /// `vaultKey` in constant time, verifies `keyFp`, and ensures strictly
+  /// ascending unique item IDs. Returns `nil` on any failure.
+  public static func parseAndVerify(data: Data, vaultKey: Data) -> VaultIntegrityManifest? {
+    guard vaultKey.count == VaultCrypto.keyBytes else { return nil }
+    let bytes = [UInt8](data)
+    guard let count = checkFramingAndCount(bytes) else { return nil }
+
+    let body = Data(bytes[0..<(bytes.count - digestBytes)])
+    let providedMac = Data(bytes[(bytes.count - digestBytes)..<bytes.count])
+    guard let expectedMac = VaultCrypto.manifestMac(body: body, vaultKey: vaultKey),
+      VaultCrypto.constantTimeEqual(providedMac, expectedMac),
+      let expectedKeyFp = VaultCrypto.fingerprint(vaultKey: vaultKey)
+    else {
+      return nil
+    }
+    return parseValidatedStructure(bytes: bytes, count: count, expectedKeyFp: expectedKeyFp)
+  }
+
+  /// Pre-biometric check over `snapshot`, `expectedFingerprint` (from Keychain
+  /// `kSecAttrGeneric`), and `headPinResult` without requiring `vaultKey`.
+  public static func verifyPreUnlock(
+    snapshot: VaultAutofillSnapshot,
+    expectedFingerprint: Data,
+    headPinResult: VaultHeadPinReadResult
+  ) -> Bool {
+    guard snapshot.schema == VaultAutofillSnapshot.schema,
+      expectedFingerprint.count == VaultCrypto.fingerprintBytes,
+      VaultCrypto.constantTimeEqual(expectedFingerprint, snapshot.keyFingerprint)
+    else {
+      return false
+    }
+    let pin: VaultIntegrityPin?
+    switch headPinResult {
+    case .corrupt:
+      return false
+    case .absent:
+      pin = nil
+    case let .present(storedPin):
+      pin = storedPin
+    }
+
+    guard snapshot.counter >= 0, snapshot.counter <= maxSafeInt else {
+      return false
+    }
+    if let pin = pin, !VaultCrypto.constantTimeEqual(pin.keyFp, expectedFingerprint) {
+      return false
+    }
+
+    guard let rawManifest = snapshot.manifest else {
+      return snapshot.counter == 0 && pin == nil
+    }
+    guard snapshot.counter > 0 else { return false }
+    let bytes = [UInt8](rawManifest)
+    guard let count = checkFramingAndCount(bytes),
+      let manifest = parseValidatedStructure(
+        bytes: bytes,
+        count: count,
+        expectedKeyFp: expectedFingerprint
+      )
+    else {
+      return false
+    }
+    return verifyItemsAndPin(snapshot: snapshot, manifest: manifest, pin: pin)
+  }
+
+  /// Full post-unlock verification over `snapshot`, `vaultKey`, and
+  /// `headPinResult` (#5486). Throws ``VaultAutofillError`` on any failure.
+  public static func verifySnapshot(
+    _ snapshot: VaultAutofillSnapshot,
+    vaultKey: Data,
+    headPinResult: VaultHeadPinReadResult
+  ) throws {
+    guard snapshot.schema == VaultAutofillSnapshot.schema else {
+      throw VaultAutofillError.malformedCache
+    }
+    guard let keyFp = VaultCrypto.fingerprint(vaultKey: vaultKey),
+      VaultCrypto.constantTimeEqual(keyFp, snapshot.keyFingerprint)
+    else {
+      throw VaultAutofillError.fingerprintMismatch
+    }
+
+    let pin: VaultIntegrityPin?
+    switch headPinResult {
+    case .corrupt:
+      throw VaultAutofillError.integrityFailed
+    case .absent:
+      pin = nil
+    case let .present(storedPin):
+      pin = storedPin
+    }
+
+    guard snapshot.counter >= 0, snapshot.counter <= maxSafeInt else {
+      throw VaultAutofillError.integrityFailed
+    }
+    if let pin = pin, !VaultCrypto.constantTimeEqual(pin.keyFp, keyFp) {
+      throw VaultAutofillError.integrityFailed
+    }
+
+    guard let rawManifest = snapshot.manifest else {
+      if snapshot.counter == 0 && pin == nil {
+        return
+      }
+      throw VaultAutofillError.integrityFailed
+    }
+    guard snapshot.counter > 0,
+      let manifest = parseAndVerify(data: rawManifest, vaultKey: vaultKey),
+      verifyItemsAndPin(snapshot: snapshot, manifest: manifest, pin: pin)
+    else {
+      throw VaultAutofillError.integrityFailed
+    }
+  }
+
+  private static func checkFramingAndCount(_ bytes: [UInt8]) -> Int? {
+    guard bytes.count >= fixedOverheadBytes, bytes.count <= maxManifestBytes else {
+      return nil
+    }
+    for i in 0..<manifestPrefix.count where bytes[i] != manifestPrefix[i] {
+      return nil
+    }
+    let count = UInt64(readBe32(bytes, offset: 56))
+    let expectedLength = UInt64(fixedOverheadBytes) + count * UInt64(entryBytes)
+    guard UInt64(bytes.count) == expectedLength else {
+      return nil
+    }
+    return Int(count)
+  }
+
+  private static func parseValidatedStructure(
+    bytes: [UInt8],
+    count: Int,
+    expectedKeyFp: Data
+  ) -> VaultIntegrityManifest? {
+    let keyFp = Data(bytes[24..<40])
+    guard VaultCrypto.constantTimeEqual(keyFp, expectedKeyFp),
+      let counter = readBe64(bytes, offset: 40),
+      counter >= 1,
+      let writtenAtMillis = readBe64(bytes, offset: 48)
+    else {
+      return nil
+    }
+
+    var entries: [VaultIntegrityManifestEntry] = []
+    entries.reserveCapacity(count)
+    var prevId: Int64 = 0
+    var offset = headerBytes
+    for _ in 0..<count {
+      guard let id = readBe64(bytes, offset: offset), id >= 1, id > prevId else {
+        return nil
+      }
+      offset += 8
+      prevId = id
+      let digest = Data(bytes[offset..<(offset + digestBytes)])
+      offset += digestBytes
+      entries.append(VaultIntegrityManifestEntry(id: id, digest: digest))
+    }
+
+    let rawData = Data(bytes)
+    return VaultIntegrityManifest(
+      keyFp: keyFp,
+      counter: counter,
+      writtenAtMillis: writtenAtMillis,
+      entries: entries,
+      rawBytes: rawData,
+      headHash: headHash(rawData)
+    )
+  }
+
+  private static func verifyItemsAndPin(
+    snapshot: VaultAutofillSnapshot,
+    manifest: VaultIntegrityManifest,
+    pin: VaultIntegrityPin?
+  ) -> Bool {
+    guard manifest.counter == snapshot.counter,
+      snapshot.items.count == manifest.entries.count
+    else {
+      return false
+    }
+
+    var expectedById: [Int64: Data] = [:]
+    expectedById.reserveCapacity(manifest.entries.count)
+    for entry in manifest.entries {
+      expectedById[entry.id] = entry.digest
+    }
+
+    var seenIds = Set<Int64>()
+    seenIds.reserveCapacity(snapshot.items.count)
+    for item in snapshot.items {
+      guard seenIds.insert(item.id).inserted,
+        let expectedDigest = expectedById[item.id],
+        let actualDigest = itemDigest(item),
+        VaultCrypto.constantTimeEqual(actualDigest, expectedDigest)
+      else {
+        return false
+      }
+    }
+    guard seenIds.count == expectedById.count else {
+      return false
+    }
+
+    if let pin = pin {
+      guard VaultCrypto.constantTimeEqual(pin.keyFp, manifest.keyFp),
+        manifest.counter >= pin.counter
+      else {
+        return false
+      }
+      if manifest.counter == pin.counter,
+        !VaultCrypto.constantTimeEqual(manifest.headHash, pin.headHash)
+      {
+        return false
+      }
+    }
+    return true
+  }
 }
 
 // MARK: - Keychain & Shared Cache Reader
@@ -985,30 +1491,36 @@ public enum VaultAutofillError: Error, Equatable, Sendable {
   case fingerprintMismatch
   /// The cached JSON file could not be parsed or uses an unsupported schema.
   case malformedCache
+  /// Manifest MAC, item digest, or Keychain head-pin verification failed (#5486).
+  case integrityFailed
   /// Another Keychain or decryption failure occurred.
   case failed
 }
 
-/// Reads the biometric-protected vault key from the iOS Keychain and the
-/// shared ciphertext cache from the App Group container, matching
-/// `ios/Runner/VaultKeystoreChannel.swift` (#3595, #3596).
+/// Reads the biometric-protected vault key, the non-biometric 65-byte head pin,
+/// and the shared ciphertext cache from the App Group container, matching
+/// `ios/Runner/VaultKeystoreChannel.swift` (#3595, #3596, #3617, #5486).
 public struct VaultKeychainStore: Sendable {
   public static let defaultServiceName = "org.autobutler.quark.vault"
+  public static let defaultHeadServiceName = "org.autobutler.quark.vault_head"
   public static let defaultAppGroupIdentifier = "group.org.autobutler.quark"
   public static let defaultCacheDirectoryName = "vault-autofill"
 
   public let serviceName: String
+  public let headServiceName: String
   public let appGroupIdentifier: String
   public let cacheDirectoryName: String
   public let accessGroup: String?
 
   public init(
     serviceName: String = defaultServiceName,
+    headServiceName: String = defaultHeadServiceName,
     appGroupIdentifier: String = defaultAppGroupIdentifier,
     cacheDirectoryName: String = defaultCacheDirectoryName,
     accessGroup: String? = nil
   ) {
     self.serviceName = serviceName
+    self.headServiceName = headServiceName
     self.appGroupIdentifier = appGroupIdentifier
     self.cacheDirectoryName = cacheDirectoryName
     self.accessGroup = accessGroup
@@ -1068,6 +1580,35 @@ public struct VaultKeychainStore: Sendable {
       throw VaultAutofillError.malformedCache
     }
     return snapshot
+  }
+
+  /// Reads the 65-byte non-secret vault head pin from the Keychain
+  /// (`org.autobutler.quark.vault_head`) without showing a biometric prompt
+  /// (#5486).
+  public func readHeadPin(accountKey: String) -> VaultHeadPinReadResult {
+    guard VaultCrypto.isValidAccountKey(accountKey) else { return .corrupt }
+    var query: [String: Any] = [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: headServiceName,
+      kSecAttrAccount as String: accountKey,
+      kSecReturnData as String: true,
+    ]
+    if let accessGroup = accessGroup, !accessGroup.isEmpty {
+      query[kSecAttrAccessGroup as String] = accessGroup
+    }
+
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &item)
+    if status == errSecItemNotFound {
+      return .absent
+    }
+    guard status == errSecSuccess,
+      let data = item as? Data,
+      let pin = VaultIntegrityPin.decode(data)
+    else {
+      return .corrupt
+    }
+    return .present(pin)
   }
 
   /// Reads the 16-byte non-secret key fingerprint from the Keychain item's
@@ -1202,27 +1743,51 @@ public struct VaultKeychainStore: Sendable {
   }
 }
 
-/// High-level native reader that combines the Keychain vault key, the shared
-/// ciphertext cache, XChaCha20-Poly1305 decryption, and host matching.
+/// High-level native reader that combines the Keychain vault key, the Keychain
+/// head pin, the shared ciphertext cache, manifest verification,
+/// XChaCha20-Poly1305 decryption, and host matching (#3597, #5486).
 public enum VaultAutofillReader {
-  /// Opens every `formatVersion == 1` item in `snapshot` using `vaultKey`.
+  /// Verifies `snapshot`'s key fingerprint, signed manifest MAC, sorted item
+  /// digests, and `headPinResult` under `vaultKey` (#5486).
   ///
-  /// Rejects the entire snapshot with ``VaultAutofillError/fingerprintMismatch``
-  /// if `VaultCrypto.fingerprint(vaultKey:)` disagrees with
-  /// `snapshot.keyFingerprint`. Items with an unsupported `formatVersion` or
-  /// malformed ciphertext/JSON are skipped so a single future or corrupted item
-  /// never crashes autofill.
-  public static func openSnapshot(_ snapshot: VaultAutofillSnapshot, vaultKey: Data) throws
-    -> [VaultOpenedItem]
-  {
-    guard snapshot.schema == VaultAutofillSnapshot.schema else {
-      throw VaultAutofillError.malformedCache
-    }
-    guard let computedFingerprint = VaultCrypto.fingerprint(vaultKey: vaultKey),
-      VaultCrypto.constantTimeEqual(computedFingerprint, snapshot.keyFingerprint)
-    else {
-      throw VaultAutofillError.fingerprintMismatch
-    }
+  /// Throws ``VaultAutofillError/fingerprintMismatch``,
+  /// ``VaultAutofillError/malformedCache``, or
+  /// ``VaultAutofillError/integrityFailed`` on any failure.
+  public static func verifySnapshot(
+    _ snapshot: VaultAutofillSnapshot,
+    vaultKey: Data,
+    headPinResult: VaultHeadPinReadResult = .absent
+  ) throws {
+    try VaultIntegrity.verifySnapshot(snapshot, vaultKey: vaultKey, headPinResult: headPinResult)
+  }
+
+  /// Verifies `snapshot` and `headPin` under `vaultKey`, then opens every
+  /// `formatVersion == 1` item (#5486).
+  public static func openSnapshot(
+    _ snapshot: VaultAutofillSnapshot,
+    vaultKey: Data,
+    headPin: VaultIntegrityPin? = nil
+  ) throws -> [VaultOpenedItem] {
+    try openSnapshot(
+      snapshot,
+      vaultKey: vaultKey,
+      headPinResult: headPin.map(VaultHeadPinReadResult.present) ?? .absent
+    )
+  }
+
+  /// Verifies `snapshot` and `headPinResult` under `vaultKey`, then opens every
+  /// `formatVersion == 1` item.
+  ///
+  /// Fails closed before decrypting any item if fingerprint, manifest MAC, item
+  /// digest, or head-pin verification fails. Items with an unsupported
+  /// `formatVersion` (that were validly authenticated in the manifest) or
+  /// malformed JSON are skipped.
+  public static func openSnapshot(
+    _ snapshot: VaultAutofillSnapshot,
+    vaultKey: Data,
+    headPinResult: VaultHeadPinReadResult
+  ) throws -> [VaultOpenedItem] {
+    try verifySnapshot(snapshot, vaultKey: vaultKey, headPinResult: headPinResult)
 
     var opened: [VaultOpenedItem] = []
     for item in snapshot.items {
@@ -1245,20 +1810,39 @@ public enum VaultAutofillReader {
     return opened
   }
 
-  /// Opens `snapshot` with `vaultKey` and returns the login entries matching `url`.
+  /// Verifies and opens `snapshot` with `vaultKey` and `headPin`, returning
+  /// login entries matching `url`.
   public static func matchingEntries(
     in snapshot: VaultAutofillSnapshot,
     vaultKey: Data,
-    for url: String
+    for url: String,
+    headPin: VaultIntegrityPin? = nil
   ) throws -> [VaultOpenedItem] {
-    let items = try openSnapshot(snapshot, vaultKey: vaultKey)
+    try matchingEntries(
+      in: snapshot,
+      vaultKey: vaultKey,
+      for: url,
+      headPinResult: headPin.map(VaultHeadPinReadResult.present) ?? .absent
+    )
+  }
+
+  /// Verifies and opens `snapshot` with `vaultKey` and `headPinResult`,
+  /// returning login entries matching `url`.
+  public static func matchingEntries(
+    in snapshot: VaultAutofillSnapshot,
+    vaultKey: Data,
+    for url: String,
+    headPinResult: VaultHeadPinReadResult
+  ) throws -> [VaultOpenedItem] {
+    let items = try openSnapshot(snapshot, vaultKey: vaultKey, headPinResult: headPinResult)
     return items.filter { VaultHosts.matches(url: url, item: $0.data) }
   }
 
-  /// Reads the cached snapshot for `accountKey`, verifies its fingerprint
-  /// against the Keychain item, loads the vault key using the authenticated
-  /// `LAContext`, decrypts matching login entries for `url`, and zeroes the
-  /// vault key before returning.
+  /// Reads the cached snapshot and Keychain head pin for `accountKey`, verifies
+  /// its fingerprint against the Keychain item, loads the vault key using the
+  /// authenticated `LAContext`, verifies the signed manifest and head pin,
+  /// decrypts matching login entries for `url`, and zeroes the vault key before
+  /// returning.
   public static func readAndMatch(
     accountKey: String,
     url: String,
@@ -1272,11 +1856,17 @@ public enum VaultAutofillReader {
     {
       throw VaultAutofillError.fingerprintMismatch
     }
+    let headPinResult = store.readHeadPin(accountKey: accountKey)
     var loaded = try store.loadKey(accountKey: accountKey, context: context)
     defer { VaultCrypto.wipe(&loaded.key) }
     guard VaultCrypto.constantTimeEqual(loaded.fingerprint, snapshot.keyFingerprint) else {
       throw VaultAutofillError.fingerprintMismatch
     }
-    return try matchingEntries(in: snapshot, vaultKey: loaded.key, for: url)
+    return try matchingEntries(
+      in: snapshot,
+      vaultKey: loaded.key,
+      for: url,
+      headPinResult: headPinResult
+    )
   }
 }

@@ -159,7 +159,12 @@ class AutofillUnlockActivity : Activity() {
 
         val readyAccounts = VaultAutofillMatcher.findReadyAccounts(this)
         if (readyAccounts.isEmpty()) {
-            showOpenQuarkState(getString(R.string.autofill_locked_message))
+            val message = if (VaultAutofillMatcher.hasIntegrityFailure(this)) {
+                getString(R.string.autofill_integrity_check_message)
+            } else {
+                getString(R.string.autofill_locked_message)
+            }
+            showOpenQuarkState(message)
             return
         }
 
@@ -294,14 +299,20 @@ class AutofillUnlockActivity : Activity() {
             return
         }
 
+        val headPinResult = VaultAutofillReader.readHeadPin(this, account.accountKey)
         val readResult = try {
-            VaultAutofillReader.openSnapshot(account.snapshot, vaultKey)
+            VaultAutofillReader.openSnapshot(account.snapshot, vaultKey, headPinResult)
         } finally {
             VaultCrypto.wipe(vaultKey)
         }
 
         if (readResult !is VaultReadResult.Success) {
-            showOpenQuarkState(getString(R.string.autofill_locked_message))
+            val message = if (readResult is VaultReadResult.IntegrityFailed) {
+                getString(R.string.autofill_integrity_check_message)
+            } else {
+                getString(R.string.autofill_locked_message)
+            }
+            showOpenQuarkState(message)
             return
         }
 

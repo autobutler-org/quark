@@ -16,6 +16,7 @@ import 'package:quark/utils/error_text.dart';
 
 import '../support/fake_vault.dart';
 import '../support/fake_vault_biometric_keystore.dart';
+import '../support/fake_vault_integrity_pin_store.dart';
 
 const _accountPassword = 'correct horse battery staple';
 const _sampleDigestColon =
@@ -665,5 +666,108 @@ void main() {
       expect(bridge.onCheckStatus, isNotNull);
       expect(await bridge.onCheckStatus!(), VaultAutofillAccountStatus.ready);
     });
+
+    test(
+      'headless atomic commit mode updates manifest, head pin, and cache and refuses rolled-back vaults (#5486)',
+      () async {
+        final pinStore = FakeVaultIntegrityPinStore();
+        final v = server.controller(
+          crypto,
+          events: events.stream,
+          session: session,
+          biometricKeystore: keystore,
+          autofillCacheStore: cacheStore,
+          integrityPinStore: pinStore,
+          accountKey: () => account == null ? null : currentAccountKey(),
+          isSignedIn: () => session.value != null,
+        );
+        addTearDown(v.dispose);
+        await v.load();
+        await v.setUp(_accountPassword);
+        expect(await v.enableBiometricUnlock(), isTrue);
+        final acctKey = currentAccountKey();
+        bridge.fingerprints[acctKey] = Uint8List.fromList(
+          keystore.stored[acctKey]!.fingerprint,
+        );
+        await v.save(
+          const VaultItemData(
+            kind: VaultItemKind.entry,
+            name: 'First',
+            url: 'https://first.example',
+            username: 'grace',
+            password: 'pw1',
+          ),
+        );
+        expect(server.manifestCounter, 1);
+        final backupManifest = Uint8List.fromList(server.manifest!);
+        final backupItems = Map<int, VaultCiphertext>.of(server.items);
+        v.lock();
+
+        final atomicSave = VaultAutofillSaveController(
+          bridge: bridge,
+          loadCrypto: () async => crypto,
+          account: () async => account,
+          fetchKey: server.fetchKey,
+          authSalt: () async => fakeVaultSalt,
+          fetchState: server.fetchState,
+          commit: server.commit,
+          integrityPinStore: pinStore,
+          cacheStore: cacheStore,
+          readKeystoreFingerprint: bridge.readKeystoreFingerprint,
+          deleteKeystoreKey: bridge.deleteKeystoreKey,
+          now: () => clock,
+          enabled: true,
+        );
+        addTearDown(atomicSave.dispose);
+
+        final saved = await atomicSave.handleSave(
+          VaultAutofillSaveRequest(
+            name: 'second.example',
+            url: 'https://second.example',
+            username: 'grace',
+            password: 'pw2',
+            authMode: VaultAutofillSaveAuthMode.biometric,
+            accountKey: acctKey,
+            vaultKey: Uint8List.fromList(keystore.stored[acctKey]!.key),
+          ),
+        );
+        expect(saved, isA<VaultAutofillSaveSuccess>());
+        expect(server.manifestCounter, 2);
+        expect(pinStore.pins[acctKey]?.counter, 2);
+
+        final cached = VaultAutofillCache.decode(cacheStore.files[acctKey]!)!;
+        expect(cached.counter, 2);
+        expect(cached.manifest, server.manifest);
+        expect(cached.items, hasLength(2));
+
+        // Now roll the server back to counter 1 -> headless save refuses to sign
+        // over the rolled-back state and wipes the autofill cache!
+        server.items
+          ..clear()
+          ..addAll(backupItems);
+        server.manifest = backupManifest;
+        server.manifestCounter = 1;
+
+        final refused = await atomicSave.handleSave(
+          VaultAutofillSaveRequest(
+            name: 'third.example',
+            url: 'https://third.example',
+            username: 'grace',
+            password: 'pw3',
+            authMode: VaultAutofillSaveAuthMode.biometric,
+            accountKey: acctKey,
+            vaultKey: Uint8List.fromList(keystore.stored[acctKey]!.key),
+          ),
+        );
+        expect(refused, isA<VaultAutofillSaveFailure>());
+        expect(
+          (refused as VaultAutofillSaveFailure).message,
+          Errors.vaultWritesPaused,
+        );
+        expect(server.manifestCounter, 1);
+        expect(pinStore.pins[acctKey]?.counter, 2);
+        expect(cacheStore.files, isEmpty);
+      },
+    );
   });
 }

@@ -51,10 +51,15 @@ object VaultCrypto {
     /** Length in bytes of a vault key's keyed BLAKE2b fingerprint. */
     const val FINGERPRINT_BYTES = 16
 
+    /** Length in bytes of BLAKE2b-256 manifest keys, MACs, item digests, and head hashes. */
+    const val DIGEST_BYTES = 32
+
     private const val AEAD_ALGORITHM = "ChaCha20-Poly1305"
     private const val KEY_ALGORITHM = "ChaCha20"
+    private val EMPTY_KEY = ByteArray(0)
     private val ITEM_AD_PREFIX = "quark-vault-item-v1".toByteArray(Charsets.UTF_8)
     private val FINGERPRINT_MESSAGE = "quark-vault-key-fingerprint-v1".toByteArray(Charsets.UTF_8)
+    private val MANIFEST_KEY_MESSAGE = "quark-vault-manifest-key-v1".toByteArray(Charsets.UTF_8)
     private val SECURE_RANDOM = SecureRandom()
 
     // RFC 7693 BLAKE2b initialization vector.
@@ -157,6 +162,35 @@ object VaultCrypto {
         require(vaultKey.size == KEY_BYTES) { "vault key must be $KEY_BYTES bytes" }
         return blake2b(FINGERPRINT_BYTES, vaultKey, FINGERPRINT_MESSAGE)
     }
+
+    /**
+     * Derives the 32-byte manifest MAC key from [vaultKey]
+     * (`BLAKE2b-256(key = vaultKey, message = "quark-vault-manifest-key-v1")`,
+     * #5486). Caller must zero the returned array via [wipe] when done.
+     */
+    fun manifestKey(vaultKey: ByteArray): ByteArray {
+        require(vaultKey.size == KEY_BYTES) { "vault key must be $KEY_BYTES bytes" }
+        return blake2b(DIGEST_BYTES, vaultKey, MANIFEST_KEY_MESSAGE)
+    }
+
+    /**
+     * Computes the 32-byte keyed BLAKE2b-256 MAC of [body] under the derived
+     * manifest key for [vaultKey] (`AccountCryptoVaultIntegrityHasher.manifestMac`,
+     * #5486), wiping the intermediate key immediately.
+     */
+    fun manifestMac(body: ByteArray, vaultKey: ByteArray): ByteArray {
+        val derivedKey = manifestKey(vaultKey)
+        return try {
+            blake2b(DIGEST_BYTES, derivedKey, body)
+        } finally {
+            wipe(derivedKey)
+        }
+    }
+
+    /**
+     * Computes an unkeyed 32-byte BLAKE2b-256 digest of [message] (#5486).
+     */
+    fun hash256(message: ByteArray): ByteArray = blake2b(DIGEST_BYTES, EMPTY_KEY, message)
 
     /**
      * Deterministic opaque account identifier matching Dart's

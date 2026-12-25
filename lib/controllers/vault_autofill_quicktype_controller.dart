@@ -326,6 +326,10 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
         vault.status != VaultStatus.unlocked) {
       return;
     }
+    if (vault.writesPaused) {
+      await _bestEffortWipe();
+      return;
+    }
 
     final key = await _accountKey();
     if (generation != _generation || _disposed || !_enabled) return;
@@ -470,6 +474,11 @@ class VaultAutofillQuickTypeController extends ChangeNotifier {
         biometricLockedOut ||
         unauthorized) {
       _revoke();
+      return;
+    }
+
+    if (vault.writesPaused) {
+      unawaited(_enqueue(_bestEffortWipe));
       return;
     }
 

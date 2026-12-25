@@ -1439,8 +1439,10 @@ identity default only so a Quark one release older can still write during an upg
   through the item routes without a manifest. The Quark accepts those writes, and each one clears the vault's
   manifest, so the next app device that has a pin warns that the vault looks older than it was even when the write
   was honest. Refusing those writes (design ticket 10) waits for the extension to commit manifests. Native
-  autofill reads the app's cached copy without checking a manifest of its own (design ticket 9); the app wipes
-  that copy while a warning is up and fills it only while none is.
+  autofill on iOS and Android (#5486) verifies the cached manifest's MAC, every item's digest, and the
+  keystore head pin offline before opening any login, and refuses to fill (asking the person to open Quark and
+  check their vault) when any check fails; only an unpinned vault that has never carried a manifest yet opens
+  without one until its first unlock in the app commits counter 1.
 - **Two devices shown different histories.** A device notices a fork only when it is shown a different manifest
   at the counter it pinned. A Quark that keeps two devices on separate branches from then on, each moving forward,
   is not caught, because the devices never compare pins with each other.

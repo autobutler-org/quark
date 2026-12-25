@@ -85,7 +85,9 @@ class QuarkAutofillService : AutofillService() {
                 VaultAutofillBrowsers.resolveAppLabel(this, target.packageName)
         }
 
-        val canUnlockAndMatch = readyAccounts.isNotEmpty() &&
+        val integrityFailed = VaultAutofillMatcher.hasIntegrityFailure(this)
+        val canUnlockAndMatch = !integrityFailed &&
+            readyAccounts.isNotEmpty() &&
             (target is AutofillTarget.WebDomain || nativeAppVerified)
 
         val dataset = if (canUnlockAndMatch) {
@@ -119,10 +121,11 @@ class QuarkAutofillService : AutofillService() {
                 openIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            val subtitle = if (target is AutofillTarget.NativeApp && readyAccounts.isNotEmpty()) {
-                getString(R.string.autofill_no_match_app_subtitle)
-            } else {
-                getString(R.string.autofill_open_quark_subtitle)
+            val subtitle = when {
+                integrityFailed -> getString(R.string.autofill_check_vault_subtitle)
+                target is AutofillTarget.NativeApp && readyAccounts.isNotEmpty() ->
+                    getString(R.string.autofill_no_match_app_subtitle)
+                else -> getString(R.string.autofill_open_quark_subtitle)
             }
             VaultAutofillDatasets.buildAuthenticatedDataset(
                 context = this,
@@ -140,7 +143,7 @@ class QuarkAutofillService : AutofillService() {
         }
 
         val responseBuilder = FillResponse.Builder().addDataset(dataset)
-        if (target is AutofillTarget.WebDomain || nativeAppVerified) {
+        if (!integrityFailed && (target is AutofillTarget.WebDomain || nativeAppVerified)) {
             val saveInfo = VaultAutofillSaveParser.buildSaveInfo(
                 context = this,
                 form = form,

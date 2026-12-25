@@ -12,13 +12,17 @@ import LocalAuthentication
 final class CredentialVaultSession {
   /// Result of inspecting the shared cache before prompting for biometrics.
   enum CacheAvailability: Equatable {
-    /// At least one cached account snapshot matches its Keychain fingerprint.
+    /// At least one cached account snapshot matches its Keychain fingerprint and
+    /// passes pre-unlock manifest/head-pin verification.
     case ready(accountCount: Int)
     /// No App Group container, no cached snapshots, or no Keychain key exists.
     case needsUnlockInApp
     /// A cached snapshot exists, but is malformed or disagrees with the Keychain
     /// fingerprint and must be refreshed by opening Quark.
     case needsRefreshInApp
+    /// A cached snapshot or stored head pin failed vault integrity verification
+    /// and requires opening Quark to review the vault (#5486).
+    case needsIntegrityCheckInApp
   }
 
   /// Decrypted, password-free list payload returned after biometric unlock.
@@ -135,6 +139,9 @@ final class CredentialVaultSession {
           return
         case .failure(.canceled):
           DispatchQueue.main.async { completion(.failure(.canceled)) }
+          return
+        case .failure(.integrityFailed):
+          DispatchQueue.main.async { completion(.failure(.integrityFailed)) }
           return
         case .failure(.fingerprintMismatch), .failure(.malformedCache):
           DispatchQueue.main.async { completion(.failure(.fingerprintMismatch)) }
@@ -259,6 +266,7 @@ final class CredentialVaultSession {
 
     var readyAccounts = 0
     var sawMalformedOrMismatch = false
+    var sawIntegrityFailure = false
     for accountKey in accountKeys {
       let snapshot: VaultAutofillSnapshot
       do {
@@ -273,15 +281,27 @@ final class CredentialVaultSession {
       guard let storedFingerprint = store.readFingerprint(accountKey: accountKey) else {
         continue
       }
-      if VaultCrypto.constantTimeEqual(storedFingerprint, snapshot.keyFingerprint) {
+      guard VaultCrypto.constantTimeEqual(storedFingerprint, snapshot.keyFingerprint) else {
+        sawMalformedOrMismatch = true
+        continue
+      }
+      let headPinResult = store.readHeadPin(accountKey: accountKey)
+      if VaultIntegrity.verifyPreUnlock(
+        snapshot: snapshot,
+        expectedFingerprint: storedFingerprint,
+        headPinResult: headPinResult
+      ) {
         readyAccounts += 1
       } else {
-        sawMalformedOrMismatch = true
+        sawIntegrityFailure = true
       }
     }
 
     if readyAccounts > 0 {
       return .ready(accountCount: readyAccounts)
+    }
+    if sawIntegrityFailure {
+      return .needsIntegrityCheckInApp
     }
     if sawMalformedOrMismatch {
       return .needsRefreshInApp
@@ -384,11 +404,23 @@ final class CredentialVaultSession {
       }
       defer { VaultCrypto.wipe(&loaded.key) }
 
-      guard VaultCrypto.constantTimeEqual(loaded.fingerprint, snapshot.keyFingerprint),
-        let computedFingerprint = VaultCrypto.fingerprint(vaultKey: loaded.key),
-        VaultCrypto.constantTimeEqual(computedFingerprint, snapshot.keyFingerprint)
-      else {
+      guard VaultCrypto.constantTimeEqual(loaded.fingerprint, snapshot.keyFingerprint) else {
         lastError = .fingerprintMismatch
+        continue
+      }
+
+      let headPinResult = store.readHeadPin(accountKey: accountKey)
+      do {
+        try VaultAutofillReader.verifySnapshot(
+          snapshot,
+          vaultKey: loaded.key,
+          headPinResult: headPinResult
+        )
+      } catch let error as VaultAutofillError {
+        lastError = error
+        continue
+      } catch {
+        lastError = .integrityFailed
         continue
       }
 
@@ -478,6 +510,20 @@ final class CredentialVaultSession {
     expectedFingerprint: Data,
     context: LAContext
   ) -> Result<ASPasswordCredential, VaultAutofillError> {
+    let snapshot: VaultAutofillSnapshot
+    do {
+      snapshot = try store.readSnapshot(accountKey: accountKey)
+    } catch let error as VaultAutofillError {
+      return .failure(error)
+    } catch {
+      return .failure(.failed)
+    }
+
+    guard VaultCrypto.constantTimeEqual(snapshot.keyFingerprint, expectedFingerprint) else {
+      return .failure(.fingerprintMismatch)
+    }
+
+    let headPinResult = store.readHeadPin(accountKey: accountKey)
     var loaded: (key: Data, fingerprint: Data)
     do {
       loaded = try store.loadKey(accountKey: accountKey, context: context)
@@ -488,22 +534,33 @@ final class CredentialVaultSession {
     }
     defer { VaultCrypto.wipe(&loaded.key) }
 
-    guard VaultCrypto.constantTimeEqual(loaded.fingerprint, expectedFingerprint),
-      let computedFingerprint = VaultCrypto.fingerprint(vaultKey: loaded.key),
-      VaultCrypto.constantTimeEqual(computedFingerprint, expectedFingerprint)
-    else {
+    guard VaultCrypto.constantTimeEqual(loaded.fingerprint, expectedFingerprint) else {
       return .failure(.fingerprintMismatch)
     }
 
+    do {
+      try VaultAutofillReader.verifySnapshot(
+        snapshot,
+        vaultKey: loaded.key,
+        headPinResult: headPinResult
+      )
+    } catch let error as VaultAutofillError {
+      return .failure(error)
+    } catch {
+      return .failure(.integrityFailed)
+    }
+
     guard
+      let verifiedItem = snapshot.items.first(where: { $0.id == ciphertextItem.id }),
+      verifiedItem == ciphertextItem,
       var plaintext = VaultCrypto.openItem(
-        ciphertext: ciphertextItem.ciphertext,
-        nonce: ciphertextItem.nonce,
-        formatVersion: ciphertextItem.formatVersion,
+        ciphertext: verifiedItem.ciphertext,
+        nonce: verifiedItem.nonce,
+        formatVersion: verifiedItem.formatVersion,
         vaultKey: loaded.key
       )
     else {
-      return .failure(.failed)
+      return .failure(.integrityFailed)
     }
     defer { VaultCrypto.wipe(&plaintext) }
 
@@ -549,11 +606,23 @@ final class CredentialVaultSession {
       }
       defer { VaultCrypto.wipe(&loaded.key) }
 
-      guard VaultCrypto.constantTimeEqual(loaded.fingerprint, snapshot.keyFingerprint),
-        let computedFingerprint = VaultCrypto.fingerprint(vaultKey: loaded.key),
-        VaultCrypto.constantTimeEqual(computedFingerprint, snapshot.keyFingerprint)
-      else {
+      guard VaultCrypto.constantTimeEqual(loaded.fingerprint, snapshot.keyFingerprint) else {
         lastError = .fingerprintMismatch
+        continue
+      }
+
+      let headPinResult = store.readHeadPin(accountKey: accountKey)
+      do {
+        try VaultAutofillReader.verifySnapshot(
+          snapshot,
+          vaultKey: loaded.key,
+          headPinResult: headPinResult
+        )
+      } catch let error as VaultAutofillError {
+        lastError = error
+        continue
+      } catch {
+        lastError = .integrityFailed
         continue
       }
       unlockedAny = true
