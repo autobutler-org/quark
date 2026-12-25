@@ -24,11 +24,17 @@ type Deps struct {
 	Database     *db.DatabaseSqlc
 	EventBus     *eventbus.Bus
 	FileVersions *versions.Store
+	// LANAddresses lists home-network hosts for the setup info. Nil reads
+	// tlsutil.LANAddresses.
+	LANAddresses func() []string
 	Locks        *LockManager
 	LoginGuard   *ratelimitutil.LoginGuard
-	Settings     *settingsutil.Store
-	Storage      *storageutil.StorageService
-	VFSRegistry  vfs.Registry
+	// RemoteURL returns the Quark's private remote-access base URL when
+	// connected, or "" when remote access is off.
+	RemoteURL   func() string
+	Settings    *settingsutil.Store
+	Storage     *storageutil.StorageService
+	VFSRegistry vfs.Registry
 }
 
 var davMethods = []string{

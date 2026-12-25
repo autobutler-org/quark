@@ -3295,7 +3295,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'scope',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Optional scope filter (e.g. books:opds, books:koreader, books:opds,books:koreader, or music:subsonic)',
+        description: 'Optional scope filter (e.g. books:opds, books:koreader, books:opds,books:koreader, music:subsonic, dav:read, or dav:read-write)',
       ),
     ],
     responses: [
@@ -3333,7 +3333,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['auth'],
     summary: 'Create a scoped per-device password',
-    description: 'Re-confirms the caller with password (carrying the account\'s auth key; raw passwords are refused with 426), verifies the required app grant for scope (books for books:opds, books:koreader, or books:opds,books:koreader), and creates a server-generated 100-bit Crockford Base32 per-device password stored as a salted SHA-256 hash, salted SHA-256 verifiers over MD5 spellings for books:koreader, or an AES-256-GCM sealed copy for music:subsonic (#4921, #4922, #3003). The formatted password is returned once. Requires an interactive signed-in session; at most 20 active passwords per account.',
+    description: 'Re-confirms the caller with password (carrying the account\'s auth key; raw passwords are refused with 426), verifies the required app grant for scope (books for books:opds, books:koreader, or books:opds,books:koreader; files for the network drive scopes dav:read and dav:read-write, #5438), and creates a server-generated 100-bit Crockford Base32 per-device password stored as a salted SHA-256 hash, salted SHA-256 verifiers over MD5 spellings for books:koreader, or an AES-256-GCM sealed copy for music:subsonic (#4921, #4922, #3003). The formatted password is returned once. Requires an interactive signed-in session; at most 20 active passwords per account.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -3400,7 +3400,7 @@ const List<ApiEndpoint> apiEndpoints = [
         name: 'scope',
         location: ApiParameterLocation.query,
         type: 'string',
-        description: 'Optional scope filter (e.g. books:opds, books:koreader, books:opds,books:koreader, or music:subsonic)',
+        description: 'Optional scope filter (e.g. books:opds, books:koreader, books:opds,books:koreader, music:subsonic, dav:read, or dav:read-write)',
       ),
     ],
     responses: [
@@ -20471,6 +20471,51 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['SettingsService.updateMySettings', 'SubtitleService.savePreferences'],
   ),
   ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/settings/network-drive',
+    inSwagger: true,
+    tags: ['settings'],
+    summary: 'Turn the network drive on or off',
+    description: 'Sets whether people may open their files as a network drive over WebDAV at /dav/ (#5438). Off until an admin turns it on, and /dav/ answers 404 while it is off. On, each person signs in to the mount with their username and a device password of scope dav:read or dav:read-write from POST /auth/device-passwords, never their account password. Turning it off takes effect on the next request and leaves the device passwords in place. GET /webdav/info reports it as enabled. Admin-only.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Whether the network drive is on',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_NetworkDriveSetting.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":["boolean","null"]}},"required":["enabled"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/settings_NetworkDriveSetting.json"],"format":"uri","readOnly":true,"type":"string"},"enabled":{"type":["boolean","null"]}},"required":["enabled"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/settings/photo-map',
     inSwagger: true,
@@ -24772,5 +24817,35 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.trimVideo'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/webdav/info',
+    inSwagger: true,
+    tags: ['webdav'],
+    summary: 'Get network drive setup info',
+    description: 'Returns whether an admin has turned the WebDAV network drive on, the caller\'s username, the mount paths (/dav/files/, the caller\'s own folder, and one per attached USB drive), the https:// server addresses to put in front of them (home Wi-Fi, LAN IP fallback, and remote access when connected), and the two device password scopes /dav/ accepts (dav:read and dav:read-write) for POST /auth/device-passwords (#5438). The mount refuses plain HTTP, so every address is https. Requires the Files app grant.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/webdav_SetupInfo.json"],"format":"uri","readOnly":true,"type":"string"},"addresses":{"items":{"additionalProperties":false,"properties":{"kind":{"type":"string"},"label":{"type":"string"},"origin":{"type":"string"}},"required":["kind","label","origin"],"type":"object"},"type":["array","null"]},"drives":{"items":{"additionalProperties":false,"properties":{"path":{"type":"string"},"serial":{"type":"string"}},"required":["serial","path"],"type":"object"},"type":["array","null"]},"enabled":{"type":"boolean"},"filesPath":{"type":"string"},"homePath":{"type":"string"},"readScope":{"type":"string"},"readWriteScope":{"type":"string"},"username":{"type":"string"}},"required":["enabled","username","filesPath","homePath","readScope","readWriteScope","addresses","drives"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
   ),
 ];

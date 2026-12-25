@@ -40,6 +40,11 @@ const (
 	// ScopeMusicSubsonic grants read-only access and scrobbling on the
 	// OpenSubsonic music API (/rest/*).
 	ScopeMusicSubsonic = "music:subsonic"
+	// ScopeDAVRead grants read-only access to the WebDAV network drive (/dav/*).
+	ScopeDAVRead = "dav:read"
+	// ScopeDAVReadWrite grants read and write access to the WebDAV network
+	// drive (/dav/*).
+	ScopeDAVReadWrite = "dav:read-write"
 )
 
 const (
@@ -98,7 +103,8 @@ var (
 // ValidDevicePasswordScope reports whether scope is a supported device password scope.
 func ValidDevicePasswordScope(scope string) bool {
 	switch scope {
-	case ScopeBooksOPDS, ScopeBooksKOReader, ScopeBooksOPDSAndKOReader, ScopeMusicSubsonic:
+	case ScopeBooksOPDS, ScopeBooksKOReader, ScopeBooksOPDSAndKOReader, ScopeMusicSubsonic,
+		ScopeDAVRead, ScopeDAVReadWrite:
 		return true
 	default:
 		return false
@@ -121,6 +127,11 @@ func ScopeIncludes(scope, want string) bool {
 // ScopeRequiresBooksApp reports whether scope needs the Books app grant.
 func ScopeRequiresBooksApp(scope string) bool {
 	return ScopeIncludes(scope, ScopeBooksOPDS) || ScopeIncludes(scope, ScopeBooksKOReader)
+}
+
+// ScopeRequiresFilesApp reports whether scope needs the Files app grant.
+func ScopeRequiresFilesApp(scope string) bool {
+	return ScopeIncludes(scope, ScopeDAVRead) || ScopeIncludes(scope, ScopeDAVReadWrite)
 }
 
 // DevicePasswordInfo is the non-secret metadata for one device password.

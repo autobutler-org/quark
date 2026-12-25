@@ -60,6 +60,16 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        sharedScreensSetting{},
 		Errors:          []int{400, 401, 403, 500},
 	},
+	"PUT /settings/network-drive": {
+		Summary:         "Turn the network drive on or off",
+		Description:     "Sets whether people may open their files as a network drive over WebDAV at /dav/ (#5438). Off until an admin turns it on, and /dav/ answers 404 while it is off. On, each person signs in to the mount with their username and a device password of scope dav:read or dav:read-write from POST /auth/device-passwords, never their account password. Turning it off takes effect on the next request and leaves the device passwords in place. GET /webdav/info reports it as enabled. Admin-only.",
+		Tags:            []string{"settings"},
+		Request:         networkDriveSetting{},
+		RequestRequired: true,
+		RequestDesc:     "Whether the network drive is on",
+		Response:        networkDriveSetting{},
+		Errors:          []int{400, 401, 403, 500},
+	},
 	"DELETE /settings/custom-domain": {
 		Summary:     "Clear custom domain for remote access",
 		Description: "Clears the configured tailnet-only custom subdomain and returns the updated custom domain status. Admin-only.",
@@ -354,6 +364,7 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/settings/remote-access/diagnostics", r.getRemoteAccessDiagnostics),
 		serverutil.ApiRoute("PUT", "/settings/access-requests", r.updateAccessRequests),
 		serverutil.ApiRoute("PUT", "/settings/shared-screens", r.updateSharedScreens),
+		serverutil.ApiRoute("PUT", "/settings/network-drive", r.updateNetworkDrive),
 		serverutil.ApiRoute("PUT", "/settings/features/:key", r.updateFeature),
 		serverutil.ApiRoute("PUT", "/settings/theme-color", r.updateThemeColor),
 		serverutil.ApiRoute("PUT", "/settings/photo-map", r.updatePhotoMapDefaults),
@@ -374,6 +385,13 @@ type accessRequestsSetting struct {
 // once (#3438). A pointer, so a body that leaves it out is refused rather than
 // read as off.
 type sharedScreensSetting struct {
+	Enabled *bool `json:"enabled" binding:"required"`
+}
+
+// networkDriveSetting is whether the WebDAV network drive at /dav/ is on
+// (#5438). A pointer, so a body that leaves it out is refused rather than read
+// as off.
+type networkDriveSetting struct {
 	Enabled *bool `json:"enabled" binding:"required"`
 }
 

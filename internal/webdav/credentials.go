@@ -11,15 +11,19 @@ package webdav
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"unicode"
+
+	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/pkg/util/authutil"
 )
 
 // Device credential scopes accepted by /dav/, aligned with the shared
 // per-device credential design across WebDAV, OPDS, and OpenSubsonic.
 const (
-	ScopeRead      = "dav:read"
-	ScopeReadWrite = "dav:read-write"
+	ScopeRead      = authutil.ScopeDAVRead
+	ScopeReadWrite = authutil.ScopeDAVReadWrite
 )
 
 // AuthStatus classifies the outcome of verifying a per-device credential.
@@ -81,4 +85,50 @@ func isValidDAVScope(scope string) bool {
 
 func isWriteDAVScope(scope string) bool {
 	return scope == ScopeReadWrite || scope == "read-write"
+}
+
+// devicePasswordVerifier checks /dav/ credentials against the shared
+// device_passwords table (#4921).
+type devicePasswordVerifier struct {
+	queries db.Querier
+}
+
+// NewDevicePasswordVerifier returns the CredentialVerifier production uses:
+// per-device passwords of scope dav:read-write or dav:read from the shared
+// device_passwords table. A password of any other scope never matches.
+func NewDevicePasswordVerifier(queries db.Querier) CredentialVerifier {
+	return devicePasswordVerifier{queries: queries}
+}
+
+// Verify tries the read-write scope and then the read-only one. A revoked
+// match in either scope wins over a plain miss, so a stale mount is never
+// counted as a guess.
+func (v devicePasswordVerifier) Verify(ctx context.Context, username, secret string) (VerifiedCredential, error) {
+	revoked := false
+	for _, scope := range []string{ScopeReadWrite, ScopeRead} {
+		result, err := authutil.AuthenticateDevicePassword(ctx, authutil.AuthenticateDevicePasswordParams{
+			Queries:  v.queries,
+			Username: username,
+			Password: secret,
+			Scope:    scope,
+		})
+		switch {
+		case err == nil:
+			return VerifiedCredential{
+				UserID:   result.UserID,
+				Username: result.Username,
+				Scope:    scope,
+				Status:   AuthValid,
+			}, nil
+		case errors.Is(err, authutil.ErrDevicePasswordRevoked):
+			revoked = true
+		case errors.Is(err, authutil.ErrInvalidDevicePassword):
+		default:
+			return VerifiedCredential{}, err
+		}
+	}
+	if revoked {
+		return VerifiedCredential{Status: AuthRevoked}, nil
+	}
+	return VerifiedCredential{Status: AuthInvalid}, nil
 }
