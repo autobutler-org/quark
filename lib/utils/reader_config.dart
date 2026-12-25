@@ -71,6 +71,34 @@ abstract final class ReaderConfig {
   /// use system Night Shift or Night Light are not double-warmed (#4861).
   static const double defaultWarmth = 0.0;
 
+  /// Minimum hardware brightness fraction allowed in the reader (`5%`), so a
+  /// phone backlight can never be turned completely black (#5482).
+  static const double minBrightness = 0.05;
+
+  /// Maximum hardware brightness fraction allowed in the reader (`100%`).
+  static const double maxBrightness = 1.0;
+
+  /// Fallback system brightness fraction used for the slider thumb before the
+  /// native display channel answers (#5482).
+  static const double defaultSystemBrightnessFallback = 0.55;
+
+  /// The 11 hardware display brightness steps the Dimmer and Brighter buttons
+  /// and slider move through on iOS and Android, from `5%` (`0.05`) to `100%`
+  /// (`1.0`) (#5482).
+  static const List<double> brightnessSteps = [
+    0.05,
+    0.15,
+    0.25,
+    0.35,
+    0.45,
+    0.55,
+    0.65,
+    0.75,
+    0.85,
+    0.95,
+    1.0,
+  ];
+
   /// When "Dark at night" starts, in minutes after midnight: 9 PM.
   static const int defaultNightStart = 21 * 60;
 

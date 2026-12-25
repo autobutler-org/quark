@@ -33,6 +33,7 @@ import UserNotifications
     LocalAlerts.shared.attach(messenger: messenger)
     PhoneCalendarChannel.shared.attach(messenger: messenger)
     GyroscopeChannel.shared.attach(messenger: messenger)
+    ScreenBrightnessChannel.shared.attach(messenger: messenger)
     AudioPeaks.attach(messenger: messenger)
     VaultKeystoreChannel.attach(messenger: messenger)
     // Opt-in QuickType suggestions (#3599): bound dynamically so CI stays green
@@ -456,6 +457,184 @@ final class GyroscopeChannel: NSObject, FlutterStreamHandler {
   func onCancel(withArguments arguments: Any?) -> FlutterError? {
     motionManager.stopGyroUpdates()
     return nil
+  }
+}
+
+/// App-window screen brightness control for the EPUB and PDF readers (#5482),
+/// on `org.autobutler.quark/screen_brightness` and
+/// `org.autobutler.quark/screen_brightness/events`.
+///
+/// Snapshots the active `UIWindowScene` screen brightness before applying an
+/// in-reader override clamped to `[0.05, 1.0]`, restores it whenever the
+/// reader closes, the app resigns active, or the app terminates, re-applies it
+/// on returning active while a reader remains mounted, and treats manual
+/// Control Center brightness adjustments (`brightnessDidChangeNotification`)
+/// as the user taking over back to Match device.
+final class ScreenBrightnessChannel: NSObject, FlutterStreamHandler {
+  static let shared = ScreenBrightnessChannel()
+
+  private static let minBrightness: CGFloat = 0.05
+  private static let maxBrightness: CGFloat = 1.0
+  private static let changeTolerance: CGFloat = 0.015
+
+  private var observersInstalled = false
+  private var savedSystemBrightness: CGFloat?
+  private var activeOverride: CGFloat?
+  private var lastAppliedBrightness: CGFloat?
+  private var isApplying = false
+  private var eventSink: FlutterEventSink?
+
+  private var activeScreen: UIScreen {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scenes.first { $0.activationState == .foregroundActive }?.screen
+      ?? scenes.first?.screen
+      ?? UIScreen.main
+  }
+
+  func attach(messenger: FlutterBinaryMessenger) {
+    installObserversIfNeeded()
+    FlutterMethodChannel(
+      name: "org.autobutler.quark/screen_brightness",
+      binaryMessenger: messenger
+    ).setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "getSystemBrightness":
+        result(self?.currentSystemBrightness() ?? 0.55)
+      case "setBrightness":
+        guard
+          let args = call.arguments as? [String: Any],
+          let raw = args["brightness"] as? NSNumber
+        else {
+          result(
+            FlutterError(code: "bad_args", message: "brightness is required", details: nil))
+          return
+        }
+        self?.setBrightness(CGFloat(raw.doubleValue))
+        result(nil)
+      case "suspendBrightness":
+        self?.suspendBrightness()
+        result(nil)
+      case "resetBrightness":
+        self?.resetBrightness()
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    FlutterEventChannel(
+      name: "org.autobutler.quark/screen_brightness/events",
+      binaryMessenger: messenger
+    ).setStreamHandler(self)
+  }
+
+  func onListen(
+    withArguments arguments: Any?,
+    eventSink events: @escaping FlutterEventSink
+  ) -> FlutterError? {
+    eventSink = events
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    eventSink = nil
+    return nil
+  }
+
+  private func installObserversIfNeeded() {
+    guard !observersInstalled else { return }
+    observersInstalled = true
+    let center = NotificationCenter.default
+    center.addObserver(
+      self,
+      selector: #selector(handleWillResignActive),
+      name: UIApplication.willResignActiveNotification,
+      object: nil)
+    center.addObserver(
+      self,
+      selector: #selector(handleDidBecomeActive),
+      name: UIApplication.didBecomeActiveNotification,
+      object: nil)
+    center.addObserver(
+      self,
+      selector: #selector(handleWillTerminate),
+      name: UIApplication.willTerminateNotification,
+      object: nil)
+    center.addObserver(
+      self,
+      selector: #selector(handleScreenBrightnessDidChange),
+      name: UIScreen.brightnessDidChangeNotification,
+      object: nil)
+  }
+
+  private static func clamp(_ value: CGFloat) -> CGFloat {
+    min(max(value, minBrightness), maxBrightness)
+  }
+
+  private func currentSystemBrightness() -> Double {
+    let base = savedSystemBrightness ?? activeScreen.brightness
+    return Double(Self.clamp(base))
+  }
+
+  private func applyToScreen(_ value: CGFloat) {
+    let clamped = Self.clamp(value)
+    lastAppliedBrightness = clamped
+    isApplying = true
+    activeScreen.brightness = clamped
+    isApplying = false
+  }
+
+  private func setBrightness(_ value: CGFloat) {
+    let target = Self.clamp(value)
+    if savedSystemBrightness == nil {
+      savedSystemBrightness = activeScreen.brightness
+    }
+    activeOverride = target
+    if UIApplication.shared.applicationState == .active {
+      applyToScreen(target)
+    }
+  }
+
+  private func suspendBrightness() {
+    guard let saved = savedSystemBrightness else { return }
+    applyToScreen(saved)
+  }
+
+  private func resetBrightness() {
+    activeOverride = nil
+    if let saved = savedSystemBrightness {
+      savedSystemBrightness = nil
+      applyToScreen(saved)
+    }
+    lastAppliedBrightness = nil
+  }
+
+  @objc private func handleWillResignActive() {
+    suspendBrightness()
+  }
+
+  @objc private func handleDidBecomeActive() {
+    guard let target = activeOverride else { return }
+    if savedSystemBrightness == nil {
+      savedSystemBrightness = activeScreen.brightness
+    }
+    applyToScreen(target)
+  }
+
+  @objc private func handleWillTerminate() {
+    resetBrightness()
+  }
+
+  @objc private func handleScreenBrightnessDidChange() {
+    if isApplying { return }
+    guard activeOverride != nil || savedSystemBrightness != nil else { return }
+    let current = activeScreen.brightness
+    if let expected = lastAppliedBrightness, abs(current - expected) <= Self.changeTolerance {
+      return
+    }
+    activeOverride = nil
+    savedSystemBrightness = nil
+    lastAppliedBrightness = nil
+    eventSink?(Double(Self.clamp(current)))
   }
 }
 

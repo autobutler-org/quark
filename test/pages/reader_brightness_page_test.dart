@@ -7,6 +7,7 @@ import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/pages/book_reader_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/reader_brightness_service.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,6 +28,7 @@ void main() {
     WidgetTester tester, {
     ReaderSettings? initialSettings,
     List<ReaderSettings?>? savedSettings,
+    ReaderBrightnessService? brightnessService,
     bool disableAnimations = false,
     Size size = const Size(1280, 800),
   }) async {
@@ -81,6 +83,7 @@ void main() {
           builder: (_, state) => BookReaderPage(
             filePath: state.pathParameters['path'] ?? '',
             controller: controller,
+            brightnessService: brightnessService,
             openExternal: (_) {},
             imageBuilder: (_, image) => Container(
               key: const ValueKey('test_picture_body'),
@@ -248,5 +251,70 @@ void main() {
     expect(controller.readerSettings.warmth, 0.0);
     expect(warmthFilter, findsNothing);
     expect(saved.last, isNull);
+  });
+
+  testWidgets('BookReaderPage shows Brightness row when supported, restores on '
+      'background and close, and resets brightness on Reset to defaults', (
+    tester,
+  ) async {
+    final hardwareCalls = <String>[];
+    final brightness = ReaderBrightnessService(
+      isSupported: true,
+      getSystemBrightness: () async => 0.55,
+      setHardwareBrightness: (v) async =>
+          hardwareCalls.add('set:${v.toStringAsFixed(2)}'),
+      suspendHardwareBrightness: () async => hardwareCalls.add('suspend'),
+      resetHardwareBrightness: () async => hardwareCalls.add('reset'),
+    );
+    addTearDown(brightness.dispose);
+
+    final (:router, controller: _) = await pumpReader(
+      tester,
+      brightnessService: brightness,
+    );
+
+    await tester.tap(aa);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Brightness'), findsOneWidget);
+    expect(find.text('Device'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reader_brightness_down')));
+    await tester.pump();
+    expect(find.text('45%'), findsOneWidget);
+    expect(hardwareCalls.last, 'set:0.45');
+
+    // Lifecycle pause suspends and resume re-applies.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(hardwareCalls.last, 'suspend');
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(hardwareCalls.last, 'set:0.45');
+
+    // Reset to defaults names brightness and restores Match device.
+    final resetButton = find.byKey(const ValueKey('reader_reset'));
+    await tester.ensureVisible(resetButton);
+    await tester.tap(resetButton);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Warmth, brightness'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reader_reset_confirm')));
+    await tester.pumpAndSettle();
+    expect(brightness.isMatchingDevice, isTrue);
+    expect(hardwareCalls.last, 'reset');
+
+    // Override again and navigate away: restores system brightness.
+    final brightnessUp = find.byKey(const ValueKey('reader_brightness_up'));
+    await tester.ensureVisible(brightnessUp);
+    await tester.pumpAndSettle();
+    await tester.tap(brightnessUp);
+    await tester.pump();
+    expect(hardwareCalls.last, 'set:0.65');
+
+    router.go(AppRoutes.books);
+    await tester.pumpAndSettle();
+    expect(hardwareCalls.last, 'reset');
   });
 }

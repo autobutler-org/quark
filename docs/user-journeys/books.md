@@ -2276,10 +2276,13 @@ and plain-language instructions come from `GET /api/v0/opds/info`. See JN-BK-084
 - **Reset to defaults** mentions warmth in its confirmation dialog and resets warmth back to **Off**.
 
 **Notes:** Stored locally on the device per account in `ReaderSettings.warmth` (11 steps from `0.0` to `1.0`, default
-`0.0`, never sent to the Quark and left untouched when applying a synced `ReaderStyle`). The filter is
-`QuarkReaderWarmthFilter` (`reader_warmth_filter`, bypassed when `0.0`); the Aa control is `QuarkReaderLightControl`
-(`reader_warmth_down`, `reader_warmth_slider`, `reader_warmth_up`). Hardware brightness on iOS and Android, optional
-clock-based evening warmth, and sharing warmth with the PDF reader follow in separate tickets
+`0.0`, never sent to the Quark and left untouched when applying a synced `ReaderStyle`), and shared across both the
+EPUB reader (`BookReaderPage`) and the PDF reader (`PdfViewerPage`, #5482). The filter is `QuarkReaderWarmthFilter`
+(`reader_warmth_filter`, bypassed when `0.0`); the panel control is `QuarkReaderLightControl` (`reader_warmth_down`,
+`reader_warmth_slider`, `reader_warmth_up`, plus on iOS and Android the hardware Brightness row
+`reader_brightness_down`, `reader_brightness_slider`, `reader_brightness_up`, and `reader_brightness_auto` backed by
+session-scoped `ReaderBrightnessService` on `org.autobutler.quark/screen_brightness` with `[0.05, 1.0]` floor and
+automatic restore on exit or background). Optional clock-based evening warmth follows in a separate ticket
 ([design](../design/reader-brightness.md), #4861).
 
 ---

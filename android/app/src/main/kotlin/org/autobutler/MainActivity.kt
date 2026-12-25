@@ -62,6 +62,8 @@ class MainActivity : AudioServiceActivity() {
         // Gyroscope stream for moving the phone to look around in panoramas and
         // 360 photos (#4506).
         GyroscopeChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        // App-window reader brightness override and restore (#5482).
+        ScreenBrightnessChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Biometric-protected vault keystore (#3595).
         VaultKeystoreChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         // Android AutofillService status and chooser settings (#3600).
@@ -89,6 +91,7 @@ class MainActivity : AudioServiceActivity() {
             PhoneBackupBackground.detachApp()
             PhoneCalendarChannel.detach()
             HdrPhotoChannel.detach()
+            ScreenBrightnessChannel.detach()
             VaultKeystoreChannel.detach()
             VaultAutofillSettingsChannel.detach()
             VaultAutofillAppLinksChannel.detach()

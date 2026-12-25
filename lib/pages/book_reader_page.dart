@@ -17,6 +17,7 @@ import 'package:quark/models/media_session_item.dart';
 import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/reader_brightness_service.dart';
 import 'package:quark/utils/book_notebook_actions.dart';
 import 'package:quark/utils/book_offline_text.dart';
 import 'package:quark/utils/book_reader_config.dart';
@@ -120,6 +121,10 @@ class BookReaderPage extends StatefulWidget {
   /// Books page's Notes tab (#5454).
   final bool openNotebook;
 
+  /// Controls app-window screen brightness on iOS and Android; defaults to
+  /// [ReaderBrightnessService.instance] (#5482).
+  final ReaderBrightnessService? brightnessService;
+
   const BookReaderPage({
     required this.filePath,
     this.deviceSerial = '',
@@ -129,6 +134,7 @@ class BookReaderPage extends StatefulWidget {
     this.readAloudController,
     this.openExternal = _launchExternal,
     this.imageBuilder,
+    this.brightnessService,
     super.key,
   });
 
@@ -149,6 +155,9 @@ class _BookReaderPageState extends State<BookReaderPage>
       );
   late final BookLookupController _lookupController =
       widget.lookupController ?? BookLookupController();
+  late final ReaderBrightnessService _brightnessService =
+      widget.brightnessService ?? ReaderBrightnessService.instance;
+  final Object _brightnessLease = Object();
   late final ReadAloudController _readAloud =
       widget.readAloudController ??
       ReadAloudController(
@@ -183,6 +192,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _brightnessService.attachReader(_brightnessLease);
     HardwareKeyboard.instance.addHandler(_onKey);
     if (widget.openNotebook && !_controller.notebookOpen) {
       _controller.toggleNotebook();
@@ -262,6 +272,7 @@ class _BookReaderPageState extends State<BookReaderPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _brightnessService.onAppLifecycleStateChanged(state);
     _controller.onAppLifecycleStateChanged(state);
     _readAloud.onAppLifecycleStateChanged(state);
   }
@@ -269,6 +280,7 @@ class _BookReaderPageState extends State<BookReaderPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _brightnessService.detachReader(_brightnessLease);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _controller.removeListener(_onControllerChanged);
     if (widget.readAloudController == null) {
@@ -432,10 +444,13 @@ class _BookReaderPageState extends State<BookReaderPage>
       context: context,
       builder: (dialogContext) => ConfirmDeleteDialog(
         title: 'Reset text and page?',
-        body:
-            'Warmth, text size, boldness, page color, font, layout, progress, '
-            'page turning and reading ruler go back to how they were the first '
-            'time you opened a book.',
+        body: _brightnessService.isSupported
+            ? 'Warmth, brightness, text size, boldness, page color, font, '
+                  'layout, progress, page turning and reading ruler go back '
+                  'to how they were the first time you opened a book.'
+            : 'Warmth, text size, boldness, page color, font, layout, '
+                  'progress, page turning and reading ruler go back to how '
+                  'they were the first time you opened a book.',
         keyPrefix: 'reader_reset',
         confirmLabel: 'Reset',
         destructive: false,
@@ -443,7 +458,10 @@ class _BookReaderPageState extends State<BookReaderPage>
         onCancel: () => Navigator.of(dialogContext).pop(false),
       ),
     );
-    if (reset == true) _controller.resetReaderSettings();
+    if (reset == true) {
+      _controller.resetReaderSettings();
+      _brightnessService.matchDevice();
+    }
   }
 
   Future<void> _saveStyle() => ReaderStyleNameDialog.show(
@@ -590,6 +608,7 @@ class _BookReaderPageState extends State<BookReaderPage>
         _controller,
         _lookupController,
         _readAloud,
+        _brightnessService,
       ]),
       builder: (context, _) {
         final appTheme = Theme.of(context);
@@ -727,6 +746,15 @@ class _BookReaderPageState extends State<BookReaderPage>
                               warmthStep: settings.warmthStep,
                               warmthStepCount: ReaderConfig.warmthSteps.length,
                               onWarmthChanged: _controller.setWarmthStep,
+                              brightnessSteps: ReaderConfig.brightnessSteps,
+                              brightnessStep: _brightnessService.brightnessStep,
+                              isMatchingDevice:
+                                  _brightnessService.isMatchingDevice,
+                              onBrightnessChanged:
+                                  _brightnessService.isSupported
+                                  ? _brightnessService.setBrightnessStep
+                                  : null,
+                              onMatchDevice: _brightnessService.matchDevice,
                             ),
                             QuarkReaderStylesSection(
                               styles: [

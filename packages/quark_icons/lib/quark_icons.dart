@@ -850,6 +850,10 @@ class QuarkIcons {
   /// [view_list_rounded] in its Map | List toggle.
   static const IconData map = Icons.map_rounded;
 
+  /// Dimmer screen brightness in the reader. Rounded, smaller sun, the pair of
+  /// [light_mode].
+  static const IconData brightness_low = Icons.brightness_low_rounded;
+
   /// Follow the system theme. Rounded, with [light_mode] and [dark_mode].
   static const IconData brightness_auto_rounded = Icons.brightness_auto_rounded;
 
