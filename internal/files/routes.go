@@ -403,11 +403,12 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /files/upload": {
 		Summary:     "Upload files to the top-level directory",
-		Description: "Upload one or more files via multipart/form-data. Needs write access on the top-level directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? \" < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo's still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video's client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file's; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.",
+		Description: "Upload one or more files via multipart/form-data. Needs write access on the top-level directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? \" < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo's still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video's client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file's; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest. With overwrite, baseSha256 makes the save conditional: a file that no longer holds that content, or no longer exists, is a 412, and nothing is written, snapshotted or published. The check and the replacement are one step, so of two saves from one copy only one lands. It takes a request whose only part is one file; a second part, a value that is not 64 hex characters, or a missing overwrite is a 400.",
 		Tags:        []string{"files"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "query", Description: "Device serial number to upload to"},
 			{Name: "overwrite", In: "query", Description: "Replace a file of the same name"},
+			{Name: "baseSha256", In: "query", Description: "With overwrite, the SHA-256 (64 hex characters) of the copy the edit started from; a file that no longer matches is a 412"},
 			{Name: "keepBoth", In: "query", Description: "Land under the first free name, e.g. file_(1).txt, when the name is taken"},
 			{Name: "groupNames", In: "query", Type: "array", ItemsType: "string", Description: "With keepBoth, file names that belong together and land under one number"},
 			{Name: "files", In: "formData", Type: "array", ItemsType: "file", Required: true, Description: "One file per part; repeat the part to upload more than one"},
@@ -415,7 +416,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		ResponseDesc: "OK",
 		Response:     uploadFilesResponse{},
-		Errors:       []int{400, 403, 404, 409, 500},
+		Errors:       []int{400, 403, 404, 409, 412, 500},
 	},
 	"POST /files/upload-session": {
 		Summary:         "Open a resumable upload session",
@@ -471,12 +472,13 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /files/upload/{rootDir}": {
 		Summary:     "Upload files to a nested directory",
-		Description: "Upload one or more files via multipart/form-data. Needs write access on the directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? \" < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo's still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video's client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file's; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.",
+		Description: "Upload one or more files via multipart/form-data. Needs write access on the directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? \" < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo's still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video's client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file's; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest. With overwrite, baseSha256 makes the save conditional: a file that no longer holds that content, or no longer exists, is a 412, and nothing is written, snapshotted or published. The check and the replacement are one step, so of two saves from one copy only one lands. It takes a request whose only part is one file; a second part, a value that is not 64 hex characters, or a missing overwrite is a 400.",
 		Tags:        []string{"files"},
 		Params: []serverutil.ParamSpec{
 			{Name: "rootDir", In: "path", Required: true, Description: "Directory to upload into"},
 			{Name: "serial", In: "query", Description: "Device serial number to upload to"},
 			{Name: "overwrite", In: "query", Description: "Replace a file of the same name"},
+			{Name: "baseSha256", In: "query", Description: "With overwrite, the SHA-256 (64 hex characters) of the copy the edit started from; a file that no longer matches is a 412"},
 			{Name: "keepBoth", In: "query", Description: "Land under the first free name, e.g. file_(1).txt, when the name is taken"},
 			{Name: "groupNames", In: "query", Type: "array", ItemsType: "string", Description: "With keepBoth, file names that belong together and land under one number"},
 			{Name: "files", In: "formData", Type: "array", ItemsType: "file", Required: true, Description: "One file per part; repeat the part to upload more than one"},
@@ -484,7 +486,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		ResponseDesc: "OK",
 		Response:     uploadFilesResponse{},
-		Errors:       []int{400, 403, 404, 409, 500},
+		Errors:       []int{400, 403, 404, 409, 412, 500},
 	},
 }
 
@@ -879,6 +881,13 @@ func (r *router) uploadDestination() Destination {
 // lives on the internal device only, so a save to a device addressed by
 // serial gets no hook.
 func (r *router) beforeSave(c *gin.Context, serial string) BeforeOverwriteFunc {
+	return r.beforeSaveFrom(c, serial, "")
+}
+
+// beforeSaveFrom is beforeSave for a save that names the SHA-256 of the copy
+// it started from: a file that no longer matches is not snapshotted, since the
+// save is about to be refused. An empty baseSHA256 is beforeSave.
+func (r *router) beforeSaveFrom(c *gin.Context, serial, baseSHA256 string) BeforeOverwriteFunc {
 	if serial != "" {
 		return nil
 	}
@@ -887,7 +896,7 @@ func (r *router) beforeSave(c *gin.Context, serial string) BeforeOverwriteFunc {
 		return nil
 	}
 	return r.deps.FileVersions.BeforeSave(versions.BeforeSaveParams{
-		Ctx: c.Request.Context(), FS: fsys, AuthorID: apiutil.OptionalCallerID(c),
+		Ctx: c.Request.Context(), FS: fsys, AuthorID: apiutil.OptionalCallerID(c), IfMatch: baseSHA256,
 	})
 }
 
@@ -918,6 +927,13 @@ func nameTaken(err error) bool {
 // errBothConflictChoices refuses an upload asking to overwrite and to keep
 // both at once.
 var errBothConflictChoices = errors.New("choose overwrite or keepBoth, not both")
+
+// errBadBaseSHA256 refuses a baseSha256 that is no SHA-256, or one sent
+// without the overwrite it is a condition on.
+var errBadBaseSHA256 = errors.New("baseSha256 must be 64 hex characters and sent with overwrite=true")
+
+// errBaseChanged refuses a save whose baseSha256 no longer matches the file.
+var errBaseChanged = errors.New("the file was changed or removed since the copy being saved was opened")
 
 // errNoDevice refuses an upload to a serial with no files namespace: a drive
 // that is not attached.

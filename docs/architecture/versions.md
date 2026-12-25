@@ -123,6 +123,26 @@ save wrote. The lock is held while the save's bytes stream in from the client. O
 take it, and they are small. A slow save delays a restore of that file, and the saves and restores of the
 few other files whose paths share its stripe (one in 64).
 
+### A save from a known copy
+
+`POST /files/upload` with `overwrite=true` takes an optional `baseSha256`, the SHA-256 of the copy an edit started
+from (#5388). A file that no longer holds that content, or no longer exists, answers `412`, and nothing is
+written, snapshotted or published. It works for any file on any device, versioned or not.
+
+- **The save hook looks before it snapshots.** With `baseSha256` the hook hashes the file under the lock above
+  and takes no snapshot when it differs, so a refused save adds nothing to the history.
+- **The write is what refuses.** `vfs.WriteOptions.IfMatch` checks the hash before it reads the upload, and
+  again when the new bytes are on disk, right before the rename. That second check and the rename hold a striped
+  lock on the host path (`pkg/vfs/internal/hostfs`), which every replacing write, move, trash and delete in a
+  device namespace also takes for its own rename or remove. It is never held while bytes stream in. So a
+  WebDAV `PUT`, a chunked upload, a restore, or an upload without `baseSha256` cannot land between the check
+  and the replacement.
+- **What it does not cover.** The path lock is per process. Two instances sharing a files mount are serialized
+  by the advisory lock behind the versions lock, which only `.qslide`, `.qsheet` and `.qdoc` on the internal
+  device take, and a program writing to the disk outside Quark takes neither. If a document is trashed, deleted
+  or moved away while a save of it is streaming, the save is refused, but the snapshot of the copy it matched
+  has already been taken and stays.
+
 ## Following the file
 
 `Store.Watch` subscribes to the event bus:

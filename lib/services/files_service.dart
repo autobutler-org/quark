@@ -1001,6 +1001,12 @@ class FilesService with AuthenticatedService {
   /// there, [keepBoth] lands the new file under a free name. The Quark never
   /// renames a file on its own (#2016).
   ///
+  /// [baseSha256] makes an [overwrite] of one file conditional (#5388): it is
+  /// the SHA-256, in hex, of the copy the edit started from. When the file no
+  /// longer holds that content, or is gone, the Quark changes nothing and this
+  /// throws an [ApiException] with status 412. A Quark too old to know it
+  /// ignores it and overwrites.
+  ///
   /// Returns the files-relative path each file landed at, in the order sent,
   /// so a caller can act on a file [keepBoth] renamed (#2240). A Quark too old
   /// to report them answers with an empty list.
@@ -1017,6 +1023,7 @@ class FilesService with AuthenticatedService {
     String? serial,
     bool overwrite = false,
     bool keepBoth = false,
+    String? baseSha256,
   }) async {
     final uploadEndpointPath = _joinPaths('/api/v0/files/upload', uploadPath);
     final endpointUri = apiBaseUri.resolve(uploadEndpointPath);
@@ -1026,6 +1033,7 @@ class FilesService with AuthenticatedService {
       if (serialValue.isNotEmpty) 'serial': serialValue,
       if (overwrite) 'overwrite': 'true',
       if (keepBoth) 'keepBoth': 'true',
+      'baseSha256': ?baseSha256,
     };
     final uri = queryParams.isEmpty
         ? endpointUri
@@ -1047,8 +1055,8 @@ class FilesService with AuthenticatedService {
   }
 
   /// Uploads [bytes] as one file called [name] into [folder], with the same
-  /// [serial], [overwrite] and [keepBoth] as [uploadFilesFromFormData], and
-  /// returns where it landed (empty from a Quark too old to say).
+  /// [serial], [overwrite], [keepBoth] and [baseSha256] as
+  /// [uploadFilesFromFormData], and returns where it landed (empty from a Quark too old to say).
   static Future<List<String>> uploadBytes(
     String folder,
     String name,
@@ -1056,12 +1064,14 @@ class FilesService with AuthenticatedService {
     String? serial,
     bool overwrite = false,
     bool keepBoth = false,
+    String? baseSha256,
   }) => uploadFilesFromFormData(
     folder,
     [http.MultipartFile.fromBytes('files', bytes, filename: name)],
     serial: serial,
     overwrite: overwrite,
     keepBoth: keepBoth,
+    baseSha256: baseSha256,
   );
 
   /// Uploads a photo or video's client-rendered [thumbnail] for the file at

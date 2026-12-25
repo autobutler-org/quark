@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
+	"github.com/autobutler-org/quark/pkg/vfs/internal/hostfs"
 )
 
 // copyFile is the body of every [VFS.Copy] and of [CopyBetween]: it streams
@@ -60,7 +61,9 @@ func hostMove(filesDir, src, dst string) error {
 		return fmt.Errorf("failed to create directory: %w", err) // coverage: ignore - requires filesystem permission errors
 	}
 
+	release := hostfs.LockPaths(oldFullPath, newFullPath)
 	err = renameForMove(oldFullPath, newFullPath)
+	release()
 	if errors.Is(err, syscall.EXDEV) {
 		return moveAcrossDevices(oldFullPath, newFullPath)
 	}
@@ -79,12 +82,12 @@ func moveAcrossDevices(oldFullPath, newFullPath string) error {
 	if err != nil {
 		return fmt.Errorf("failed to open source file for cross-device move: %w", err)
 	}
-	writeErr := storageutil.WriteFileAtomic(newFullPath, srcFile)
+	writeErr := hostfs.Write(newFullPath, srcFile, "", "")
 	_ = srcFile.Close()
 	if writeErr != nil {
 		return fmt.Errorf("failed to copy file for cross-device move: %w", writeErr)
 	}
-	if err := os.Remove(oldFullPath); err != nil {
+	if err := hostfs.Delete(oldFullPath, false); err != nil {
 		return fmt.Errorf("failed to remove source file after cross-device move: %w", err)
 	}
 	return nil
@@ -345,7 +348,10 @@ func hostTrash(filesDir string, paths []string, opts TrashOptions) ([]TrashedIte
 		}
 		trashDest := filepath.Join(trashRoot, trashName)
 
-		if err := os.Rename(fullPath, trashDest); err != nil {
+		release := hostfs.LockPaths(fullPath)
+		err = os.Rename(fullPath, trashDest)
+		release()
+		if err != nil {
 			return trashed, fmt.Errorf("failed to move %s to trash: %w", filePath, err)
 		}
 

@@ -175,7 +175,7 @@ func (v *LocalVFS) Write(ctx context.Context, path string, r io.Reader, opts vfs
 	if err != nil {
 		return err
 	}
-	return hostfs.Write(absPath, r, opts.IfNoneMatch)
+	return hostfs.Write(absPath, r, opts.IfNoneMatch, opts.IfMatch)
 }
 
 // MoveFileIn places the host file at srcAbs at path, renaming it rather than
@@ -185,7 +185,7 @@ func (v *LocalVFS) MoveFileIn(ctx context.Context, srcAbs string, path string, o
 	if err != nil {
 		return err
 	}
-	return hostfs.MoveFileIn(srcAbs, absPath, opts.IfNoneMatch, func(r io.Reader) error {
+	return hostfs.MoveFileIn(srcAbs, absPath, opts.IfNoneMatch, opts.IfMatch, func(r io.Reader) error {
 		return v.Write(ctx, path, r, opts)
 	})
 }
@@ -240,6 +240,7 @@ func (v *LocalVFS) Move(_ context.Context, src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dstAbs), 0o755); err != nil {
 		return err
 	}
+	defer hostfs.LockPaths(srcAbs, dstAbs)()
 	return os.Rename(srcAbs, dstAbs)
 }
 

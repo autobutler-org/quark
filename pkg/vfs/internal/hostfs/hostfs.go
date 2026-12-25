@@ -28,6 +28,8 @@ var (
 	ErrPermissionDenied = errors.New("vfs: permission denied")
 	// ErrConflict reports a write refused by IfNoneMatch "*".
 	ErrConflict error = statusError{code: http.StatusConflict, msg: "vfs: conflict"}
+	// ErrPreconditionFailed reports a write refused by its ifMatch.
+	ErrPreconditionFailed error = statusError{code: http.StatusPreconditionFailed, msg: "vfs: precondition failed"}
 	// ErrIsDirectory reports a file operation on a directory.
 	ErrIsDirectory = errors.New("vfs: is a directory")
 )
@@ -74,10 +76,17 @@ func Open(absPath string) (*os.File, error) {
 
 // Write streams r to the host file at absPath atomically. With ifNoneMatch "*"
 // an existing target is refused with ErrConflict before reading r and again
-// atomically on commit.
-func Write(absPath string, r io.Reader, ifNoneMatch string) error {
+// atomically on commit. Otherwise an ifMatch, a SHA-256 in hex, refuses a
+// target that does not hold that content with ErrPreconditionFailed, at the
+// same two points.
+func Write(absPath string, r io.Reader, ifNoneMatch, ifMatch string) error {
 	if ifNoneMatch != "*" {
-		return MapErr(storageutil.WriteFileAtomic(absPath, r))
+		if err := checkMatch(absPath, ifMatch); err != nil {
+			return err
+		}
+		return MapErr(storageutil.WriteFileAtomicCommit(absPath, r, func(rename func() error) error {
+			return replace(absPath, ifMatch, rename)
+		}))
 	}
 	if _, err := os.Lstat(absPath); err == nil {
 		return ErrConflict
@@ -90,8 +99,14 @@ func Write(absPath string, r io.Reader, ifNoneMatch string) error {
 }
 
 // MoveFileIn places the host file at srcAbs at dstAbs, renaming or hard-linking
-// when possible and falling back to write across filesystems.
-func MoveFileIn(srcAbs, dstAbs, ifNoneMatch string, write func(io.Reader) error) error {
+// when possible and falling back to write across filesystems. ifNoneMatch and
+// ifMatch are Write's.
+func MoveFileIn(srcAbs, dstAbs, ifNoneMatch, ifMatch string, write func(io.Reader) error) error {
+	if ifNoneMatch != "*" {
+		if err := checkMatch(dstAbs, ifMatch); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(dstAbs), 0o755); err != nil {
 		return err
 	}
@@ -110,8 +125,14 @@ func MoveFileIn(srcAbs, dstAbs, ifNoneMatch string, write func(io.Reader) error)
 		if errors.Is(err, fs.ErrExist) {
 			return ErrConflict
 		}
-	} else if err := os.Rename(srcAbs, dstAbs); err == nil {
-		return storageutil.SyncDir(filepath.Dir(dstAbs))
+	} else {
+		err := replace(dstAbs, ifMatch, func() error { return os.Rename(srcAbs, dstAbs) })
+		if err == nil {
+			return storageutil.SyncDir(filepath.Dir(dstAbs))
+		}
+		if errors.Is(err, ErrPreconditionFailed) {
+			return err
+		}
 	}
 
 	src, err := os.Open(srcAbs)
@@ -153,7 +174,9 @@ func Delete(absPath string, recursive bool) error {
 	if fi.IsDir() && recursive {
 		return MapErr(os.RemoveAll(absPath))
 	}
+	release := LockPaths(absPath)
 	err = os.Remove(absPath)
+	release()
 	if errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST) {
 		return ErrNotEmpty
 	}

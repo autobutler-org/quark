@@ -11429,7 +11429,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Upload files to the top-level directory',
-    description: 'Upload one or more files via multipart/form-data. Needs write access on the top-level directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? " < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo\'s still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video\'s client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file\'s; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.',
+    description: 'Upload one or more files via multipart/form-data. Needs write access on the top-level directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? " < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo\'s still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video\'s client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file\'s; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest. With overwrite, baseSha256 makes the save conditional: a file that no longer holds that content, or no longer exists, is a 412, and nothing is written, snapshotted or published. The check and the replacement are one step, so of two saves from one copy only one lands. It takes a request whose only part is one file; a second part, a value that is not 64 hex characters, or a missing overwrite is a 400.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -11442,6 +11442,12 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.query,
         type: 'string',
         description: 'Replace a file of the same name',
+      ),
+      ApiParameter(
+        name: 'baseSha256',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'With overwrite, the SHA-256 (64 hex characters) of the copy the edit started from; a file that no longer matches is a 412',
       ),
       ApiParameter(
         name: 'keepBoth',
@@ -11493,6 +11499,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '409',
         description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '412',
+        description: 'Precondition Failed',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -11697,7 +11708,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Upload files to a nested directory',
-    description: 'Upload one or more files via multipart/form-data. Needs write access on the directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? " < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo\'s still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video\'s client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file\'s; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest.',
+    description: 'Upload one or more files via multipart/form-data. Needs write access on the directory; the caller owns each file the upload creates. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. Overwriting a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. Answers with the files-relative path each file landed at, after any keepBoth rename; a file whose name is taken by a file with the same bytes is that file, listed under existing too, and nothing is written for it. Every file name is cleaned first: : * ? " < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, the files named in groupNames (a Live Photo\'s still and video, a RAW+JPEG pair) land under one number, the lowest free for all of them. A photo or video\'s client-rendered thumbnail (JPEG, long edge 400) may follow its file as a part named thumbnail whose filename is the file\'s; one that names no earlier file, or is not a valid JPEG, is skipped. A request with no part named files is a 400. A batch that stops partway, cut off (400) or on a taken name (409), lands the files before the failure, and its error body lists them under landed, so a retry resends only the rest. With overwrite, baseSha256 makes the save conditional: a file that no longer holds that content, or no longer exists, is a 412, and nothing is written, snapshotted or published. The check and the replacement are one step, so of two saves from one copy only one lands. It takes a request whose only part is one file; a second part, a value that is not 64 hex characters, or a missing overwrite is a 400.',
     parameters: [
       ApiParameter(
         name: 'rootDir',
@@ -11717,6 +11728,12 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.query,
         type: 'string',
         description: 'Replace a file of the same name',
+      ),
+      ApiParameter(
+        name: 'baseSha256',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'With overwrite, the SHA-256 (64 hex characters) of the copy the edit started from; a file that no longer matches is a 412',
       ),
       ApiParameter(
         name: 'keepBoth',
@@ -11768,6 +11785,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '409',
         description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '412',
+        description: 'Precondition Failed',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(

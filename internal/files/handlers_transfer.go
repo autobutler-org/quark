@@ -499,6 +499,10 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 	if overwrite && keepBoth {
 		return serverutil.BadRequest(errBothConflictChoices)
 	}
+	baseSHA256, conditional := c.GetQuery("baseSha256")
+	if conditional && (!overwrite || !isSHA256Hex(strings.ToLower(baseSHA256))) {
+		return serverutil.BadRequest(errBadBaseSHA256)
+	}
 	callerApps, unrestricted, resp := apiutil.CallerApps(c, r.deps.Database)
 	if resp != nil {
 		return resp
@@ -544,10 +548,11 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 		RootDir:    rootDir,
 		Overwrite:  overwrite,
 		KeepBoth:   keepBoth,
+		BaseSHA256: baseSHA256,
 		GroupNames: c.QueryArray("groupNames"),
 		Sidecar:    Sidecars{Database: r.deps.Database, FS: fsys, Serial: serial}.Attach,
 		// An editor's save snapshots what it replaces (#1173).
-		BeforeOverwrite: r.beforeSave(c, serial),
+		BeforeOverwrite: r.beforeSaveFrom(c, serial, baseSHA256),
 		CheckWrite:      checkWrite,
 	})
 	// Files that landed before a failure are the caller's too, and the
@@ -569,8 +574,10 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 	}
 	var failed *serverutil.Response
 	switch {
-	case errors.Is(err, ErrNoFiles), errors.Is(err, ErrInvalidBody):
+	case errors.Is(err, ErrNoFiles), errors.Is(err, ErrInvalidBody), errors.Is(err, ErrBaseNeedsOneFile):
 		failed = serverutil.BadRequest(err)
+	case errors.Is(err, vfs.ErrPreconditionFailed):
+		failed = serverutil.NewResponse().WithStatusCode(http.StatusPreconditionFailed).WithError(errBaseChanged)
 	case nameTaken(err):
 		failed = serverutil.Conflict(err)
 	case errors.Is(err, vfs.ErrNotFound):

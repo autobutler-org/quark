@@ -74,7 +74,7 @@ type WalkFunc func(FileInfo) error
 // and never sits half-copied in the tree (#1828).
 type FileMover interface {
 	// MoveFileIn places the host file at srcAbs at path, honoring
-	// opts.IfNoneMatch as Write does. On success srcAbs is gone.
+	// opts.IfNoneMatch and opts.IfMatch as Write does. On success srcAbs is gone.
 	MoveFileIn(ctx context.Context, srcAbs string, path string, opts WriteOptions) error
 	// StagingDir returns the host directory, created if missing, where a file
 	// bound for MoveFileIn should be built: tmp/<name> beside the files
@@ -219,8 +219,14 @@ type ListFilter struct {
 }
 
 type WriteOptions struct {
-	ContentType  string
-	IfNoneMatch  string
+	ContentType string
+	// IfNoneMatch "*" refuses a path that already exists with [ErrConflict].
+	IfNoneMatch string
+	// IfMatch, a SHA-256 in hex, refuses a path that is not a file holding
+	// that content with [ErrPreconditionFailed]. It is checked before the
+	// reader is read and again in one step with the replacement. A write with
+	// IfNoneMatch "*" ignores it.
+	IfMatch      string
 	ExpectedSize int64
 }
 
@@ -256,6 +262,8 @@ var (
 	ErrWatchNotSupported = errors.New("vfs: watch not supported by this implementation")
 	ErrNamespaceConflict = errors.New("vfs: namespace already registered")
 	ErrConflict          = hostfs.ErrConflict
+	// ErrPreconditionFailed reports a write refused by [WriteOptions].IfMatch.
+	ErrPreconditionFailed = hostfs.ErrPreconditionFailed
 	// ErrIsDirectory reports a file operation, such as Copy, on a directory.
 	ErrIsDirectory = hostfs.ErrIsDirectory
 	// ErrTooLarge reports a write over [MaxInMemoryWriteBytes] into a namespace
