@@ -395,11 +395,11 @@ form asks the same question (JN-CA-006). All-day events are not dragged.
 **Steps:**
 
 1. Tap **Sync** in the top bar (on a phone, **More**, then **Sync**).
-2. Under **Subscribe**, tap **Get the link**, then copy the link it shows.
+2. Under **Calendar link**, tap **Get the link**, then copy the link it shows.
 3. Paste it into Apple Calendar (File › New Calendar Subscription) or Thunderbird on a device that can reach
    the Quark, or into Google Calendar (Other calendars › From URL) when remote access is on.
 4. Later, tap **Make a new link** to replace it, or **Turn off the link** to stop it. Each asks first.
-5. Or tap **Download .ics file** under **Download** and import the saved file into any calendar app.
+5. Or tap **Download calendar file** under **Download** and import the saved file into any calendar app.
 
 **Expected result:**
 
@@ -429,14 +429,14 @@ JN-CA-019).
 
 ---
 
-### JN-CA-015: Import an .ics file
+### JN-CA-015: Import a calendar file
 
 **Preconditions:** Signed in, on the Calendar page, with an `.ics` file exported from another calendar app.
 
 **Steps:**
 
 1. Tap **Sync** in the top bar (on a phone, **More**, then **Sync**).
-2. Tap **Import .ics file** and pick the file.
+2. Tap **Import calendar file** and pick the file.
 
 **Expected result:**
 

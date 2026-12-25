@@ -16,11 +16,16 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Apple Calendar, Google Calendar or Thunderbird polls, which has a key of
 /// its own that outlives sign-out and can be replaced or turned off (#4872),
 /// shown through [CalendarLinkPanel]; a one-time download of the calendar as
-/// an .ics file for an app that cannot reach the Quark; an import of an .ics
-/// file another app exported; and the calendars the household follows from a
-/// link (#4885), each shown or hidden for this account, renamed, recolored or
-/// no longer followed, with the form that follows one more. A Quark that
-/// cannot follow calendars gets neither.
+/// a calendar file for an app that cannot reach the Quark; an import of a
+/// calendar file another app exported; and the calendars the household follows
+/// from a link (#4885), each shown or hidden for this account, renamed,
+/// recolored or no longer followed, with the form that follows one more. A
+/// Quark that cannot follow calendars gets neither.
+///
+/// The copy says "calendar link" and "calendar file" (#5457): never the
+/// file's format or extension, and never "subscribe", which reads as
+/// something paid. The other apps' own menu names are the one exception,
+/// because that is what the person has to find there.
 ///
 /// App-side because it reads [calendar], the clipboard, the file picker and
 /// the platform's save dialog. Making a new link and turning it off each ask
@@ -231,7 +236,9 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
     try {
       final bytes = await widget.calendar.downloadICal();
       final saved = await FilesService.saveBytesToFile(bytes, 'quark.ics');
-      if (saved != null && mounted) showMessage(context, 'Saved quark.ics');
+      if (saved != null && mounted) {
+        showMessage(context, 'Saved the calendar file');
+      }
     } catch (e) {
       if (mounted) {
         showMessage(context, Errors.message(e, 'download the calendar'));
@@ -276,7 +283,7 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Subscribe', style: heading),
+                Text('Calendar link', style: heading),
                 SizedBox(height: tokens.spacingSm),
                 const Text(
                   'Paste your calendar link into Apple Calendar (File › New '
@@ -314,7 +321,7 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
                 Text('Download', style: heading),
                 SizedBox(height: tokens.spacingSm),
                 const Text(
-                  'Or save the calendar once as an .ics file and import it '
+                  'Or save the calendar once as a calendar file and import it '
                   'anywhere, Google Calendar included. It will not pick up later '
                   'changes.',
                 ),
@@ -324,14 +331,15 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
                   onPressed: _downloading ? null : _download,
                   child: _downloading
                       ? const QuarkLoader(size: 20)
-                      : const Text('Download .ics file'),
+                      : const Text('Download calendar file'),
                 ),
                 SizedBox(height: tokens.spacingLg),
                 Text('Import', style: heading),
                 SizedBox(height: tokens.spacingSm),
                 const Text(
-                  'Add the events from an .ics file exported by another calendar '
-                  'app. Events already on the calendar are left alone.',
+                  'Add the events from a calendar file exported by another '
+                  'calendar app. An event already on the calendar is brought up '
+                  'to date, not added twice.',
                 ),
                 SizedBox(height: tokens.spacingSm),
                 FilledButton(
@@ -339,7 +347,7 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
                   onPressed: _importing ? null : _import,
                   child: _importing
                       ? const QuarkLoader(size: 20)
-                      : const Text('Import .ics file'),
+                      : const Text('Import calendar file'),
                 ),
                 ListenableBuilder(
                   listenable: widget.calendar.holidays,
