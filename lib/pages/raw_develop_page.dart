@@ -19,6 +19,7 @@ class RawDevelopPage extends StatefulWidget {
     required this.relPath,
     this.serial,
     this.controller,
+    this.toolTabs,
     super.key,
   });
 
@@ -30,6 +31,10 @@ class RawDevelopPage extends StatefulWidget {
 
   /// Optional prebuilt controller for tests.
   final RawDevelopController? controller;
+
+  /// The tabs that switch between the photo's editing tools, shown between
+  /// the picture and the controls. Null when the tool is opened on its own.
+  final Widget? toolTabs;
 
   @override
   State<RawDevelopPage> createState() => _RawDevelopPageState();
@@ -115,6 +120,7 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
             child: Scaffold(
               body: SafeArea(
                 child: QuarkMediaEditLayout(
+                  toolBar: widget.toolTabs,
                   header: Align(
                     alignment: AlignmentDirectional.centerEnd,
                     child: PhotoEditHistoryBar(

@@ -9,17 +9,21 @@ import '../support/pump.dart';
 void main() {
   Finder key(String k) => find.byKey(ValueKey(k));
 
-  Widget layout({required double controlsHeight, Widget? header}) =>
-      QuarkMediaEditLayout(
-        header: header,
-        canvas: const SizedBox.expand(key: ValueKey('canvas')),
-        controls: SizedBox(
-          key: const ValueKey('controls'),
-          height: controlsHeight,
-          child: const ColoredBox(color: Color(0xFF336699)),
-        ),
-        finishBar: const SizedBox(key: ValueKey('finish'), height: 56),
-      );
+  Widget layout({
+    required double controlsHeight,
+    Widget? header,
+    Widget? toolBar,
+  }) => QuarkMediaEditLayout(
+    header: header,
+    toolBar: toolBar,
+    canvas: const SizedBox.expand(key: ValueKey('canvas')),
+    controls: SizedBox(
+      key: const ValueKey('controls'),
+      height: controlsHeight,
+      child: const ColoredBox(color: Color(0xFF336699)),
+    ),
+    finishBar: const SizedBox(key: ValueKey('finish'), height: 56),
+  );
 
   testBothViewports('short controls take their own height and the picture '
       'takes the rest', (tester, size) async {
@@ -68,5 +72,26 @@ void main() {
 
     expect(tester.getRect(key('header')).top, 0);
     expect(tester.getRect(key('canvas')).top, 40);
+  });
+
+  testBothViewports('a tool bar sits under the picture and stays put while '
+      'the controls scroll', (tester, size) async {
+    await pumpAt(
+      tester,
+      layout(
+        controlsHeight: 2000,
+        toolBar: const SizedBox(key: ValueKey('tool_bar'), height: 48),
+      ),
+      size: size,
+    );
+
+    expect(tester.takeException(), isNull);
+    final bar = tester.getRect(key('tool_bar'));
+    expect(bar.top, tester.getRect(key('canvas')).bottom);
+    expect(bar.bottom, tester.getRect(key('media_edit_layout_controls')).top);
+
+    await tester.drag(key('media_edit_layout_controls'), const Offset(0, -300));
+    await tester.pump();
+    expect(tester.getRect(key('tool_bar')), bar);
   });
 }

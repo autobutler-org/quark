@@ -26,6 +26,7 @@ class PhotoMarkupPage extends StatefulWidget {
     required this.relPath,
     this.serial,
     this.controller,
+    this.toolTabs,
     super.key,
   });
 
@@ -37,6 +38,10 @@ class PhotoMarkupPage extends StatefulWidget {
 
   /// Replaces the controller the page makes, for a test.
   final PhotoMarkupController? controller;
+
+  /// The tabs that switch between the photo's editing tools, shown between
+  /// the picture and the controls. Null when the tool is opened on its own.
+  final Widget? toolTabs;
 
   @override
   State<PhotoMarkupPage> createState() => _PhotoMarkupPageState();
@@ -148,6 +153,7 @@ class _PhotoMarkupPageState extends State<PhotoMarkupPage> {
           child: Scaffold(
             body: SafeArea(
               child: QuarkMediaEditLayout(
+                toolBar: widget.toolTabs,
                 canvas: PhotoMarkupCanvas(
                   image: controller.preview,
                   error: loadError == null

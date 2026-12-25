@@ -22,6 +22,7 @@ class PhotoRetouchPage extends StatefulWidget {
     required this.relPath,
     this.serial,
     this.controller,
+    this.toolTabs,
     super.key,
   });
 
@@ -33,6 +34,10 @@ class PhotoRetouchPage extends StatefulWidget {
 
   /// Replaces the controller the page makes, for a test.
   final PhotoRetouchController? controller;
+
+  /// The tabs that switch between the photo's editing tools, shown between
+  /// the picture and the controls. Null when the tool is opened on its own.
+  final Widget? toolTabs;
 
   @override
   State<PhotoRetouchPage> createState() => _PhotoRetouchPageState();
@@ -86,6 +91,7 @@ class _PhotoRetouchPageState extends State<PhotoRetouchPage> {
           child: Scaffold(
             body: SafeArea(
               child: QuarkMediaEditLayout(
+                toolBar: widget.toolTabs,
                 canvas: PhotoRetouchCanvas(
                   image: controller.preview,
                   error: loadError == null

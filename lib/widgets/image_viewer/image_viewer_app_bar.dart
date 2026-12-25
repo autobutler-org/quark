@@ -7,7 +7,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The photo viewer's top bar.
 ///
 /// Wide, it carries the close button, the "N / M" counter, the prev/next
-/// chevrons and every photo action. On a phone it is the close button, the
+/// chevrons and every photo action, Edit among them. On a phone it is the close button, the
 /// file [name] with "3 of 12 · Nov 10" under it, and More (#4235): a swipe
 /// turns the page, the row under the photo holds favorite and info, and
 /// rotate and download fold into the more menu rather than crowd the close
@@ -39,6 +39,12 @@ class ImageViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onToggleFavorite;
   final VoidCallback onRotate;
   final VoidCallback onDownload;
+
+  /// Opens the photo editor. Null leaves Edit out, as for a video or a
+  /// photo only the phone has. A phone keeps Edit in the row under the
+  /// photo, so only the wide bar draws it.
+  final VoidCallback? onEdit;
+
   final VoidCallback onToggleSidebar;
 
   final VoidCallback onShowShortcuts;
@@ -65,6 +71,7 @@ class ImageViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
     required this.onToggleFavorite,
     required this.onRotate,
     required this.onDownload,
+    this.onEdit,
     required this.onToggleSidebar,
     required this.onShowShortcuts,
     required this.moreMenu,
@@ -162,6 +169,13 @@ class ImageViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
                 tooltip: 'Rotate 90° CW (R)',
                 onPressed: onRotate,
               ),
+              if (onEdit != null)
+                QuarkBarIconButton(
+                  key: const ValueKey('image_viewer_edit'),
+                  icon: QuarkIcons.tune,
+                  tooltip: 'Edit',
+                  onPressed: onEdit,
+                ),
               if (relPath != null)
                 QuarkBarIconButton(
                   key: const ValueKey('image_viewer_download'),

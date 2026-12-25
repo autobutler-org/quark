@@ -16,11 +16,6 @@ void main() {
     VoidCallback? onChooseKeyPhoto,
     bool keyPhotoUnavailable = false,
     VoidCallback? onSaveToPhone,
-    VoidCallback? onDevelopRaw,
-    VoidCallback? onAdjust,
-    VoidCallback? onFixGeometry,
-    VoidCallback? onRetouch,
-    VoidCallback? onMarkup,
     VoidCallback? onCopyEdits,
     VoidCallback? onExport,
     bool archived = false,
@@ -29,8 +24,11 @@ void main() {
     VoidCallback? onTogglePrivate,
     bool inSharedLibrary = false,
     VoidCallback? onToggleSharedLibrary,
+    bool includeBarActions = false,
+    VoidCallback? onSlideshow,
   }) => ImageViewerMoreMenu(
-    includeBarActions: false,
+    includeBarActions: includeBarActions,
+    onSlideshow: onSlideshow,
     relPath: relPath,
     sourceAlbum: null,
     onRotate: () {},
@@ -48,11 +46,6 @@ void main() {
     onChooseKeyPhoto: onChooseKeyPhoto,
     keyPhotoUnavailable: keyPhotoUnavailable,
     onSaveToPhone: onSaveToPhone,
-    onDevelopRaw: onDevelopRaw,
-    onAdjust: onAdjust,
-    onFixGeometry: onFixGeometry,
-    onRetouch: onRetouch,
-    onMarkup: onMarkup,
     onCopyEdits: onCopyEdits,
     onExport: onExport,
     archived: archived,
@@ -122,23 +115,6 @@ void main() {
     );
   });
 
-  test('offers Develop RAW only when onDevelopRaw is provided (#4208)', () {
-    final events = <String>[];
-    final m = menu(
-      events: events,
-      onDevelopRaw: () => events.add('raw_develop'),
-    );
-
-    final develop = entryOf(m, 'raw_develop');
-    expect(develop.label, 'Develop RAW');
-    develop.onSelected!();
-    expect(events, ['raw_develop']);
-    expect(
-      menu(events: events).entries.map((e) => e.key),
-      isNot(contains(const ValueKey('image_viewer_more_raw_develop'))),
-    );
-  });
-
   test('disables Copy where the clipboard takes no image', () {
     final m = menu(
       events: <String>[],
@@ -165,21 +141,6 @@ void main() {
     expect(
       menu(events: events, relPath: null, onSaveToPhone: () {}).entries,
       isEmpty,
-    );
-  });
-
-  test('offers Adjust light and color where the viewer passes it (#4204)', () {
-    final events = <String>[];
-    final m = menu(events: events, onAdjust: () => events.add('adjust'));
-
-    final adjust = entryOf(m, 'adjust');
-    expect(adjust.label, 'Adjust light and color');
-    adjust.onSelected!();
-    expect(events, ['adjust']);
-
-    expect(
-      menu(events: events).entries.map((e) => e.key),
-      isNot(contains(const ValueKey('image_viewer_more_adjust'))),
     );
   });
 
@@ -318,40 +279,6 @@ void main() {
     );
   });
 
-  test('a photo on the Quark offers Retouch (#4207, #4512)', () {
-    final events = <String>[];
-    final entry = entryOf(
-      menu(events: events, onRetouch: () => events.add('retouch')),
-      'retouch',
-    );
-    expect(entry.label, 'Retouch');
-    entry.onSelected!();
-    expect(events, ['retouch']);
-    expect(
-      menu(events: events).entries.where(
-        (e) => e.key == const ValueKey('image_viewer_more_retouch'),
-      ),
-      isEmpty,
-    );
-  });
-
-  test('a photo on the Quark offers Markup (#4196)', () {
-    final events = <String>[];
-    final entry = entryOf(
-      menu(events: events, onMarkup: () => events.add('markup')),
-      'markup',
-    );
-    expect(entry.label, 'Markup');
-    entry.onSelected!();
-    expect(events, ['markup']);
-    expect(
-      menu(events: events).entries.where(
-        (e) => e.key == const ValueKey('image_viewer_more_markup'),
-      ),
-      isEmpty,
-    );
-  });
-
   test('a photo an adjust save went over offers Copy edits (#4656)', () {
     final events = <String>[];
     final entry = entryOf(
@@ -364,22 +291,6 @@ void main() {
     expect(
       menu(events: events).entries.where(
         (e) => e.key == const ValueKey('image_viewer_more_copy_edits'),
-      ),
-      isEmpty,
-    );
-  });
-
-  test('offers the perspective and lens editor when given one (#4206)', () {
-    final events = <String>[];
-    final m = menu(events: events, onFixGeometry: () => events.add('fix'));
-    final fix = entryOf(m, 'geometry');
-    expect(fix.label, 'Fix perspective and lens');
-    fix.onSelected!();
-    expect(events, ['fix']);
-
-    expect(
-      menu(events: events).entries.where(
-        (e) => e.key == const ValueKey('image_viewer_more_geometry'),
       ),
       isEmpty,
     );
@@ -425,5 +336,74 @@ void main() {
       ),
       isEmpty,
     );
+  });
+
+  List<String> shape(ImageViewerMoreMenu m) => [
+    for (final e in m.entries)
+      e.isDivider
+          ? '---'
+          : e.isHeader
+          ? '[${e.label}]'
+          : e.label,
+  ];
+
+  test('groups a phone\'s rows under Save, Organize, Edit and View, without '
+      'Share or Delete (#5492)', () {
+    final m = menu(
+      events: [],
+      includeBarActions: true,
+      onSaveToPhone: () {},
+      onExport: () {},
+      onToggleArchived: () {},
+      onTogglePrivate: () {},
+      onCopyEdits: () {},
+      onSlideshow: () {},
+    );
+
+    expect(shape(m), [
+      '[Save]',
+      'Save to phone',
+      'Download',
+      'Export…',
+      '[Organize]',
+      'Add to album',
+      'Archive',
+      'Move to private',
+      'Copy',
+      'Duplicate',
+      '[Edit]',
+      'Rotate 90° CW',
+      'Copy edits',
+      '[View]',
+      'Slideshow',
+    ]);
+  });
+
+  test('a wide viewer\'s menu closes on Share and Delete and has no editing '
+      'tools (#5492)', () {
+    final m = menu(events: [], onExport: () {});
+
+    expect(shape(m), [
+      '[Save]',
+      'Export…',
+      '[Organize]',
+      'Add to album',
+      'Copy',
+      'Duplicate',
+      '---',
+      'Share…',
+      'Delete photo',
+    ]);
+  });
+
+  test('a photo only the phone has gets no empty heading', () {
+    final m = menu(
+      events: [],
+      relPath: null,
+      includeBarActions: true,
+      onSlideshow: () {},
+    );
+
+    expect(shape(m), ['[Edit]', 'Rotate 90° CW', '[View]', 'Slideshow']);
   });
 }

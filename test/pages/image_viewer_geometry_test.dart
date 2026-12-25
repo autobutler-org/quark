@@ -5,16 +5,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/pages/photo_adjust_page.dart';
 import 'package:quark/pages/photo_geometry_page.dart';
 import 'package:quark/services/thumbnail_cache_manager.dart';
-import 'package:quark_icons/quark_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_quark_http.dart';
 import '../support/fake_thumbnail_store.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
-/// #4206: the viewer's More menu opens the perspective and lens editor, and
+/// #4206: the viewer's Edit opens the perspective and lens editor as a tab, and
 /// a save over the photo shows the edited photo in its place.
 void main() {
   // 64x64 solid PNG: the viewer needs real bytes to decode.
@@ -53,7 +53,7 @@ void main() {
     });
   });
 
-  testWidgets('Fix perspective and lens edits and saves over the photo', (
+  testWidgets('the Straighten tab edits and saves over the photo', (
     tester,
   ) async {
     setViewport(tester, const Size(390, 844));
@@ -68,9 +68,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(QuarkIcons.more_vert));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('image_viewer_more_geometry')));
+    await tester.tap(find.byKey(const ValueKey('photo_viewer_action_edit')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(PhotoAdjustPage), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('photo_edit_tab_straighten')));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byType(PhotoGeometryPage), findsOneWidget);
@@ -116,97 +118,92 @@ void main() {
     expect(find.text('Saved'), findsOneWidget);
   });
 
-  testWidgets(
-    'Fix perspective and lens applies matched lensProfile automatically',
-    (tester) async {
-      final profileJson = <String, Object?>{
-        'name': 'Canon EF 16-35mm f/2.8L USM',
-        'distortion': {
-          'model': 'ptlens',
-          'a': 0.016,
-          'b': -0.032,
-          'c': -0.028,
-          'scale': 1.8027756377319946,
-        },
-      };
-      answerWith((request) {
-        switch (request.url.path) {
-          case '/api/v0/photos/metadata':
-            return http.Response(
-              jsonEncode({
-                'fileName': 'beach.png',
-                'fileSize': bytes.length,
-                'mtime': 1700000000,
-                'width': 64,
-                'height': 64,
-                'albums': <Object>[],
-                'lensProfile': profileJson,
-              }),
-              200,
-            );
-          case '/api/v0/photos/edit/geometry':
-            return http.Response(
-              jsonEncode({'relPath': 'Trip/beach.png'}),
-              200,
-            );
-        }
-        return http.Response.bytes(bytes, 200);
-      });
+  testWidgets('the Straighten tab applies matched lensProfile automatically', (
+    tester,
+  ) async {
+    final profileJson = <String, Object?>{
+      'name': 'Canon EF 16-35mm f/2.8L USM',
+      'distortion': {
+        'model': 'ptlens',
+        'a': 0.016,
+        'b': -0.032,
+        'c': -0.028,
+        'scale': 1.8027756377319946,
+      },
+    };
+    answerWith((request) {
+      switch (request.url.path) {
+        case '/api/v0/photos/metadata':
+          return http.Response(
+            jsonEncode({
+              'fileName': 'beach.png',
+              'fileSize': bytes.length,
+              'mtime': 1700000000,
+              'width': 64,
+              'height': 64,
+              'albums': <Object>[],
+              'lensProfile': profileJson,
+            }),
+            200,
+          );
+        case '/api/v0/photos/edit/geometry':
+          return http.Response(jsonEncode({'relPath': 'Trip/beach.png'}), 200);
+      }
+      return http.Response.bytes(bytes, 200);
+    });
 
-      setViewport(tester, const Size(390, 844));
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ImageViewerPage(
-            bytes: bytes,
-            name: 'beach.png',
-            relPath: 'Trip/beach.png',
-            serial: 'USB1',
-          ),
+    setViewport(tester, const Size(390, 844));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ImageViewerPage(
+          bytes: bytes,
+          name: 'beach.png',
+          relPath: 'Trip/beach.png',
+          serial: 'USB1',
         ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('photo_viewer_action_edit')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byKey(const ValueKey('photo_edit_tab_straighten')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(QuarkIcons.more_vert));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('image_viewer_more_geometry')),
+      final previews = requests.where(
+        (r) => r.url.path == '/api/v0/photos/edit/geometry/preview',
       );
-      await tester.pump(const Duration(milliseconds: 500));
-      await tester.pump(const Duration(milliseconds: 500));
-      for (var i = 0; i < 30; i++) {
-        await tester.pump(const Duration(milliseconds: 200));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 20)),
-        );
-        final previews = requests.where(
-          (r) => r.url.path == '/api/v0/photos/edit/geometry/preview',
-        );
-        if (previews.isNotEmpty &&
-            find
-                .byKey(const ValueKey('photo_geometry_canvas_updating'))
-                .evaluate()
-                .isEmpty) {
-          break;
-        }
+      if (previews.isNotEmpty &&
+          find
+              .byKey(const ValueKey('photo_geometry_canvas_updating'))
+              .evaluate()
+              .isEmpty) {
+        break;
       }
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('photo_geometry_tool_lens')));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('photo_geometry_auto_lens')),
-        findsOneWidget,
-      );
-      expect(find.text('Canon EF 16-35mm f/2.8L USM'), findsOneWidget);
+    }
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('photo_geometry_tool_lens')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('photo_geometry_auto_lens')),
+      findsOneWidget,
+    );
+    expect(find.text('Canon EF 16-35mm f/2.8L USM'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('photo_edit_save')));
-      for (var i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 200));
-      }
+    await tester.tap(find.byKey(const ValueKey('photo_edit_save')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
 
-      final save = requests.singleWhere(
-        (r) => r.url.path == '/api/v0/photos/edit/geometry',
-      );
-      final body = jsonDecode(save.body) as Map<String, dynamic>;
-      expect((body['geometry'] as Map)['lensProfile'], profileJson);
-    },
-  );
+    final save = requests.singleWhere(
+      (r) => r.url.path == '/api/v0/photos/edit/geometry',
+    );
+    final body = jsonDecode(save.body) as Map<String, dynamic>;
+    expect((body['geometry'] as Map)['lensProfile'], profileJson);
+  });
 }

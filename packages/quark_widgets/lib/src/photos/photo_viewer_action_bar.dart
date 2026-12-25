@@ -2,7 +2,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 /// The row of actions under a full-screen photo on a phone: Share, Favorite,
-/// Info and Delete, each a glyph over its label, within thumb reach (#4235).
+/// Edit, Info and Delete, each a glyph over its label, within thumb reach
+/// (#4235).
 ///
 /// Every action is optional: a null callback leaves it out, so a photo only
 /// the phone has, with nothing to share or delete on a Quark, still gets its
@@ -15,7 +16,8 @@ import 'package:quark_icons/quark_icons.dart';
 /// clear of the bottom system inset.
 ///
 /// Key prefixes: `photo_viewer_action_share`, `photo_viewer_action_favorite`,
-/// `photo_viewer_action_info`, `photo_viewer_action_delete`.
+/// `photo_viewer_action_edit`, `photo_viewer_action_info`,
+/// `photo_viewer_action_delete`.
 ///
 /// ```dart
 /// PhotoViewerActionBar(
@@ -23,6 +25,7 @@ import 'package:quark_icons/quark_icons.dart';
 ///   infoOpen: infoOpen,
 ///   onShare: share,
 ///   onFavorite: toggleFavorite,
+///   onEdit: openEditor,
 ///   onInfo: toggleInfo,
 ///   onDelete: confirmDelete,
 /// );
@@ -34,6 +37,7 @@ class PhotoViewerActionBar extends StatelessWidget {
     this.infoOpen = false,
     this.onShare,
     this.onFavorite,
+    this.onEdit,
     this.onInfo,
     this.onDelete,
     super.key,
@@ -54,6 +58,10 @@ class PhotoViewerActionBar extends StatelessWidget {
   /// Favorites the photo, or takes it out of Favorites while [isFavorite].
   /// Null leaves the action out.
   final VoidCallback? onFavorite;
+
+  /// Opens the photo's editor. Null leaves the action out, as for a video
+  /// or a photo only the phone has.
+  final VoidCallback? onEdit;
 
   /// Shows or hides the photo's details. Null leaves the action out.
   final VoidCallback? onInfo;
@@ -88,6 +96,14 @@ class PhotoViewerActionBar extends StatelessWidget {
               label: isFavorite ? 'Unfavorite' : 'Favorite',
               selected: null,
               onPressed: onFavorite,
+            ),
+          if (onEdit case final onEdit?)
+            (
+              key: 'photo_viewer_action_edit',
+              icon: QuarkIcons.tune,
+              label: 'Edit',
+              selected: null,
+              onPressed: onEdit,
             ),
           if (onInfo case final onInfo?)
             (

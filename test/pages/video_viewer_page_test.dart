@@ -175,7 +175,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('video_viewer_more')));
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.text('Save Frame'), findsOneWidget);
+    expect(find.text('Save frame'), findsOneWidget);
     expect(find.text('Mark as watched'), findsNothing);
     expect(calls, 0);
 
@@ -258,8 +258,8 @@ void main() {
     );
 
     expect(find.byKey(const ValueKey('video_viewer_more')), findsNothing);
-    expect(find.text('Save Frame'), findsNothing);
-    expect(find.text('Trim Clip'), findsNothing);
+    expect(find.text('Save frame'), findsNothing);
+    expect(find.text('Trim clip'), findsNothing);
     expect(calls, 0);
 
     await tester.pumpWidget(const SizedBox());

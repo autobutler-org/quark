@@ -12,7 +12,7 @@ class InlineVideoPlayer extends StatelessWidget {
   final VideoPlayerController controller;
   final VoidCallback onToggleFullscreen;
 
-  /// Passed to [VideoSurfaceWithControls.frameKey] for Save Frame.
+  /// Passed to [VideoSurfaceWithControls.frameKey] for Save frame.
   final GlobalKey? frameKey;
   final bool trimMode;
   final double trimStart;

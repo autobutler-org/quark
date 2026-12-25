@@ -43,7 +43,7 @@ class QuarkMenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final enabled = entries.any((e) => !e.isDivider);
+    final enabled = entries.any((e) => e.isRow);
     return IconButton(
       icon: const Icon(QuarkIcons.more_vert),
       iconSize: iconSize,

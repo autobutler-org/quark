@@ -252,7 +252,7 @@ the planes depend only on the photo's width and the halo.
 
 ## Geometry: perspective and lens (#4206, #4510)
 
-**More** › **Fix perspective and lens** in the photo viewer straightens a photo's perspective and corrects its lens,
+The **Straighten** tab of the photo viewer's **Edit** straightens a photo's perspective and corrects its lens,
 and the Quark renders the result. `POST /photos/edit/geometry/preview` draws the editor's preview, a JPEG no larger
 than 1280 pixels on its long side by default; `POST /photos/edit/geometry` renders the photo at full size and saves
 it. Both take the settings as JSON, not an image, and both run `internal/photos/geometry.go`, so the preview is what
@@ -398,7 +398,7 @@ applied in order. `pkg/util/photoretouchutil` renders it and
 ## Markup: pen, highlighter, arrows, shapes and text (#4196, #4641)
 
 `POST /photos/edit/markup` draws on a photo, the way a person circles a detail or points at something before sharing
-it. The viewer opens it from **More › Markup**. The edit is a list of marks drawn in order, each a `tool`, its points
+it. The viewer opens it from the **Markup** tab of **Edit**. The edit is a list of marks drawn in order, each a `tool`, its points
 in fractions of the upright photo, an opaque `color` and a `width` as a fraction of the photo's long side (up to 10%).
 `internal/photos/markup.go` renders it and `quark_widgets`' `PhotoMarkupCanvas` previews it with Flutter's own
 stroking, so the two agree in shape rather than to the byte.
@@ -620,7 +620,7 @@ reverted. `.quark-versions` is not backed up: it is history that retention prune
 
 ## Camera RAW development (#4208)
 
-**More** › **Develop RAW** in the photo viewer opens the RAW development editor for camera RAW photos. Unlike
+The **Develop** tab of the photo viewer's **Edit** opens the RAW development editor for camera RAW photos. Unlike
 destructive raster saves, the original RAW file is **never modified** and never duplicated into `.quark-originals/`:
 
 - **Recipe storage.** **Save** writes only the small JSON `RawDevelopRecipe` (`exposure`, `warmth`, `tint`,

@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 /// One row of an item's menu, as `showQuarkMenu` and `QuarkMenuButton` draw
-/// it, or a divider between rows.
+/// it, a divider between rows, or a heading over a group of them.
 ///
 /// The row runs [onSelected] after the menu has closed, so a dialog or sheet
 /// it opens lands over the page rather than over the menu. Leave
@@ -17,7 +17,8 @@ class QuarkMenuEntry {
     this.destructive = false,
     this.busy = false,
     this.tooltip,
-  }) : isDivider = false;
+  }) : isDivider = false,
+       isHeader = false;
 
   /// Creates a thin line between two groups of rows.
   const QuarkMenuEntry.divider()
@@ -28,7 +29,20 @@ class QuarkMenuEntry {
       destructive = false,
       busy = false,
       tooltip = null,
-      isDivider = true;
+      isDivider = true,
+      isHeader = false;
+
+  /// Creates a small heading reading [label] over the group of rows that
+  /// follows it, such as "Save" over the downloads. It cannot be picked.
+  const QuarkMenuEntry.header(this.label)
+    : onSelected = null,
+      icon = null,
+      key = null,
+      destructive = false,
+      busy = false,
+      tooltip = null,
+      isDivider = false,
+      isHeader = true;
 
   /// The row's text.
   final String label;
@@ -54,4 +68,10 @@ class QuarkMenuEntry {
 
   /// Whether this is a divider rather than a row.
   final bool isDivider;
+
+  /// Whether this is a group heading rather than a row.
+  final bool isHeader;
+
+  /// Whether this is a row a person can pick, not a divider or a heading.
+  bool get isRow => !isDivider && !isHeader;
 }

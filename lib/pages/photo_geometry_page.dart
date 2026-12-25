@@ -19,6 +19,7 @@ class PhotoGeometryPage extends StatefulWidget {
     this.serial,
     this.initialLensProfile,
     this.controller,
+    this.toolTabs,
     super.key,
   });
 
@@ -33,6 +34,10 @@ class PhotoGeometryPage extends StatefulWidget {
 
   /// Replaces the controller the page makes, for a test.
   final PhotoGeometryController? controller;
+
+  /// The tabs that switch between the photo's editing tools, shown between
+  /// the picture and the controls. Null when the tool is opened on its own.
+  final Widget? toolTabs;
 
   @override
   State<PhotoGeometryPage> createState() => _PhotoGeometryPageState();
@@ -90,6 +95,7 @@ class _PhotoGeometryPageState extends State<PhotoGeometryPage> {
           child: Scaffold(
             body: SafeArea(
               child: QuarkMediaEditLayout(
+                toolBar: widget.toolTabs,
                 canvas: PhotoGeometryCanvas(
                   image: controller.image,
                   isUpdating: controller.isPreviewing,

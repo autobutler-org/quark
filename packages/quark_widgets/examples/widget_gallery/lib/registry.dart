@@ -198,6 +198,7 @@ final List<GalleryEntry> registry = [
       child: QuarkMenuButton(
         tooltip: 'Actions for vacation.jpg',
         entries: [
+          const QuarkMenuEntry.header('Organize'),
           QuarkMenuEntry(
             label: 'Rename',
             icon: QuarkIcons.edit_outlined,
@@ -1498,6 +1499,20 @@ final List<GalleryEntry> registry = [
                 color: QuarkTokens.of(context).primary,
                 child: const Center(child: Text('Picture')),
               ),
+              toolBar: sliders == 1
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: QuarkSegmentedChoice<String>(
+                        segments: const [
+                          ButtonSegment(value: 'adjust', label: Text('Adjust')),
+                          ButtonSegment(value: 'markup', label: Text('Markup')),
+                        ],
+                        selected: 'adjust',
+                        onChanged: (tool) =>
+                            log('QuarkMediaEditLayout tool: $tool'),
+                      ),
+                    ),
               controls: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -4537,6 +4552,7 @@ final List<GalleryEntry> registry = [
         PhotoViewerActionBar(
           onShare: () => log('PhotoViewerActionBar.onShare'),
           onFavorite: () => log('PhotoViewerActionBar.onFavorite'),
+          onEdit: () => log('PhotoViewerActionBar.onEdit'),
           onInfo: () => log('PhotoViewerActionBar.onInfo'),
           onDelete: () => log('PhotoViewerActionBar.onDelete'),
         ),
@@ -4547,6 +4563,7 @@ final List<GalleryEntry> registry = [
           infoOpen: true,
           onShare: () => log('PhotoViewerActionBar.onShare'),
           onFavorite: () => log('PhotoViewerActionBar.onFavorite (unfavorite)'),
+          onEdit: () => log('PhotoViewerActionBar.onEdit'),
           onInfo: () => log('PhotoViewerActionBar.onInfo (close)'),
           onDelete: () => log('PhotoViewerActionBar.onDelete'),
         ),

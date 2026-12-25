@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/show_quark_menu.dart';
+import '../../../core/show_quark_menu/quark_menu_header.dart';
 import '../../../models/quark_menu_entry.dart';
 import '../../../theme/quark_tokens.dart';
 
@@ -50,6 +51,16 @@ class ChatContextMenuActions extends StatelessWidget {
               for (final entry in entries)
                 if (entry.isDivider)
                   Divider(height: 1, color: tokens.border)
+                else if (entry.isHeader)
+                  SizedBox(
+                    height: quarkMenuHeaderHeight,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: tokens.spacingMd,
+                      ),
+                      child: QuarkMenuHeader(label: entry.label),
+                    ),
+                  )
                 else
                   InkWell(
                     key: entry.key,

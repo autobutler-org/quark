@@ -10,6 +10,9 @@ import 'package:material_ui/material_ui.dart';
 /// height and scrolls inside that box, so a long list of sliders never
 /// pushes the picture off a phone. The optional [header], such as an undo
 /// bar, sits above the picture, and [finishBar] stays pinned at the bottom.
+/// The optional [toolBar], such as the tabs that switch between an editor's
+/// tools, sits between the picture and the controls and does not scroll
+/// with them, so the way to another tool is always on screen.
 ///
 /// Key prefixes: `media_edit_layout_controls` on the scrolling controls box.
 ///
@@ -37,6 +40,7 @@ class QuarkMediaEditLayout extends StatelessWidget {
     required this.controls,
     required this.finishBar,
     this.header,
+    this.toolBar,
     super.key,
   });
 
@@ -48,6 +52,10 @@ class QuarkMediaEditLayout extends StatelessWidget {
 
   /// The picture being edited. Fills whatever height is left.
   final Widget canvas;
+
+  /// Shown between the picture and [controls] at its own height, such as
+  /// the tabs that pick the open tool. Stays put while the controls scroll.
+  final Widget? toolBar;
 
   /// The open tool's controls. Laid out at their own height, and scrolled
   /// once that passes [maxControlsShare] of the body.
@@ -64,6 +72,7 @@ class QuarkMediaEditLayout extends StatelessWidget {
         children: [
           ?header,
           Expanded(child: canvas),
+          ?toolBar,
           ConstrainedBox(
             constraints: BoxConstraints(
               maxHeight: constraints.maxHeight * maxControlsShare,

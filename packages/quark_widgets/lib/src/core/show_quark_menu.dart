@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/quark_menu_entry.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_loader.dart';
+import 'show_quark_menu/quark_menu_header.dart';
 import 'quark_menu_label.dart';
 
 /// Opens an item's menu at [position], a global offset: where the pointer was
@@ -15,6 +16,9 @@ import 'quark_menu_label.dart';
 /// chosen entry's `onSelected` runs after the menu has closed. Does nothing
 /// when [entries] holds no row, since an empty menu is a box with nothing to
 /// pick.
+///
+/// A `QuarkMenuEntry.header` draws a small heading over the rows after it,
+/// so a long menu reads as a few named groups.
 ///
 /// ```dart
 /// onSecondaryTapUp: (details) => showQuarkMenu(
@@ -28,7 +32,7 @@ Future<void> showQuarkMenu(
   required Offset position,
   required List<QuarkMenuEntry> entries,
 }) async {
-  if (entries.every((e) => e.isDivider)) return;
+  if (!entries.any((e) => e.isRow)) return;
   final tokens = QuarkTokens.of(context);
   final overlayContext = Overlay.of(context).context;
   final overlay = overlayContext.findRenderObject()! as RenderBox;
@@ -48,7 +52,13 @@ Future<void> showQuarkMenu(
     // the menu if a theme ever changes them.
     final height = entries.fold<double>(
       2 * screenPadding,
-      (sum, e) => sum + (e.isDivider ? 1 : kMinInteractiveDimension),
+      (sum, e) =>
+          sum +
+          (e.isDivider
+              ? 1
+              : e.isHeader
+              ? quarkMenuHeaderHeight
+              : kMinInteractiveDimension),
     );
     if (top + height > floor) {
       top = math.max(media.padding.top + screenPadding, top - height);
@@ -71,6 +81,12 @@ Future<void> showQuarkMenu(
       for (final (index, entry) in entries.indexed)
         if (entry.isDivider)
           const PopupMenuDivider(height: 1)
+        else if (entry.isHeader)
+          PopupMenuItem<int>(
+            enabled: false,
+            height: quarkMenuHeaderHeight,
+            child: QuarkMenuHeader(label: entry.label),
+          )
         else
           PopupMenuItem<int>(
             key: entry.key,
