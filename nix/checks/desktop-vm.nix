@@ -24,7 +24,8 @@ pkgs.testers.runNixOSTest {
       environment.systemPackages = [ pkgs.curl ];
 
       # A VM has no Bluetooth hardware; the core module creates /sys/class/bluetooth,
-      # which bluetooth.service needs before it starts.
+      # which bluetooth.service needs before it starts. With no adapter for udev to
+      # announce, the test starts the service itself.
       boot.kernelModules = [ "bluetooth" ];
 
       system.stateVersion = "27.05";
@@ -42,7 +43,6 @@ pkgs.testers.runNixOSTest {
         "postgresql.service",
         "quark.service",
         "greetd.service",
-        "bluetooth.service",
     ]:
         machine.wait_for_unit(unit)
 
@@ -103,6 +103,8 @@ pkgs.testers.runNixOSTest {
         )
 
     # Hardened BlueZ main.conf (#5464).
+    machine.succeed("systemctl start bluetooth.service")
+    machine.wait_for_unit("bluetooth.service")
     bluez_conf = machine.succeed("cat /etc/bluetooth/main.conf")
     for want in [
         "Discoverable=false",
