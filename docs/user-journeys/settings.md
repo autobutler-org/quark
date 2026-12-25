@@ -1037,17 +1037,18 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 
 **Steps:**
 
-1. Open the navigation drawer and open an app row's menu (or long-press / right-click it), then tap **Put first in the menu**.
-2. Open the **More apps** row at the bottom of the Apps section, then restart the app on the same device.
-3. Navigate to `/settings/account` and find **Pinned apps** below **Quark opens on**.
-4. Turn switches on or off and reorder the pinned apps (by dragging or with the move up/down buttons).
+1. Navigate to `/settings/account`, find **Pinned apps** below **Quark opens on**, and turn on a few switches.
+2. Open the navigation drawer, open the **More apps** row at the bottom of the Apps section, then restart the app on the same device.
+3. On a computer, right-click an app row in the drawer and choose **Put first in the menu** or **Remove from the top**.
+4. Back in **Pinned apps**, turn switches on or off and reorder the pinned apps (by dragging or with the move up/down buttons).
 5. Sign out and sign back in on another device.
-6. Remove every pin from the drawer (**Remove from the top**) or by turning off every switch in **Pinned apps**.
+6. Remove every pin by turning off every switch in **Pinned apps**.
 
 **Expected result:**
 
 - With no pins, every enabled app appears in the top list and **More apps** is not shown.
-- With one or more pins, the drawer shows the opening app first followed by the pinned apps in pin order (without duplicating the opening app), and places all other enabled apps under **More apps**.
+- With one or more pins, the drawer shows the pinned apps in pin order and places all other enabled apps under **More apps**. The opening app comes first when it is not pinned; when it is, it sits where its pin puts it.
+- No row in the drawer has a menu button.
 - Apps the account cannot open never appear in the drawer or in **Pinned apps**, even if pinned before access was revoked.
 - The open/closed state of **More apps** persists locally on the device across restarts, without syncing across devices.
 - Pinned apps and their order belong to the account: they survive sign-out and appear on the account's other devices.

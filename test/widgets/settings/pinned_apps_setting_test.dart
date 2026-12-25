@@ -106,6 +106,19 @@ void main() {
         ),
         findsOneWidget,
       );
+
+      // A pinned opening app sits where its pin is (#5264).
+      await pumpSetting(
+        tester,
+        availableApps: const {GrantableApp.files, GrantableApp.photos},
+        pinnedApps: const [GrantableApp.photos, GrantableApp.files],
+        landingApp: GrantableApp.files,
+        onChanged: (_) {},
+      );
+      expect(
+        find.text('Pinned apps appear at the top of the drawer in this order.'),
+        findsOneWidget,
+      );
     },
   );
 

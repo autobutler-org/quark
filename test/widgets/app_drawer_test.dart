@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -29,6 +30,7 @@ void main() {
     settings.clearApps();
     settings.clearLandingApp();
     settings.clearPinnedApps();
+    settings.drawerOrder.value = const [];
     await settings.setDrawerMoreAppsExpanded(false);
   });
   tearDown(() async {
@@ -37,6 +39,7 @@ void main() {
     settings.clearApps();
     settings.clearLandingApp();
     settings.clearPinnedApps();
+    settings.drawerOrder.value = const [];
     await settings.setDrawerMoreAppsExpanded(false);
   });
 
@@ -44,9 +47,14 @@ void main() {
     String name,
     QuarkDrawerSection section, {
     Future<List<String>> Function(List<String> appIds)? savePinnedApps,
+    Future<void> Function(List<String> names)? saveDrawerOrder,
   }) => Scaffold(
     key: name == 'files' ? scaffoldKey : null,
-    drawer: AppDrawer(activeSection: section, savePinnedApps: savePinnedApps),
+    drawer: AppDrawer(
+      activeSection: section,
+      savePinnedApps: savePinnedApps,
+      saveDrawerOrder: saveDrawerOrder,
+    ),
     body: Text('$name page'),
   );
 
@@ -54,6 +62,7 @@ void main() {
     WidgetTester tester, {
     Size viewport = const Size(1280, 1200),
     Future<List<String>> Function(List<String> appIds)? savePinnedApps,
+    Future<void> Function(List<String> names)? saveDrawerOrder,
   }) async {
     setViewport(tester, viewport);
 
@@ -66,6 +75,7 @@ void main() {
             'files',
             QuarkDrawerSection.files,
             savePinnedApps: savePinnedApps,
+            saveDrawerOrder: saveDrawerOrder,
           ),
         ),
         GoRoute(
@@ -74,6 +84,7 @@ void main() {
             'photos',
             QuarkDrawerSection.photos,
             savePinnedApps: savePinnedApps,
+            saveDrawerOrder: saveDrawerOrder,
           ),
         ),
         GoRoute(
@@ -86,6 +97,7 @@ void main() {
             'vault',
             QuarkDrawerSection.vault,
             savePinnedApps: savePinnedApps,
+            saveDrawerOrder: saveDrawerOrder,
           ),
         ),
         GoRoute(
@@ -94,6 +106,7 @@ void main() {
             'feeds',
             QuarkDrawerSection.feeds,
             savePinnedApps: savePinnedApps,
+            saveDrawerOrder: saveDrawerOrder,
           ),
         ),
       ],
@@ -342,6 +355,21 @@ void main() {
     });
   });
 
+  /// Right-clicks the row for [name] and picks the menu item keyed [item].
+  Future<void> pickFromMenu(
+    WidgetTester tester,
+    String name,
+    String item,
+  ) async {
+    await tester.tap(
+      find.byKey(ValueKey('drawer_$name')),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey(item)));
+    await tester.pumpAndSettle();
+  }
+
   group('pinned apps (#4662)', () {
     test('splitApps preserves no-pin behavior and empty moreApps', () {
       final split = AppDrawer.splitApps(
@@ -524,51 +552,34 @@ void main() {
       },
     );
 
-    testWidgets(
-      'pinning and unpinning via menu and long-press saves and moves rows',
-      (tester) async {
-        final savedCalls = <List<String>>[];
-        settings.setApps([AppId.files, AppId.photos, AppId.chat]);
+    testWidgets('right-click pins and unpins, saves and moves rows', (
+      tester,
+    ) async {
+      final savedCalls = <List<String>>[];
+      settings.setApps([AppId.files, AppId.photos, AppId.chat]);
 
-        await pumpDrawer(
-          tester,
-          savePinnedApps: (ids) async {
-            savedCalls.add(List<String>.from(ids));
-            return ids;
-          },
-        );
+      await pumpDrawer(
+        tester,
+        savePinnedApps: (ids) async {
+          savedCalls.add(List<String>.from(ids));
+          return ids;
+        },
+      );
 
-        // Pin Photos via row menu button.
-        await tester.tap(find.byKey(const ValueKey('drawer_menu_photos')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('drawer_pin_photos')));
-        await tester.pumpAndSettle();
+      await pickFromMenu(tester, 'photos', 'drawer_pin_photos');
+      expect(savedCalls.last, [AppId.photos]);
+      expect(settings.pinnedApps.value, [AppId.photos]);
+      expect(find.byKey(const ValueKey('drawer_more_apps')), findsOneWidget);
 
-        expect(savedCalls.last, [AppId.photos]);
-        expect(settings.pinnedApps.value, [AppId.photos]);
-        expect(find.byKey(const ValueKey('drawer_more_apps')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('drawer_more_apps')));
+      await tester.pumpAndSettle();
+      await pickFromMenu(tester, 'chat', 'drawer_pin_chat');
+      expect(savedCalls.last, [AppId.photos, AppId.chat]);
 
-        // Expand More apps so Chat is visible, then pin Chat via long-press.
-        await tester.tap(find.byKey(const ValueKey('drawer_more_apps')));
-        await tester.pumpAndSettle();
-        await tester.longPress(find.byKey(const ValueKey('drawer_chat')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('drawer_pin_chat')));
-        await tester.pumpAndSettle();
-
-        expect(savedCalls.last, [AppId.photos, AppId.chat]);
-        expect(settings.pinnedApps.value, [AppId.photos, AppId.chat]);
-
-        // Unpin Photos via menu button.
-        await tester.tap(find.byKey(const ValueKey('drawer_menu_photos')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('drawer_unpin_photos')));
-        await tester.pumpAndSettle();
-
-        expect(savedCalls.last, [AppId.chat]);
-        expect(settings.pinnedApps.value, [AppId.chat]);
-      },
-    );
+      await pickFromMenu(tester, 'photos', 'drawer_unpin_photos');
+      expect(savedCalls.last, [AppId.chat]);
+      expect(settings.pinnedApps.value, [AppId.chat]);
+    });
 
     testWidgets('rolls back optimistic pin and shows SnackBar on save error', (
       tester,
@@ -583,10 +594,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('drawer_more_apps')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('drawer_menu_photos')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('drawer_pin_photos')));
-      await tester.pumpAndSettle();
+      await pickFromMenu(tester, 'photos', 'drawer_pin_photos');
 
       expect(settings.pinnedApps.value, [AppId.chat]);
       expect(
@@ -595,6 +603,148 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('reordering (#5264)', () {
+    const files = QuarkDrawerSection.files;
+    const photos = QuarkDrawerSection.photos;
+    const music = QuarkDrawerSection.music;
+    const chat = QuarkDrawerSection.chat;
+
+    /// Holds the row for [name] and drags it by [rows] rows.
+    Future<void> drag(WidgetTester tester, String name, double rows) async {
+      final row = find.byKey(ValueKey('drawer_$name'));
+      final height = tester.getSize(row).height;
+      final gesture = await tester.startGesture(tester.getCenter(row));
+      await tester.pump(const Duration(milliseconds: 850));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(Offset(0, height * rows / 10));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    test('orderedApps skips unknown names and adds the ones left out', () {
+      expect(AppDrawer.orderedApps(const []), AppDrawer.apps);
+      expect(AppDrawer.orderedApps(const ['music', 'new-app', 'settings']), [
+        music,
+        for (final section in AppDrawer.apps)
+          if (section != music) section,
+      ]);
+    });
+
+    test('reorderedNames leaves an app the drawer hid where it was', () {
+      final names = AppDrawer.reorderedNames(const [], [music, files]);
+
+      expect(names.take(4), ['music', 'photos', 'files', 'videos']);
+      expect(names, hasLength(AppDrawer.apps.length));
+    });
+
+    test('reorderedPins pins the opening app only once it stops leading', () {
+      List<String> pins(
+        List<QuarkDrawerSection> moved,
+        List<String> pinnedApps,
+      ) => AppDrawer.reorderedPins(
+        moved,
+        pinnedApps: pinnedApps,
+        landingAppId: AppId.files,
+      );
+
+      expect(pins([files, chat, photos], const ['photos', 'chat']), [
+        'chat',
+        'photos',
+      ]);
+      expect(pins([photos, files, chat], const ['photos', 'chat']), [
+        'photos',
+        'files',
+        'chat',
+      ]);
+      expect(pins([files, photos], const ['photos', 'files']), [
+        'files',
+        'photos',
+      ]);
+    });
+
+    test('splitApps puts a pinned opening app where its pin is', () {
+      final split = AppDrawer.splitApps(
+        grantedApps: AppId.all.toSet(),
+        landingApp: AppId.files,
+        pinnedApps: const ['photos', 'files'],
+        drawerOrder: const ['vault', 'music'],
+      );
+
+      expect(split.apps, [photos, files]);
+      expect(split.moreApps.take(2), [QuarkDrawerSection.vault, music]);
+    });
+
+    testWidgets('with no pins, any app can lead and nothing gets pinned', (
+      tester,
+    ) async {
+      final saved = <List<String>>[];
+      settings.setApps(AppId.all);
+      await pumpDrawer(
+        tester,
+        savePinnedApps: (_) async => fail('nothing was pinned'),
+        saveDrawerOrder: (names) async {
+          saved.add(names);
+          await settings.setDrawerOrder(names);
+        },
+      );
+
+      await drag(tester, 'music', -2.2);
+
+      expect(saved.single.take(3), ['music', 'files', 'photos']);
+      expect(
+        top(tester, 'drawer_music'),
+        lessThan(top(tester, 'drawer_files')),
+      );
+      expect(find.byKey(const ValueKey('drawer_more_apps')), findsNothing);
+    });
+
+    testWidgets('with pins, moving a top app saves the pin order', (
+      tester,
+    ) async {
+      final saved = <List<String>>[];
+      settings.setApps(AppId.all);
+      await settings.setPinnedApps(const [AppId.photos, AppId.chat]);
+      await pumpDrawer(
+        tester,
+        savePinnedApps: (ids) async {
+          saved.add(ids);
+          return ids;
+        },
+        saveDrawerOrder: (_) async => fail('only the pins moved'),
+      );
+
+      await drag(tester, 'files', 1.2);
+
+      expect(saved, [
+        [AppId.photos, AppId.files, AppId.chat],
+      ]);
+      expect(
+        top(tester, 'drawer_photos'),
+        lessThan(top(tester, 'drawer_files')),
+      );
+    });
+
+    testWidgets('the order belongs to the account and survives a restart', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      await settings.load();
+      await settings.setSessionToken('token');
+      await settings.setUsername('ada');
+      await settings.setDrawerOrder(const ['music', 'files']);
+
+      await settings.load();
+      expect(settings.drawerOrder.value, ['music', 'files']);
+
+      await settings.setUsername('grace');
+      expect(settings.drawerOrder.value, isEmpty);
+      await settings.setUsername('ada');
+      expect(settings.drawerOrder.value, ['music', 'files']);
     });
   });
 }

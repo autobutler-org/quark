@@ -400,6 +400,12 @@ class SettingsService with AuthenticatedService {
     await _saveMyPersonalSettings({_removeDownloadCameraKey: enabled});
   }
 
+  /// Sets the order of the drawer's apps (#5264), see [setMyThemeMode].
+  static Future<void> setMyDrawerOrder(List<String> names) async {
+    await AppSettings.instance.setDrawerOrder(names);
+    await _saveMyPersonalSettings({_drawerOrderKey: names});
+  }
+
   /// Whether the signed-in account shows the look-back in Photos (#3497):
   /// on unless it turned it off.
   static Future<bool> getMyLookBackEnabled() async =>
@@ -469,6 +475,8 @@ class SettingsService with AuthenticatedService {
   /// sent from this device, all in one save, so the first device an account
   /// signs in on after an upgrade sets its values. [AppSettings] keeps the
   /// result on the device for the first frame, offline, and the sign-in page.
+  /// The drawer order is only read: a Quark from before #5264 refuses it, and
+  /// would refuse the rest of the save with it.
   ///
   /// Never throws, and drops an answer that arrives after the host or the
   /// session or the account changed, as [refreshThemeColor] does. Reads and
@@ -512,6 +520,10 @@ class SettingsService with AuthenticatedService {
       if (stripCamera is bool) {
         await settings.setRemoveDownloadCamera(stripCamera);
       }
+      final drawerOrder = mine[_drawerOrderKey];
+      if (drawerOrder is List) {
+        await settings.setDrawerOrder(drawerOrder.whereType<String>());
+      }
       if (missing.isEmpty || !current()) return;
       // What another device saved in the meantime wins over this one's.
       await updateMySettings((latest) => {...missing, ...latest});
@@ -527,6 +539,7 @@ class SettingsService with AuthenticatedService {
   static const _photoDownloadFormatKey = 'photoDownloadFormat';
   static const _removeDownloadLocationKey = 'removeDownloadLocation';
   static const _removeDownloadCameraKey = 'removeDownloadCamera';
+  static const _drawerOrderKey = 'drawerOrder';
 
   static Map<String, Object> _localPersonalSettings(AppSettings settings) => {
     _themeModeKey: settings.themeMode.value.name,

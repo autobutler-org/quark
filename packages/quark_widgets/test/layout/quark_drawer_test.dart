@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+import 'package:quark_widgets/src/layout/quark_drawer/quark_drawer_app_rows.dart';
 
 import '../support/pump.dart';
 
@@ -37,15 +39,25 @@ void main() {
     onSelect: onSelect ?? (_) {},
   );
 
-  /// The keys of every child the drawer's list was handed, top to bottom. The
-  /// list is lazy and the narrow viewport is shorter than the drawer, so this
-  /// reads the delegate, not the screen.
+  /// The keys of every child the drawer's lists were handed, top to bottom.
+  /// The lists are lazy and the narrow viewport is shorter than the drawer, so
+  /// this reads the delegates, not the screen.
   List<String> childKeys(WidgetTester tester) {
-    final list = tester.widget<ListView>(find.byType(ListView));
+    List<Widget> childrenOf(Widget sliver) => switch (sliver) {
+      SliverList(:final SliverChildListDelegate delegate) => delegate.children,
+      SliverToBoxAdapter(:final child?) => [child],
+      QuarkDrawerAppRows(:final sections, :final rowBuilder) => [
+        for (final section in sections) rowBuilder(section, null),
+      ],
+      _ => fail('unexpected sliver $sliver'),
+    };
     return [
-      for (final child
-          in (list.childrenDelegate as SliverChildListDelegate).children)
-        if (child.key case final ValueKey<String> key) key.value,
+      for (final sliver
+          in tester
+              .widget<CustomScrollView>(find.byType(CustomScrollView))
+              .slivers)
+        for (final child in childrenOf(sliver))
+          if (child.key case final ValueKey<String> key) key.value,
     ];
   }
 
@@ -856,10 +868,7 @@ void main() {
   });
 
   group('Pinning (#4662)', () {
-    testBothViewports('pinning and unpinning via the row menu calls back', (
-      tester,
-      size,
-    ) async {
+    testWidgets('right-click offers to pin or unpin a row', (tester) async {
       final changes = <(QuarkDrawerSection, bool)>[];
       await pumpAt(
         tester,
@@ -870,26 +879,24 @@ void main() {
           moreAppsExpanded: true,
           onMoreAppsChanged: (_) {},
           pinnedApps: const {QuarkDrawerSection.photos},
-          pinnableApps: const {
-            QuarkDrawerSection.files,
-            QuarkDrawerSection.photos,
-            QuarkDrawerSection.chat,
-          },
           onPinChanged: (section, pin) => changes.add((section, pin)),
           onSelect: (_) {},
         ),
-        size: size,
       );
 
-      // Pinned row offers "Remove from the top".
-      await tester.tap(find.byKey(const ValueKey('drawer_menu_photos')));
+      await tester.tap(
+        find.byKey(const ValueKey('drawer_photos')),
+        buttons: kSecondaryButton,
+      );
       await tester.pumpAndSettle();
       expect(find.text(QuarkDrawer.unpinLabel), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('drawer_unpin_photos')));
       await tester.pumpAndSettle();
 
-      // Unpinned row under More apps offers "Put first in the menu".
-      await tester.tap(find.byKey(const ValueKey('drawer_menu_chat')));
+      await tester.tap(
+        find.byKey(const ValueKey('drawer_chat')),
+        buttons: kSecondaryButton,
+      );
       await tester.pumpAndSettle();
       expect(find.text(QuarkDrawer.pinLabel), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('drawer_pin_chat')));
@@ -899,179 +906,226 @@ void main() {
         (QuarkDrawerSection.photos, false),
         (QuarkDrawerSection.chat, true),
       ]);
-      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('long-press and right-click open the pin menu', (tester) async {
-      final changes = <(QuarkDrawerSection, bool)>[];
+    testWidgets('non-pinnable and manage rows ignore right-click', (
+      tester,
+    ) async {
       await pumpAt(
         tester,
         QuarkDrawer(
           activeSection: QuarkDrawerSection.files,
-          apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
-          pinnableApps: const {
-            QuarkDrawerSection.files,
-            QuarkDrawerSection.photos,
-          },
-          onPinChanged: (section, pin) => changes.add((section, pin)),
+          apps: const [QuarkDrawerSection.files, QuarkDrawerSection.music],
+          manage: const [QuarkDrawerSection.settings],
+          pinnableApps: const {QuarkDrawerSection.files},
+          onPinChanged: (_, _) => fail('non-pinnable row should not pin'),
           onSelect: (_) {},
         ),
       );
 
-      await tester.longPress(find.byKey(const ValueKey('drawer_photos')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('drawer_pin_photos')));
-      await tester.pumpAndSettle();
+      for (final name in ['music', 'settings']) {
+        await tester.tap(
+          find.byKey(ValueKey('drawer_$name')),
+          buttons: kSecondaryButton,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(QuarkDrawer.pinLabel), findsNothing);
+      }
+    });
+  });
 
-      await tester.tap(
-        find.byKey(const ValueKey('drawer_photos')),
-        buttons: kSecondaryButton,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('drawer_pin_photos')));
-      await tester.pumpAndSettle();
+  group('Reordering (#5264)', () {
+    const files = QuarkDrawerSection.files;
+    const photos = QuarkDrawerSection.photos;
+    const music = QuarkDrawerSection.music;
+    const chat = QuarkDrawerSection.chat;
+    const vault = QuarkDrawerSection.vault;
 
-      expect(changes, [
-        (QuarkDrawerSection.photos, true),
-        (QuarkDrawerSection.photos, true),
-      ]);
+    late List<List<QuarkDrawerSection>> top;
+    late List<List<QuarkDrawerSection>> more;
+    late List<QuarkDrawerSection> selected;
+    setUp(() {
+      top = [];
+      more = [];
+      selected = [];
     });
 
-    testWidgets(
-      'non-pinnable and manage rows omit menus and ignore long-press',
-      (tester) async {
-        await pumpAt(
-          tester,
-          QuarkDrawer(
-            activeSection: QuarkDrawerSection.files,
-            apps: const [QuarkDrawerSection.files, QuarkDrawerSection.music],
-            manage: const [QuarkDrawerSection.settings],
-            pinnableApps: const {QuarkDrawerSection.files},
-            onPinChanged: (_, _) => fail('non-pinnable row should not pin'),
-            onSelect: (_) {},
-          ),
-        );
-
-        expect(find.byKey(const ValueKey('drawer_menu_files')), findsOneWidget);
-        expect(find.byKey(const ValueKey('drawer_menu_music')), findsNothing);
-        expect(
-          find.byKey(const ValueKey('drawer_menu_settings')),
-          findsNothing,
-        );
-
-        await tester.longPress(find.byKey(const ValueKey('drawer_music')));
-        await tester.pumpAndSettle();
-        expect(find.text(QuarkDrawer.pinLabel), findsNothing);
-        expect(find.text(QuarkDrawer.unpinLabel), findsNothing);
-
-        await tester.longPress(find.byKey(const ValueKey('drawer_settings')));
-        await tester.pumpAndSettle();
-        expect(find.text(QuarkDrawer.pinLabel), findsNothing);
-      },
+    QuarkDrawer reorderable() => QuarkDrawer(
+      activeSection: files,
+      apps: const [files, photos, music],
+      moreApps: const [chat, vault],
+      moreAppsExpanded: true,
+      onMoreAppsChanged: (_) {},
+      onPinChanged: (_, _) {},
+      manage: manage,
+      onAppsReordered: top.add,
+      onMoreAppsReordered: more.add,
+      onSelect: selected.add,
     );
 
-    testBothViewports('pinning menus meet tap target guidelines', (
-      tester,
-      size,
-    ) async {
-      await pumpAt(
-        tester,
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: QuarkDrawer(
-            activeSection: QuarkDrawerSection.files,
-            apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
-            moreApps: const [QuarkDrawerSection.calendar],
-            moreAppsExpanded: true,
-            onMoreAppsChanged: (_) {},
-            pinnedApps: const {QuarkDrawerSection.photos},
-            pinnableApps: const {
-              QuarkDrawerSection.files,
-              QuarkDrawerSection.photos,
-              QuarkDrawerSection.calendar,
-            },
-            onPinChanged: (_, _) {},
-            manage: const [QuarkDrawerSection.settings],
-            onSelect: (_) {},
-          ),
-        ),
-        size: size,
-      );
+    Finder row(QuarkDrawerSection section) =>
+        find.byKey(ValueKey('drawer_${section.name}'));
 
+    /// Holds [section] for [hold], drags it by [rows] rows, and lets go.
+    Future<void> holdAndDrag(
+      WidgetTester tester,
+      QuarkDrawerSection section, {
+      required Duration hold,
+      required double rows,
+    }) async {
+      final height = tester.getSize(row(section)).height;
+      final gesture = await tester.startGesture(tester.getCenter(row(section)));
+      await tester.pump(hold);
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(Offset(0, height * rows / 10));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    const longEnough = Duration(milliseconds: 850);
+
+    testBothViewports('no row has a menu button', (tester, size) async {
+      await pumpAt(tester, reorderable(), size: size);
+
+      expect(find.byType(QuarkMenuButton), findsNothing);
       await expectTapTargetGuidelines(tester);
       expect(tester.takeException(), isNull);
     });
 
-    testLargeText('pinning menus do not clip text', (tester, size) async {
-      await pumpAt(
-        tester,
-        QuarkDrawer(
-          activeSection: QuarkDrawerSection.files,
-          apps: const [QuarkDrawerSection.files, QuarkDrawerSection.photos],
-          moreApps: const [QuarkDrawerSection.calendar],
-          moreAppsExpanded: true,
-          onMoreAppsChanged: (_) {},
-          pinnedApps: const {QuarkDrawerSection.photos},
-          pinnableApps: const {
-            QuarkDrawerSection.files,
-            QuarkDrawerSection.photos,
-            QuarkDrawerSection.calendar,
-          },
-          onPinChanged: (_, _) {},
-          manage: const [QuarkDrawerSection.settings],
-          onSelect: (_) {},
-        ),
-        size: size,
-      );
+    testBothViewports('holding a row and dragging it moves it', (
+      tester,
+      size,
+    ) async {
+      await pumpAt(tester, reorderable(), size: size);
 
-      expectNoClippedText(tester);
+      await holdAndDrag(tester, files, hold: longEnough, rows: 1.2);
+      expect(top, [
+        [photos, files, music],
+      ]);
+
+      await holdAndDrag(tester, music, hold: longEnough, rows: -2.2);
+      expect(top.last, [music, files, photos]);
+      expect(more, isEmpty);
+      expect(selected, isEmpty);
       expect(tester.takeException(), isNull);
     });
 
-    for (final themeColor in [QuarkThemeColor.magenta, QuarkThemeColor.lime]) {
-      for (final brightness in Brightness.values) {
-        testWidgets(
-          '${themeColor.name} ${brightness.name}: menu icon is legible on chrome',
-          (tester) async {
-            await pumpAt(
-              tester,
-              QuarkDrawer(
-                activeSection: QuarkDrawerSection.photos,
-                apps: const [
-                  QuarkDrawerSection.files,
-                  QuarkDrawerSection.photos,
-                ],
-                pinnableApps: const {
-                  QuarkDrawerSection.files,
-                  QuarkDrawerSection.photos,
-                },
-                onPinChanged: (_, _) {},
-                onSelect: (_) {},
-              ),
-              brightness: brightness,
-              themeColor: themeColor,
-            );
+    testWidgets('the platform long press is too short to move a row', (
+      tester,
+    ) async {
+      await pumpAt(tester, reorderable());
 
-            final tokens = themeColor.tokensFor(brightness);
-            final iconColor = tester
-                .renderObject<RenderParagraph>(
-                  find.descendant(
-                    of: find.byKey(const ValueKey('drawer_menu_files')),
-                    matching: find.byType(RichText),
-                  ),
-                )
-                .text
-                .style!
-                .color!;
-            expect(iconColor, tokens.chromeSecondaryForeground);
-            expect(
-              contrastRatio(iconColor, tokens.chrome),
-              greaterThanOrEqualTo(3.0),
-            );
-          },
-        );
-      }
-    }
+      await holdAndDrag(
+        tester,
+        files,
+        hold: const Duration(milliseconds: 700),
+        rows: 1.2,
+      );
+
+      expect(top, isEmpty);
+    });
+
+    testWidgets('a tap still opens the app', (tester) async {
+      await pumpAt(tester, reorderable());
+
+      await tester.tap(row(photos));
+      await tester.pumpAndSettle();
+
+      expect(selected, [photos]);
+      expect(top, isEmpty);
+    });
+
+    testWidgets('a hold without a drag changes nothing', (tester) async {
+      await pumpAt(tester, reorderable());
+
+      await holdAndDrag(tester, photos, hold: longEnough, rows: 0);
+
+      expect(top, isEmpty);
+      expect(selected, isEmpty);
+    });
+
+    testWidgets('More apps is its own list', (tester) async {
+      await pumpAt(tester, reorderable());
+
+      await holdAndDrag(tester, vault, hold: longEnough, rows: -1.2);
+      expect(more, [
+        [vault, chat],
+      ]);
+
+      await holdAndDrag(tester, chat, hold: longEnough, rows: -4);
+      expect(top, isEmpty);
+    });
+
+    testWidgets('a Manage row and a lone app stay put', (tester) async {
+      await pumpAt(
+        tester,
+        QuarkDrawer(
+          activeSection: files,
+          apps: const [files],
+          manage: manage,
+          onAppsReordered: top.add,
+          onSelect: (_) {},
+        ),
+      );
+
+      await holdAndDrag(tester, files, hold: longEnough, rows: 1);
+      await holdAndDrag(
+        tester,
+        QuarkDrawerSection.settings,
+        hold: longEnough,
+        rows: -1,
+      );
+
+      expect(top, isEmpty);
+    });
+
+    testWidgets('a screen reader can move a row', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpAt(tester, reorderable());
+
+      final labels = [
+        for (final id
+            in tester
+                    .getSemantics(row(photos))
+                    .getSemanticsData()
+                    .customSemanticsActionIds ??
+                const <int>[])
+          CustomSemanticsAction.getAction(id)?.label,
+      ];
+      expect(labels, containsAll(['Move up', 'Move down']));
+      semantics.dispose();
+    });
+
+    testWidgets('the lifted row wears the chrome', (tester) async {
+      await pumpAt(
+        tester,
+        reorderable(),
+        themeColor: QuarkThemeColor.lime,
+        brightness: Brightness.light,
+      );
+      final tokens = QuarkThemeColor.lime.tokensFor(Brightness.light);
+
+      final gesture = await tester.startGesture(tester.getCenter(row(photos)));
+      await tester.pump(longEnough);
+      await gesture.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final lifted = tester.widget<Material>(
+        find.ancestor(of: row(photos), matching: find.byType(Material)).first,
+      );
+      expect(lifted.color, tokens.chrome);
+      final icon = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.descendant(of: row(photos), matching: find.byType(Icon)),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(icon.text.style!.color, tokens.chromeSecondaryForeground);
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
   });
 }
 

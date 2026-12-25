@@ -29,7 +29,7 @@ order, and which ones a given account sees.
 
 **Notes:**
 
-- The order is the same on a phone and on a desktop window.
+- This is the order until the account makes its own (JN-NV-003). It is the same on a phone and on a desktop window.
 - On a phone the header is the Quark's name alone, with the switcher's arrows when more than one Quark is saved. A
   wider window adds the Quark wordmark above the name and the address below it.
 - Left-handed mode moves the drawer to the right edge (JN-ST-033). The rows, the heading and their order do not
@@ -59,3 +59,35 @@ order, and which ones a given account sees.
   not the drawer (JN-USR-003, JN-USR-004).
 - Hiding a row decides what the drawer shows and nothing more. Opening a hidden page by its address is refused
   separately.
+
+---
+
+### JN-NV-003: Reorder the apps in the drawer
+
+**Preconditions:** Logged in, with several apps enabled and nothing pinned (JN-ST-044).
+
+**Steps:**
+
+1. Open the drawer and tap an app. Open the drawer again.
+2. Press an app for about half a second and let go.
+3. Hold **Music** for about a second, until it lifts, then drag it above **Files** and let go.
+4. Close and reopen the app, then sign in to the same account on another device.
+5. Pin two apps (JN-ST-044), open the drawer, and drag one pinned app above the other.
+6. Open **More apps** and drag one of its apps to another place in it.
+
+**Expected result:**
+
+- No app row has a menu button. Steps 1 and 2 open the app and move nothing.
+- In step 3 the phone gives a short buzz as the row lifts, and **Music** stays where it is dropped. Any app can go
+  anywhere in the list, and nothing gets pinned.
+- After step 4 the order is the same after the restart and on the other device.
+- After step 5 **Settings › Account › Pinned apps** shows the same new order.
+- In step 6 the app moves within **More apps**. An app cannot be dragged between the two lists: pinning does that.
+- **Settings** under **Manage** does not move.
+
+**Notes:**
+
+- A row lifts after 800 ms, longer than a phone's usual long press, so it does not happen by accident (#5264).
+- A screen reader offers Move up, Move down, Move to the start and Move to the end on each app row.
+- The order is `drawerOrder` in the account's own settings (`PUT /settings/me`); the pin order is `pinnedApps`. If the
+  Quark cannot save `drawerOrder`, being offline or older than the app, the new order stays on that device.

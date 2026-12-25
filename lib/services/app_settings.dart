@@ -436,6 +436,19 @@ class AppSettings {
     FileBrowserViewMode.list,
   );
 
+  /// The order the signed-in account gave the drawer's apps, by
+  /// `QuarkDrawerSection` name (#5264). Empty keeps the app's own order.
+  /// Cached per Quark and account, never device-wide, and kept current from
+  /// `/settings/me`. Pinned apps keep their own order in [pinnedApps].
+  final ValueNotifier<List<String>> drawerOrder = ValueNotifier(const []);
+
+  /// Sets [drawerOrder] in memory and caches it per Quark and account.
+  Future<void> setDrawerOrder(Iterable<String> names) async {
+    final next = List<String>.unmodifiable(names);
+    if (!listEquals(drawerOrder.value, next)) drawerOrder.value = next;
+    await _savePersonalSetting(_drawerOrderKey, next);
+  }
+
   List<HostEntry> _hosts = [];
   int _activeIndex = -1;
 
@@ -721,6 +734,7 @@ class AppSettings {
   static const _photoMapCustomTileUrlKey = 'photoMapCustomTileUrl';
   static const _landingAppKey = 'landingApp';
   static const _pinnedAppsKey = 'pinnedApps';
+  static const _drawerOrderKey = 'drawerOrder';
   static const _drawerMoreAppsExpandedKey = 'drawerMoreAppsExpanded';
   static const _musicEqualizerKey = 'musicEqualizer';
 
@@ -1120,7 +1134,7 @@ class AppSettings {
   /// Puts the current Quark and account's personal preferences into
   /// [themeMode], [refreshInterval], [documentAutoSave], [documentDarkPage],
   /// [photoDownloadFormat], [removeDownloadLocation],
-  /// [removeDownloadCamera], [musicEqualizer] and the photo map
+  /// [removeDownloadCamera], [drawerOrder], [musicEqualizer] and the photo map
   /// ([photoMapEnabled], [photoMapTiles], [photoMapCustomTileUrl]), before
   /// anything is fetched, so the sign-in page and an unreachable Quark show
   /// them too (#1914).
@@ -1149,6 +1163,10 @@ class AppSettings {
     final storedPinned = sessionToken == null ? null : slot?[_pinnedAppsKey];
     pinnedApps.value = storedPinned is List
         ? _normalizePinnedApps(storedPinned.whereType<String>())
+        : const [];
+    final storedOrder = slot?[_drawerOrderKey];
+    drawerOrder.value = storedOrder is List
+        ? List.unmodifiable(storedOrder.whereType<String>())
         : const [];
     themeMode.value =
         ThemeMode.values.asNameMap()[read(_themeModeKey)] ?? ThemeMode.system;
