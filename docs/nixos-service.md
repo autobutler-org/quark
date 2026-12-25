@@ -46,11 +46,13 @@ All under `services.quark`.
 | --- | --- | --- |
 | `enable` | `false` | Run Quark |
 | `package` | the flake's `quark` | The server to run. From a release's flake, that release's binary |
-| `port` | `8080` | TCP port the web server binds, on every interface |
+| `port` | `8080` | TCP port the web server binds |
+| `listenAddress` | `127.0.0.1` | `QUARK_LISTEN_ADDRESS`: the one IP address the web server binds. `0.0.0.0` or `::` is every interface, over IPv4 and IPv6 |
+| `castPort` | `41910` | `QUARK_CAST_PORT`: the port for casting to a TV, TCP and UDP |
 | `tls.enable` | `false` | Serve HTTPS directly on `port` instead of plain HTTP for a proxy |
 | `tls.certificate`, `tls.key` | `null` | PEM files to serve, readable by the `quark` user. Unset, Quark makes a self-signed pair |
 | `trustedProxies` | `[ ]` (loopback) | `QUARK_TRUSTED_PROXIES`: the proxies whose `X-Forwarded-*` headers Quark believes |
-| `openFirewall` | `false` | Open `port`, and port 41910 (TCP and UDP) for casting to a TV |
+| `openFirewall` | `false` | Open `port`, and `castPort` (TCP and UDP) for casting to a TV |
 | `database.createLocally` | `true` | Create the database and role in the host's `services.postgresql` |
 | `database.host` | `/run/postgresql` | Socket directory, host name or address |
 | `database.port` | the host's `services.postgresql.settings.port` | |
@@ -59,8 +61,12 @@ All under `services.quark`.
 | `database.package` | the host's `services.postgresql.package` | Where `pg_dump`, `pg_restore` and `psql` come from. At least as new as the server |
 | `environmentFile` | `null` | Secrets kept out of the Nix store: `PGPASSWORD`, or a whole `QUARK_DATABASE_URL`, which overrides `database.*` |
 
-Quark binds `port` on every interface, not only loopback. With `openFirewall` off, the NixOS firewall keeps other
-machines away from it. A host with the firewall disabled should not rely on that.
+Quark binds `port` on `listenAddress` only, which is loopback unless you change it. For another machine to reach
+it directly, set `listenAddress` to an address that machine can reach, or to `0.0.0.0`, and set `openFirewall`.
+
+Casting does not follow `listenAddress`, because the TV is on the home network: while something is cast, Quark
+listens on `castPort` on every interface. With `openFirewall` off, the NixOS firewall keeps other machines away from
+it, and casting does not work. A host with the firewall disabled should not rely on that.
 
 A mistake is reported when the system is built, naming the option to change: `createLocally` with a `host` or
 `port` that is another server, `createLocally` with a `name` and `user` that differ, a certificate without its key,
@@ -90,7 +96,8 @@ services.nginx.virtualHosts."cloud.example.org" = {
 ```
 
 `recommendedProxySettings` sends `X-Forwarded-For` and `X-Forwarded-Proto`, which Quark believes from loopback. For
-a proxy on another machine, list it in `trustedProxies` and set `openFirewall`. See
+a proxy on another machine, list it in `trustedProxies`, set `listenAddress` to an address it can reach and set
+`openFirewall`. See
 [Behind a proxy](container.md#behind-a-proxy).
 
 ## Another PostgreSQL server
@@ -119,15 +126,13 @@ use the same server, port, database and password.
 
 ## What it does not do yet
 
-- **Bind one address.** The server listens on every interface (`StartServer` in `internal/server/server.go`), so
-  there is no `listenAddress` option.
-- **Move the cast port.** Casting to a TV uses port 41910 (`cast.Port` in `internal/cast/dlna.go`).
 - **Hide the device settings.** USB storage, SSH access, the hostname and restart are for the appliance. The
-  module grants the `quark` user none of them, so where the app still offers one, it fails.
+  module grants the `quark` user none of them, so where the app still offers one, it fails (#5458).
 - **Run two copies.** The user name and data directory are fixed.
 
 ## Checks
 
 `nix/checks/service-eval.nix` evaluates the module on a host with its own hostname, SSH and PostgreSQL and checks
 that none of them change. `nix/checks/service-vm.nix` boots two hosts: one with the defaults behind nginx beside
-another virtual host and database, and one that uses a second PostgreSQL server with a password from a file.
+another virtual host and database, bound to loopback only, and one that uses a second PostgreSQL server with a
+password from a file and answers the first host over the network.

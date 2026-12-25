@@ -216,7 +216,9 @@ func (m *Manager) add(s *session, host string) ([]*session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.server == nil {
-		ln, err := net.Listen("tcp4", fmt.Sprintf(":%d", Port))
+		// The cast port, so a firewall can let the TV in; a taken one falls
+		// back to any free port.
+		ln, err := net.Listen("tcp4", fmt.Sprintf(":%d", serverutil.CastPort()))
 		if err != nil {
 			if ln, err = net.Listen("tcp4", ":0"); err != nil {
 				return nil, fmt.Errorf("open the listener for the TV: %w", err)

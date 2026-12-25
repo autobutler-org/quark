@@ -391,7 +391,7 @@ In multi-instance mode:
 
 Quark finds TVs by multicast, which does not cross a Docker bridge network, so a container on one shows no **Cast**
 button. Run it with `--network host` to cast. The TV then reaches it on TCP port 41910 and answers its search on UDP port
-41910; open both to the home network on a host with a firewall.
+41910; open both to the home network on a host with a firewall. `QUARK_CAST_PORT` moves both to another port.
 
 ## TLS
 

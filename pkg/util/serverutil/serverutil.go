@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -502,6 +503,44 @@ func ServerHttpsPort() int {
 	n, err := strconv.Atoi(p)
 	if err != nil {
 		return 443
+	}
+	return n
+}
+
+// ListenAddressEnv names the environment variable that holds the one address
+// the web server binds.
+const ListenAddressEnv = "QUARK_LISTEN_ADDRESS"
+
+// ListenAddress returns the IP address the web server binds, read from
+// QUARK_LISTEN_ADDRESS, or "" for every interface when it is unset or blank.
+// 0.0.0.0 and :: also mean every interface, over IPv4 and IPv6: net.Listen
+// treats an unspecified address of either family as the wildcard.
+// A value that is not an IP address is an error naming it, so a typo stops
+// startup rather than leaving the server on every interface.
+func ListenAddress() (string, error) {
+	value := strings.TrimSpace(os.Getenv(ListenAddressEnv))
+	if value == "" {
+		return "", nil
+	}
+	addr, err := netip.ParseAddr(value)
+	if err != nil {
+		return "", fmt.Errorf("%s=%q is not an IP address", ListenAddressEnv, value)
+	}
+	return addr.String(), nil
+}
+
+// DefaultCastPort is the cast port when QUARK_CAST_PORT does not set one. The
+// appliance's firewall lets it in (nix/modules/appliance.nix).
+const DefaultCastPort = 41910
+
+// CastPort returns the UDP port a search for TVs is sent from and the TCP port
+// a TV fetches cast photos on, read from the QUARK_CAST_PORT environment
+// variable. It is one fixed number so a firewall can let both in. Defaults to
+// DefaultCastPort, as does a value that is not a port.
+func CastPort() int {
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("QUARK_CAST_PORT")))
+	if err != nil || n < 1 || n > 65535 {
+		return DefaultCastPort
 	}
 	return n
 }

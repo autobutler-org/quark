@@ -1,6 +1,7 @@
 # Boots services.quark (nix/modules/service.nix) on two hosts that already run
 # other things: one with the defaults behind nginx, and one that points Quark at
-# a second PostgreSQL server with a password kept in a file.
+# a second PostgreSQL server with a password kept in a file and serves the
+# other machines on its network.
 {
   self,
   pkgs,
@@ -50,6 +51,8 @@ pkgs.testers.runNixOSTest {
       services.quark = {
         enable = true;
         port = 8090;
+        listenAddress = "0.0.0.0";
+        openFirewall = true;
         database = {
           createLocally = false;
           host = "127.0.0.1";
@@ -95,6 +98,11 @@ pkgs.testers.runNixOSTest {
     wait_timeout = datetime.timedelta(seconds=120)
     second = "PGPASSWORD=admin-secret psql -h 127.0.0.1 -p ${toString secondPort} -U postgres"
 
+    def listeners(machine, port):
+        """The local addresses of the TCP listeners on port."""
+        lines = machine.succeed(f"ss --no-header --listening --tcp --numeric 'sport = :{port}'").splitlines()
+        return sorted(line.split()[3] for line in lines if line.strip())
+
     def unit_environment(machine):
         return dict(
             tok.split("=", 1)
@@ -112,6 +120,9 @@ pkgs.testers.runNixOSTest {
         timeout=wait_timeout,
     )
     beside.succeed("test \"$(curl -sf -H 'Host: other.test' http://127.0.0.1/)\" = other")
+    # Loopback and no other address, so only the proxy reaches it.
+    bound = listeners(beside, 8080)
+    assert bound == ["127.0.0.1:8080"], bound
     databases = beside.succeed("runuser -u postgres -- psql -Atc 'SELECT datname FROM pg_database'").split()
     assert "wiki" in databases and "quark" in databases, databases
     beside.succeed("test -d /var/lib/quark/data")
@@ -151,6 +162,12 @@ pkgs.testers.runNixOSTest {
         f"{second} -At family_cloud -c \"SELECT count(*) FROM pg_tables WHERE tableowner = 'family_cloud'\""
     )
     assert int(count) > 0, count
+
+    # listenAddress and openFirewall together serve the rest of the network.
+    # 0.0.0.0 is every interface, which ss writes as *.
+    bound = listeners(external, 8090)
+    assert bound == ["*:8090"], bound
+    beside.succeed("curl -sf http://external:8090/api/v0/health | grep -q '\"healthy\":true'")
 
     # The first server is not touched, and nothing listens on the default port.
     databases = external.succeed("runuser -u postgres -- psql -Atc 'SELECT datname FROM pg_database'").split()

@@ -16,9 +16,6 @@ let
   db = cfg.database;
   postgres = config.services.postgresql;
   runtime = import ./runtime.nix { inherit lib pkgs; };
-  # cast.Port in internal/cast/dlna.go: a TV fetches cast photos over TCP and
-  # answers a search over UDP.
-  castPort = 41910;
   # Every part is a query parameter, so a socket directory, a host name and an
   # IPv6 address are all written the same way. Nothing is percent-encoded,
   # because systemd reads a % in a unit as a specifier: the option types only
@@ -40,10 +37,30 @@ in
     port = lib.mkOption {
       type = lib.types.port;
       default = 8080;
+      description = "TCP port the web server binds, on {option}`listenAddress`.";
+    };
+
+    listenAddress = lib.mkOption {
+      type = lib.types.strMatching "[0-9A-Fa-f:.]+";
+      default = "127.0.0.1";
+      example = "0.0.0.0";
       description = ''
-        TCP port the web server binds, on every interface. Without
-        {option}`openFirewall` the host firewall keeps it to this machine,
-        where a reverse proxy reaches it.
+        The one IP address the web server binds (`QUARK_LISTEN_ADDRESS`). The
+        default is loopback, where a reverse proxy on this machine reaches it.
+        `0.0.0.0` or `::` is every interface, over IPv4 and IPv6. Casting to a
+        TV does not follow it: see {option}`castPort`.
+      '';
+    };
+
+    castPort = lib.mkOption {
+      type = lib.types.port;
+      default = 41910;
+      description = ''
+        Port for casting to a TV (`QUARK_CAST_PORT`): the TV fetches photos on
+        it over TCP, only while something is cast, and answers a search over
+        UDP. It is bound on every interface, because the TV is on the home
+        network, and kept to this machine by the host firewall unless
+        {option}`openFirewall` is set.
       '';
     };
 
@@ -90,8 +107,9 @@ in
       type = lib.types.bool;
       default = false;
       description = ''
-        Open {option}`port`, and port ${toString castPort} (TCP and UDP) for
-        casting to a TV, in the host firewall.
+        Open {option}`port`, and {option}`castPort` (TCP and UDP) for casting
+        to a TV, in the host firewall. Another machine reaches {option}`port`
+        only when {option}`listenAddress` is not loopback.
       '';
     };
 
@@ -215,9 +233,9 @@ in
     networking.firewall = lib.mkIf cfg.openFirewall {
       allowedTCPPorts = [
         cfg.port
-        castPort
+        cfg.castPort
       ];
-      allowedUDPPorts = [ castPort ];
+      allowedUDPPorts = [ cfg.castPort ];
     };
 
     systemd.services.quark = {
@@ -229,6 +247,8 @@ in
       path = [ db.package ] ++ runtime.tools;
       environment = {
         QUARK_DATABASE_URL = databaseUrl;
+        QUARK_LISTEN_ADDRESS = cfg.listenAddress;
+        QUARK_CAST_PORT = toString cfg.castPort;
         GIN_MODE = "release";
         LD_LIBRARY_PATH = runtime.libraryPath;
         ${if cfg.tls.enable then "HTTPS_PORT" else "PORT"} = toString cfg.port;

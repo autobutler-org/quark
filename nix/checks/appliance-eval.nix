@@ -129,7 +129,7 @@ assert cfg.services.tailscale.disableUpstreamLogging;
 assert cfg.services.tailscale.port == 41641;
 assert cfg.services.tailscale.openFirewall;
 assert cfg.services.udisks2.enable;
-# A TV answers the search for it, and fetches the photos cast to it (#4191), on cast.Port.
+# A TV answers the search for it, and fetches the photos cast to it (#4191), on serverutil.DefaultCastPort.
 assert builtins.elem 41910 cfg.networking.firewall.allowedTCPPorts;
 assert builtins.elem 41910 cfg.networking.firewall.allowedUDPPorts;
 assert cfg.services.avahi.enable;
