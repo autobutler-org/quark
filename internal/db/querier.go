@@ -78,6 +78,9 @@ type Querier interface {
 	// ChatAliasIsUsername is whether an alias is some account's username in any
 	// case, which an alias may never be, so it can't pass for an account.
 	ChatAliasIsUsername(ctx context.Context, alias string) (int64, error)
+	// ChatMessageIsPinned reports whether a message is currently pinned in a
+	// channel.
+	ChatMessageIsPinned(ctx context.Context, arg ChatMessageIsPinnedParams) (bool, error)
 	// ChatNicknameKeyExists is whether some account's nickname folds to name_key.
 	ChatNicknameKeyExists(ctx context.Context, nameKey string) (bool, error)
 	// Claims a pending job for an instance (#2966). Uses PostgreSQL's
@@ -178,6 +181,8 @@ type Querier interface {
 	// ponytail: it reads every live reply on every list. Keep a per-branch count
 	// if a busy Quark ever makes the list slow.
 	CountChatBranchUnreadForUser(ctx context.Context, userID int64) ([]CountChatBranchUnreadForUserRow, error)
+	// CountChatPinnedMessages counts a channel's live pinned messages.
+	CountChatPinnedMessages(ctx context.Context, channelID int64) (int64, error)
 	// CountChatUnreadForUser counts, per channel, the messages after an account's
 	// marker that someone else wrote and that are not deleted. A side
 	// conversation's replies are not counted (#4345). A channel with
@@ -385,6 +390,9 @@ type Querier interface {
 	// recipient can't open or verify it (#2486).
 	DeleteChatKeyGrant(ctx context.Context, arg DeleteChatKeyGrantParams) (int64, error)
 	DeleteChatNickname(ctx context.Context, userID int64) (int64, error)
+	// DeleteChatPinnedMessagesByMessage drops a message from its channel's pin
+	// list when it is deleted for everyone, freeing its cap slot.
+	DeleteChatPinnedMessagesByMessage(ctx context.Context, messageID int64) (int64, error)
 	DeleteChatPollAnswer(ctx context.Context, id int64) error
 	DeleteChatPollAnswerByVoterTag(ctx context.Context, arg DeleteChatPollAnswerByVoterTagParams) error
 	DeleteChatReaction(ctx context.Context, id int64) error
@@ -718,6 +726,8 @@ type Querier interface {
 	GetChatMessageByClientID(ctx context.Context, arg GetChatMessageByClientIDParams) (ChatMessage, error)
 	// GetChatMessageByNonce finds the message a post's nonce already names.
 	GetChatMessageByNonce(ctx context.Context, arg GetChatMessageByNonceParams) (ChatMessage, error)
+	// GetChatPinnedMessage reads one live pinned message in a channel.
+	GetChatPinnedMessage(ctx context.Context, arg GetChatPinnedMessageParams) (GetChatPinnedMessageRow, error)
 	GetChatPoll(ctx context.Context, messageID int64) (ChatPoll, error)
 	GetChatReaction(ctx context.Context, id int64) (ChatReaction, error)
 	GetChatReadMarker(ctx context.Context, arg GetChatReadMarkerParams) (int64, error)
@@ -1145,6 +1155,12 @@ type Querier interface {
 	ListChatMessagesBefore(ctx context.Context, arg ListChatMessagesBeforeParams) ([]ChatMessage, error)
 	// ListChatNicknames is every active account that has a nickname.
 	ListChatNicknames(ctx context.Context) ([]ListChatNicknamesRow, error)
+	// ListChatPinnedMessageIDsBetween gives which of a page of a channel's
+	// messages, first through last by id, are pinned.
+	ListChatPinnedMessageIDsBetween(ctx context.Context, arg ListChatPinnedMessageIDsBetweenParams) ([]int64, error)
+	// ListChatPinnedMessages lists a channel's live pinned messages from a key
+	// version onward, most recently pinned first.
+	ListChatPinnedMessages(ctx context.Context, arg ListChatPinnedMessagesParams) ([]ListChatPinnedMessagesRow, error)
 	ListChatPollAnswers(ctx context.Context, messageID int64) ([]ChatPollAnswer, error)
 	// ListChatPollAnswersBetween is the answers to a channel's polls whose ids
 	// fall in [first_id, last_id], one page of ListChatMessages*.
@@ -1541,6 +1557,12 @@ type Querier interface {
 	// READ COMMITTED each count the other's holder as still there. name is not
 	// a key column, so the lock does not hold up an insert that references the channel.
 	LockChatChannel(ctx context.Context, id int64) error
+	// Chat pinned messages (#5497): each channel's shared list of up to 25
+	// standing messages. The Quark stores only which message, who pinned it, and
+	// when; the message's ciphertext stays sealed as its author's client wrote it.
+	// LockChatChannelForPins locks one channel's row so concurrent pin requests
+	// serialize against MaxPinsPerChannel.
+	LockChatChannelForPins(ctx context.Context, channelID int64) (int64, error)
 	// Chat nicknames and per-chat labels (#5386).
 	// LockChatNames serializes every write that has to keep usernames, nicknames
 	// and anonymous channels' aliases apart, until the transaction ends. They sit
@@ -1708,6 +1730,9 @@ type Querier interface {
 	// device copied, from the dates the library index read out of each photo. No
 	// row when none of them has a date yet.
 	NewestPhotoBackupTakenAt(ctx context.Context, backupDeviceID int64) (sql.NullTime, error)
+	// PinChatMessage pins a message in its channel. Re-pinning one already there
+	// leaves its row untouched and changes 0 rows.
+	PinChatMessage(ctx context.Context, arg PinChatMessageParams) (int64, error)
 	// PinPhotoTakenAt records a capture date that did not come from the photo's
 	// EXIF, such as the one a Google Takeout sidecar carries (#4446), and marks
 	// it so an EXIF reread keeps it. A photo with no row gets one holding only
@@ -2040,6 +2065,8 @@ type Querier interface {
 	// newest keep rows whatever their age.
 	TrimAuditEvents(ctx context.Context, arg TrimAuditEventsParams) (int64, error)
 	UnmarkPhotoVisibility(ctx context.Context, arg UnmarkPhotoVisibilityParams) error
+	// UnpinChatMessage removes a message from its channel's pin list.
+	UnpinChatMessage(ctx context.Context, arg UnpinChatMessageParams) (int64, error)
 	UnpublishFolder(ctx context.Context, arg UnpublishFolderParams) error
 	UnsaveChatMessage(ctx context.Context, arg UnsaveChatMessageParams) (int64, error)
 	UnstarMusicItem(ctx context.Context, arg UnstarMusicItemParams) error

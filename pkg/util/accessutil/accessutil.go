@@ -767,6 +767,10 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		changed, ok := evt.Data.(eventbus.ChatBranchChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && slices.Contains(changed.Audience, access.principal.UserID)}
 	}
+	if evt.Kind == eventbus.EventChatPinsChanged {
+		changed, ok := evt.Data.(eventbus.ChatPinsChanged)
+		return FilterEventResult{Event: evt, Deliver: ok && slices.Contains(changed.Audience, access.principal.UserID)}
+	}
 	if evt.Kind == eventbus.EventChatPollAnswerChanged {
 		changed, ok := evt.Data.(eventbus.ChatPollAnswerChanged)
 		return FilterEventResult{Event: evt, Deliver: ok && slices.Contains(changed.Audience, access.principal.UserID)}
