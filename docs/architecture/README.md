@@ -1,6 +1,6 @@
 # Architecture
 
-<!-- cspell:ignore IGES -->
+<!-- cspell:ignore IGES webdavs -->
 
 Detailed architecture notes for Quark. The one-page summary is [`ARCHITECTURE.md`](../../ARCHITECTURE.md) at the
 repository root; everything here expands on it. Diagrams are Mermaid, so GitHub renders them inline.
@@ -11,6 +11,7 @@ repository root; everything here expands on it. Diagrams are Mermaid, so GitHub 
 | [Backend](backend.md)                 | layers, startup, dependency graph, middleware, background work |
 | [Request flows](request-flows.md)     | auth, streaming upload, live events, background jobs           |
 | [Data](data.md)                       | the PostgreSQL database, schema, VFS, the vault                |
+| [Network drive (WebDAV)](webdav.md)   | `/dav/` mount architecture, `dav:*` device passwords, locks, quota, Avahi `_webdavs._tcp`, OS clients, and `litmus` runbook |
 | [Vault passkeys](vault-passkeys.md)   | WebAuthn passkey plaintext schema, E2EE rationale, and ETag/If-Match concurrency |
 | [Native password autofill](native-autofill.md) | iOS AutoFill extension and Android `AutofillService`, biometric keystore, shared encrypted cache, test vectors, and trust boundaries |
 | [Durability](durability.md)           | what survives a crash or power cut, and the residual risk      |

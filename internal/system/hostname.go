@@ -33,8 +33,9 @@ const maxBodyBytes = 1024
 
 // HostnameDeps holds the dependencies used by the hostname hostnameRouter.
 type HostnameDeps struct {
-	EventBus       *eventbus.Bus
-	HostnameSystem HostnameSystem
+	EventBus         *eventbus.Bus
+	HostnameSystem   HostnameSystem
+	WebDAVAdvertiser *WebDAVAdvertiser
 }
 
 // NewHostnameRouter returns the hostname routes. Mount it behind
@@ -76,6 +77,9 @@ func (r *hostnameRouter) setHostname(c *gin.Context) *serverutil.Response {
 	})
 	if err != nil {
 		return serverutil.ErrorResponse(err)
+	}
+	if r.deps.WebDAVAdvertiser != nil {
+		_ = r.deps.WebDAVAdvertiser.Refresh(c.Request.Context())
 	}
 	if r.deps.EventBus != nil {
 		r.deps.EventBus.Publish(eventbus.Event{

@@ -278,6 +278,9 @@ func (r *adminRouter) updateNetworkDrive(c *gin.Context) *serverutil.Response {
 	if err := r.deps.Settings.SetNetworkDriveEnabled(*body.Enabled); err != nil {
 		return serverutil.InternalServerError(err)
 	}
+	if !r.deps.MultiInstance && r.deps.NetworkDriveAdvertiser != nil {
+		_ = r.deps.NetworkDriveAdvertiser.SetEnabled(c.Request.Context(), *body.Enabled)
+	}
 	return serverutil.Ok().WithData(body)
 }
 
