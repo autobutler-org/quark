@@ -43,6 +43,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Offline lyrics for the music library](./design/music-lyrics.md) — proposed: local lyric source order, synced display and scrolling, editing and saving back, storage cost, and optional lookup privacy review
 - [Phone photo backup status](./design/phone-backup-status.md) — proposed: how phones and the Quark agree photos are safe, unified per-phone and library status, and honesty after deletes and edits
 - [Mounting Quark as a network drive (WebDAV)](./design/webdav.md) — proposed: mounting Quark from Finder, Linux, Android, and Explorer with per-device app passwords, streaming VFS access, and trash/events parity
+- [The Quark app on macOS and Windows](./design/desktop-app.md) — proposed: the desktop apps with the in-app connection, distributed through the Mac App Store and the Microsoft Store, with build slices and open questions
 - [Queue and shuffle behavior in the music player](./design/music-queue-shuffle.md) — proposed: four-layer queue model, shuffle bags and album shuffle, repeat rules, lane isolation, lock-screen and gapless interaction, and follow-up tickets
 - [PowerPoint embedded fonts](./design/pptx-embedded-fonts.md) — proposed: OOXML font encodings, embedding license checks, per-deck storage, scoped Flutter loading, viewer fonts, and export round-tripping
 - [Taking over a smart frame or tablet](./guides/frame-owner-safety.md) — the risks you take on: warranty, bricking, backups, privacy, updates and your home network
