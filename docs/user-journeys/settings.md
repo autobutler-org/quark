@@ -15,7 +15,7 @@ Old links still work: `/settings/general` opens `/settings/device` (where backen
 and `/settings/features` open `/settings/maintenance`, and `/admin/<tab>` opens `/settings/<tab>`.
 
 The list has three groups, with live status lines and count badges drawn from local state and one lightweight summary
-call (`GET /api/v0/settings/summary`). **For you**: Appearance, This device, Apps and notifications, and Account.
+call (`GET /api/v0/settings/summary`). **For you**: Appearance, This device, Notifications, Apps, and Account.
 **This Quark**, under the line "Changes here apply to the whole household.": People ([users.md](users.md)), Storage
 and backups ([storage-devices.md](storage-devices.md)), Health ([health.md](health.md)), Jobs ([jobs.md](jobs.md)),
 Network and remote access, and Updates and maintenance. **Help**: About. Every **This Quark** section but Jobs is
@@ -25,8 +25,9 @@ admin-only, and a member's list shows Jobs alone there.
 | --- | --- | --- |
 | **Appearance** | `/settings/appearance` | Theme (System, Light, Dark), high contrast, left-handed mode, personal theme color, and (for admins) this Quark's default theme color |
 | **This device** | `/settings/device` | Backend hosts, phone backup, photo cache and kept albums, auto-refresh interval, demo mode, and **This device**: this device's own remote access |
-| **Apps and notifications** | `/settings/apps` | Notification switches and quiet hours, Calendar defaults ([JN-CA-011](calendar.md), [JN-CA-023](calendar.md)), **Chat nickname** ([JN-CHAT-064](chat.md)), Photos defaults (download format, download privacy, photo folders, look-back, shared library, photo map), Music defaults (volume leveling, equalizer), **Password autofill** on mobile (Android autofill service chooser, [JN-VT-027](vault.md); opt-in iOS keyboard login suggestions, [JN-VT-026](vault.md)), **Import from cloud provider** ([JN-ST-048](#jn-st-048-import-data-from-google-takeout-via-the-cloud-import-wizard)), **Import from Google Drive**, and a shortcut to Storage devices |
-| **Account** | `/settings/account` | Profile picture, **Quark opens on**, pinned apps, two-factor authentication, Sign out, your sessions, then an **Account and data** row at the bottom that leads to **Import from cloud provider** and Delete account |
+| **Notifications** | `/settings/notifications` | Unified phone notification permission banner on mobile, on-device **Calendar alerts** and **Morning summary** on mobile, account-wide **Chat alerts** (Do Not Disturb on all platforms), in-app bell toggles with **Quiet hours**, and admin alerts (consolidated **Backup alerts**, camera card, and only one admin) |
+| **Apps** | `/settings/apps` | Grouped by feature: **Navigation** (**Quark opens on**, **Pinned apps**), **Calendar** defaults ([JN-CA-011](calendar.md), [JN-CA-023](calendar.md)), **Chat** nickname ([JN-CHAT-064](chat.md)), **Photos** defaults (download format, download privacy, photo folders, look-back, shared library, photo map with admin shortcut to Offline map), **Music** defaults (volume leveling, equalizer, online lyrics, **Music player apps** / OpenSubsonic), **Books** (**Reading apps & e-readers** / OPDS), **Vault** (**Password autofill** on mobile), and **Import** (**Import from cloud provider** and **Import from Google Drive**) |
+| **Account** | `/settings/account` | Profile picture, two-factor authentication, **Sign-in & security** (Connect a phone, Change password, New recovery phrase, Sign out), Sessions, Share links, Users and groups / admin note, then an **Account and data** row at the bottom that leads to **Import from cloud provider** and Delete account |
 | **About** | `/settings/about` | The app's version, Help & Support, Terms of Service, Privacy Policy, API Explorer, data attributions, and the software bill of materials |
 
 The admin-only sections under **This Quark** that this file covers:
@@ -1008,11 +1009,11 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 
 **Steps:**
 
-1. Navigate to `/settings/account` and find **Quark opens on**, directly below **Profile**.
+1. Navigate to `/settings/apps` and find **Quark opens on** under **Navigation**.
 2. Pick **Chat** from the dropdown.
 3. Reload the app or sign in on another device.
 4. Open a direct link (such as `/files` or a photo URL) while signed out, then sign in.
-5. Return to `/settings/account` and pick **Automatic**.
+5. Return to `/settings/apps` and pick **Automatic**.
 
 **Expected result:**
 
@@ -1038,7 +1039,7 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v0/phot
 
 **Steps:**
 
-1. Navigate to `/settings/account`, find **Pinned apps** below **Quark opens on**, and turn on a few switches.
+1. Navigate to `/settings/apps`, find **Pinned apps** under **Navigation**, and turn on a few switches.
 2. Open the navigation drawer, open the **More apps** row at the bottom of the Apps section, then restart the app on the same device.
 3. On a computer, right-click an app row in the drawer and choose **Put first in the menu** or **Remove from the top**.
 4. Back in **Pinned apps**, turn switches on or off and reorder the pinned apps (by dragging or with the move up/down buttons).
@@ -1184,7 +1185,7 @@ Network (`/settings/network`).
 
 **Steps:**
 
-1. Open `/settings/import` from Settings -> Apps and notifications or Settings -> Account -> Account and data.
+1. Open `/settings/import` from Settings -> Apps or Settings -> Account -> Account and data.
 2. Select the matching provider (for example **Apple iCloud** or **Microsoft OneDrive**) and tap **Next: Export instructions**.
 3. Read the provider-specific export steps and tap **Next: Choose files**.
 4. Choose the destination drive and dated folder, queue one or more `.zip` archives, review the provider handling disclosure, and tap **Start import**.
@@ -1204,7 +1205,7 @@ Network (`/settings/network`).
 
 **Steps:**
 
-1. Open Settings › Apps and notifications and tap **Import from Google Drive** (or navigate to `/settings/google-drive-import`).
+1. Open Settings › Apps and tap **Import from Google Drive** (or navigate to `/settings/google-drive-import`).
 2. Review the one-time snapshot notice, conversion limits, and Google Photos Takeout note.
 3. Choose a destination drive (internal drive by default, or an attached USB drive with available free space shown).
 4. Authorize read-only Google Drive access (`drive.readonly`) via PKCE using either the operator relay (when configured)

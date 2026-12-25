@@ -71,8 +71,13 @@ List<SettingsHubGroup> settingsHubGroups({
   bool supportsAutofill = true,
   bool supportsConnectPhone = true,
   bool canConvertPhotoFormat = true,
+  bool hasCalendar = true,
   bool hasChat = true,
+  bool hasPhotos = true,
+  bool hasMusic = true,
   bool hasBooks = true,
+  bool hasVault = true,
+  bool hasFeeds = true,
 }) {
   final connectedHost = hasHost ?? (activeHostName ?? '').trim().isNotEmpty;
   final accountOnline = connectedHost && signedIn;
@@ -118,49 +123,78 @@ List<SettingsHubGroup> settingsHubGroups({
           ],
         ),
         _item(
-          SettingsTab.apps,
-          QuarkIcons.apps,
-          'Apps and notifications',
-          quietHoursEnabled
-              ? 'Quiet hours on · Calendar, photos and music'
-              : 'Calendar, photos, music and notifications',
+          SettingsTab.notifications,
+          QuarkIcons.notifications_outlined,
+          'Notifications',
+          !accountOnline
+              ? 'Sign in to manage alerts'
+              : quietHoursEnabled
+              ? 'Quiet hours on'
+              : 'In-app, phone and chat alerts',
           settings: [
             if (accountOnline) ...[
               'Notifications',
-              'Quiet hours',
-              if (showQuark) 'Backup alerts',
+              if (hasCalendar || hasFeeds || hasPhotos) 'In-app notifications',
+              if (hasFeeds || hasPhotos) 'Quiet hours',
+              if (showQuark) ...[
+                'Admin alerts',
+                'Backup alerts',
+                'Camera card connected',
+                'Only one admin',
+              ],
+              if (supportsPhoneAlerts && hasCalendar) ...[
+                'Calendar alerts',
+                'Morning summary',
+              ],
+              if (hasChat) ...['Chat alerts', 'Do Not Disturb'],
             ],
-            'Calendar opens on',
-            if (accountOnline) ...[
-              'New event reminders',
-              "Everyone's reminders",
-              if (supportsPhoneAlerts) 'Morning summary',
-              'Calendar color',
-              if (supportsPhoneAlerts) 'Calendar alerts',
-              'Public holidays',
-              if (hasChat) ...[
-                'Chat nickname',
-                'Chat alerts',
-                'Do Not Disturb',
+          ],
+        ),
+        _item(
+          SettingsTab.apps,
+          QuarkIcons.apps,
+          'Apps',
+          'Navigation, calendar, photos, music and books',
+          settings: [
+            if (accountOnline) ...['Quark opens on', 'Pinned apps'],
+            if (hasCalendar) ...[
+              'Calendar opens on',
+              if (accountOnline) ...[
+                'New event reminders',
+                "Everyone's reminders",
+                'Calendar color',
+                'Public holidays',
               ],
             ],
-            if (canConvertPhotoFormat) 'Photo downloads',
-            'Photo details in downloads',
-            if (accountOnline) ...[
-              'Photo folders',
-              'Looking back',
-              if (showQuark) 'Shared library',
-              'Photo map',
+            if (accountOnline && hasChat) 'Chat nickname',
+            if (hasPhotos) ...[
+              if (canConvertPhotoFormat) 'Photo downloads',
+              'Photo details in downloads',
+              if (accountOnline) ...[
+                'Photo folders',
+                'Looking back',
+                if (showQuark) 'Shared library',
+                'Photo map',
+              ],
             ],
-            'Music volume leveling',
-            if (accountOnline) 'Music equalizer',
-            if (accountOnline && showQuark) 'Online lyrics',
-            if (supportsAutofill) 'Password autofill',
+            if (hasMusic) ...[
+              'Music volume leveling',
+              if (accountOnline) ...[
+                'Music equalizer',
+                if (showQuark) 'Online lyrics',
+                'Music player apps',
+                'OpenSubsonic',
+              ],
+            ],
+            if (accountOnline && hasBooks) ...[
+              'Reading apps & e-readers',
+              'OPDS',
+            ],
+            if (supportsAutofill && hasVault) 'Password autofill',
             if (accountOnline) ...[
               'Import from cloud provider',
               'Import from Google Drive',
             ],
-            if (connectedHost && showQuark) 'Storage devices',
           ],
         ),
         _accountItem(
@@ -170,7 +204,6 @@ List<SettingsHubGroup> settingsHubGroups({
           shortRecoveryPhrase: shortRecoveryPhrase,
           totpEnabled: totpEnabled,
           supportsConnectPhone: supportsConnectPhone,
-          hasBooks: hasBooks,
         ),
       ],
     ),
@@ -264,7 +297,6 @@ SettingsHubItem _accountItem({
   required bool shortRecoveryPhrase,
   required bool? totpEnabled,
   required bool supportsConnectPhone,
-  required bool hasBooks,
 }) {
   String description;
   if (!signedIn || username == null || username.isEmpty) {
@@ -289,15 +321,13 @@ SettingsHubItem _accountItem({
     settings: [
       if (signedIn) ...[
         'Profile picture',
-        if (hasHost) ...['Quark opens on', 'Pinned apps'],
         if (supportsConnectPhone) 'Connect a phone',
         if (hasHost) 'Two-factor authentication',
         'Change password',
         'Recovery phrase',
         'Sign out',
         'Sessions',
-        if (hasHost && hasBooks) ...['Reading apps & e-readers', 'OPDS'],
-        if (hasHost) ...['Music player apps', 'OpenSubsonic', 'Share links'],
+        if (hasHost) 'Share links',
         'Account and data',
         'Delete account',
       ],

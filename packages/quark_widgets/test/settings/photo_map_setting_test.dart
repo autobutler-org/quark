@@ -159,6 +159,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'shows Manage offline map button for admins using maps from this Quark',
+    (tester) async {
+      var tapped = 0;
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: PhotoMapSetting(
+            enabled: true,
+            tiles: PhotoMapTileSource.quark,
+            onManageOfflineMap: () => tapped++,
+          ),
+        ),
+      );
+
+      final button = find.byKey(
+        const ValueKey('settings_photo_map_manage_offline'),
+      );
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await tester.pump();
+      expect(tapped, 1);
+    },
+  );
+
   testWidgets('shows a loader, then an error above the controls', (
     tester,
   ) async {

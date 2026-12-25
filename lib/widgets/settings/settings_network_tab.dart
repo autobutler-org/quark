@@ -54,15 +54,16 @@ class SettingsNetworkTab extends StatelessWidget {
           QuarkSection(title: 'Remote access', child: remoteAccess),
           sectionGap,
         ],
-        QuarkSection(
-          title: 'Connected devices',
-          child: hasHost
-              ? connectedDevices
-              : const Text(
-                  'Not connected — add your Quark address under Backend '
-                  'hosts, in Settings',
-                ),
-        ),
+        if (hasHost)
+          connectedDevices
+        else
+          const QuarkSection(
+            title: 'Connected devices',
+            child: Text(
+              'Not connected — add your Quark address under Backend '
+              'hosts, in Settings',
+            ),
+          ),
         // Admin-only: what the device is called on the network (#2344), and
         // a shell login on it (#2131).
         if (hasHost && isAdmin) ...[

@@ -62,6 +62,7 @@ class LandingAppSetting extends StatelessWidget {
     final currentError = error;
 
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(

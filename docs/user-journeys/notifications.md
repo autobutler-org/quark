@@ -97,7 +97,7 @@ snapshot-backup role is connected.
 
 **Steps:**
 
-1. Open Settings. On the **Apps and notifications** section, find **Notifications**.
+1. Open Settings and select **Notifications** (`/settings/notifications`).
 2. Turn **No backup yet** off.
 3. Tap the bell in the top bar, then close the sheet.
 4. Pick a different theme color on the same tab.
@@ -132,7 +132,7 @@ snapshot-backup role is connected.
 **Steps:**
 
 1. Tap the bell in the top bar.
-2. Open Settings and look through **Apps and notifications**.
+2. Open Settings and select **Notifications** (`/settings/notifications`).
 
 **Expected result:**
 
@@ -184,7 +184,7 @@ damaged (JN-SD-022).
 1. Wait for or trigger a non-first feed sync (`POST /api/v0/feeds/sync`) that adds new entries.
 2. Tap the bell in the top bar.
 3. Tap the **New feed articles** or **Feed digest** row.
-4. Optionally configure **New feed articles** global mute or **Quiet hours** in Settings -> Apps and notifications -> **Notifications**.
+4. Optionally configure **New feed articles** global mute or **Quiet hours** in Settings -> Notifications.
 
 **Expected result:**
 
@@ -230,7 +230,7 @@ damaged (JN-SD-022).
 - An account gets the reminders of the events it is reminded of (#4857, JN-CA-007): those that name it, those for the
   whole household, those that name nobody which it added, and those that name nobody which nobody added. An event it
   added for someone else reminds that person, not it, unless it turned on **Also remind me about everyone else's
-  events** in Settings > Apps and notifications. A followed calendar it hid on the Calendar page (#4885) sends it none.
+  events** in Settings > Apps > Calendar. A followed calendar it hid on the Calendar page (#4885) sends it none.
 - The entry carries `eventId`, `eventTitle`, `startsAt` and `allDay`. The answer's `refreshAt` says when the list next
   changes, and the app asks again then; it also asks on `calendar_changed`.
 - Keys: `notification_tile_calendar_reminder_<eventId>_<start in ms>`, `notification_toggle_calendar_reminder`.

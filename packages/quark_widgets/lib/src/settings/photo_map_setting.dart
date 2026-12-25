@@ -28,8 +28,9 @@ import 'settings_row.dart';
 ///
 /// Keys: `settings_photo_map` on the on/off switch,
 /// `settings_photo_map_tiles_<source>` on each tile choice (`quark`,
-/// `openStreetMap`, `custom`), `settings_photo_map_custom_url` and
-/// `settings_photo_map_custom_url_save` on the tile server's field and
+/// `openStreetMap`, `custom`), `settings_photo_map_manage_offline` on the
+/// admin shortcut to Offline map management, `settings_photo_map_custom_url`
+/// and `settings_photo_map_custom_url_save` on the tile server's field and
 /// button, `settings_photo_map_default_enabled` and
 /// `settings_photo_map_osm_allowed` on the admin switches, and
 /// `settings_photo_map_error` on the error.
@@ -54,6 +55,7 @@ class PhotoMapSetting extends StatelessWidget {
     this.onEnabledChanged,
     this.onTilesChanged,
     this.onCustomTileUrlSaved,
+    this.onManageOfflineMap,
     this.onDefaultEnabledChanged,
     this.onOpenStreetMapAllowedChanged,
     this.isLoading = false,
@@ -85,6 +87,10 @@ class PhotoMapSetting extends StatelessWidget {
 
   /// Called with the household tile server's template when it is saved.
   final ValueChanged<String>? onCustomTileUrlSaved;
+
+  /// Called when an admin taps Manage offline map while using maps from this
+  /// Quark. Null hides the shortcut.
+  final VoidCallback? onManageOfflineMap;
 
   /// Called when an admin flips the Quark's default on/off. Null, with
   /// [onOpenStreetMapAllowedChanged] null too, hides the defaults.
@@ -193,6 +199,18 @@ class PhotoMapSetting extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (tiles == PhotoMapTileSource.quark &&
+                      onManageOfflineMap != null)
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: OutlinedButton(
+                        key: const ValueKey(
+                          'settings_photo_map_manage_offline',
+                        ),
+                        onPressed: onManageOfflineMap,
+                        child: const Text('Manage offline map'),
+                      ),
+                    ),
                   if (tiles == PhotoMapTileSource.custom)
                     PhotoMapCustomUrlField(
                       value: customTileUrl,

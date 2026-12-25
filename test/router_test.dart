@@ -658,13 +658,14 @@ void main() {
     });
   });
 
-  // #5166, #5170: Quark admin's tabs are sections of Settings, and General is
-  // split into Appearance, This device, and Apps and notifications.
+  // #5166, #5170, #5470: Quark admin's tabs are sections of Settings, and
+  // General is split into Appearance, This device, Notifications, and Apps.
   group('the Settings sections', () {
     test('declare the expected slugs', () {
       expect(SettingsTab.values.map(AppRoutes.settingsTab), [
         '/settings/appearance',
         '/settings/device',
+        '/settings/notifications',
         '/settings/apps',
         '/settings/account',
         '/settings/people',

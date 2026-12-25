@@ -238,6 +238,7 @@ class RemoteAccessPanel extends StatelessWidget {
     }
 
     return Card(
+      margin: EdgeInsets.zero,
       child: Padding(
         padding: EdgeInsets.all(tokens.spacingMd),
         child: Column(

@@ -95,40 +95,36 @@ void main() {
     expect(find.byKey(const ValueKey('settings_reset_quark')), findsNothing);
   });
 
-  // #4152, #5170: remote access on this phone lives at the end of This device,
-  // and a member reaches it too.
-  testWidgets(
-    'This device ends with This device remote access, for a member too',
-    (tester) async {
-      settings.isAdmin.value = false;
-      await pumpAt(tester, SettingsTab.device, const Size(1280, 800));
-      final section = find.byKey(const ValueKey('settings_this_device'));
-      await tester.scrollUntilVisible(
-        section,
-        200,
-        scrollable: tabList(SettingsTab.device),
-      );
-
-      expect(section, findsOneWidget);
-      expect(
-        find.descendant(of: section, matching: find.text('This device')),
-        findsOneWidget,
-      );
-    },
-  );
-
-  testWidgets('Apps links to the drives for admins only', (tester) async {
-    await pumpAt(tester, SettingsTab.apps, const Size(1280, 800));
+  // #4152, #5170, #5470: remote access on this phone lives at the end of This
+  // device under a distinct "Remote access" heading, for a member too.
+  testWidgets('This device ends with Remote access, for a member too', (
+    tester,
+  ) async {
+    settings.isAdmin.value = false;
+    await pumpAt(tester, SettingsTab.device, const Size(1280, 800));
+    final section = find.byKey(const ValueKey('settings_this_device'));
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('settings_open_storage')),
+      section,
       200,
-      scrollable: tabList(SettingsTab.apps),
+      scrollable: tabList(SettingsTab.device),
     );
 
-    expect(find.byKey(const ValueKey('settings_open_storage')), findsOneWidget);
+    expect(section, findsOneWidget);
+    expect(
+      find.descendant(of: section, matching: find.text('Remote access')),
+      findsOneWidget,
+    );
+  });
 
-    settings.isAdmin.value = false;
-    await pumpAt(tester, SettingsTab.apps, const Size(1280, 800));
+  testWidgets('Apps groups settings by app without duplicating Storage', (
+    tester,
+  ) async {
+    await pumpAt(tester, SettingsTab.apps, const Size(1280, 1400));
+
+    expect(
+      find.byKey(const ValueKey('settings_apps_group_navigation')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('settings_open_storage')), findsNothing);
   });
 

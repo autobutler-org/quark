@@ -5,7 +5,7 @@ import 'package:quark/controllers/device_app_setup_config.dart';
 import 'package:quark/controllers/opds_setup_controller.dart';
 import 'package:quark/models/opds_setup_models.dart';
 import 'package:quark/widgets/settings/opds_setup_section.dart';
-import 'package:quark/widgets/settings/settings_account_tab.dart';
+import 'package:quark/widgets/settings/settings_apps_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 void main() {
@@ -116,7 +116,7 @@ void main() {
     );
   });
 
-  testWidgets('SettingsAccountTab shows readingApps slot only when provided', (
+  testWidgets('SettingsAppsTab shows readingApps slot only when provided', (
     tester,
   ) async {
     Future<void> pumpTab(Widget? readingApps) => tester.pumpWidget(
@@ -125,18 +125,7 @@ void main() {
           QuarkThemeColor.classic.tokensFor(Brightness.dark),
           Brightness.dark,
         ),
-        home: Scaffold(
-          body: SettingsAccountTab(
-            signedIn: true,
-            isAdmin: false,
-            readingApps: readingApps,
-            onSignOut: () {},
-            onChangePassword: () {},
-            onNewRecoveryPhrase: () {},
-            onOpenAccountAndData: () {},
-            onOpenUsers: () {},
-          ),
-        ),
+        home: Scaffold(body: SettingsAppsTab(readingApps: readingApps)),
       ),
     );
 
@@ -250,7 +239,7 @@ void main() {
     expect(find.byKey(const ValueKey('music_apps_device_21')), findsNothing);
   });
 
-  testWidgets('SettingsAccountTab shows musicApps under readingApps', (
+  testWidgets('SettingsAppsTab shows musicApps above readingApps', (
     tester,
   ) async {
     Future<void> pumpTab({Widget? readingApps, Widget? musicApps}) =>
@@ -261,16 +250,9 @@ void main() {
               Brightness.dark,
             ),
             home: Scaffold(
-              body: SettingsAccountTab(
-                signedIn: true,
-                isAdmin: false,
+              body: SettingsAppsTab(
                 readingApps: readingApps,
                 musicApps: musicApps,
-                onSignOut: () {},
-                onChangePassword: () {},
-                onNewRecoveryPhrase: () {},
-                onOpenAccountAndData: () {},
-                onOpenUsers: () {},
               ),
             ),
           ),
@@ -288,8 +270,8 @@ void main() {
     );
     expect(find.byKey(music), findsOneWidget);
     expect(
-      tester.getTopLeft(find.byKey(music)).dy,
-      greaterThan(tester.getTopLeft(find.byKey(reading)).dy),
+      tester.getTopLeft(find.byKey(reading)).dy,
+      greaterThan(tester.getTopLeft(find.byKey(music)).dy),
     );
   });
 }

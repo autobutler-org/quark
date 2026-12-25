@@ -116,6 +116,7 @@ void main() {
   const tabMarkers = {
     SettingsTab.appearance: 'High contrast',
     SettingsTab.device: 'Backend hosts',
+    SettingsTab.notifications: 'In-app notifications',
     SettingsTab.apps: 'Calendar opens on',
     SettingsTab.account: 'Sign out',
     SettingsTab.about: 'Software Bill of Materials',
@@ -152,7 +153,7 @@ void main() {
   });
 
   testWidgets(
-    'Account tab persists pinned apps on 200 and rolls back with error on failure',
+    'Apps tab persists pinned apps on 200 and rolls back with error on failure',
     (tester) async {
       tester.view.physicalSize = const Size(1280, 1200);
       tester.view.devicePixelRatio = 1.0;
@@ -191,7 +192,7 @@ void main() {
 
       await pumpPage(
         tester,
-        SettingsPage(tab: SettingsTab.account, onTabSelected: (_) {}),
+        SettingsPage(tab: SettingsTab.apps, onTabSelected: (_) {}),
       );
 
       final photosSwitch = find.byKey(

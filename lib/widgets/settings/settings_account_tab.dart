@@ -2,13 +2,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Account tab of Settings (#2350): the [profile] card (#2419),
-/// [landingApp] choice (#4120), [pinnedApps] choice (#4662), a prompt to make
-/// a new recovery phrase while the account's is short (#3183), a Change password
-/// row (#3022), a New recovery phrase row (#5225), sign out,
-/// the [sessions] card (#1663), who manages accounts (#2474), with an Account
-/// and data row at the bottom that leads to Delete account and, for an admin,
-/// Reset this Quark (#2346).
+/// The Account tab of Settings (#2350, #5470): the [profile] card (#2419), a
+/// prompt to make a new recovery phrase while the account's is short (#3183),
+/// [twoFactor] (#1341), a **Sign-in & security** section holding Connect a
+/// phone (#2345), Change password (#3022), New recovery phrase (#5225), and
+/// Sign out, followed by [sessions] (#1663), [shareLinks] (#1338), who manages
+/// accounts (#2474), and an Account and data row at the bottom leading to
+/// Delete account (#2346).
 ///
 /// Account deletion has to be initiated in the app and has to be findable,
 /// per App Store Review Guideline 5.1.1(v) (#1762): a tab labeled Account is
@@ -47,12 +47,8 @@ class SettingsAccountTab extends StatelessWidget {
     this.shortRecoveryPhrase = false,
     this.header,
     this.profile,
-    this.landingApp,
-    this.pinnedApps,
     this.twoFactor,
     this.sessions,
-    this.readingApps,
-    this.musicApps,
     this.shareLinks,
     this.onConnectPhone,
     super.key,
@@ -96,28 +92,12 @@ class SettingsAccountTab extends StatelessWidget {
   /// The Profile card, shown first while signed in; null shows nothing.
   final Widget? profile;
 
-  /// The "Quark opens on" card, shown below [profile] while signed in; null
-  /// shows nothing.
-  final Widget? landingApp;
-
-  /// The "Pinned apps" card, shown below [landingApp] while signed in; null
-  /// shows nothing.
-  final Widget? pinnedApps;
-
-  /// The "Two-factor authentication" card, shown above Change password while
+  /// The "Two-factor authentication" card, shown above Sign-in & security while
   /// signed in (#1341); null shows nothing.
   final Widget? twoFactor;
 
-  /// The Sessions card, shown under Sign out; null shows nothing.
+  /// The Sessions card, shown under Sign-in & security; null shows nothing.
   final Widget? sessions;
-
-  /// The Reading apps & e-readers (OPDS) card, shown beside [sessions] for
-  /// accounts with the Books app grant (#4921); null shows nothing.
-  final Widget? readingApps;
-
-  /// The Music player apps (OpenSubsonic) card, shown under [readingApps]
-  /// (#5424); null shows nothing.
-  final Widget? musicApps;
 
   /// The Share links card, shown under [sessions]; null shows nothing (#1338).
   final Widget? shareLinks;
@@ -134,8 +114,6 @@ class SettingsAccountTab extends StatelessWidget {
           const Text('Not signed in')
         else ...[
           if (profile != null) ...[profile!, sectionGap],
-          if (landingApp != null) ...[landingApp!, sectionGap],
-          if (pinnedApps != null) ...[pinnedApps!, sectionGap],
           if (shortRecoveryPhrase) ...[
             Card(
               margin: EdgeInsets.zero,
@@ -175,52 +153,59 @@ class SettingsAccountTab extends StatelessWidget {
             sectionGap,
           ],
           if (twoFactor != null) ...[twoFactor!, sectionGap],
-          if (onConnectPhone != null) ...[
-            Tooltip(
-              message: 'Show a code your phone scans to sign in',
-              child: SettingsRow(
-                key: const ValueKey('settings_account_connect_phone'),
-                leading: const Icon(QuarkIcons.qr_code),
-                title: const Text('Connect a phone'),
-                subtitle: const Text(
-                  'Scan a code with your phone to sign in there too',
+          QuarkSection(
+            title: 'Sign-in & security',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (onConnectPhone != null) ...[
+                  Tooltip(
+                    message: 'Show a code your phone scans to sign in',
+                    child: SettingsRow(
+                      key: const ValueKey('settings_account_connect_phone'),
+                      leading: const Icon(QuarkIcons.qr_code),
+                      title: const Text('Connect a phone'),
+                      subtitle: const Text(
+                        'Scan a code with your phone to sign in there too',
+                      ),
+                      chevron: true,
+                      onTap: onConnectPhone,
+                    ),
+                  ),
+                  const Divider(height: 1),
+                ],
+                Tooltip(
+                  message: 'Change the password you sign in with',
+                  child: SettingsRow(
+                    key: const ValueKey('settings_account_change_password'),
+                    leading: const Icon(QuarkIcons.lock_outline),
+                    title: const Text('Change password'),
+                    chevron: true,
+                    onTap: onChangePassword,
+                  ),
                 ),
-                chevron: true,
-                onTap: onConnectPhone,
-              ),
+                const Divider(height: 1),
+                Tooltip(
+                  message:
+                      'Replace your recovery phrase; the old one stops working',
+                  child: SettingsRow(
+                    key: const ValueKey('settings_account_new_recovery_phrase'),
+                    leading: const Icon(QuarkIcons.key),
+                    title: const Text('New recovery phrase'),
+                    chevron: true,
+                    onTap: onNewRecoveryPhrase,
+                  ),
+                ),
+                const Divider(height: 1),
+                SettingsRow(
+                  leading: const Icon(QuarkIcons.logout),
+                  title: const Text('Sign out'),
+                  onTap: onSignOut,
+                ),
+              ],
             ),
-            const Divider(height: 1),
-          ],
-          Tooltip(
-            message: 'Change the password you sign in with',
-            child: SettingsRow(
-              key: const ValueKey('settings_account_change_password'),
-              leading: const Icon(QuarkIcons.lock_outline),
-              title: const Text('Change password'),
-              chevron: true,
-              onTap: onChangePassword,
-            ),
-          ),
-          const Divider(height: 1),
-          Tooltip(
-            message: 'Replace your recovery phrase; the old one stops working',
-            child: SettingsRow(
-              key: const ValueKey('settings_account_new_recovery_phrase'),
-              leading: const Icon(QuarkIcons.key),
-              title: const Text('New recovery phrase'),
-              chevron: true,
-              onTap: onNewRecoveryPhrase,
-            ),
-          ),
-          const Divider(height: 1),
-          SettingsRow(
-            leading: const Icon(QuarkIcons.logout),
-            title: const Text('Sign out'),
-            onTap: onSignOut,
           ),
           if (sessions != null) ...[sectionGap, sessions!],
-          if (readingApps != null) ...[sectionGap, readingApps!],
-          if (musicApps != null) ...[sectionGap, musicApps!],
           if (shareLinks != null) ...[sectionGap, shareLinks!],
           sectionGap,
           if (isAdmin)

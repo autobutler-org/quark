@@ -115,20 +115,30 @@ void main() {
       supportsPhoneBackup: true,
       supportsPhoneAlerts: true,
       supportsAutofill: true,
+      hasCalendar: true,
       hasChat: true,
+      hasPhotos: true,
+      hasMusic: true,
       hasBooks: true,
+      hasVault: true,
+      hasFeeds: true,
+    );
+    expect(
+      findItem(adminGroups, 'notifications').settings,
+      containsAll(['Notifications', 'Quiet hours', 'Backup alerts']),
     );
     expect(findItem(adminGroups, 'apps').settings, contains('Public holidays'));
     expect(findItem(adminGroups, 'apps').settings, contains('Chat nickname'));
     expect(findItem(adminGroups, 'apps').settings, contains('Online lyrics'));
-    expect(findItem(adminGroups, 'apps').settings, contains('Storage devices'));
+    expect(findItem(adminGroups, 'apps').settings, contains('Quark opens on'));
+    expect(findItem(adminGroups, 'apps').settings, contains('Pinned apps'));
+    expect(
+      findItem(adminGroups, 'apps').settings,
+      contains('Music player apps'),
+    );
     expect(
       findItem(adminGroups, 'maintenance').settings,
       contains('Offline map'),
-    );
-    expect(
-      findItem(adminGroups, 'account').settings,
-      contains('Music player apps'),
     );
 
     final memberWebGroups = settingsHubGroups(
@@ -139,8 +149,13 @@ void main() {
       supportsPhotoCache: false,
       supportsPhoneAlerts: false,
       supportsAutofill: false,
+      hasCalendar: false,
       hasChat: false,
+      hasPhotos: false,
+      hasMusic: false,
       hasBooks: false,
+      hasVault: false,
+      hasFeeds: false,
     );
     expect(
       findItem(memberWebGroups, 'device').settings,
@@ -151,13 +166,18 @@ void main() {
       isNot(contains('Shared library')),
     );
     expect(
-      findItem(memberWebGroups, 'apps').settings,
-      isNot(contains('Storage devices')),
+      findItem(memberWebGroups, 'notifications').settings,
+      isNot(contains('Chat alerts')),
+    );
+    expect(
+      findItem(memberWebGroups, 'notifications').settings,
+      isNot(contains('Quiet hours')),
     );
     expect(
       findItem(memberWebGroups, 'apps').settings,
-      isNot(contains('Chat alerts')),
+      isNot(contains('Password autofill')),
     );
+    expect(findItem(memberWebGroups, 'apps').settings, isNot(contains('OPDS')));
 
     final webWithChat = settingsHubGroups(
       showQuark: false,
@@ -167,16 +187,8 @@ void main() {
       hasChat: true,
     );
     expect(
-      findItem(webWithChat, 'apps').settings,
+      findItem(webWithChat, 'notifications').settings,
       containsAll(['Chat alerts', 'Do Not Disturb']),
-    );
-    expect(
-      findItem(memberWebGroups, 'apps').settings,
-      isNot(contains('Password autofill')),
-    );
-    expect(
-      findItem(memberWebGroups, 'account').settings,
-      isNot(contains('OPDS')),
     );
   });
 

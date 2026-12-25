@@ -15,10 +15,18 @@ import 'package:quark_widgets/quark_widgets.dart';
 class RestartQuarkSection extends StatefulWidget {
   /// Creates the section, with the real services unless [controller] is
   /// given.
-  const RestartQuarkSection({this.controller, super.key});
+  const RestartQuarkSection({
+    this.controller,
+    this.embedded = false,
+    super.key,
+  });
 
   /// Injected for tests. Created and disposed here when null.
   final RestartController? controller;
+
+  /// When true, renders a titled card directly inside a parent [QuarkSection]
+  /// instead of nesting another [QuarkSection].
+  final bool embedded;
 
   @override
   State<RestartQuarkSection> createState() => _RestartQuarkSectionState();
@@ -65,52 +73,71 @@ class _RestartQuarkSectionState extends State<RestartQuarkSection> {
         final tokens = QuarkTokens.of(context);
         final error = _controller.error;
         final busy = _controller.isWorking || _controller.isRestarting;
-        return SettingsCallout(
-          title: 'Restart Quark',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (unavailableReason != null)
-                Text(
-                  unavailableReason,
-                  key: const ValueKey('restart_quark_unavailable'),
-                )
-              else
-                const Text(
-                  'Turn Quark off and back on, if something is not '
-                  'working the way it should.',
-                ),
-              SizedBox(height: tokens.spacingSm),
-              FilledButton.icon(
-                key: const ValueKey('restart_quark_button'),
-                onPressed: unavailableReason != null || busy ? null : _restart,
-                icon: const Icon(QuarkIcons.restart),
-                label: const Text('Restart Quark'),
+        final content = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (widget.embedded) ...[
+              Text(
+                'Restart Quark',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
               ),
-              if (_controller.isRestarting) ...[
-                SizedBox(height: tokens.spacingSm),
-                Row(
-                  children: [
-                    const QuarkLoader(size: 20),
-                    SizedBox(width: tokens.spacingSm),
-                    const Flexible(child: Text('Restarting…')),
-                  ],
-                ),
-              ],
-              if (_controller.isBack) ...[
-                SizedBox(height: tokens.spacingSm),
-                const Text('Quark is back.'),
-              ],
-              if (error != null) ...[
-                SizedBox(height: tokens.spacingSm),
-                Text(
-                  error,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
+              SizedBox(height: tokens.spacingXs),
             ],
-          ),
+            if (unavailableReason != null)
+              Text(
+                unavailableReason,
+                key: const ValueKey('restart_quark_unavailable'),
+              )
+            else
+              const Text(
+                'Turn Quark off and back on, if something is not '
+                'working the way it should.',
+              ),
+            SizedBox(height: tokens.spacingSm),
+            FilledButton.icon(
+              key: const ValueKey('restart_quark_button'),
+              onPressed: unavailableReason != null || busy ? null : _restart,
+              icon: const Icon(QuarkIcons.restart),
+              label: const Text('Restart Quark'),
+            ),
+            if (_controller.isRestarting) ...[
+              SizedBox(height: tokens.spacingSm),
+              Row(
+                children: [
+                  const QuarkLoader(size: 20),
+                  SizedBox(width: tokens.spacingSm),
+                  const Flexible(child: Text('Restarting…')),
+                ],
+              ),
+            ],
+            if (_controller.isBack) ...[
+              SizedBox(height: tokens.spacingSm),
+              const Text('Quark is back.'),
+            ],
+            if (error != null) ...[
+              SizedBox(height: tokens.spacingSm),
+              Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
         );
+        if (widget.embedded) {
+          return Padding(
+            padding: EdgeInsets.only(bottom: tokens.spacingMd),
+            child: Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: EdgeInsets.all(tokens.spacingMd),
+                child: content,
+              ),
+            ),
+          );
+        }
+        return SettingsCallout(title: 'Restart Quark', child: content);
       },
     );
   }

@@ -6,6 +6,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/settings/settings_appearance_tab.dart';
 import 'package:quark/widgets/settings/settings_apps_tab.dart';
 import 'package:quark/widgets/settings/settings_device_tab.dart';
+import 'package:quark/widgets/settings/settings_notifications_tab.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -139,31 +140,35 @@ void main() {
     expect(picker.value, QuarkThemeColor.lime);
   });
 
-  // #2493: the page passes the notification switches to Apps.
-  testWidgets('Apps shows the notifications control it is given, or nothing', (
-    tester,
-  ) async {
-    const slot = ValueKey('notifications_slot');
-    setViewport(tester, const Size(800, 1200));
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-        home: const Scaffold(body: SettingsAppsTab()),
-      ),
-    );
-    expect(find.byKey(slot), findsNothing);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
-        home: const Scaffold(
-          body: SettingsAppsTab(notifications: Text('Switches', key: slot)),
+  // #2493, #5470: Notifications lives on its own tab.
+  testWidgets(
+    'Notifications tab shows the controls it is given, or a signed-out note',
+    (tester) async {
+      const slot = ValueKey('notifications_slot');
+      setViewport(tester, const Size(800, 1200));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+          home: const Scaffold(body: SettingsNotificationsTab()),
         ),
-      ),
-    );
-    expect(find.byKey(slot), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      );
+      expect(find.byKey(slot), findsNothing);
+      expect(find.text('Sign in to manage notifications.'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
+          home: const Scaffold(
+            body: SettingsNotificationsTab(
+              notifications: Text('Switches', key: slot),
+            ),
+          ),
+        ),
+      );
+      expect(find.byKey(slot), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final size in [narrowViewport, wideViewport]) {
     testWidgets(
@@ -232,14 +237,14 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
-            home: Scaffold(body: SettingsAppsTab(onOpenStorage: () {})),
+            home: Scaffold(body: SettingsAppsTab(onImportCloud: () {})),
           ),
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
         expect(
           find.ancestor(
-            of: find.byKey(const ValueKey('settings_open_storage')),
+            of: find.byKey(const ValueKey('settings_import_cloud')),
             matching: find.byType(Card),
           ),
           findsNothing,

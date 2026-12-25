@@ -202,11 +202,11 @@ class SettingsUpdatesTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Renders nothing unless something starts Quark again (#4019).
-                RestartQuarkSection(),
+                RestartQuarkSection(embedded: true),
                 // Queues a scan of every drive's music (#3283).
-                RescanMusicSection(),
+                RescanMusicSection(embedded: true),
                 // Downloads the region's map the Locations view draws (#4278).
-                OfflineMapSection(),
+                OfflineMapSection(embedded: true),
               ],
             ),
           ),
