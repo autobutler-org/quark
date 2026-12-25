@@ -20,7 +20,8 @@ func TestExecResticReader_ReadsAReadOnlyRepositoryWithRestic(t *testing.T) {
 		t.Skip("restic not on PATH; skipping the real-binary Backup Key test")
 	}
 	ctx := context.Background()
-	srcDir, dumpDir := t.TempDir(), t.TempDir()
+	srcDir, dumpDir, chatDir := t.TempDir(), t.TempDir(), t.TempDir()
+	writeTestFile(t, chatDir, "7/abcd", "ciphertext")
 	writeTestFile(t, srcDir, "a.txt", "hello")
 	writeTestFile(t, srcDir, "sub/b c.txt", "world!")
 	writeTestFile(t, dumpDir, backupPostgresFilename, "dump")
@@ -32,6 +33,7 @@ func TestExecResticReader_ReadsAReadOnlyRepositoryWithRestic(t *testing.T) {
 	r := &ExecResticRunner{Binary: bin, DataDir: dataDir}
 	res, err := r.Backup(ctx, target.VFS, ResticBackupRequest{
 		RunFolder: "2026-12-19 10.00", Sources: []SourceDevice{src}, DBDumpDir: dumpDir, DBFile: backupPostgresFilename,
+		ChatAttachmentsDir: chatDir,
 	})
 	if err != nil {
 		t.Fatalf("Backup: %v", err)
@@ -101,8 +103,20 @@ func TestExecResticReader_ReadsAReadOnlyRepositoryWithRestic(t *testing.T) {
 		t.Errorf("DumpDB = %q, %v; want the dump and its binding", dbFile, err)
 	}
 	sizes, err := reader.FolderSizes(ctx, target.VFS, run)
-	if err != nil || sizes[builtInFolder] != 11 {
-		t.Errorf("FolderSizes = %v, %v; want 11 bytes of built-in storage", sizes, err)
+	if err != nil || sizes[builtInFolder] != 11 || sizes[chatAttachmentsFolder] != 10 {
+		t.Errorf("FolderSizes = %v, %v; want 11 bytes of built-in storage and 10 of chat attachments", sizes, err)
+	}
+	attachments := map[string]string{}
+	err = reader.StreamChatAttachments(ctx, target.VFS, run, func(entry DriveRestoreEntry) error {
+		if entry.IsDir {
+			return nil
+		}
+		raw, err := io.ReadAll(entry.Content)
+		attachments[entry.Path] = string(raw)
+		return err
+	})
+	if err != nil || attachments["7/abcd"] != "ciphertext" || len(attachments) != 1 {
+		t.Errorf("StreamChatAttachments = %v, %v", attachments, err)
 	}
 	got := map[string]string{}
 	err = reader.StreamFolder(ctx, target.VFS, run, builtInFolder, func(entry DriveRestoreEntry) error {

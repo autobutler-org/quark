@@ -222,7 +222,7 @@ func attachmentPath(dataDir string, channelID int64, id string) (string, error) 
 }
 
 func channelAttachmentDir(dataDir string, channelID int64) string {
-	return filepath.Join(dataDir, "chat-attachments", strconv.FormatInt(channelID, 10))
+	return filepath.Join(dataDir, storageutil.ChatAttachmentsDirName, strconv.FormatInt(channelID, 10))
 }
 
 func validateAttachmentIDs(ids []string) error {
@@ -363,7 +363,7 @@ func removeEmptyDir(dir string) error {
 // whose only channel rows are the seeded ones, made just now, then removes
 // nothing. A database error stops the sweep before it removes anything more.
 func SweepOrphanAttachmentFiles(ctx context.Context, queries db.Querier, dataDir string) (int, error) {
-	root, err := os.Open(filepath.Join(dataDir, "chat-attachments"))
+	root, err := os.Open(filepath.Join(dataDir, storageutil.ChatAttachmentsDirName))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
 	}

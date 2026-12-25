@@ -425,6 +425,9 @@ func prepareDriveRestore(ctx context.Context, deps DriveRestoreDeps, req DriveRe
 		}
 		summary.Folders = append(summary.Folders, folder)
 	}
+	// Chat attachments go back into the data directory, on built-in storage.
+	needed[""] += sizes[chatAttachmentsFolder]
+	summary.RestoreBytes += sizes[chatAttachmentsFolder]
 	if err := checkRestoreSpace(deps.Storage, needed); err != nil {
 		return nil, err
 	}

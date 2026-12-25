@@ -2,11 +2,15 @@ package backup
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -90,6 +94,10 @@ func (r *fakeResticReader) FolderSizes(ctx context.Context, target vfs.VFS, run 
 	return sizes, nil
 }
 
+func (r *fakeResticReader) StreamChatAttachments(ctx context.Context, target vfs.VFS, run Run, visit func(DriveRestoreEntry) error) error {
+	return r.StreamFolder(ctx, target, run, chatAttachmentsFolder, visit)
+}
+
 func (r *fakeResticReader) StreamFolder(ctx context.Context, target vfs.VFS, run Run, folder string, visit func(DriveRestoreEntry) error) error {
 	if err := r.unlock(ctx, target); err != nil {
 		return err
@@ -128,3 +136,38 @@ func (r *fakeResticReader) StreamFolder(ctx context.Context, target vfs.VFS, run
 // DataDir is the data directory the fake's backups read their Backup Key
 // from, for a test that needs the key a drive was enrolled with.
 func (f *FakeResticRunner) DataDir() string { return f.dataDir() }
+
+// storeChatAttachments copies the host directory's files into the snapshot
+// under [chatAttachmentsFolder]. A directory that does not exist stores none.
+func (f *FakeResticRunner) storeChatAttachments(ctx context.Context, target vfs.VFS, id, dir string, rec *fakeSnapshotRecord) error {
+	if _, err := os.Stat(dir); err != nil {
+		return nil
+	}
+	rec.ChatDir = dir
+	return fs.WalkDir(os.DirFS(dir), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		file, err := os.Open(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = file.Close() }()
+		info, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		rel := path.Join(chatAttachmentsFolder, name)
+		dst := path.Join(fakeDataDir, id, rel)
+		if err := target.MkdirAll(ctx, path.Dir(dst)); err != nil {
+			return err
+		}
+		sum := sha256.New()
+		if err := target.Write(ctx, dst, io.TeeReader(file, sum), vfs.WriteOptions{}); err != nil {
+			return err
+		}
+		rec.Files[rel] = fakeFileRecord{SHA256: hex.EncodeToString(sum.Sum(nil)), Size: info.Size()}
+		rec.SizeBytes += info.Size()
+		return nil
+	})
+}

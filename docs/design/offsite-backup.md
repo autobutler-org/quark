@@ -571,6 +571,7 @@ on owner sign-off on the open questions below.
    Include `<data dir>/chat-attachments` and `<data dir>/avatars` in `SnapshotBackup` (`pkg/backup/restic.go`,
    `snapshot.go`) and pass `--exclude-table-data` for `rebuiltTables` (`file_content`, `file_index`) in `pgDumpArgs`
    (`pkg/backup/postgres_backup.go`), keeping restore parity with `quark bundle`.
+   **Built in #5444.** Avatars needed nothing: they already live in `files/.quark-avatars` (#2968).
 
 2. **`backup: portable Backup Recovery Key (restic multi-key) and Test recovery API`** *(coordinates with #5226)* — **Size: M.**
    **Difficulty: hard (key lifecycle, restic multi-key add/rotate, admin password re-auth, and zero-storage secret handling).**

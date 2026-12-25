@@ -333,6 +333,11 @@ const WriteTempPrefix = ".vfs-write-"
 // mount never collide, and listings skip them.
 const ProbeTempPrefix = ".quark-probe-"
 
+// ChatAttachmentsDirName is the directory in the data directory, beside
+// files, that holds the ciphertext of every file sent in chat, one folder per
+// channel.
+const ChatAttachmentsDirName = "chat-attachments"
+
 // AvatarsDirName is the hidden directory at the root of the shared files
 // directory that holds durable user profile pictures (#2968).
 const AvatarsDirName = ".quark-avatars"

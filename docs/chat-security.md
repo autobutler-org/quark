@@ -794,7 +794,8 @@ media type, or the key.
 Posting a message carries its attachment ids in the clear: the server has to know which files to delete, while
 the name, the media type and the key stay inside the ciphertext. Deleting a channel deletes its attachment
 files. Deleting a message deletes the files bound to it. The chat SQL backup copies the `chat_attachments`
-rows. The ciphertext files under `chat-attachments` in the data directory are not in that backup.
+rows. The ciphertext files under `chat-attachments` in the data directory are archived beside the dump in the same
+snapshot, as they are on disk, and come back when a backup drive is restored onto a replacement Quark (#5444).
 
 4 GiB is the server's disk cap. It is not a limit on decrypting in the browser: the app opens one chunk at a time.
 

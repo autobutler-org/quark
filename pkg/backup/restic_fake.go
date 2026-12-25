@@ -43,6 +43,9 @@ type fakeSnapshotRecord struct {
 	SizeBytes   int64                     `json:"sizeBytes"`
 	DBFile      string                    `json:"dbFile,omitempty"`
 	Files       map[string]fakeFileRecord `json:"files"`
+	// ChatDir is the host directory the snapshot's chat attachments came
+	// from, "" when it holds none.
+	ChatDir string `json:"chatDir,omitempty"`
 	// QuarkVersion is the release the snapshot says made it.
 	QuarkVersion string `json:"quarkVersion,omitempty"`
 }
@@ -249,6 +252,12 @@ func (f *FakeResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 	}
 	if req.DBDumpDir != "" && req.DBFile != "" {
 		if err := f.storeDBFiles(ctx, target, id, req.DBDumpDir, req.DBFile, &rec); err != nil {
+			cleanup()
+			return ResticBackupResult{}, err
+		}
+	}
+	if req.ChatAttachmentsDir != "" {
+		if err := f.storeChatAttachments(ctx, target, id, req.ChatAttachmentsDir, &rec); err != nil {
 			cleanup()
 			return ResticBackupResult{}, err
 		}
@@ -496,6 +505,8 @@ func (rec fakeSnapshotRecord) toRun() Run {
 		SizeBytes:   rec.SizeBytes,
 		SnapshotID:  rec.ID,
 		DBFile:      rec.DBFile,
+
+		ChatAttachmentsHostDir: rec.ChatDir,
 
 		quarkVersion: rec.QuarkVersion,
 	}

@@ -33,7 +33,9 @@ func TestPGDumpArgs(t *testing.T) {
 	wantPublic := []string{
 		"--format=custom", "--no-owner", "--no-acl",
 		"--host=127.0.0.1", "--port=5432", "--username=quark", "--dbname=quark",
-		"--schema=public", "--file=/tmp/out.dump",
+		"--schema=public",
+		"--exclude-table-data=public.file_content", "--exclude-table-data=public.file_index",
+		"--file=/tmp/out.dump",
 	}
 	if !reflect.DeepEqual(fullPublic, wantPublic) {
 		t.Errorf("pgDumpArgs(public) =\n  %v\nwant\n  %v", fullPublic, wantPublic)

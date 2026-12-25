@@ -149,6 +149,30 @@ func copyDriveRestoreFiles(ctx context.Context, params NewDriveRestoreHandlerPar
 			return fmt.Errorf("restore %s: %w", folder.Folder, err)
 		}
 	}
+	// The chat's attachment ciphertext goes back beside the files, where the
+	// restored chat rows name it.
+	err = reader.StreamChatAttachments(ctx, drive, *run, func(entry DriveRestoreEntry) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if entry.IsDir {
+			return nil
+		}
+		if err := writeRestoredChatAttachment(dataDir, entry); err != nil {
+			return err
+		}
+		seen += entry.Size
+		if report != nil && job.TotalBytes > 0 {
+			report(min(float64(seen)/float64(job.TotalBytes), 1))
+		}
+		return nil
+	})
+	if err != nil {
+		if _, gone := files.FilesVFS(params.Registry, job.BackupSerial); gone != nil && ctx.Err() == nil {
+			return ErrDriveRestoreUnplugged
+		}
+		return fmt.Errorf("restore chat attachments: %w", err)
+	}
 	if report != nil {
 		report(1)
 	}

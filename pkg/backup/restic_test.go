@@ -366,6 +366,46 @@ func TestExecResticRunner_BackupAnchorsBackupsExclude(t *testing.T) {
 	}
 }
 
+// The chat's attachment ciphertext is archived beside the files and named in
+// the snapshot's metadata, so a restore knows where it is. A Quark that has
+// none yet archives none.
+func TestExecResticRunner_BackupArchivesChatAttachments(t *testing.T) {
+	target := makeTarget(t)
+	dataDir := t.TempDir()
+	var backupArgs []string
+	r := &ExecResticRunner{
+		DataDir:  dataDir,
+		lookPath: func(string) (string, error) { return "/usr/bin/restic", nil },
+		run: func(_ context.Context, _ string, args []string, _ []string, _ func(string)) ([]byte, error) {
+			if args[0] == "backup" {
+				backupArgs = slices.Clone(args)
+			}
+			return nil, nil
+		},
+	}
+	req := ResticBackupRequest{RunFolder: "2026-12-19 10.00", ChatAttachmentsDir: chatAttachmentsDir(dataDir)}
+	res, err := r.Backup(context.Background(), target.VFS, req)
+	if err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	if res.Run.ChatAttachmentsHostDir != "" || slices.Contains(backupArgs, req.ChatAttachmentsDir) {
+		t.Errorf("a Quark with no attachments archived %q: %v", res.Run.ChatAttachmentsHostDir, backupArgs)
+	}
+
+	writeTestFile(t, req.ChatAttachmentsDir, "7/abcd", "ciphertext")
+	res, err = r.Backup(context.Background(), target.VFS, req)
+	if err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	if res.Run.ChatAttachmentsHostDir != req.ChatAttachmentsDir || !slices.Contains(backupArgs, req.ChatAttachmentsDir) {
+		t.Errorf("run names %q and args are %v; want %q archived", res.Run.ChatAttachmentsHostDir, backupArgs, req.ChatAttachmentsDir)
+	}
+	meta, ok := decodeSnapshotMetaTags(backupArgs)
+	if !ok || meta.ChatHostDir != req.ChatAttachmentsDir {
+		t.Errorf("snapshot metadata = %+v, want it to name the attachments", meta)
+	}
+}
+
 // A restore's --include takes the same patterns as --exclude, so host paths
 // carrying glob characters are escaped to name exactly that path (#5158).
 func TestExecResticRunner_RestoreEscapesIncludePatterns(t *testing.T) {

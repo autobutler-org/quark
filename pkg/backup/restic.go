@@ -68,12 +68,20 @@ type ResticProgress struct {
 
 // ResticBackupRequest configures one restic backup invocation.
 type ResticBackupRequest struct {
-	RunFolder  string
-	Sources    []SourceDevice
-	DBDumpDir  string
-	DBFile     string
-	OnProgress func(ResticProgress)
-	IOSem      *iosemutil.Semaphore
+	RunFolder string
+	Sources   []SourceDevice
+	DBDumpDir string
+	DBFile    string
+	// ChatAttachmentsDir is the host directory of the chat's attachment
+	// ciphertext, archived when it exists. "" archives none.
+	ChatAttachmentsDir string
+	OnProgress         func(ResticProgress)
+	IOSem              *iosemutil.Semaphore
+}
+
+// chatAttachmentsDir is where the chat keeps its attachment ciphertext.
+func chatAttachmentsDir(dataDir string) string {
+	return filepath.Join(dataDir, storageutil.ChatAttachmentsDirName)
 }
 
 // ResticBackupResult summarizes a completed restic backup snapshot.
@@ -175,6 +183,9 @@ type snapshotMeta struct {
 	Drives      []snapshotMetaItem `json:"drives"`
 	DBFile      string             `json:"dbFile,omitempty"`
 	DBHostDir   string             `json:"dbHostDir,omitempty"`
+	// ChatHostDir is the host path of the chat attachments in the snapshot,
+	// "" when it holds none.
+	ChatHostDir string `json:"chatHostDir,omitempty"`
 	// QuarkVersion is the release that made the snapshot, "" for a
 	// development build or a snapshot from before the field.
 	QuarkVersion string `json:"quarkVersion,omitempty"`
@@ -451,6 +462,15 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 	if req.DBDumpDir != "" {
 		paths = append(paths, req.DBDumpDir)
 	}
+	if req.ChatAttachmentsDir != "" {
+		// A Quark nobody has sent a file on has no such directory yet.
+		if _, err := os.Stat(req.ChatAttachmentsDir); err == nil {
+			meta.ChatHostDir = req.ChatAttachmentsDir
+			paths = append(paths, req.ChatAttachmentsDir)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return ResticBackupResult{}, fmt.Errorf("read chat attachments: %w", err)
+		}
+	}
 	if len(paths) == 0 {
 		// Restic requires at least one path; archive an empty temp directory.
 		emptyDir, err := os.MkdirTemp("", "quark-restic-empty-")
@@ -569,6 +589,8 @@ func (r *ExecResticRunner) Backup(ctx context.Context, target vfs.VFS, req Resti
 			SnapshotID:  summary.SnapshotID,
 			DBFile:      req.DBFile,
 			DBHostDir:   req.DBDumpDir,
+
+			ChatAttachmentsHostDir: meta.ChatHostDir,
 		},
 		TotalFiles:   summary.TotalFilesProcessed,
 		FilesCopied:  summary.FilesNew + summary.FilesChanged,
@@ -634,6 +656,7 @@ func (r *ExecResticRunner) Snapshots(ctx context.Context, target vfs.VFS) ([]Run
 			}
 			run.DBFile = meta.DBFile
 			run.DBHostDir = meta.DBHostDir
+			run.ChatAttachmentsHostDir = meta.ChatHostDir
 			run.quarkVersion = meta.QuarkVersion
 			drives := make([]ManifestDrive, 0, len(meta.Drives))
 			run.serials = make([]string, 0, len(meta.Drives))

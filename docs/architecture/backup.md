@@ -77,7 +77,9 @@ storage is the serial `""`, as it is for a target. A named serial that is the ta
 attached is refused before the job is queued (`ErrSourceNotDataDrive`, a 400). Empty or absent is every data drive.
 A drive named but unplugged between the start and the run is skipped, as any source is.
 
-The dump holds every table, accounts, sessions, groups and access grants included. Only the chat, vault and library
+The dump holds every table, accounts, sessions, groups and access grants included. The rows of the two search
+indexes, `file_content` and `file_index`, are left out (`--exclude-table-data`, #5444): no restore reads them and the
+server fills them again from the files, so they would only make each copy bigger. Only the chat, vault and library
 restores read it back, each its own tables ([Restoring and verifying a run](#restoring-and-verifying-a-run));
 nothing restores the whole dump. To move a whole Quark, use `quark bundle export`
 ([Moving a whole Quark to a new install](bundle.md)).
@@ -263,7 +265,13 @@ the restic repository encrypts it again under `restic.key`.
 into place (`exportPostgresDump`), so a failed dump fails the run and leaves no half-written file in the snapshot.
 
 The dump does not carry the files the database points at. `chat_attachments` names each attachment's ciphertext
-file, which lives under `chat-attachments` in the data directory, and no snapshot copies the data directory. An
+file, which lives under `chat-attachments` in the data directory. A backup that takes the dump archives that
+directory in the same snapshot and names its host path in the `meta:` tag (`chatHostDir`, #5444); a Quark nobody
+has sent a file on has no such directory and archives none. The files are ciphertext made on the sender's device,
+and nothing in the backup reads them. A restore onto a replacement Quark streams them back to
+`<data dir>/chat-attachments/<channel id>/<id>`, mode 0600, never over a file that is already there
+(`writeRestoredChatAttachment`). **Restore chat** on a living Quark restores rows only. Nothing else in the data
+directory is copied. An
 anonymous poll's answer carries a voter tag and no `user_id` (#3942); the key the tags are made with is
 `secrets/chat-poll-voter.key` in the data directory, so the backup alone does not tie an anonymous answer to an
 account. A restore onto the Quark that wrote it finds each account's own answer again; anywhere else the answers
@@ -460,6 +468,8 @@ When the Quark that wrote a backup drive is gone, a Quark with no account restor
   memory, never overwrites one, and picks up where it stopped when it is retried after the drive was unplugged. A
   source drive that is not attached is copied into a folder on built-in storage or left on the backup drive, as the
   request chose.
+  The chat's attachment ciphertext follows, into the data directory, and is counted in the restore's size and its
+  free-space check but not in the count of files copied.
 - **Refusals.** Every reason a restore is turned away is a `DriveRestoreRefusal`: an HTTP status, a `code` the app
   switches on, and a sentence in plain words. `backup_unreadable` lists the earlier runs that can be tried,
   `backup_from_newer_version` names the release that can read the drive, and `not_enough_space` carries both sizes.

@@ -201,6 +201,10 @@ type MoveToPostgresResult struct {
 // (indexutil.FileIndex.Build) walks again from every device.
 var rebuiltTables = []string{"file_content", "file_index"}
 
+// RebuiltTables names the derived tables a copy of the database leaves
+// empty, because the server fills them again from the files.
+func RebuiltTables() []string { return slices.Clone(rebuiltTables) }
+
 // searchIndexTables are PostgreSQL tables whose full-text or trigram indexes
 // are explicitly reindexed at the end of a migration so search works on first
 // boot with fresh GIN index structures and planner statistics.

@@ -60,8 +60,10 @@ func SnapshotBackup(
 		return failJob(params, fmt.Errorf("name the run: %w", err))
 	}
 
-	var dbDumpDir, dbFile string
+	// Chat attachments go with the database whose rows name them.
+	var dbDumpDir, dbFile, chatDir string
 	if params.LiveDB != nil {
+		chatDir = chatAttachmentsDir(runner.dataDir())
 		// The drive's lock keeps this folder to one backup at a time.
 		stagingDir := dbDumpStagingDir(runner.dataDir(), params.TargetDeviceSerial)
 		var cleanup func()
@@ -83,7 +85,9 @@ func SnapshotBackup(
 		Sources:   sources,
 		DBDumpDir: dbDumpDir,
 		DBFile:    dbFile,
-		IOSem:     params.IOSemaphore,
+
+		ChatAttachmentsDir: chatDir,
+		IOSem:              params.IOSemaphore,
 		OnProgress: func(p ResticProgress) {
 			job.TotalFiles = p.TotalFiles
 			job.FilesCopied = p.FilesDone

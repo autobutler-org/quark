@@ -59,7 +59,15 @@ type ResticReader interface {
 	// run, streaming each file's content out of the repository. Nothing is
 	// extracted to disk first.
 	StreamFolder(ctx context.Context, target vfs.VFS, run Run, folder string, visit func(DriveRestoreEntry) error) error
+	// StreamChatAttachments visits the run's chat attachments as StreamFolder
+	// visits a folder, each Path relative to the attachments directory. A
+	// run that holds none visits nothing.
+	StreamChatAttachments(ctx context.Context, target vfs.VFS, run Run, visit func(DriveRestoreEntry) error) error
 }
+
+// chatAttachmentsFolder is the key [ResticReader.FolderSizes] reports the
+// chat attachments' size under. A drive's folder never starts with a dot.
+const chatAttachmentsFolder = ".chat-attachments"
 
 // ReadOnly returns a reader of the repository that unlocks it with the
 // password in passwordFile.
@@ -171,6 +179,9 @@ func (e *execResticReader) FolderSizes(ctx context.Context, target vfs.VFS, run 
 					sizes[d.Folder] += node.Size
 				}
 			}
+			if chat := run.ChatAttachmentsHostDir; chat != "" && strings.HasPrefix(node.Path, strings.TrimSuffix(filepath.ToSlash(chat), "/")+"/") {
+				sizes[chatAttachmentsFolder] += node.Size
+			}
 		}
 		return scanner.Err()
 	})
@@ -187,6 +198,19 @@ func (e *execResticReader) StreamFolder(ctx context.Context, target vfs.VFS, run
 	if hostPath == "" {
 		return fmt.Errorf("the backup holds no folder %q: %w", folder, ErrNoSnapshot)
 	}
+	return e.streamHostDir(ctx, target, run, hostPath, visit)
+}
+
+func (e *execResticReader) StreamChatAttachments(ctx context.Context, target vfs.VFS, run Run, visit func(DriveRestoreEntry) error) error {
+	if run.ChatAttachmentsHostDir == "" {
+		return nil
+	}
+	return e.streamHostDir(ctx, target, run, filepath.ToSlash(run.ChatAttachmentsHostDir), visit)
+}
+
+// streamHostDir visits everything under hostPath, a slash-separated
+// directory in the run's snapshot.
+func (e *execResticReader) streamHostDir(ctx context.Context, target vfs.VFS, run Run, hostPath string, visit func(DriveRestoreEntry) error) error {
 	// restic names each tar entry by its full path in the snapshot, without
 	// the leading slash.
 	root := strings.Trim(hostPath, "/") + "/"
