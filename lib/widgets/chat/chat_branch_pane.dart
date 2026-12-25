@@ -42,6 +42,7 @@ class ChatBranchPane extends StatelessWidget {
     required this.onCopyCode,
     required this.avatarBuilder,
     this.householdEmoji = const {},
+    this.pickMoreEmoji,
     this.onAddEmoji,
     this.onRemoveEmoji,
     this.composerEpoch = 0,
@@ -86,6 +87,11 @@ class ChatBranchPane extends StatelessWidget {
 
   /// The household's own emoji (#5366) on this device, by name.
   final Map<String, ImageProvider> householdEmoji;
+
+  /// Opens the full picker for a reaction to a reply, by id; the package's own
+  /// when null.
+  final Future<String?> Function(BuildContext context, String messageId)?
+  pickMoreEmoji;
 
   /// Adds a household emoji; null where the Quark has none to add to.
   final VoidCallback? onAddEmoji;
@@ -139,6 +145,7 @@ class ChatBranchPane extends StatelessWidget {
         onEdit: c.startEdit,
         onDelete: onDelete,
         onReact: onReact,
+        pickMoreEmoji: pickMoreEmoji,
         onOpenLink: onOpenLink,
         onCopyCode: onCopyCode,
         avatarBuilder: avatarBuilder,

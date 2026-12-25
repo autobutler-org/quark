@@ -1879,7 +1879,8 @@ taken with location on. The Quark has an emoji called `:grandma:`.
 - The channel list's previews, quotes, search results, saved messages, the list of side conversations, waiting
   messages and the bar over the composer draw the picture too, and none of them asks the Quark for it. They draw it
   even where the message had it as code. A side conversation's title on a phone shows `:our-dog:` as text.
-- The picker for a reaction has no **Add emoji** or **Remove**. Those are in the composer's.
+- The picker for a reaction has **Add emoji** too, in a side conversation as well. It stays open, and the new emoji is
+  in it to react with. **Remove** is only in the composer's.
 - An app from before custom emoji shows the reaction as `:our-dog:`.
 - Keys: `message_react_composer_:<name>:` in the picker, `message_react_<messageId>_:<name>:` in a reaction's,
   `message_reaction_<messageId>_:<name>:` on the reaction, `emoji_suggestion_<name>` in the suggestions.

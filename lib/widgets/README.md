@@ -177,6 +177,10 @@ lib/widgets/
                                 a QuarkNameDialog saving the account's
                                 nickname through ChatNicknamesController
                                 (#5422); reads Errors
+    show_reaction_emoji_picker.dart
+                                opens ChatEmojiPicker for a reaction, with
+                                "Add emoji", following ChatEmojiController
+                                (#5433)
     show_chat_poll_editor.dart  opens QuarkPollEditor as a sheet or a dialog
                                 and posts through ChatController (#3894)
     show_chat_poll_export.dart  asks a poll export's format and destination;

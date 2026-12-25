@@ -2360,6 +2360,52 @@ void main() {
       );
     }
 
+    // #5433: the picker for a reaction can add one too, and stays open with it.
+    for (final branch in [false, true]) {
+      testWidgets('one added while reacting ${branch ? 'to a reply ' : ''}'
+          'can be picked at once', (tester) async {
+        picker.result = _PickedFile('cat.png', emojiPng);
+        final chat = FakeChat();
+        chat.entries[1] = [entry(5, 'look')];
+        if (branch) {
+          chat.roots[5] = entry(5, 'look');
+          chat.replies[5] = [entry(6, 'a reply')];
+        }
+        await pumpChat(
+          tester,
+          wide,
+          location: branch ? '/chat/1?branch=5' : '/chat/1',
+          chat: chat,
+          emoji: emoji,
+        );
+        final id = branch ? 6 : 5;
+        await tester.tap(find.byKey(ValueKey('message_react_$id')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('message_react_${id}_more')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(removeButton), findsNothing);
+        await tester.tap(find.byKey(addButton));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('add_emoji_pick')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('add_emoji_name')),
+          'new-cat',
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(submit));
+        await tester.tap(find.byKey(submit));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('message_react_${id}_:new-cat:')));
+        await tester.pumpAndSettle();
+
+        final opened = branch ? chat.branches[5]! : chat.opened[1]!;
+        expect(opened.reacted, ['$id :new-cat:']);
+        expect(find.byType(ChatEmojiPicker), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('a picture over the limit is refused before it is read', (
       tester,
     ) async {
