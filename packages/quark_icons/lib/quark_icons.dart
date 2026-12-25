@@ -715,6 +715,9 @@ class QuarkIcons {
   static const IconData bookmarks = Icons.bookmarks_outlined;
   static const IconData volume_up = Icons.volume_up;
   static const IconData volume_off = Icons.volume_off;
+
+  /// A Bluetooth speaker a display plays music through (#5466). Outlined.
+  static const IconData speaker = Icons.speaker_outlined;
   static const IconData skip_next = Icons.skip_next;
   static const IconData skip_previous = Icons.skip_previous;
   static const IconData shuffle = Icons.shuffle;

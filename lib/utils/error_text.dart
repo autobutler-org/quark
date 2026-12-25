@@ -483,6 +483,36 @@ abstract final class Errors {
       'Unable to play this audio file. The format may not be supported by '
       'this browser.';
 
+  /// Play pressed on a display kiosk with no Bluetooth speaker connected
+  /// (#5466): the kiosk has no built-in speaker to fall back to.
+  static const String noSpeaker =
+      'No speaker is connected. Turn your speaker on, or pair one in '
+      'Settings, then press play.';
+
+  /// The display kiosk's Bluetooth speaker went away mid-song, so playback
+  /// paused (#5466). It stays paused until someone presses play.
+  static const String speakerDisconnected =
+      'The speaker disconnected, so the music paused. Turn it back on and '
+      'press play.';
+
+  /// Why a Display speaker action ([action], as for [message]) failed
+  /// (#5466). The Quark answers 409 when Bluetooth cannot be managed or
+  /// another speaker is pairing, and 404 when the speaker is gone; BlueZ's
+  /// own error names never reach the user.
+  static String bluetooth(Object? error, String action) {
+    if (error is ApiException) {
+      switch (error.statusCode) {
+        case 404:
+          return "Couldn't find that speaker. Turn it on, hold its Bluetooth "
+              'button until its light flashes, and find speakers again.';
+        case 409:
+          return "Couldn't $action. Bluetooth is busy or off on this Quark. "
+              'Wait a minute and try again.';
+      }
+    }
+    return message(error, action);
+  }
+
   /// A subtitle file too large for the player to hold (#4710).
   /// A calendar file in Files over what the calendar import takes (#5451).
   static const String calendarFileTooLarge =

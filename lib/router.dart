@@ -24,6 +24,7 @@ import 'package:quark/pages/cloud_import_page.dart';
 import 'package:quark/pages/code_viewer_page.dart';
 import 'package:quark/pages/connect_page.dart';
 import 'package:quark/pages/connect_phone_page.dart';
+import 'package:quark/pages/display_speaker_page.dart';
 import 'package:quark/pages/display_sign_in_page.dart';
 import 'package:quark/pages/docs_page.dart';
 import 'package:quark/pages/document_editor_page.dart';
@@ -362,6 +363,11 @@ class AppRoutes {
   /// postponement, and plain-language status. A drill-down from Settings'
   /// Maintenance section, gated to admins through [adminRoutes].
   static const settingsUpdates = '/settings/maintenance/updates';
+
+  /// Settings > Maintenance > Display speaker (#5466): pairs the Bluetooth
+  /// speaker a display kiosk plays music through. A drill-down gated to
+  /// admins through [adminRoutes], like [settingsUpdates].
+  static const displaySpeaker = '/settings/maintenance/display-speaker';
 
   /// Legacy alias. Quark admin was called System, at this path, before
   /// #4213. It redirects as [admin] does.
@@ -1428,6 +1434,10 @@ final router = GoRouter(
     GoRoute(
       path: AppRoutes.settingsUpdates,
       builder: (context, state) => const UpdatesPage(),
+    ),
+    GoRoute(
+      path: AppRoutes.displaySpeaker,
+      builder: (context, state) => const DisplaySpeakerPage(),
     ),
     // The old Settings tabs among these aliases, and the drill-downs below,
     // go before the Settings sections: go_router takes the first match, and
