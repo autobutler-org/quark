@@ -162,21 +162,6 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	// Write-only album guest upload links are served outside /api at /u/:token (#4183).
 	albums.RegisterGuestUploads(engine, albumDeps)
 
-	// WebDAV network-drive access is served outside /api with its own dedicated
-	// Basic-auth and transport middleware chain (#3700).
-	webdav.Register(engine, webdav.Deps{
-		Background:   &deps.Background,
-		Credentials:  deps.WebDAVCredentials,
-		Database:     deps.Database,
-		EventBus:     deps.EventBus,
-		FileVersions: deps.FileVersions,
-		Locks:        deps.WebDAVLocks,
-		LoginGuard:   deps.LoginGuard,
-		Settings:     deps.Settings,
-		Storage:      deps.StorageService,
-		VFSRegistry:  deps.VFSRegistry,
-	})
-
 	remoteURL := func() string {
 		if deps.Remote == nil || deps.MultiInstance {
 			return ""
@@ -187,6 +172,27 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		}
 		return st.RemoteURL
 	}
+
+	// WebDAV network-drive access is served outside /api with its own dedicated
+	// Basic-auth and transport middleware chain (#3700). It signs in with
+	// per-device passwords from the shared device_passwords table (#5438).
+	webdavDeps := webdav.Deps{
+		Background:   &deps.Background,
+		Credentials:  deps.WebDAVCredentials,
+		Database:     deps.Database,
+		EventBus:     deps.EventBus,
+		FileVersions: deps.FileVersions,
+		Locks:        deps.WebDAVLocks,
+		LoginGuard:   deps.LoginGuard,
+		RemoteURL:    remoteURL,
+		Settings:     deps.Settings,
+		Storage:      deps.StorageService,
+		VFSRegistry:  deps.VFSRegistry,
+	}
+	if webdavDeps.Credentials == nil && deps.Database != nil {
+		webdavDeps.Credentials = webdav.NewDevicePasswordVerifier(deps.Database.Queries)
+	}
+	webdav.Register(engine, webdavDeps)
 
 	opensubsonicDeps := opensubsonic.Deps{
 		Database:    deps.Database,
@@ -353,7 +359,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 	}
 	// Published folders are served outside /api, to visitors with no session.
 	sites.Register(engine, siteDeps)
-	mountAppRouters([]string{authutil.AppFiles}, sites.NewRouter(siteDeps))
+	mountAppRouters([]string{authutil.AppFiles}, sites.NewRouter(siteDeps), webdav.NewRouter(webdavDeps))
 
 	mountAppRouters(
 		[]string{authutil.AppFiles},

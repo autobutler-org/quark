@@ -270,6 +270,17 @@ func (r *adminRouter) updateSharedScreens(c *gin.Context) *serverutil.Response {
 	return serverutil.Ok().WithData(body)
 }
 
+func (r *adminRouter) updateNetworkDrive(c *gin.Context) *serverutil.Response {
+	var body networkDriveSetting
+	if err := c.ShouldBindJSON(&body); err != nil {
+		return serverutil.BadRequest(fmt.Errorf("invalid request body: %w", err))
+	}
+	if err := r.deps.Settings.SetNetworkDriveEnabled(*body.Enabled); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(body)
+}
+
 func (r *adminRouter) updateFeature(c *gin.Context) *serverutil.Response {
 	var body featureSetting
 	if err := c.ShouldBindJSON(&body); err != nil {
