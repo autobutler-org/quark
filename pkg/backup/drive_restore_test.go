@@ -480,6 +480,65 @@ func TestDriveRestore_CopyResumesAndNeverOverwrites(t *testing.T) {
 	}
 }
 
+// The files people sent in chat come back with the chat's rows: the same
+// ciphertext, under the same channel and id, readable only by the Quark, and
+// never over a file that is already there.
+func TestDriveRestore_ChatAttachmentsComeBack(t *testing.T) {
+	ctx := context.Background()
+	oldChat := chatAttachmentsDir(testFakeRestic.dataDir())
+	t.Cleanup(func() { _ = os.RemoveAll(oldChat) })
+	writeTestFile(t, oldChat, "7/aaaa", "ciphertext a")
+	writeTestFile(t, oldChat, "9/bbbb", "ciphertext b")
+	f := newDriveRestoreFixture(t)
+	before := driveDigest(t, f.driveDir)
+
+	summary, err := InspectDriveRestore(ctx, f.deps, f.request())
+	if err != nil {
+		t.Fatalf("InspectDriveRestore: %v", err)
+	}
+	// Built-in storage's two files, and the two attachments.
+	if want := int64(len("the will") + len("notes") + len("ciphertext a") + len("ciphertext b")); summary.RestoreBytes != want {
+		t.Errorf("RestoreBytes = %d, want %d with the attachments counted", summary.RestoreBytes, want)
+	}
+	if _, err := StartDriveRestore(ctx, f.deps, f.request()); err != nil {
+		t.Fatalf("StartDriveRestore: %v", err)
+	}
+	newChat := chatAttachmentsDir(f.deps.DataDir)
+	writeTestFile(t, newChat, "9/bbbb", "sent after the restore")
+	if err := runRestoreJob(t, f); err != nil {
+		t.Fatalf("restore job: %v", err)
+	}
+	if got := readRestored(t, newChat, "7/aaaa"); got != "ciphertext a" {
+		t.Errorf("attachment 7/aaaa = %q", got)
+	}
+	if info, err := os.Stat(filepath.Join(newChat, "7", "aaaa")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("attachment 7/aaaa: %v, %v; want mode 0600", info, err)
+	}
+	if got := readRestored(t, newChat, "9/bbbb"); got != "sent after the restore" {
+		t.Errorf("attachment 9/bbbb = %q: the restore overwrote a file", got)
+	}
+	// Attachments are not the household's files: the count stays theirs.
+	state, _ := ReadDriveRestoreState(ctx, f.replacement.Queries)
+	if state == nil || state.FinishedAt == nil || state.FilesCopied != 2 {
+		t.Errorf("state = %+v, want finished with 2 files copied", state)
+	}
+	if after := driveDigest(t, f.driveDir); after != before {
+		t.Error("the restore changed the backup drive")
+	}
+}
+
+// A path that leaves the attachments folder is refused, not written.
+func TestWriteRestoredChatAttachment_RefusesAPathOutside(t *testing.T) {
+	dataDir := t.TempDir()
+	err := writeRestoredChatAttachment(dataDir, DriveRestoreEntry{Path: "../restic.key", Content: strings.NewReader("x")})
+	if err == nil {
+		t.Fatal("a path outside the attachments folder was written")
+	}
+	if _, statErr := os.Stat(filepath.Join(dataDir, "restic.key")); statErr == nil {
+		t.Error("the file was written outside the attachments folder")
+	}
+}
+
 // A restored Quark's own key does not open the old Quark's repository, so a
 // backup onto that drive is refused and the drive stays as it was.
 func TestDriveRestore_PausedScheduleStartsNoBackup(t *testing.T) {

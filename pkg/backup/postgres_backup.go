@@ -79,8 +79,18 @@ func pgDumpArgs(info db.PostgresConnInfo, outPath string, tables []string) []str
 				args = append(args, "--table="+table)
 			}
 		}
-	} else if info.Schema != "" {
-		args = append(args, "--schema="+info.Schema)
+	} else {
+		// A whole-database dump keeps the search indexes' tables and leaves
+		// their rows out: no restore reads them, and the server fills them
+		// again from the files.
+		prefix := ""
+		if info.Schema != "" {
+			args = append(args, "--schema="+info.Schema)
+			prefix = info.Schema + "."
+		}
+		for _, table := range db.RebuiltTables() {
+			args = append(args, "--exclude-table-data="+prefix+table)
+		}
 	}
 	return append(args, "--file="+outPath)
 }
