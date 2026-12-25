@@ -89,7 +89,11 @@ import 'quark_message_list/chat_system_line.dart';
 /// loaded, and tints it. [onJumped] fires when it is there, or when it
 /// can't be found, so the caller can clear [jumpToId]. A text message's
 /// menu offers "Save", or "Remove from saved" once
-/// [ChatMessageItem.isSaved], with [onToggleSaved].
+/// [ChatMessageItem.isSaved], with [onToggleSaved], and "Pin message", or
+/// "Unpin message" once [ChatMessageItem.isPinned], with [onTogglePinned]
+/// where [permissions] holds [ChatPermission.sendMessages],
+/// [ChatPermission.deleteMessages] or [ChatPermission.manageChannel] (or is
+/// null).
 ///
 /// On macOS, Windows and Linux, in a browser or not, the list is a
 /// `SelectionArea`: dragging selects message text, across messages, and the
@@ -168,6 +172,7 @@ import 'quark_message_list/chat_system_line.dart';
 /// text message's body (a link is reached by its text inside it),
 /// `message_menu_<id>` on its menu button, `message_copy_<id>`,
 /// `message_reply_<id>`, `message_forward_<id>`, `message_save_<id>`,
+/// `message_pin_<id>`, `message_pinned_<id>` on a pinned message's mark,
 /// `message_start_branch_<id>`,
 /// `message_menu_react_<id>`, `message_edit_<id>` and
 /// `message_delete_<id>` on the menu's entries, `message_forwarded_<id>` on
@@ -236,6 +241,7 @@ class QuarkMessageList extends StatefulWidget {
     this.onReply,
     this.onForward,
     this.onToggleSaved,
+    this.onTogglePinned,
     this.jumpToId,
     this.onJumped,
     this.onOpenBranch,
@@ -355,6 +361,11 @@ class QuarkMessageList extends StatefulWidget {
   /// list, or take it off when [ChatMessageItem.isSaved] (#3562). Null
   /// leaves "Save" out of every menu.
   final ValueChanged<String>? onToggleSaved;
+
+  /// Called with a text message's id to pin it in the channel, or unpin it
+  /// when [ChatMessageItem.isPinned] (#5498). Null, or a read-only
+  /// [permissions] set, leaves "Pin message" out of every menu.
+  final ValueChanged<String>? onTogglePinned;
 
   /// A message to go to and tint, as a tap on a quote does. Null goes
   /// nowhere. A new id goes again; the same one is gone to once.
@@ -686,6 +697,11 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
     final sends =
         permissions == null ||
         permissions.contains(ChatPermission.sendMessages);
+    final canPin =
+        sends ||
+        permissions.contains(ChatPermission.deleteMessages) ||
+        permissions.contains(ChatPermission.manageChannel);
+    final onTogglePinned = canPin ? widget.onTogglePinned : null;
     final onReply = sends ? widget.onReply : null;
     final onOpenBranch = widget.isBranch ? null : widget.onOpenBranch;
     final deletesAny =
@@ -841,6 +857,12 @@ class _QuarkMessageListState extends State<QuarkMessageList> {
                             message.isUnverified
                         ? null
                         : () => widget.onToggleSaved!(message.id),
+                    onTogglePinned:
+                        onTogglePinned == null ||
+                            message.kind != ChatMessageKind.text ||
+                            message.isUnverified
+                        ? null
+                        : () => onTogglePinned(message.id),
                     onStartBranch:
                         onOpenBranch == null ||
                             !sends ||

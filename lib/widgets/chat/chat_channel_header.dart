@@ -28,12 +28,14 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [isMuted] (#2427): whether this account's phones alert for the channel.
 ///
 /// With [onSearch] set, a search button sits before the settings (#2429),
-/// and with [onBranches] a button that lists the side conversations before
-/// that (#4351).
+/// with [onPins] a button (badged with [pinCount] when > 0) opens the
+/// channel's pinned messages (#5498), and with [onBranches] a button that
+/// lists the side conversations before that (#4351).
 ///
 /// Keys: `chat_channel_member_count` on the member count;
 /// `chat_channel_branches` on the side conversations button;
-/// `chat_channel_search` on the search button; `chat_channel_settings`
+/// `chat_channel_pins` and `chat_channel_pins_badge` on the pinned messages
+/// button; `chat_channel_search` on the search button; `chat_channel_settings`
 /// on the settings button; `chat_channel_private` on the lock;
 /// `chat_channel_anonymous` on the anonymous mark;
 /// `chat_channel_retention_notice` on the auto-delete line;
@@ -50,6 +52,8 @@ class ChatChannelHeader extends StatelessWidget {
     this.isAnonymous = false,
     this.memberCount,
     this.retentionDays = 0,
+    this.pinCount = 0,
+    this.onPins,
     this.onBranches,
     this.onSearch,
     this.onEdit,
@@ -95,6 +99,13 @@ class ChatChannelHeader extends StatelessWidget {
 
   /// Whether only the channel's members can see it, marked with a lock.
   final bool isPrivate;
+
+  /// How many live pinned messages the channel holds; > 0 badges the pinned
+  /// button (#5498).
+  final int pinCount;
+
+  /// Opens the channel's pinned messages sheet; null leaves the button out.
+  final VoidCallback? onPins;
 
   /// Lists the channel's side conversations; null leaves the button out.
   final VoidCallback? onBranches;
@@ -310,6 +321,32 @@ class ChatChannelHeader extends StatelessWidget {
             icon: QuarkIcons.side_conversation,
             tooltip: 'Side conversations',
             onPressed: onBranches,
+          ),
+        if (onPins case final onPins?)
+          QuarkBarIconButton(
+            key: const ValueKey('chat_channel_pins'),
+            icon: pinCount > 0
+                ? QuarkIcons.pinned_message_filled
+                : QuarkIcons.pinned_message,
+            tooltip: pinCount > 0
+                ? (pinCount == 1
+                      ? 'Pinned messages (1)'
+                      : 'Pinned messages ($pinCount)')
+                : 'Pinned messages',
+            onPressed: onPins,
+            badge: pinCount > 0
+                ? Badge(
+                    key: const ValueKey('chat_channel_pins_badge'),
+                    label: Text(
+                      '$pinCount',
+                      style: const TextStyle(
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    backgroundColor: tokens.primary,
+                    textColor: tokens.primaryForeground,
+                  )
+                : null,
           ),
         if (onSearch case final onSearch?)
           QuarkBarIconButton(

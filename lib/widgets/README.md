@@ -180,6 +180,9 @@ lib/widgets/
     chat_branch_list_sheet.dart the open channel's side conversations (#4351)
                                 as a QuarkBranchList fed from ChatController;
                                 reads Errors and ChatConfig
+    chat_pinned_list_sheet.dart the open channel's pinned messages (#5498) as
+                                a QuarkPinnedMessageList fed from
+                                ChatPinsController; reads Errors
     chat_saved_list_sheet.dart  this account's saved messages (#3562) as a
                                 QuarkSavedMessageList fed from
                                 ChatSavedController; reads Errors

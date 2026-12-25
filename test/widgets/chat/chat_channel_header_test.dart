@@ -252,6 +252,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets(
+      'pinned messages button shows badge when pinCount > 0 at $size (#5498)',
+      (tester) async {
+        var opens = 0;
+        await pumpHeader(
+          tester,
+          size,
+          ChatChannelHeader(
+            name: 'family',
+            pinCount: 3,
+            onPins: () => opens++,
+            onSearch: () {},
+          ),
+        );
+        expect(find.byTooltip('Pinned messages (3)'), findsOneWidget);
+        expect(key('chat_channel_pins_badge'), findsOneWidget);
+        expect(find.text('3'), findsOneWidget);
+        expect(
+          tester.getCenter(key('chat_channel_pins')).dx,
+          lessThan(tester.getCenter(key('chat_channel_search')).dx),
+        );
+        await tester.tap(key('chat_channel_pins'));
+        expect(opens, 1);
+
+        await pumpHeader(
+          tester,
+          size,
+          ChatChannelHeader(name: 'family', onPins: () {}),
+        );
+        expect(find.byTooltip('Pinned messages'), findsOneWidget);
+        expect(key('chat_channel_pins_badge'), findsNothing);
+
+        await pumpHeader(tester, size, const ChatChannelHeader(name: 'family'));
+        expect(key('chat_channel_pins'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('a private channel explains its lock at $size', (tester) async {
       await pumpHeader(
         tester,
@@ -336,6 +374,8 @@ void main() {
           name: 'design',
           topic: 'Mockups and reviews',
           isPrivate: true,
+          pinCount: 2,
+          onPins: () {},
           onSearch: () {},
           onEdit: () {},
           onMembers: () {},

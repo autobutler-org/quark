@@ -318,6 +318,17 @@ abstract final class Errors {
       "Ask $name to update the Quark app. Until then you can't verify them "
       'or share encrypted chats with them.';
 
+  /// Shown when pinning a message hits the 25-pin per-channel cap (#5498).
+  static const String chatPinLimitReached =
+      'This channel already has 25 pinned messages. Unpin one to add another.';
+
+  /// A failed chat pin or unpin request (#5498): maps a 409 on pinning to
+  /// [chatPinLimitReached], and routes everything else through [message].
+  static String chatPin(Object? error, String action) => switch (error) {
+    ApiException(statusCode: 409) => chatPinLimitReached,
+    _ => message(error, action),
+  };
+
   /// The document editor's status while a failed save waits to try again
   /// (#5389). Short: a phone shows it under the document's name.
   static const String documentWaitingForQuark = 'Waiting for Quark';

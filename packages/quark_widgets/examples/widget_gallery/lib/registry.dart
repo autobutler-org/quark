@@ -8770,6 +8770,65 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkPinnedMessageList',
+    group: 'Chat',
+    build: (context, log) {
+      final now = DateTime.now();
+      final pins = [
+        ChatPinnedItem(
+          messageId: 'p1',
+          authorName: 'Ada Lovelace',
+          sentAt: now.subtract(const Duration(days: 5)),
+          pinnedAt: now.subtract(const Duration(days: 2)),
+          pinnedByName: 'Ada Lovelace',
+          line: 'Guest Wi-Fi: cabin-guest / Password: cedar-brook-42',
+        ),
+        ChatPinnedItem(
+          messageId: 'p2',
+          authorName: 'Bob Byron',
+          sentAt: now.subtract(const Duration(days: 14)),
+          pinnedAt: now.subtract(const Duration(days: 7)),
+          pinnedByName: 'Carol',
+          line: 'Trash pickup moves to Thursday on holiday weeks',
+        ),
+        ChatPinnedItem(
+          messageId: 'p3',
+          authorName: 'Carol',
+          sentAt: now.subtract(const Duration(days: 30)),
+          pinnedAt: now.subtract(const Duration(days: 20)),
+          pinnedByName: 'Ada Lovelace',
+          waitingForKey: true,
+        ),
+      ];
+      return Wrap(
+        spacing: 24,
+        runSpacing: 24,
+        children: [
+          SizedBox(
+            width: 360,
+            height: 420,
+            child: QuarkPinnedMessageList(
+              pins: pins,
+              canPin: true,
+              onOpen: (item) =>
+                  log('QuarkPinnedMessageList.onOpen(${item.messageId})'),
+              onUnpin: (id) => log('QuarkPinnedMessageList.onUnpin($id)'),
+            ),
+          ),
+          SizedBox(
+            width: 360,
+            height: 420,
+            child: QuarkPinnedMessageList(
+              pins: const [],
+              onOpen: (item) =>
+                  log('QuarkPinnedMessageList.onOpen(${item.messageId})'),
+            ),
+          ),
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'QuarkBranchPanel',
     group: 'Chat',
     build: (context, log) {

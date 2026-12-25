@@ -34,6 +34,7 @@ class ChatBranchPane extends StatelessWidget {
     required this.onCopy,
     required this.onForward,
     required this.onToggleSaved,
+    this.onTogglePinned,
     required this.onDelete,
     required this.onReact,
     required this.onSubmitEdit,
@@ -63,6 +64,9 @@ class ChatBranchPane extends StatelessWidget {
 
   /// Saves a reply to this account's own list, or takes it off (#3562).
   final ValueChanged<String> onToggleSaved;
+
+  /// Pins a reply in the channel, or unpins it (#5498).
+  final ValueChanged<String>? onTogglePinned;
 
   /// Deletes a reply, by id, after whatever confirmation the page asks.
   final ValueChanged<String> onDelete;
@@ -140,6 +144,7 @@ class ChatBranchPane extends StatelessWidget {
         onCopy: onCopy,
         onForward: onForward,
         onToggleSaved: onToggleSaved,
+        onTogglePinned: onTogglePinned,
         jumpToId: c.branchJumpId,
         onJumped: c.clearJump,
         onEdit: c.startEdit,

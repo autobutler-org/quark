@@ -30,6 +30,7 @@ import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
 import 'package:quark/widgets/chat/ask_for_chat_alerts.dart';
 import 'package:quark/widgets/chat/chat_attachment_preview.dart';
 import 'package:quark/widgets/chat/chat_branch_list_sheet.dart';
+import 'package:quark/widgets/chat/chat_pinned_list_sheet.dart';
 import 'package:quark/widgets/chat/chat_saved_list_sheet.dart';
 import 'package:quark/widgets/chat/chat_branch_pane.dart';
 import 'package:quark/widgets/chat/chat_channel_header.dart';
@@ -408,6 +409,77 @@ class _ChatPageState extends State<ChatPage>
       if (!mounted) return;
       showMessage(context, Errors.message(e, 'remove the saved message'));
     }
+  }
+
+  /// Pins message [id] in the open channel, or unpins it (#5498).
+  Future<void> _togglePinned(String id) async {
+    final messageId = int.parse(id);
+    final wasPinned = _controller.pins.isPinned(messageId);
+    try {
+      await _controller.pins.toggle(messageId);
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(
+        context,
+        Errors.chatPin(e, wasPinned ? 'unpin the message' : 'pin the message'),
+      );
+    }
+  }
+
+  /// Unpins message [id] from the open channel's pinned sheet (#5498).
+  Future<void> _unpinFromSheet(String id) async {
+    try {
+      await _controller.pins.unpin(int.parse(id));
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.chatPin(e, 'unpin the message'));
+    }
+  }
+
+  /// Lists the open channel's pinned messages in a sheet (#5498). Choosing one
+  /// closes the sheet and jumps to the original message in the channel (or its
+  /// side conversation when it is a reply).
+  Future<void> _openPinnedList() async {
+    final pins = _controller.pins;
+    unawaited(pins.load());
+    await showQuarkSheet<void>(
+      context,
+      title: 'Pinned messages',
+      scrollable: false,
+      builder: (sheetContext) => ListenableBuilder(
+        listenable: _controller,
+        builder: (sheetContext, _) => ChatPinnedListSheet(
+          pins: pins,
+          emoji: _emoji,
+          authorName: _controller.nameOf,
+          pinnerName: (id, fallback) {
+            final known = _controller.nameOf(id);
+            return known == 'Former member' && fallback.isNotEmpty
+                ? fallback
+                : known;
+          },
+          shownLine: _controller.nicknamed,
+          canPin: _controller.canPinSelected,
+          onOpen: (item) {
+            Navigator.of(sheetContext).pop();
+            final message = pins.find(int.parse(item.messageId))?.message;
+            if (message == null) return;
+            _controller.jumpTo(
+              message.channelId,
+              message.id,
+              rootId: message.rootId,
+            );
+            context.go(
+              AppRoutes.chatChannel(
+                '${message.channelId}',
+                branch: message.rootId?.toString(),
+              ),
+            );
+          },
+          onUnpin: (id) => unawaited(_unpinFromSheet(id)),
+        ),
+      ),
+    );
   }
 
   Future<void> _deleteMessage(String id) async {
@@ -1423,6 +1495,8 @@ class _ChatPageState extends State<ChatPage>
                                 memberCount: channel.isDirect
                                     ? null
                                     : c.memberCount,
+                                pinCount: c.pins.count,
+                                onPins: c.canSearch ? _openPinnedList : null,
                                 onBranches: _openBranchList,
                                 onSearch: c.canSearch ? c.toggleSearch : null,
                                 retentionDays: channel.retentionDays,
@@ -1566,6 +1640,7 @@ class _ChatPageState extends State<ChatPage>
                                       onReply: c.startReply,
                                       onForward: _forwardMessage,
                                       onToggleSaved: _toggleSaved,
+                                      onTogglePinned: _togglePinned,
                                       jumpToId: c.channelJumpId,
                                       onJumped: c.clearJump,
                                       onOpenBranch: _openBranch,
@@ -1902,6 +1977,7 @@ class _ChatPageState extends State<ChatPage>
                                 onCopy: _copyMessage,
                                 onForward: _forwardMessage,
                                 onToggleSaved: _toggleSaved,
+                                onTogglePinned: _togglePinned,
                                 onDelete: _deleteMessage,
                                 onReact: _react,
                                 onSubmitEdit: _submitEdit,
