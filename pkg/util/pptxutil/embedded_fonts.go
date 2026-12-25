@@ -171,8 +171,8 @@ func (o *odttfReader) Read(p []byte) (int, error) {
 //     and rangeShift
 //   - unique 4-byte printable ASCII table tags
 //   - every table's [offset, offset+length) starts at or after the directory,
-//     does not overflow uint32 or exceed maxBytes, and does not overlap any
-//     other table
+//     does not overflow uint32, and does not overlap any other table; one
+//     that ends past maxBytes is [ErrTooLarge]
 //   - required core tables (head, hhea, maxp, cmap, OS/2 with >= 10 bytes;
 //     glyf+loca for TrueType or CFF /CFF2 for OTTO) are present
 //
@@ -229,8 +229,11 @@ func parseSfntDirectory(head []byte, maxBytes int64) (ext string, os2End int64, 
 		off := uint64(binary.BigEndian.Uint32(rec[8:12]))
 		length := uint64(binary.BigEndian.Uint32(rec[12:16]))
 		end := off + length
-		if off < headerEnd || end > math.MaxUint32 || end > uint64(maxBytes) {
+		if off < headerEnd || end > math.MaxUint32 {
 			return "", 0, errBadFont
+		}
+		if end > uint64(maxBytes) {
+			return "", 0, ErrTooLarge
 		}
 		spans = append(spans, tableSpan{start: off, end: end})
 		if tag == "OS/2" {

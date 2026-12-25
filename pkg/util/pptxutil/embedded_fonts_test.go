@@ -406,7 +406,7 @@ func TestImportRefusesRestrictedRealFontAndForgedEOT(t *testing.T) {
 	if res.Fonts != 0 || len(stored) != 0 {
 		t.Fatalf("restricted fonts were stored: count=%d files=%d", res.Fonts, len(stored))
 	}
-	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, "licenses do not allow it") {
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, "don't allow copying") {
 		t.Errorf("warnings = %+v, want one license warning", res.Warnings)
 	}
 	for _, name := range []string{"RestrictedRaw", "RestrictedODTTF", "ForgedEOT", "RestrictedEOT", "Ambiguous"} {
@@ -523,7 +523,6 @@ func TestParseSfntDirectoryRejectsCorruptFonts(t *testing.T) {
 		"overlap":        overlap,
 		"beforeHeader":   beforeHdr,
 		"uint32Overflow": overflow,
-		"pastMaxFont":    pastMax,
 		"badSearchRange": badSearch,
 		"nonASCIITag":    badTag,
 		"duplicateTag":   dupTag,
@@ -540,6 +539,9 @@ func TestParseSfntDirectoryRejectsCorruptFonts(t *testing.T) {
 		if _, _, err := parseSfntDirectory(head, MaxFontBytes); !errors.Is(err, errBadFont) {
 			t.Errorf("%s: err = %v, want errBadFont", name, err)
 		}
+	}
+	if _, _, err := parseSfntDirectory(pastMax, MaxFontBytes); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("pastMaxFont: err = %v, want ErrTooLarge", err)
 	}
 }
 
@@ -603,6 +605,7 @@ func TestImportTwoPassOS2PastHeadCap(t *testing.T) {
 }
 
 func TestImportFontCaps(t *testing.T) {
+	const tooLarge = "too large to bring in"
 	t.Run("MaxEmbeddedFaces caps processed faces at 32", func(t *testing.T) {
 		font := makeValidTTF(0)
 		parts := make([]fontPartSpec, MaxEmbeddedFaces+2)
@@ -621,7 +624,7 @@ func TestImportFontCaps(t *testing.T) {
 		if res.Fonts != MaxEmbeddedFaces || len(stored) != MaxEmbeddedFaces {
 			t.Errorf("stored=%d res.Fonts=%d, want %d", len(stored), res.Fonts, MaxEmbeddedFaces)
 		}
-		if len(res.Warnings) != 1 ||
+		if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, tooLarge) ||
 			!strings.Contains(res.Warnings[0].Message, "Family33") ||
 			!strings.Contains(res.Warnings[0].Message, "Family34") {
 			t.Errorf("warnings = %+v, want Family33 and Family34 named", res.Warnings)
@@ -646,8 +649,9 @@ func TestImportFontCaps(t *testing.T) {
 		if res.Fonts != 2 || len(stored) != 2 {
 			t.Errorf("stored=%d res.Fonts=%d, want 2", len(stored), res.Fonts)
 		}
-		if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0].Message, "Three") {
-			t.Errorf("warnings = %+v, want Three named", res.Warnings)
+		want := "The font Three is too large to bring in, so text set in it may look different."
+		if len(res.Warnings) != 1 || res.Warnings[0].Message != want {
+			t.Errorf("warnings = %+v, want %q", res.Warnings, want)
 		}
 	})
 
@@ -672,8 +676,9 @@ func TestImportFontCaps(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.Fonts != 0 || len(stored) != 0 || len(res.Warnings) != 1 {
-			t.Errorf("stored=%d res=%+v, want 0 fonts and 1 warning", len(stored), res)
+		if res.Fonts != 0 || len(stored) != 0 || len(res.Warnings) != 1 ||
+			!strings.Contains(res.Warnings[0].Message, tooLarge) {
+			t.Errorf("stored=%d res=%+v, want 0 fonts and 1 too-large warning", len(stored), res)
 		}
 	})
 
@@ -694,8 +699,9 @@ func TestImportFontCaps(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.Fonts != 0 || len(stored) != 0 || len(res.Warnings) != 1 {
-			t.Errorf("stored=%d res=%+v, want 0 fonts and 1 warning", len(stored), res)
+		if res.Fonts != 0 || len(stored) != 0 || len(res.Warnings) != 1 ||
+			!strings.Contains(res.Warnings[0].Message, tooLarge) {
+			t.Errorf("stored=%d res=%+v, want 0 fonts and 1 too-large warning", len(stored), res)
 		}
 	})
 
@@ -717,8 +723,9 @@ func TestImportFontCaps(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if res.Fonts != 0 || len(stored) != 0 || len(res.Warnings) != 1 {
-			t.Errorf("stored=%d res=%+v, want 0 fonts and 1 warning", len(stored), res)
+		if res.Fonts != 0 || len(stored) != 0 || len(res.Warnings) != 1 ||
+			!strings.Contains(res.Warnings[0].Message, tooLarge) {
+			t.Errorf("stored=%d res=%+v, want 0 fonts and 1 too-large warning", len(stored), res)
 		}
 	})
 

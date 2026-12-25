@@ -409,7 +409,8 @@ func TestImportPptxToQslideStoresAnInstallableEmbeddedFontBesideItsPictures(t *t
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	if len(result.Warnings) != 0 || !slices.Contains(result.Media, "decks/Talk_media/Lato-Regular.ttf") {
+	if len(result.Warnings) != 0 || result.Fonts != 1 ||
+		!slices.Contains(result.Media, "decks/Talk_media/Lato-Regular.ttf") {
 		t.Errorf("result = %+v", result)
 	}
 	stored, err := os.ReadFile(filepath.Join(f.root, "decks", "Talk_media", "Lato-Regular.ttf"))

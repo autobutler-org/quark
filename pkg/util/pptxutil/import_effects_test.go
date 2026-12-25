@@ -236,7 +236,7 @@ func TestImportWarnsThatEmbeddedFontsWereNotCarriedOver(t *testing.T) {
 		typefaces []string
 		want      string
 	}{
-		{[]string{"Montserrat"}, "Embedded fonts (Montserrat) were not carried over, so text may look different."},
+		{[]string{"Montserrat"}, "Embedded font (Montserrat) was not carried over, so text may look different."},
 		{[]string{"Montserrat", "Lato", "Montserrat"},
 			"Embedded fonts (Montserrat and Lato) were not carried over, so text may look different."},
 		{[]string{"Montserrat", "Lato", "Open Sans"},
