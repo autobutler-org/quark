@@ -881,11 +881,11 @@ func Setup(ctx context.Context, params SetupParams) (*SetupResult, error) {
 // before setup, and ErrInvalidUsername, ErrReservedUsername, ErrInvalidAuthKey,
 // ErrInvalidRecoveryKey or ErrUsernameTaken for a request that cannot be
 // taken. A pending request holds its username until it is denied.
-func RequestAccount(ctx context.Context, queries db.Querier, params RequestAccountParams) (RequestAccountResult, error) {
+func RequestAccount(ctx context.Context, database *db.DatabaseSqlc, params RequestAccountParams) (RequestAccountResult, error) {
 	if !params.RequestsEnabled {
 		return RequestAccountResult{}, ErrAccessRequestsOff
 	}
-	complete, err := IsSetupComplete(ctx, queries)
+	complete, err := IsSetupComplete(ctx, database.Queries)
 	if err != nil {
 		return RequestAccountResult{}, err
 	}
@@ -903,13 +903,22 @@ func RequestAccount(ctx context.Context, queries db.Querier, params RequestAccou
 	if err != nil {
 		return RequestAccountResult{}, err
 	}
-	if _, err := queries.CreatePendingUser(ctx, db.CreatePendingUserParams{
-		Username:            params.Username,
-		AuthKeyHash:         authKeyHash,
-		AuthSalt:            authSalt,
-		RecoveryKeyHash:     recoveryKeyHash,
-		RecoveryPhraseWords: recoveryPhraseWords,
+	if err := db.InTx(ctx, database.Db, func(q db.Querier) error {
+		if err := refuseNickname(ctx, q, params.Username); err != nil {
+			return err
+		}
+		_, err := q.CreatePendingUser(ctx, db.CreatePendingUserParams{
+			Username:            params.Username,
+			AuthKeyHash:         authKeyHash,
+			AuthSalt:            authSalt,
+			RecoveryKeyHash:     recoveryKeyHash,
+			RecoveryPhraseWords: recoveryPhraseWords,
+		})
+		return err
 	}); err != nil {
+		if errors.Is(err, ErrUsernameTaken) {
+			return RequestAccountResult{}, err
+		}
 		if sqlutil.IsUniqueConstraintErr(err) {
 			return RequestAccountResult{}, ErrUsernameTaken
 		}
@@ -1162,6 +1171,9 @@ func CreateUser(ctx context.Context, params CreateUserParams) (CreateUserResult,
 			return err
 		}
 		result = CreateUserResult{Apps: apps, AppsCustomized: customized, LandingApp: landingApp, PinnedApps: pinnedApps}
+		if err := refuseNickname(ctx, q, params.Username); err != nil {
+			return err
+		}
 		// An empty recovery key hash is "none yet": nothing matches it, so
 		// recovery fails like a wrong phrase until the client sets one.
 		user, err := q.CreateUser(ctx, db.CreateUserParams{

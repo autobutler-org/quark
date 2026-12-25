@@ -730,7 +730,7 @@ type FilterEventResult struct {
 //     read, and not at all when it can read none (#4175).
 //   - Otherwise an admin hears every event unchanged.
 //   - trash_changed, account_changed, music_library_changed,
-//     book_library_changed and chat_emoji_changed carry no path and pass: each tells an open app to
+//     book_library_changed, chat_emoji_changed and chat_nicknames_changed carry no path and pass: each tells an open app to
 //     refetch something that answers for the caller already. The backup events are appliance-wide and are
 //     dropped.
 //   - A move between two readable paths passes. A move into a readable path
@@ -889,7 +889,8 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 	case eventbus.EventTrashChanged, eventbus.EventAccountChanged, eventbus.EventFeatureFlagChanged,
 		eventbus.EventPublicSettingsChanged, eventbus.EventHostnameChanged, eventbus.EventCalendarChanged,
 		eventbus.EventMusicLibraryChanged, eventbus.EventBookLibraryChanged, eventbus.EventBackupChecked,
-		eventbus.EventDictionaryPacksChanged, eventbus.EventChatEmojiChanged, eventbus.EventResync:
+		eventbus.EventDictionaryPacksChanged, eventbus.EventChatEmojiChanged,
+		eventbus.EventChatNicknamesChanged, eventbus.EventResync:
 		return FilterEventResult{Event: evt, Deliver: true}
 	case eventbus.EventBackupStarted, eventbus.EventBackupProgress, eventbus.EventBackupCompleted,
 		eventbus.EventBackupFailed, eventbus.EventBackupDeleted, eventbus.EventBackupScheduleChanged,

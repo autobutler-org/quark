@@ -297,8 +297,8 @@ to the server log with the admin, the drive's serial and the run.
 
 ### Restoring chat
 
-`ImportChat` restores the fourteen chat tables (`chatTables`: `chat_servers`, `chat_channels`,
-`chat_channel_members`, `chat_channel_pseudonyms`, `chat_channel_joins`, `user_chat_keys`, `chat_channel_keys`,
+`ImportChat` restores the fifteen chat tables (`chatTables`: `chat_servers`, `chat_channels`,
+`chat_channel_members`, `chat_channel_pseudonyms`, `chat_channel_labels`, `chat_channel_joins`, `user_chat_keys`, `chat_channel_keys`,
 `chat_key_grants`, `chat_channel_events`, `chat_messages`, `chat_reactions`, `chat_polls`, `chat_poll_answers`,
 `chat_attachments`) from the dump (`restorePostgresTables`).
 

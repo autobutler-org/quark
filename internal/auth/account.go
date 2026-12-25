@@ -31,7 +31,7 @@ func (r *router) requestAccount(c *gin.Context) *serverutil.Response {
 		return serverutil.UpgradeRequired(err)
 	}
 
-	_, err := authutil.RequestAccount(c.Request.Context(), r.deps.Database.Queries, authutil.RequestAccountParams{
+	_, err := authutil.RequestAccount(c.Request.Context(), r.deps.Database, authutil.RequestAccountParams{
 		Username:            req.Username,
 		AuthKey:             req.AuthKey,
 		RecoveryKey:         req.RecoveryKey,

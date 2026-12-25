@@ -3,7 +3,8 @@
 Chat messages are end-to-end encrypted: only the members of a channel can read them, and the Quark stores
 ciphertext it can't open. This page covers the identity keys that make that possible (#2416) and what they
 protect against, then the channel keys and key grants built on them (#2417), then the messages encrypted under
-those keys (#2418), the direct messages that use the same path (#2423), the files attached to them (#2425), the reactions on them (#2426) and the answers to polls (#3893). The password vault is
+those keys (#2418), the direct messages that use the same path (#2423), the files attached to them (#2425), the reactions on them (#2426) and the answers to polls (#3893), and the
+[nicknames and labels](#nicknames-and-labels) people go by. The password vault is
 encrypted with the same account keys, and [The vault](#the-vault) covers it.
 
 ## Identity keys
@@ -1087,8 +1088,8 @@ an account is ever served under a pseudonym, or the other way round. A direct me
   pseudonym.
 - **Every member may rename themselves** on the same route, naming their own `selfId` (or account id). Naming
   anyone else without `manage_members` is 403, whether or not the id is someone's, so it says nothing about who
-  is in the channel. Aliases are unique in a channel whatever their case, and are never an account's username in
-  any case, drawn ones included; a rename sends `chat_channel_changed`.
+  is in the channel. Aliases are unique in a channel whatever their case, and are never an account's username or
+  [nickname](#nicknames-and-aliases) in any case, drawn ones included; a rename sends `chat_channel_changed`.
 - **Everything else carries the pseudonym, for every viewer, privileged ones included:** a message's `authorId`,
   a reaction's and a poll answer's `userId`, a key version's `createdBy`, a grant's `userId` and `grantedBy`, a
   pending grant's `userId`, an event's `actorId` and payload, and `chat_typing`'s `userId`, on the routes and on
@@ -1183,6 +1184,103 @@ the key the Quark copied in beside it, and nothing proves that key is the actor'
 - **What people write.** How someone writes, when they are online, or what they know can give them away. The
   Quark hides ids, not behavior.
 
+## Nicknames and labels
+
+A person may choose a **nickname** (#5386), which chat shows in place of their username in every channel and direct
+message, and a **label** for each chat, a short line beside their name in that chat only. Both are theirs to set.
+An admin can clear someone's nickname or label and can never set one. Neither grants anything, and neither shows in
+an [anonymous channel](#anonymous-channels).
+
+### What the Quark sees
+
+- **Both, in plain text**, as it sees usernames and channel names: `chat_nicknames` holds one nickname an account,
+  and `chat_channel_labels` one label an account and channel. They are in the database, its backups and its bundles.
+  Reading them is what lets the Quark refuse a nickname somebody else has. The previous nickname is not kept, and
+  deleting the account deletes both. A label stays stored when its account leaves the channel, and shows again if
+  they come back.
+- Restoring chat alone from a backup brings labels back and leaves nicknames as they are on the Quark it goes to.
+  Restoring the whole database brings both.
+
+### Who sees what
+
+- `GET /api/v0/chat/nicknames` gives every active account's nickname, beside its id and username, to anyone with
+  Chat. Any signed-in account can already list those ids and usernames. **No other route or event carries a
+  nickname**: the app puts them over the ids and usernames it already has.
+- A label comes with its account in the member list of that one channel, so only those who can read the list see it.
+- `chat_nicknames_changed` says a nickname changed, and nothing of whose, to every open app.
+  `chat_channel_changed` tells a channel's members a label did.
+
+### What a name may be
+
+The Quark checks a nickname before storing it, and the app shows it as the Quark answers.
+
+- It is normalized (NFKC), so a full-width `Ｂｏｂ` is `Bob`, trimmed, and runs of spaces become one. What is left
+  has 1 to 32 characters.
+- It holds letters, their marks, numbers, spaces, and `.`, `'`, `-` and `_`, with a letter or number among them. That
+  leaves out control characters and line breaks, bidirectional overrides, zero-width and other invisible characters,
+  `@`, the comma between people in a direct message's name, and symbols that could pass for a badge.
+- At most three combining marks follow one another, so a name can't be drawn over its neighbors.
+- A word doesn't mix Latin letters with Cyrillic or Greek ones, which have letters that look the same.
+- `everyone`, alone or as the first word, is refused, since `@everyone` [mentions everyone](#mentions). So are the
+  words the app shows in place of a name (`You`, `Someone`, `Former member`, `Deleted account`) and `Anonymous 4821`,
+  which is what an anonymous channel calls people.
+- It can't be, ignoring case, another account's username, waiting, disabled and invited accounts included, or another
+  account's nickname. One's own username is allowed, so `james` can go by `James`. The other way round, a new account can't take a username that is somebody's nickname. Whoever
+  asks for it, signed in or not, gets the answer a taken username gets.
+
+A label has at most 32 characters, with no line breaks and nothing invisible. It may hold symbols and emoji, and two
+people may have the same one, since it names nobody and the app draws it apart from the name.
+
+### Nicknames and aliases
+
+An alias must not give its account away, and a nickname must not help. Each path was looked at both ways:
+
+- **A nickname shown in the channel.** The routes and events of an anonymous channel never hold one, for any viewer.
+  An admin or a holder of `manage_members`, who sees the account behind an alias, sees its username there.
+- **The change event.** Publishing `chat_channel_changed` to the channels of whoever changed their nickname would
+  tell an anonymous channel's members that one of them is the account whose nickname just changed. The event goes to
+  everyone instead and names nothing.
+- **An alias equal to a nickname** would let its holder pass for that account, so it is refused, whoever asks and
+  whether or not the account is in the channel, by the same answer as an alias somebody there already has. Nicknames
+  are no secret, so that says nothing new. It includes one's own nickname, as it includes one's own username.
+- **A nickname equal to an alias** would let someone claim to be the person behind it, or make the channel take a
+  bystander for them. It is refused, by the same answer as a username or nickname that is taken. The account that
+  goes by the alias gets that answer too: were its own alias allowed, taking it would prove whose it is.
+- **What the refusal gives away.** Someone who tries a name that is in no list of usernames or nicknames and is
+  refused can guess that it is an alias in some anonymous channel, or the username of an account that is waiting,
+  disabled or invited. They don't learn which, in which channel, or whose. Letting the nickname through instead
+  would hide that and allow the false claim above, which does more harm. Default aliases can't be counted this way:
+  `Anonymous 4821` is refused before any alias is looked at. Trying names is
+  [rate-limited](#rate-limits).
+- **Labels** are refused in an anonymous channel, `400` whatever account is named, since `Treasurer` can say who an
+  alias is.
+- **Two requests at once** can't get a nickname and the same alias or username through: every write of one of the
+  three takes the same lock.
+
+### Mentions and identity
+
+- A [mention](#mentions) stays `@username` inside the ciphertext, so the message format is unchanged and an older app
+  reads it. The app turns `@nickname` into `@username` before it encrypts, and draws the nickname. A message holding
+  the text `@nickname` mentions nobody.
+- Safety numbers, key-change and identity warnings name the account by its username, so a nickname can't be used to
+  pose as someone there.
+
+### What it doesn't protect against
+
+- **Names that look alike.** A nickname one letter away from yours, or written wholly in another alphabet that looks
+  like it, is allowed. The member list shows the username beside each nickname, and a username can't be copied.
+- **A name let go.** A cleared or changed nickname can be taken by somebody else, and older messages show the current
+  one.
+- **What someone picks.** A nickname much like one's own alias is a hint. The Quark only refuses the same one.
+
+### Routes
+
+- `GET /api/v0/chat/nicknames`, and `PUT /api/v0/chat/nickname` with `{nickname}` for one's own; blank clears it.
+- `DELETE /api/v0/chat/nicknames/:userId` clears someone's, for an admin.
+- `PUT /api/v0/chat/channels/:id/label` with `{label}` sets one's own label in a chat one is in; blank clears it.
+- `DELETE /api/v0/chat/channels/:id/labels/:userId` clears someone's, for an admin. A direct message is 404 to an
+  admin outside it.
+
 ## The vault
 
 The password vault (#3456) is end-to-end encrypted with the same two secrets, one vault per account. The app makes
@@ -1225,7 +1323,8 @@ ciphertext, and a malicious running Quark, or the web app it serves, can still c
 
 ## Rate limits
 
-Posting a message, creating a key version, uploading key grants, and moving a read marker are each limited per
+Posting a message, creating a key version, uploading key grants, moving a read marker, and setting a nickname or a
+label are each limited per
 account (#2485), with a separate bucket per route, so a member can't flood a channel with ciphertext or grant rows. Regenerating a key version shares the creating-a-version bucket. The limit is a burst of
 100 and then 10 a second (`ChatWriteRate` and `ChatWriteBurst` in `pkg/util/deputil`), far above what the app
 sends: a grant upload carries up to 256 grants, so one burst refills a rotation for thousands of members. Going
@@ -1237,8 +1336,8 @@ Quark restarts.
 ### What this protects against
 
 - **Someone with the disk or a backup.** Messages and channel keys are ciphertext, and the identity keys are
-  wrapped under secrets the disk doesn't hold. The pictures and names of [household emoji](#household-emoji) are not
-  encrypted.
+  wrapped under secrets the disk doesn't hold. The pictures and names of [household emoji](#household-emoji), and
+  [nicknames and labels](#nicknames-and-labels), are not encrypted.
 - **Another admin reading the database.** Being an admin, or adding yourself to a channel, gives you no key to
   what was said before. An admin who holds `read_messages` can regenerate the channel key (#3455), which lets
   members write again, and that new version is a `key_created` event the admin's client signs. It does not

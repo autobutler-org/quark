@@ -200,6 +200,9 @@ func CreateInvitation(ctx context.Context, params CreateInvitationParams) (Creat
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("check username: %w", err)
 		}
+		if err := refuseNickname(ctx, q, params.Username); err != nil {
+			return err
+		}
 		if _, err := q.GetActiveUserInvitationByUsername(ctx, db.GetActiveUserInvitationByUsernameParams{
 			Username: params.Username,
 			Now:      now,
@@ -375,6 +378,9 @@ func AcceptInvitation(ctx context.Context, params AcceptInvitationParams) (Accep
 			landingApp = &photos
 		}
 
+		if err := refuseNickname(ctx, q, inv.Username); err != nil {
+			return err
+		}
 		user, err := q.CreateUser(ctx, db.CreateUserParams{
 			Username:            inv.Username,
 			AuthKeyHash:         authKeyHash,

@@ -198,7 +198,7 @@ func TestSetRecoveryKey(t *testing.T) {
 func TestNewAccount_RecoveryKey(t *testing.T) {
 	ctx := context.Background()
 	database := setupWithKeys(t)
-	if _, err := authutil.RequestAccount(ctx, database.Queries, authutil.RequestAccountParams{
+	if _, err := authutil.RequestAccount(ctx, database, authutil.RequestAccountParams{
 		Username: "bea", AuthKey: authKeyOf(2), RecoveryKey: authKeyOf(8), SaltSecret: saltSecret, RequestsEnabled: true,
 	}); err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestNewAccount_RecoveryKey(t *testing.T) {
 	if err := checkRecovery(database.Queries, "bea", authKeyOf(8)); !errors.Is(err, authutil.ErrAccountPending) {
 		t.Errorf("requested account's recovery key: %v, want ErrAccountPending", err)
 	}
-	if _, err := authutil.RequestAccount(ctx, database.Queries, authutil.RequestAccountParams{
+	if _, err := authutil.RequestAccount(ctx, database, authutil.RequestAccountParams{
 		Username: "bad", AuthKey: authKeyOf(2), RecoveryKey: "not-base64", SaltSecret: saltSecret, RequestsEnabled: true,
 	}); !errors.Is(err, authutil.ErrInvalidRecoveryKey) {
 		t.Errorf("malformed recovery key = %v, want ErrInvalidRecoveryKey", err)

@@ -321,9 +321,60 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:        ListMembersResult{},
 		Errors:          []int{400, 401, 403, 404, 422, 500},
 	},
+	"PUT /chat/channels/{id}/label": {
+		Summary:     "Set your label in a chat",
+		Description: "Puts a label beside the caller's name in this channel or direct message only (#5386), or clears it when label is blank, and returns it as stored. A label has at most 32 characters, with no line breaks and nothing invisible, and need not be unique. An anonymous channel has none, so there it is 400. 404 to anyone who isn't in the channel. Publishes chat_channel_changed to the channel's members, whose member list then carries it.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         setLabelBody{},
+		RequestRequired: true,
+		RequestDesc:     "The label, blank for none",
+		Response:        SetLabelResult{},
+		Errors:          []int{400, 401, 404, 429, 500},
+	},
+	"DELETE /chat/channels/{id}/labels/{userId}": {
+		Summary:     "Clear someone's label in a chat",
+		Description: "Takes an account's label in this channel or direct message away (#5386). Admins only: anyone else in the channel gets 403, and nobody can set another account's. Clearing none does nothing. A direct message is 404 to an admin outside it, and an anonymous channel 400 whatever account is named. Publishes chat_channel_changed to the channel's members when it cleared one.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+			{Name: "userId", In: "path", Type: "integer", Required: true, Description: "Account id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{400, 401, 403, 404, 500},
+	},
+	"GET /chat/nicknames": {
+		Summary:     "List everyone's chat nickname",
+		Description: "Returns the nickname of each active account that has one (#5386), with its id and username. This is the only route that serves nicknames: no channel, member, message or event carries one, so an anonymous channel never does.",
+		Tags:        []string{"chat"},
+		Response:    ListNicknamesResult{},
+		Errors:      []int{401, 403, 500},
+	},
+	"PUT /chat/nickname": {
+		Summary:         "Set your chat nickname",
+		Description:     "Sets the name the caller goes by in every chat but anonymous channels (#5386), or clears it when nickname is blank, and returns it as stored. It is normalized (NFKC), its spaces are tidied, and it has 1 to 32 letters, numbers, spaces, and . ' - _, each word in one alphabet; a word chat uses, such as everyone, is refused. 409 when it is, in any case, another account's username or nickname, or an alias in an anonymous channel, without saying which. Publishes chat_nicknames_changed, which does not say whose changed.",
+		Tags:            []string{"chat"},
+		Request:         setNicknameBody{},
+		RequestRequired: true,
+		RequestDesc:     "The nickname, blank for none",
+		Response:        Nickname{},
+		Errors:          []int{400, 401, 403, 409, 429, 500},
+	},
+	"DELETE /chat/nicknames/{userId}": {
+		Summary:     "Clear someone's chat nickname",
+		Description: "Takes an account's nickname away (#5386), so it goes by its username again. Admins only, except for the caller's own; nobody can set another account's. Clearing none does nothing. Publishes chat_nicknames_changed when it cleared one.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "userId", In: "path", Type: "integer", Required: true, Description: "Account id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 403, 500},
+	},
 	"PUT /chat/channels/{id}/members/alias": {
 		Summary:     "Set a member's alias in an anonymous chat channel",
-		Description: "Renames the pseudonym one account goes by in an anonymous channel (#2949) and returns the channel's members as they now stand, as the member list shows them to the caller: real accounts included for a holder of manage_members or an admin. The account is named by its id or its pseudonym, and must be one the channel's rows reach or one that already has a pseudonym there. Any member may rename themselves; renaming anyone else needs manage_members, or an admin. The alias is trimmed, has 1 to 32 characters and no line breaks or tabs, and is unique in the channel and no account's username, in any case. Publishes chat_channel_changed to the channel's members.",
+		Description: "Renames the pseudonym one account goes by in an anonymous channel (#2949) and returns the channel's members as they now stand, as the member list shows them to the caller: real accounts included for a holder of manage_members or an admin. The account is named by its id or its pseudonym, and must be one the channel's rows reach or one that already has a pseudonym there. Any member may rename themselves; renaming anyone else needs manage_members, or an admin. The alias is trimmed, has 1 to 32 characters and no line breaks or tabs, and is unique in the channel and no account's username or nickname, in any case. Publishes chat_channel_changed to the channel's members.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
@@ -621,6 +672,11 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/chat/saved", r.listSaved),
 		serverutil.ApiRoute("POST", "/chat/channels/:id/typing", r.postTyping),
 		serverutil.ApiRoute("GET", "/chat/presence", r.getPresence),
+		serverutil.ApiRoute("PUT", "/chat/channels/:id/label", r.setLabel),
+		serverutil.ApiRoute("DELETE", "/chat/channels/:id/labels/:userId", r.clearLabel),
+		serverutil.ApiRoute("GET", "/chat/nicknames", r.listNicknames),
+		serverutil.ApiRoute("PUT", "/chat/nickname", r.setNickname),
+		serverutil.ApiRoute("DELETE", "/chat/nicknames/:userId", r.clearNickname),
 		serverutil.ApiRoute("GET", "/chat/emoji", r.listEmoji),
 		serverutil.ApiRoute("GET", "/chat/emoji/:name", r.getEmoji, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("PUT", "/chat/emoji/:name", r.putEmoji, serverutil.WithQueryToken()),
@@ -683,6 +739,16 @@ type setMemberBody struct {
 type setMemberAliasBody struct {
 	UserID int64  `json:"userId"`
 	Alias  string `json:"alias"`
+}
+
+// setNicknameBody is the caller's new nickname, blank for none.
+type setNicknameBody struct {
+	Nickname string `json:"nickname"`
+}
+
+// setLabelBody is the caller's new label in one chat, blank for none.
+type setLabelBody struct {
+	Label string `json:"label"`
 }
 
 // putMyChannelKeysBody is the public keys the caller's app derived for one

@@ -98,6 +98,25 @@ func validateNewUsername(username string) error {
 	return nil
 }
 
+// refuseNickname returns ErrUsernameTaken for a username that is, in any case,
+// some account's chat nickname (#5386), and holds the lock that keeps a
+// nickname from taking it until the transaction ends. The error is the one a
+// taken username gets, so a stranger asking for an account can't tell them
+// apart. A username a new account may have is its own folded key.
+func refuseNickname(ctx context.Context, q db.Querier, username string) error {
+	if err := q.LockChatNames(ctx); err != nil {
+		return fmt.Errorf("lock chat names: %w", err)
+	}
+	taken, err := q.ChatNicknameKeyExists(ctx, username)
+	if err != nil {
+		return fmt.Errorf("check nicknames: %w", err)
+	}
+	if taken {
+		return ErrUsernameTaken
+	}
+	return nil
+}
+
 // statusError is the error a sign-in gets for an account's status, nil for an
 // active account. A status the table's CHECK should keep out is refused like a
 // disabled one.

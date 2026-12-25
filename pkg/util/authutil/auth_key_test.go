@@ -298,7 +298,7 @@ func TestNewAccount_AuthKey(t *testing.T) {
 	if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "owner", AuthKey: key, SaltSecret: saltSecret}); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	if _, err := authutil.RequestAccount(ctx, queries, authutil.RequestAccountParams{Username: "asker", AuthKey: key, SaltSecret: saltSecret, RequestsEnabled: true}); err != nil {
+	if _, err := authutil.RequestAccount(ctx, database, authutil.RequestAccountParams{Username: "asker", AuthKey: key, SaltSecret: saltSecret, RequestsEnabled: true}); err != nil {
 		t.Fatalf("RequestAccount: %v", err)
 	}
 	if _, err := authutil.ApproveRequest(ctx, authutil.ApproveRequestParams{Database: database, Username: "asker", Files: vfstest.NewMemVFS("files")}); err != nil {
@@ -343,7 +343,7 @@ func TestNewAccount_MalformedKey(t *testing.T) {
 		if _, err := authutil.Setup(ctx, authutil.SetupParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "owner", AuthKey: authKeyOf(1), SaltSecret: saltSecret}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := authutil.RequestAccount(ctx, database.Queries, authutil.RequestAccountParams{Username: "asker", AuthKey: key, SaltSecret: saltSecret, RequestsEnabled: true}); !errors.Is(err, authutil.ErrInvalidAuthKey) {
+		if _, err := authutil.RequestAccount(ctx, database, authutil.RequestAccountParams{Username: "asker", AuthKey: key, SaltSecret: saltSecret, RequestsEnabled: true}); !errors.Is(err, authutil.ErrInvalidAuthKey) {
 			t.Errorf("RequestAccount %s: err = %v, want ErrInvalidAuthKey", name, err)
 		}
 		if _, err := authutil.CreateUser(ctx, authutil.CreateUserParams{Database: database, Files: vfstest.NewMemVFS("files"), Username: "added", AuthKey: key, SaltSecret: saltSecret}); !errors.Is(err, authutil.ErrInvalidAuthKey) {

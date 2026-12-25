@@ -73,7 +73,7 @@ func TestApproveRequest_MakesTheHomeAndItsGrant(t *testing.T) {
 	f := newCreateUserFixture(t)
 	ctx := context.Background()
 
-	if _, err := request(f.database.Queries, "bob", "bob-password"); err != nil {
+	if _, err := request(f.database, "bob", "bob-password"); err != nil {
 		t.Fatal(err)
 	}
 	result, err := authutil.ApproveRequest(ctx, authutil.ApproveRequestParams{
@@ -145,7 +145,7 @@ func TestNewAccounts_AdoptAnExistingHome(t *testing.T) {
 	}
 
 	bobFile := seedHome(t, f.filesDir, "bob")
-	if _, err := request(f.database.Queries, "bob", "bob-password"); err != nil {
+	if _, err := request(f.database, "bob", "bob-password"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := authutil.ApproveRequest(ctx, authutil.ApproveRequestParams{
@@ -286,7 +286,7 @@ func TestRepairHomes_DoesNothingTwice(t *testing.T) {
 	if _, err := f.create("bob"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := request(f.database.Queries, "waiting", "waiting-password"); err != nil {
+	if _, err := request(f.database, "waiting", "waiting-password"); err != nil {
 		t.Fatal(err)
 	}
 	addAccountWithoutHome(t, f, "off")
@@ -416,7 +416,7 @@ func TestCreateUser_FailedGrantKeepsAnAdoptedHome(t *testing.T) {
 func TestApproveRequest_FailedGrantRemovesItsHome(t *testing.T) {
 	f := newCreateUserFixture(t)
 	ctx := context.Background()
-	if _, err := request(f.database.Queries, "bob", "bob-password"); err != nil {
+	if _, err := request(f.database, "bob", "bob-password"); err != nil {
 		t.Fatal(err)
 	}
 	refuseUserGrants(t, f.database)

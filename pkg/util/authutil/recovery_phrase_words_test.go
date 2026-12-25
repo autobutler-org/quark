@@ -23,7 +23,7 @@ func TestRecoveryPhraseWords(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	if _, err := authutil.RequestAccount(ctx, queries, authutil.RequestAccountParams{
+	if _, err := authutil.RequestAccount(ctx, database, authutil.RequestAccountParams{
 		Username: "bea", AuthKey: authKeyOf(2), RecoveryKey: authKeyOf(8), RecoveryPhraseWords: 6, SaltSecret: saltSecret, RequestsEnabled: true,
 	}); err != nil {
 		t.Fatal(err)
