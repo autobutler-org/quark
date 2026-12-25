@@ -523,9 +523,11 @@ type ImportPptxResult struct {
 	MediaDirCreated bool
 	// Media lists the pictures and fonts stored, files-relative.
 	Media []string
-	// Slides and Pictures are what the presentation came to.
+	// Slides and Pictures are what the presentation came to, and Fonts the
+	// embedded font styles carried across.
 	Slides   int
 	Pictures int
+	Fonts    int
 	// Warnings lists what was left out or approximated, slide by slide.
 	Warnings []pptxutil.ImportWarning
 }
@@ -649,6 +651,7 @@ func ImportPptxToQslide(params ImportPptxParams) (ImportPptxResult, error) {
 		Media:    media,
 		Slides:   outcome.result.Slides,
 		Pictures: outcome.result.Pictures,
+		Fonts:    outcome.result.Fonts,
 		Warnings: outcome.result.Warnings,
 	}
 	if len(media) > 0 {

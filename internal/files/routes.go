@@ -48,9 +48,11 @@ type ImportPptxJSON struct {
 	Path string `json:"path"`
 	// MediaDir is the folder the pictures were stored in, empty when the
 	// presentation has none.
-	MediaDir string              `json:"mediaDir,omitempty"`
-	Slides   int                 `json:"slides"`
-	Pictures int                 `json:"pictures"`
+	MediaDir string `json:"mediaDir,omitempty"`
+	Slides   int    `json:"slides"`
+	Pictures int    `json:"pictures"`
+	// Fonts is the number of embedded font styles stored in MediaDir.
+	Fonts    int                 `json:"fonts"`
 	Warnings []ImportWarningJSON `json:"warnings"`
 }
 

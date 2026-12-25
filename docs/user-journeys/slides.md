@@ -573,8 +573,10 @@ same drive as the presentation (`photos/cover.jpg`).
 - Fade, push, wipe and zoom transitions come across with their direction and duration.
 - Embedded fonts whose license allows installing or editing with them are copied into `Talk_media` too, and the
   editor draws the deck's text in them. That includes the fonts PowerPoint and Google Slides compress (MicroType
-  Express), which come across decompressed. A font that is restricted or preview-and-print only, or that cannot be
-  read, is left out and named in the summary.
+  Express), which come across decompressed. A font that is restricted or preview-and-print only, is too large, or
+  cannot be read is left out, and the summary names it and says which of the three it was. When only some styles of
+  a typeface were left out, the summary names the style: "The font Roboto Bold doesn't allow copying, so text set in
+  it may look different."
 - When anything could not come across — charts, tables, SmartArt, video, animations, other transitions, unusual
   shapes — a summary lists
   each kind once with the slides it was on ("Slides 2 and 5", or "Whole presentation"), before the presentation opens.

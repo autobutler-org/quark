@@ -237,6 +237,7 @@ func (r *slidesRouter) importPptx(c *gin.Context) *serverutil.Response {
 		MediaDir: result.MediaDir,
 		Slides:   result.Slides,
 		Pictures: result.Pictures,
+		Fonts:    result.Fonts,
 		Warnings: warnings,
 	})
 }

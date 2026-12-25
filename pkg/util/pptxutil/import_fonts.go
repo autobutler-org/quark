@@ -55,36 +55,41 @@ type fontFate int
 
 const (
 	fontStored fontFate = iota
-	// fontNotCarried is a font that could not be read, was missing or past
-	// the limits, or that the caller does not store.
+	// fontNotCarried is a font the caller does not store.
 	fontNotCarried
 	// fontRestricted is a font whose embedding permissions do not let it be
 	// installed or edited with.
 	fontRestricted
+	// fontTooLarge is a font past a size limit, or past the number of
+	// styles one deck may carry.
+	fontTooLarge
+	// fontUnreadable is a font that is missing, damaged, or in a format
+	// this does not read.
+	fontUnreadable
 )
 
 // fontStyles are the styles an embeddedFont can carry, in the order the
 // .qslide lists them.
 var fontStyles = []struct {
-	suffix       string
-	bold, italic bool
-	ref          func(xEmbeddedFont) xFontRef
+	suffix, label string
+	bold, italic  bool
+	ref           func(xEmbeddedFont) xFontRef
 }{
-	{"Regular", false, false, func(f xEmbeddedFont) xFontRef { return f.Regular }},
-	{"Bold", true, false, func(f xEmbeddedFont) xFontRef { return f.Bold }},
-	{"Italic", false, true, func(f xEmbeddedFont) xFontRef { return f.Italic }},
-	{"BoldItalic", true, true, func(f xEmbeddedFont) xFontRef { return f.BoldItalic }},
+	{"Regular", "Regular", false, false, func(f xEmbeddedFont) xFontRef { return f.Regular }},
+	{"Bold", "Bold", true, false, func(f xEmbeddedFont) xFontRef { return f.Bold }},
+	{"Italic", "Italic", false, true, func(f xEmbeddedFont) xFontRef { return f.Italic }},
+	{"BoldItalic", "Bold Italic", true, true, func(f xEmbeddedFont) xFontRef { return f.BoldItalic }},
 }
 
 // readFonts stores the fonts the presentation embeds whose licenses allow it,
-// through StoreFont, and warns by name about every typeface with a style that
-// did not come across. Without StoreFont, no font is read.
+// through StoreFont, and warns once per reason about every font that did not
+// come across. Without StoreFont, no font is read.
 func (im *importer) readFonts(embedded []xEmbeddedFont, rels map[string]partRel) ([]outFont, error) {
 	var fonts []outFont
 	failed := map[fontFate][]string{}
-	fail := func(fate fontFate, typeface string) {
-		if !slices.Contains(failed[fate], typeface) {
-			failed[fate] = append(failed[fate], typeface)
+	fail := func(fate fontFate, name string) {
+		if !slices.Contains(failed[fate], name) {
+			failed[fate] = append(failed[fate], name)
 		}
 	}
 	stored := map[string]string{}
@@ -92,68 +97,120 @@ func (im *importer) readFonts(embedded []xEmbeddedFont, rels map[string]partRel)
 	faces := 0
 	for _, f := range embedded {
 		typeface := strings.TrimSpace(f.Font.Typeface)
+		// lost is each style of this typeface that did not come across.
+		var lost []struct {
+			fate  fontFate
+			style string
+		}
 		carried := false
 		for _, style := range fontStyles {
 			fontRef := style.ref(f)
 			if fontRef.RelID == "" {
 				continue
 			}
+			var fate fontFate
+			var ref string
 			rel, ok := rels[fontRef.RelID]
-			if im.params.StoreFont == nil || typeface == "" || !ok || rel.Part == "" ||
-				!strings.HasSuffix(rel.Type, relFont) || !im.a.Has(rel.Part) {
-				fail(fontNotCarried, typeface)
-				continue
-			}
-			if faces >= maxEmbeddedFaces {
-				fail(fontNotCarried, typeface)
-				continue
-			}
-			faces++
-			key := strings.ToLower(rel.Part) + "\x00" + strings.ToLower(strings.TrimSpace(fontRef.FontKey))
-			ref, seen := stored[key]
-			fate := fates[key]
-			if !seen {
-				var err error
-				ref, fate, err = im.storeFont(rel.Part, fontFileStem(typeface)+"-"+style.suffix, fontRef.FontKey)
-				if err != nil {
-					return nil, err
+			switch {
+			case im.params.StoreFont == nil:
+				fate = fontNotCarried
+			case typeface == "" || !ok || rel.Part == "" || !strings.HasSuffix(rel.Type, relFont) || !im.a.Has(rel.Part):
+				fate = fontUnreadable
+			case faces >= maxEmbeddedFaces:
+				fate = fontTooLarge
+			default:
+				faces++
+				key := strings.ToLower(rel.Part) + "\x00" + strings.ToLower(strings.TrimSpace(fontRef.FontKey))
+				seen := false
+				if ref, seen = stored[key]; seen {
+					fate = fates[key]
+				} else {
+					var err error
+					ref, fate, err = im.storeFont(rel.Part, fontFileStem(typeface)+"-"+style.suffix, fontRef.FontKey)
+					if err != nil {
+						return nil, err
+					}
+					stored[key], fates[key] = ref, fate
 				}
-				stored[key], fates[key] = ref, fate
 			}
 			if fate != fontStored {
-				fail(fate, typeface)
+				lost = append(lost, struct {
+					fate  fontFate
+					style string
+				}{fate, style.label})
 				continue
 			}
 			carried = true
 			fonts = append(fonts, outFont{Family: typeface, Bold: style.bold, Italic: style.italic, Source: ref})
 		}
-		if !carried && !slices.Contains(failed[fontRestricted], typeface) {
+		// A typeface is named alone when nothing of it came across for one
+		// reason, and with the style when only part of it did not.
+		whole := !carried
+		for _, l := range lost {
+			whole = whole && l.fate == lost[0].fate
+		}
+		switch {
+		case len(lost) == 0 && carried:
+		case len(lost) == 0 && im.params.StoreFont == nil:
 			fail(fontNotCarried, typeface)
+		case len(lost) == 0:
+			// It names no style at all, so there is nothing to read.
+			fail(fontUnreadable, typeface)
+		case whole || typeface == "":
+			fail(lost[0].fate, typeface)
+		default:
+			for _, l := range lost {
+				fail(l.fate, typeface+" "+l.style)
+			}
 		}
 	}
-	for _, fate := range []fontFate{fontNotCarried, fontRestricted} {
-		if typefaces := failed[fate]; len(typefaces) > 0 {
-			im.result.Warnings = append(im.result.Warnings, ImportWarning{Message: fontsWarning(fate, typefaces)})
+	for _, fate := range []fontFate{fontNotCarried, fontRestricted, fontTooLarge, fontUnreadable} {
+		if names := failed[fate]; len(names) > 0 {
+			im.result.Warnings = append(im.result.Warnings, ImportWarning{Message: fontsWarning(fate, names)})
 		}
 	}
 	im.result.Fonts = len(fonts)
 	return fonts, nil
 }
 
-// fontsWarning says why the fonts of typefaces did not come across.
-func fontsWarning(fate fontFate, typefaces []string) string {
-	named := slices.DeleteFunc(slices.Clone(typefaces), func(s string) bool { return s == "" })
-	names := ""
-	switch n := len(named); {
-	case n == 1:
-		names = " (" + named[0] + ")"
-	case n > 1:
-		names = " (" + strings.Join(named[:n-1], ", ") + " and " + named[n-1] + ")"
+// fontsWarning says, in plain words, why the fonts named did not come across.
+// A name is a typeface, or a typeface and one style of it.
+func fontsWarning(fate fontFate, names []string) string {
+	named := slices.DeleteFunc(slices.Clone(names), func(s string) bool { return s == "" })
+	n := len(named)
+	list := ""
+	if n > 0 {
+		list = named[n-1]
 	}
-	if fate == fontRestricted {
-		return "Embedded fonts" + names + " were not carried over because their licenses do not allow it, so text may look different."
+	if n > 1 {
+		list = strings.Join(named[:n-1], ", ") + " and " + list
 	}
-	return "Embedded fonts" + names + " were not carried over, so text may look different."
+	if fate == fontNotCarried {
+		switch n {
+		case 0:
+			return "Embedded fonts were not carried over, so text may look different."
+		case 1:
+			return "Embedded font (" + list + ") was not carried over, so text may look different."
+		}
+		return "Embedded fonts (" + list + ") were not carried over, so text may look different."
+	}
+	// why reads after one font, after several, and after an unnamed one.
+	var why [3]string
+	switch fate {
+	case fontRestricted:
+		why = [3]string{"doesn't allow copying", "don't allow copying", "doesn't allow copying"}
+	case fontTooLarge:
+		why = [3]string{"is too large to bring in", "are too large to bring in", "is too large to bring in"}
+	default:
+		why = [3]string{"couldn't be read", "couldn't be read", "couldn't be read"}
+	}
+	switch n {
+	case 0:
+		return "An embedded font " + why[2] + ", so text set in it may look different."
+	case 1:
+		return "The font " + list + " " + why[0] + ", so text set in it may look different."
+	}
+	return "The fonts " + list + " " + why[1] + ", so text set in them may look different."
 }
 
 // fontFileStem is a typeface's name as a file name: its letters and digits.
@@ -175,20 +232,23 @@ func fontFileStem(typeface string) string {
 // was left out.
 func (im *importer) storeFont(part, stem, fontKey string) (string, fontFate, error) {
 	if im.fontsBytes >= maxFontsBytes || im.mediaBytes >= MaxMediaBytes {
-		return "", fontNotCarried, nil
+		return "", fontTooLarge, nil
 	}
 	remaining := min(maxFontBytes, maxFontsBytes-im.fontsBytes, MaxMediaBytes-im.mediaBytes)
 	declared, ok := im.a.DeclaredSize(part)
-	if !ok || declared > maxFontBytes || declared > remaining+maxFontHeadBytes {
-		return "", fontNotCarried, nil
+	switch {
+	case !ok:
+		return "", fontUnreadable, nil
+	case declared > maxFontBytes || declared > remaining+maxFontHeadBytes:
+		return "", fontTooLarge, nil
 	}
 	ct, err := im.readContentTypes()
 	if err != nil {
-		return "", fontNotCarried, err
+		return "", fontUnreadable, err
 	}
 	key, obfuscated, keyOK := fontObfuscationKey(part, fontKey, ct)
 	if !keyOK {
-		return "", fontNotCarried, nil
+		return "", fontUnreadable, nil
 	}
 	var lastRC io.ReadCloser
 	var countedErr error
@@ -222,7 +282,7 @@ func (im *importer) storeFont(part, stem, fontKey string) (string, fontFate, err
 	font, ext, fate, err := openFont(openStream, opts)
 	switch {
 	case countedErr != nil:
-		return "", fontNotCarried, fontReadError(countedErr)
+		return "", fontUnreadable, fontReadError(countedErr)
 	case err != nil || fate != fontStored:
 		return "", fate, nil
 	}
@@ -233,11 +293,11 @@ func (im *importer) storeFont(part, stem, fontKey string) (string, fontFate, err
 	ref, err := im.params.StoreFont(part, stem+"."+ext, stored)
 	switch {
 	case countedErr != nil:
-		return "", fontNotCarried, fontReadError(countedErr)
+		return "", fontUnreadable, fontReadError(countedErr)
 	case limited.exceeded:
-		return "", fontNotCarried, nil
+		return "", fontTooLarge, nil
 	case err != nil:
-		return "", fontNotCarried, err
+		return "", fontUnreadable, err
 	}
 	im.fontsBytes += stored.n
 	im.mediaBytes += stored.n
@@ -312,13 +372,14 @@ func (o fontOpenOptions) limits() (maxBytes, maxCompressed, maxHead int64) {
 // once its structure is valid and its embedding permissions — both the EOT
 // header's (when present) and the font's own OS/2 table's — allow it. A
 // restricted, preview-and-print, bitmap-only, or ambiguous-license font is
-// [fontRestricted]; a part in any other format, one that does not decompress,
-// or one that fails validation is errBadFont.
+// [fontRestricted]; one past a size limit is [fontTooLarge] and a part in any
+// other format, one that does not decompress, or one that fails validation is
+// [fontUnreadable], both with errBadFont.
 func openFont(openStream func() (io.Reader, error), opts fontOpenOptions) (io.Reader, string, fontFate, error) {
 	maxBytes, maxCompressed, maxHead := opts.limits()
 	r, err := openStream()
 	if err != nil {
-		return nil, "", fontNotCarried, err
+		return nil, "", fontUnreadable, err
 	}
 	if opts.obfuscated {
 		reopen := func() (io.Reader, error) {
@@ -332,13 +393,13 @@ func openFont(openStream func() (io.Reader, error), opts fontOpenOptions) (io.Re
 	}
 	head := make([]byte, eotFixedBytes)
 	if _, err := io.ReadFull(r, head); err != nil {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	if isSfnt(head) {
 		return openSfnt(io.MultiReader(bytes.NewReader(head), r), openStream, opts)
 	}
 	if binary.LittleEndian.Uint16(head[34:36]) != eotMagic {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	eotSize := int64(binary.LittleEndian.Uint32(head[0:4]))
 	dataSize := int64(binary.LittleEndian.Uint32(head[4:8]))
@@ -347,21 +408,21 @@ func openFont(openStream func() (io.Reader, error), opts fontOpenOptions) (io.Re
 	headerSize := eotSize - dataSize
 	if (version != eotVersion1 && version != eotVersion2 && version != eotVersion22) ||
 		dataSize <= 0 || headerSize < eotFixedBytes || headerSize > maxHead {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	if flags&eotFlagCompressed != 0 {
 		if dataSize > maxCompressed {
-			return nil, "", fontNotCarried, errBadFont
+			return nil, "", fontTooLarge, errBadFont
 		}
 	} else if dataSize > maxBytes {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontTooLarge, errBadFont
 	}
 	if !embeddingAllowed(binary.LittleEndian.Uint16(head[32:34])) {
 		return nil, "", fontRestricted, nil
 	}
 	// The font data is the last thing an EOT holds, in every version.
 	if _, err := io.CopyN(io.Discard, r, headerSize-eotFixedBytes); err != nil {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	data := io.LimitReader(r, dataSize)
 	if flags&eotFlagXOREncrypt != 0 {
@@ -374,11 +435,14 @@ func openFont(openStream func() (io.Reader, error), opts fontOpenOptions) (io.Re
 		// maxBytes.
 		compressed, err := io.ReadAll(io.LimitReader(data, maxCompressed))
 		if err != nil {
-			return nil, "", fontNotCarried, errBadFont
+			return nil, "", fontUnreadable, errBadFont
 		}
 		font, err := mtxutil.Decode(compressed, int(maxBytes))
-		if err != nil {
-			return nil, "", fontNotCarried, errBadFont
+		switch {
+		case errors.Is(err, mtxutil.ErrTooLarge):
+			return nil, "", fontTooLarge, errBadFont
+		case err != nil:
+			return nil, "", fontUnreadable, errBadFont
 		}
 		reopen := func() (io.Reader, error) {
 			return bytes.NewReader(font), nil
@@ -420,25 +484,28 @@ func openSfnt(r io.Reader, reopen func() (io.Reader, error), opts fontOpenOption
 	maxBytes, _, maxHead := opts.limits()
 	head := make([]byte, sfntTableDirBytes)
 	if _, err := io.ReadFull(r, head); err != nil || !isSfnt(head) {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	tables := int(binary.BigEndian.Uint16(head[4:6]))
 	if tables == 0 || tables > sfntMaxTables {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	head = append(head, make([]byte, tables*sfntTableRecBytes)...)
 	if _, err := io.ReadFull(r, head[sfntTableDirBytes:]); err != nil {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	ext, os2End, err := parseSfntDirectory(head, maxBytes)
-	if err != nil {
-		return nil, "", fontNotCarried, err
+	switch {
+	case errors.Is(err, ErrTooLarge):
+		return nil, "", fontTooLarge, errBadFont
+	case err != nil:
+		return nil, "", fontUnreadable, err
 	}
 	if os2End <= maxHead {
 		var buf bytes.Buffer
 		buf.Write(head)
 		if _, err := io.CopyN(&buf, r, os2End-int64(len(head))); err != nil {
-			return nil, "", fontNotCarried, errBadFont
+			return nil, "", fontUnreadable, errBadFont
 		}
 		grown := buf.Bytes()
 		if !embeddingAllowed(binary.BigEndian.Uint16(grown[os2End-2:])) {
@@ -447,22 +514,22 @@ func openSfnt(r io.Reader, reopen func() (io.Reader, error), opts fontOpenOption
 		return io.MultiReader(bytes.NewReader(grown), r), ext, fontStored, nil
 	}
 	if reopen == nil {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	skip := (os2End - 2) - int64(len(head))
 	if _, err := io.CopyN(io.Discard, r, skip); err != nil {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	var fsBuf [2]byte
 	if _, err := io.ReadFull(r, fsBuf[:]); err != nil {
-		return nil, "", fontNotCarried, errBadFont
+		return nil, "", fontUnreadable, errBadFont
 	}
 	if !embeddingAllowed(binary.BigEndian.Uint16(fsBuf[:])) {
 		return nil, "", fontRestricted, nil
 	}
 	r2, err := reopen()
 	if err != nil {
-		return nil, "", fontNotCarried, err
+		return nil, "", fontUnreadable, err
 	}
 	return r2, ext, fontStored, nil
 }

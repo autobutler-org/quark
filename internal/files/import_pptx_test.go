@@ -97,6 +97,21 @@ func TestImportPptx_WritesIntoTheFolderAskedFor(t *testing.T) {
 	}
 }
 
+func TestImportPptx_CountsTheFontsItCarried(t *testing.T) {
+	h := newAccessHarness(t, true)
+	writePptx(t, h.filesDir, "Talk.pptx")
+	if got := importResponse(t, h.post("/api/v0/files/import/pptx?filePath=Talk.pptx")); got.Fonts != 0 {
+		t.Errorf("a presentation with no embedded font: fonts = %d", got.Fonts)
+	}
+	withEmbeddedFont(t, h.filesDir, "Talk.pptx", minimalInstallableTTF())
+
+	w := h.post("/api/v0/files/import/pptx?filePath=Talk.pptx&rootDir=decks")
+	got := importResponse(t, w)
+	if got.Fonts != 1 || got.Pictures != 1 || len(got.Warnings) != 0 || !strings.Contains(w.Body.String(), `"fonts":1`) {
+		t.Errorf("import = %s", w.Body.String())
+	}
+}
+
 func TestImportPptx_ReportsWhatItLeftOut(t *testing.T) {
 	h := newAccessHarness(t, true)
 	writePptx(t, h.filesDir, "Talk.pptx")

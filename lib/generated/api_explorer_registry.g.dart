@@ -11543,7 +11543,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_ImportPptxJSON.json"],"format":"uri","readOnly":true,"type":"string"},"mediaDir":{"type":"string"},"path":{"type":"string"},"pictures":{"format":"int64","type":"integer"},"slides":{"format":"int64","type":"integer"},"warnings":{"items":{"additionalProperties":false,"properties":{"message":{"type":"string"},"slide":{"format":"int64","type":"integer"}},"required":["slide","message"],"type":"object"},"type":["array","null"]}},"required":["path","slides","pictures","warnings"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_ImportPptxJSON.json"],"format":"uri","readOnly":true,"type":"string"},"fonts":{"format":"int64","type":"integer"},"mediaDir":{"type":"string"},"path":{"type":"string"},"pictures":{"format":"int64","type":"integer"},"slides":{"format":"int64","type":"integer"},"warnings":{"items":{"additionalProperties":false,"properties":{"message":{"type":"string"},"slide":{"format":"int64","type":"integer"}},"required":["slide","message"],"type":"object"},"type":["array","null"]}},"required":["path","slides","pictures","fonts","warnings"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',

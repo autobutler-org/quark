@@ -1,6 +1,6 @@
 package pptxutil_test
 
-// cspell:words fntdata sfnt sfont glyf loca hhea maxp cmap subsetting Lato Montserrat Familjen Grotesk mtxutil
+// cspell:words ODTTF fntdata sfnt sfont glyf loca hhea maxp cmap subsetting Lato Montserrat Familjen Grotesk mtxutil
 
 import (
 	"bytes"
@@ -122,8 +122,8 @@ func TestImportLeavesOutARestrictedEmbeddedFont(t *testing.T) {
 	withFonts(b, [2]string{"Montserrat", string(sfntFont(0x0002))})
 	store := &mediaStore{}
 	doc, result := importPptx(t, b.zip(t), store)
-	want := []pptxutil.ImportWarning{{Message: "Embedded fonts (Montserrat) were not carried over because their " +
-		"licenses do not allow it, so text may look different."}}
+	want := []pptxutil.ImportWarning{{Message: "The font Montserrat doesn't allow copying, " +
+		"so text set in it may look different."}}
 	if !reflect.DeepEqual(result.Warnings, want) {
 		t.Errorf("warnings = %v, want %v", result.Warnings, want)
 	}
@@ -250,8 +250,8 @@ func TestImportLeavesOutACompressedFontItCannotUse(t *testing.T) {
 	)
 	doc, result := importPptx(t, b.zip(t), &mediaStore{})
 	want := []pptxutil.ImportWarning{
-		{Message: "Embedded fonts (Familjen Grotesk, Montserrat and Broken) were not carried over, so text may look different."},
-		{Message: "Embedded fonts (Roboto Light) were not carried over because their licenses do not allow it, so text may look different."},
+		{Message: "The font Roboto Light doesn't allow copying, so text set in it may look different."},
+		{Message: "The fonts Familjen Grotesk, Montserrat and Broken couldn't be read, so text set in them may look different."},
 	}
 	if !reflect.DeepEqual(result.Warnings, want) {
 		t.Errorf("warnings = %v, want %v", result.Warnings, want)
@@ -285,5 +285,74 @@ func TestImportStoresEachStyleOfAnEmbeddedFont(t *testing.T) {
 	}
 	if got := doc["fonts"]; !reflect.DeepEqual(got, want) {
 		t.Errorf("fonts = %s, want %s", asJSON(got), asJSON(want))
+	}
+}
+
+// withLatoStyles embeds Lato in the four styles, each with its own font part.
+func withLatoStyles(b pptxBuilder, regular, bold, italic, boldItalic []byte) {
+	embedFonts(b, "Lato")
+	rels := ""
+	for i, part := range [][]byte{regular, bold, italic, boldItalic} {
+		name := fmt.Sprintf("fonts/Lato%d.fntdata", i)
+		rels += fmt.Sprintf(`<Relationship Id="rId%d" Type="%sfont" Target="%s"/>`, 29+i, relNS, name)
+		b["ppt/"+name] = string(part)
+	}
+	b["ppt/_rels/presentation.xml.rels"] = strings.Replace(b["ppt/_rels/presentation.xml.rels"], `</Relationships>`,
+		rels+`</Relationships>`, 1)
+}
+
+// A typeface that came across in part is named with the styles that did not,
+// one warning per reason, in everyday words.
+func TestImportNamesTheStyleOfAFontThatPartlyCameAcross(t *testing.T) {
+	b := deck(``)
+	withLatoStyles(b, sfntFont(0), sfntFont(0x0002), []byte("not a font at all"), sfntFont(0x0004))
+	doc, result := importPptx(t, b.zip(t), &mediaStore{})
+	want := []pptxutil.ImportWarning{
+		{Message: "The fonts Lato Bold and Lato Bold Italic don't allow copying, so text set in them may look different."},
+		{Message: "The font Lato Italic couldn't be read, so text set in it may look different."},
+	}
+	if !reflect.DeepEqual(result.Warnings, want) {
+		t.Errorf("warnings = %v, want %v", result.Warnings, want)
+	}
+	if result.Fonts != 1 {
+		t.Errorf("Fonts = %d, want 1", result.Fonts)
+	}
+	wantFonts := []any{map[string]any{"family": "Lato", "source": "pics/Lato-Regular.ttf"}}
+	if got := doc["fonts"]; !reflect.DeepEqual(got, wantFonts) {
+		t.Errorf("fonts = %s, want %s", asJSON(got), asJSON(wantFonts))
+	}
+	for _, w := range result.Warnings {
+		for _, jargon := range []string{"fsType", "OS/2", "EOT", "ODTTF", "MTX", "sfnt"} {
+			if strings.Contains(w.Message, jargon) {
+				t.Errorf("warning %q says %q", w.Message, jargon)
+			}
+		}
+	}
+}
+
+// Nothing of the typeface came across: for one reason it is named alone, for
+// several each style is named under its own reason.
+func TestImportNamesAWholeFontOnlyWhenEveryStyleFailedTheSameWay(t *testing.T) {
+	restricted := sfntFont(0x0002)
+	b := deck(``)
+	withLatoStyles(b, restricted, restricted, restricted, restricted)
+	_, result := importPptx(t, b.zip(t), &mediaStore{})
+	want := []pptxutil.ImportWarning{
+		{Message: "The font Lato doesn't allow copying, so text set in it may look different."},
+	}
+	if !reflect.DeepEqual(result.Warnings, want) {
+		t.Errorf("warnings = %v, want %v", result.Warnings, want)
+	}
+
+	b = deck(``)
+	withLatoStyles(b, restricted, []byte("not a font at all"), restricted, restricted)
+	_, result = importPptx(t, b.zip(t), &mediaStore{})
+	want = []pptxutil.ImportWarning{
+		{Message: "The fonts Lato Regular, Lato Italic and Lato Bold Italic don't allow copying, " +
+			"so text set in them may look different."},
+		{Message: "The font Lato Bold couldn't be read, so text set in it may look different."},
+	}
+	if !reflect.DeepEqual(result.Warnings, want) {
+		t.Errorf("warnings = %v, want %v", result.Warnings, want)
 	}
 }
