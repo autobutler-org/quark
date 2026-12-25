@@ -8829,6 +8829,67 @@ final List<GalleryEntry> registry = [
     },
   ),
   GalleryEntry(
+    name: 'QuarkChannelResourceList',
+    group: 'Chat',
+    build: (context, log) {
+      const resources = [
+        ChatChannelResourceItem(
+          id: 'r1',
+          kind: ChatChannelResourceKind.sheet,
+          label: 'Household Budget 2026',
+          subtitle: 'Sheet · Added by Ada Lovelace',
+        ),
+        ChatChannelResourceItem(
+          id: 'r2',
+          kind: ChatChannelResourceKind.doc,
+          label: 'Emergency Contacts & Plumber',
+          subtitle: 'Document · Added by Bob Byron',
+        ),
+        ChatChannelResourceItem(
+          id: 'r3',
+          kind: ChatChannelResourceKind.album,
+          label: 'Summer Cabin Trip',
+          subtitle: 'Photo album · Added by Ada Lovelace',
+          isUnavailable: true,
+        ),
+        ChatChannelResourceItem(
+          id: 'r4',
+          kind: ChatChannelResourceKind.locked,
+          label: '',
+          subtitle: 'Added by Carol',
+          isLocked: true,
+        ),
+      ];
+      return Wrap(
+        spacing: 24,
+        runSpacing: 24,
+        children: [
+          SizedBox(
+            width: 360,
+            height: 440,
+            child: QuarkChannelResourceList(
+              resources: resources,
+              canManage: true,
+              onAttach: () => log('QuarkChannelResourceList.onAttach()'),
+              onSelect: (item) =>
+                  log('QuarkChannelResourceList.onSelect(${item.id})'),
+              onRemove: (id) => log('QuarkChannelResourceList.onRemove($id)'),
+            ),
+          ),
+          SizedBox(
+            width: 360,
+            height: 440,
+            child: QuarkChannelResourceList(
+              resources: const [],
+              onSelect: (item) =>
+                  log('QuarkChannelResourceList.onSelect(${item.id})'),
+            ),
+          ),
+        ],
+      );
+    },
+  ),
+  GalleryEntry(
     name: 'QuarkBranchPanel',
     group: 'Chat',
     build: (context, log) {

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_channel_resource.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_poll.dart';
 import 'package:quark/services/app_settings.dart';
@@ -402,6 +403,68 @@ class ChatMessagesService with AuthenticatedService {
       _channelUri(channelId, null, 'pins/$messageId'),
     );
     throwUnlessOk(response, 'unpin message $messageId in channel $channelId');
+  }
+
+  /// Lists channel [channelId]'s standing resources (#5538), most recently
+  /// attached first, up to `maxResources` (25). Each entry stays sealed for
+  /// this device to open under the channel key.
+  ///
+  /// api: GET /api/v0/chat/channels/{id}/resources
+  static Future<({List<ChatChannelResource> resources, int maxResources})>
+  listResources(int channelId) async {
+    final response = await instance.authenticatedGet(
+      _channelUri(channelId, null, 'resources'),
+    );
+    throwUnlessOk(response, 'list resources of channel $channelId');
+    final body = _json(response);
+    return (
+      resources: [
+        for (final r in body['resources'] as List? ?? const [])
+          ChatChannelResource.fromJson(r as Map<String, dynamic>),
+      ],
+      maxResources: (body['maxResources'] as num?)?.toInt() ?? 25,
+    );
+  }
+
+  /// Attaches a sealed standing resource to channel [channelId] (#5538). At
+  /// 25 resources, the Quark refuses a new resource with 409.
+  ///
+  /// api: POST /api/v0/chat/channels/{id}/resources
+  static Future<ChatChannelResource> addResource(
+    int channelId, {
+    required int keyVersion,
+    required Uint8List ciphertext,
+    required Uint8List nonce,
+    Uint8List? signature,
+    Uint8List? signingPubKey,
+  }) async {
+    final response = await instance.authenticatedPost(
+      _channelUri(channelId, null, 'resources'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'keyVersion': keyVersion,
+        'ciphertext': base64Encode(ciphertext),
+        'nonce': base64Encode(nonce),
+        if (signature != null) 'signature': base64Encode(signature),
+        if (signingPubKey != null) 'signingPubKey': base64Encode(signingPubKey),
+      }),
+    );
+    throwUnlessOk(response, 'attach resource to channel $channelId');
+    return ChatChannelResource.fromJson(_json(response));
+  }
+
+  /// Removes standing resource [resourceId] from channel [channelId] (#5538)
+  /// without modifying or deleting the underlying file or album.
+  ///
+  /// api: DELETE /api/v0/chat/channels/{id}/resources/{resourceId}
+  static Future<void> removeResource(int channelId, int resourceId) async {
+    final response = await instance.authenticatedDelete(
+      _channelUri(channelId, null, 'resources/$resourceId'),
+    );
+    throwUnlessOk(
+      response,
+      'remove resource $resourceId from channel $channelId',
+    );
   }
 
   /// Deletes message [messageId] and returns its tombstone.

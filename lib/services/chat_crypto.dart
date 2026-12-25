@@ -438,6 +438,79 @@ class ChatCrypto {
     if (rootId != null) ..._be64(rootId),
   ]);
 
+  /// The additional data a channel resource's ciphertext is bound to (#5538):
+  ///
+  /// `"quark-chat-resource-v1" 0x00 || be64(channelId) || be64(keyVersion)`
+  Uint8List resourceAad({required int channelId, required int keyVersion}) =>
+      Uint8List.fromList([
+        ...utf8.encode('quark-chat-resource-v1'),
+        0,
+        ..._be64(channelId),
+        ..._be64(keyVersion),
+      ]);
+
+  /// The bytes a channel resource's Ed25519 signature covers (#5537, #5538):
+  ///
+  /// `"quark-chat-resource-v1" 0x00 || be64(channelId) || be64(keyVersion) ||
+  /// nonce || BLAKE2b-256(ciphertext)`
+  Uint8List resourceSignMessage({
+    required int channelId,
+    required int keyVersion,
+    required Uint8List nonce,
+    required Uint8List ciphertext,
+  }) => Uint8List.fromList([
+    ...utf8.encode('quark-chat-resource-v1'),
+    0,
+    ..._be64(channelId),
+    ..._be64(keyVersion),
+    ...nonce,
+    ...sodium.crypto.genericHash(message: ciphertext, outLen: 32),
+  ]);
+
+  /// Encrypts a channel resource reference [plaintext] under [key] with a
+  /// fresh 24-byte random nonce and [resourceAad], returning `(nonce,
+  /// ciphertext)` separately as `POST /chat/channels/{id}/resources` takes
+  /// them (#5538).
+  ({Uint8List nonce, Uint8List ciphertext}) encryptResource(
+    Uint8List plaintext,
+    SecureKey key, {
+    required int channelId,
+    required int keyVersion,
+  }) {
+    final nonce = sodium.randombytes.buf(_aead.nonceBytes);
+    return (
+      nonce: nonce,
+      ciphertext: _aead.encrypt(
+        message: plaintext,
+        nonce: nonce,
+        key: key,
+        additionalData: resourceAad(
+          channelId: channelId,
+          keyVersion: keyVersion,
+        ),
+      ),
+    );
+  }
+
+  /// Opens what [encryptResource] produced under [key] (#5538).
+  Uint8List decryptResource({
+    required Uint8List ciphertext,
+    required Uint8List nonce,
+    required SecureKey key,
+    required int channelId,
+    required int keyVersion,
+  }) {
+    if (nonce.length != _aead.nonceBytes || ciphertext.length <= _aead.aBytes) {
+      throw const FormatException('resource ciphertext or nonce is malformed');
+    }
+    return _aead.decrypt(
+      cipherText: ciphertext,
+      nonce: nonce,
+      key: key,
+      additionalData: resourceAad(channelId: channelId, keyVersion: keyVersion),
+    );
+  }
+
   /// The additional data a reaction's ciphertext is bound to (#2426):
   ///
   /// `"quark-chat-reaction-v1" 0x00 || be64(channelId) || be64(keyVersion) ||

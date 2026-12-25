@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), and asking to be brought back to a message with a private on-device reminder (#5500).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), attaching standing links to the household's own files and photo albums in a channel (#3565), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), and asking to be brought back to a message with a private on-device reminder (#5500).
 
 ---
 
@@ -2155,3 +2155,33 @@ messages from `bob`. She has never opened `garden` on this device.
 
 - Reminders are scoped strictly per `(normalizedHost, accountId)` on the device and are wiped (with any scheduled local alerts canceled) on sign-out or when removing the Quark ([`docs/chat-security.md`](../chat-security.md)).
 - Keys: `message_remind_<id>`, `chat_due_reminder_banner`, `chat_due_reminder_open`, `chat_due_reminder_dismiss`.
+
+---
+
+### JN-CHAT-071: Attach standing household resources to a channel and open them with live permission checks
+
+**Preconditions:** `ada` owns `family`, `carol` is a **Member** who shares the `/files` folder `Household` and the `.qsheet` spreadsheet `Household/Budget 2026.qsheet` with `ada`, and `dave` is a read-only **Viewer** in `family` who was not shared `ada`'s private document `users/ada/Taxes.qdoc`.
+
+**Steps:**
+
+1. As `ada`, open `family`, tap **Channel resources** in the channel header, and tap **Attach resource**.
+2. Browse **Files**, pick `Household/Budget 2026.qsheet`, then attach `users/ada/Taxes.qdoc` and switch to **Photo albums** to attach a shared album.
+3. Export a poll in `family` to Quark as a `.qsheet`, and tap **Add to resources** on the export snack bar.
+4. As `carol`, open `family`, tap **Channel resources** (badged with the count), and tap `Budget 2026`.
+5. As `dave`, open **Channel resources** in `family` and tap `Taxes`.
+6. Add a new member `erin` to `family` while every key holder is offline, open **Channel resources** as `erin`, then bring `ada` online so `erin` receives the channel key.
+7. As `ada`, open **Channel resources** and tap **Remove from channel** on `Taxes`.
+
+**Expected result:**
+
+- In step 1 the empty state reads **No channel resources yet** — *Attach household docs, sheets, folders, or photo albums to keep them one tap away.*, and managers see **Attach resource** plus the note *Removing a resource takes it off this channel without changing the file or album.*
+- In steps 2–3 each reference (`kind`, path or album id, and title) is encrypted on the device under `family`'s active channel key and signed with `ada`'s signing key before upload; the channel header's **Channel resources** button updates its count badge live across open devices.
+- In step 4 `carol` sees no **Attach resource** or remove buttons (those require `manage_channel`); tapping `Budget 2026` verifies her live access, closes the sheet, and opens `/sheets` on `Household/Budget 2026.qsheet`.
+- In step 5 `dave`'s open-time check against Files returns 403/404, marks `Taxes` with *Unavailable — you don't have access or it was moved*, and shows *This item isn't available to your account, or it was moved.* without revealing `users/ada/Taxes.qdoc` or its contents.
+- In step 6 `erin` sees `Waiting for the channel key` on each row until `ada`'s app grants the key, after which the titles decrypt in place without reloading.
+- In step 7 `Taxes` leaves `family`'s resource list while `users/ada/Taxes.qdoc` in Files remains untouched.
+
+**Notes:**
+
+- Each channel holds up to 25 standing resources (`409` when full). The Quark stores zero plaintext paths, album ids, or titles in `chat_channel_resources`, and attaching an item never grants Files or Photos permissions ([`docs/chat-security.md`](../chat-security.md)).
+- Keys: `chat_channel_resources`, `chat_channel_resources_badge`, `channel_resources_attach`, `channel_resources_empty`, `channel_resources_count`, `channel_resources_capacity_notice`, `channel_resources_footer_hint`, `channel_resource_row_<id>`, `channel_resource_remove_<id>`, `channel_resource_unavailable_<id>`, `attach_resource_tab_files`, `attach_resource_tab_albums`.

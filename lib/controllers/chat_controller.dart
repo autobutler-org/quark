@@ -13,6 +13,7 @@ import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_pins_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
+import 'package:quark/controllers/chat_resources_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
@@ -314,6 +315,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatSearchIndexController? searchIndex,
     ChatChannelPreviewsController? previews,
     ChatPinsController? pins,
+    ChatResourcesController? resources,
     ChatNicknamesController? nicknames,
     String Function()? deviceKey,
     Future<String?> Function(Uint8List bytes, String fileName) saveBytes =
@@ -422,6 +424,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         unreadMentions ?? ChatUnreadMentionsController(unread: _unread);
     _previews = previews ?? ChatChannelPreviewsController();
     _pins = pins ?? ChatPinsController();
+    _resources = resources ?? ChatResourcesController();
     _wasUnlocked = _isUnlocked();
     _keyChanges.addListener(_onKeysChanged);
     _trustStore.addListener(notifyListeners);
@@ -429,6 +432,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unreadMentions.addListener(notifyListeners);
     _previews.addListener(notifyListeners);
     _pins.addListener(notifyListeners);
+    _resources.addListener(notifyListeners);
     _nicknameSource.addListener(notifyListeners);
     _searchIndex.addListener(_onSearchIndexChanged);
     _connectionChanges.addListener(_onConnectionChanged);
@@ -626,6 +630,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// The open channel's shared pinned messages controller (#5498).
   ChatPinsController get pins => _pins;
+
+  /// The open channel's standing resources (#5538).
+  late final ChatResourcesController _resources;
+
+  /// The open channel's standing resources controller (#5538).
+  ChatResourcesController get resources => _resources;
   late final StreamSubscription<FileEvent> _events;
 
   String? _requested = defaultChannelSlug;
@@ -1177,6 +1187,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       (selectedPermissions.contains(ChatPermission.sendMessages) ||
           selectedPermissions.contains(ChatPermission.deleteMessages) ||
           selectedPermissions.contains(ChatPermission.manageChannel));
+
+  /// Whether the signed-in member may attach or remove standing resources in
+  /// the open channel (#5538): a reader who holds `manage_channel` (or an
+  /// admin reading a non-DM channel).
+  bool get canManageResourcesSelected => canSearch && canManageSelected;
 
   /// Whether the open channel's search bar is showing (#2429).
   bool get isSearching => _isSearching;
@@ -3518,6 +3533,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _unreadMentions.dispose();
     _previews.dispose();
     _pins.dispose();
+    _resources.dispose();
     _nicknameSource.removeListener(notifyListeners);
     _searchIndex.removeListener(_onSearchIndexChanged);
     _connectionChanges.removeListener(_onConnectionChanged);
@@ -3778,12 +3794,17 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final messages = _messagesFor(channel.id)..addListener(_onMessagesChanged);
     _messages = messages;
     _pins.setChannel(channel.id, loadNow: !isLocked);
+    _resources.setChannel(
+      channel.isDirect ? null : channel.id,
+      loadNow: !isLocked,
+    );
     if (!isLocked) unawaited(messages.open());
   }
 
   void _closeMessages() {
     _closeBranch();
     _pins.setChannel(null);
+    _resources.setChannel(null);
     _messages
       ?..removeListener(_onMessagesChanged)
       ..dispose();
@@ -3924,6 +3945,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       if (messages != null) {
         unawaited(messages.open());
         unawaited(_pins.load());
+        unawaited(_resources.load());
       }
       final branch = _branch;
       if (branch != null) unawaited(_loadBranch(branch));

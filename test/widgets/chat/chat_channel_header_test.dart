@@ -290,6 +290,50 @@ void main() {
       },
     );
 
+    testWidgets(
+      'channel resources button shows badge when resourceCount > 0 at $size (#5538)',
+      (tester) async {
+        var opens = 0;
+        await pumpHeader(
+          tester,
+          size,
+          ChatChannelHeader(
+            name: 'family',
+            pinCount: 1,
+            onPins: () {},
+            resourceCount: 4,
+            onResources: () => opens++,
+            onSearch: () {},
+          ),
+        );
+        expect(find.byTooltip('Channel resources (4)'), findsOneWidget);
+        expect(key('chat_channel_resources_badge'), findsOneWidget);
+        expect(find.text('4'), findsOneWidget);
+        expect(
+          tester.getCenter(key('chat_channel_pins')).dx,
+          lessThan(tester.getCenter(key('chat_channel_resources')).dx),
+        );
+        expect(
+          tester.getCenter(key('chat_channel_resources')).dx,
+          lessThan(tester.getCenter(key('chat_channel_search')).dx),
+        );
+        await tester.tap(key('chat_channel_resources'));
+        expect(opens, 1);
+
+        await pumpHeader(
+          tester,
+          size,
+          ChatChannelHeader(name: 'family', onResources: () {}),
+        );
+        expect(find.byTooltip('Channel resources'), findsOneWidget);
+        expect(key('chat_channel_resources_badge'), findsNothing);
+
+        await pumpHeader(tester, size, const ChatChannelHeader(name: 'family'));
+        expect(key('chat_channel_resources'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('a private channel explains its lock at $size', (tester) async {
       await pumpHeader(
         tester,
@@ -376,6 +420,8 @@ void main() {
           isPrivate: true,
           pinCount: 2,
           onPins: () {},
+          resourceCount: 3,
+          onResources: () {},
           onSearch: () {},
           onEdit: () {},
           onMembers: () {},
