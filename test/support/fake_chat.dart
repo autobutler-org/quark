@@ -7,6 +7,7 @@ import 'package:quark/controllers/chat_channel_previews_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
 import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
+import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
@@ -291,6 +292,7 @@ class FakeChat {
     ChatReadCacheController? readCache,
     ConnectionMode? Function()? connectionMode,
     Listenable? connectionChanges,
+    ChatOutboxController? outbox,
   }) : nicknames = nicknames ?? FakeChatNicknames(),
        channels = [...(channels ?? fakeChannels)],
        members =
@@ -309,6 +311,7 @@ class FakeChat {
         return this.channels;
       },
       readCache: readCache,
+      outbox: outbox,
       connectionMode: connectionMode,
       connectionChanges: connectionChanges,
       listAllChannels: () async {
