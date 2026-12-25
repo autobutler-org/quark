@@ -10,6 +10,7 @@ import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
+import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_channel_previews_controller.dart';
@@ -38,6 +39,7 @@ import 'package:quark/services/sharing_service.dart';
 import 'package:quark/utils/chat_branch_suggestion.dart';
 import 'package:quark/utils/chat_config.dart';
 import 'package:quark/utils/chat_poll_export.dart';
+import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
@@ -329,6 +331,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     ChatPublicKeys? Function()? selfPublicKeys,
     ChatCrypto? Function()? crypto,
     ChatOutboxController? outbox,
+    ChatReadCacheController? readCache,
     ConnectionMode? Function()? connectionMode,
     Listenable? connectionChanges,
     Future<void> Function()? checkConnection,
@@ -404,6 +407,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _outbox =
            outbox ??
            (messagesFor == null ? ChatOutboxController.instance : null),
+       _readCache = readCache ?? ChatReadCacheController.instance,
        _connectionMode =
            connectionMode ?? (() => ConnectionController.instance.mode),
        _connectionChanges = connectionChanges ?? ConnectionController.instance,
@@ -420,7 +424,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _previews.addListener(notifyListeners);
     _nicknameSource.addListener(notifyListeners);
     _searchIndex.addListener(_onSearchIndexChanged);
-    _connectionChanges.addListener(notifyListeners);
+    _connectionChanges.addListener(_onConnectionChanged);
     final activeOutbox = _outbox;
     if (activeOutbox != null) {
       activeOutbox.addListener(notifyListeners);
@@ -458,6 +462,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   final ChatPublicKeys? Function() _selfPublicKeys;
   final ChatCrypto? Function() _crypto;
   final ChatOutboxController? _outbox;
+
+  /// What this device keeps of the channels, members and messages it has
+  /// read, shown when the Quark is out of reach (#5430).
+  final ChatReadCacheController _readCache;
   final ConnectionMode? Function() _connectionMode;
   final Listenable _connectionChanges;
   final Future<void> Function() _checkConnection;
@@ -612,6 +620,10 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   ChatChannel? _selected;
   bool _isChannelMissing = false;
   bool _channelsLoaded = false;
+
+  /// Whether [_channels] is the list kept on this device, because the Quark
+  /// was out of reach when it was last read (#5430).
+  bool _channelsFromCache = false;
   ChatMessagesController? _messages;
   int? _requestedBranch;
   ChatMessagesController? _branch;
@@ -767,6 +779,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// `ConnectionController`.
   bool get isOffline => _connectionMode() == ConnectionMode.offline;
 
+  /// Whether what is on screen is what this device kept the last time it
+  /// reached the Quark (#5430): the channel list, the open channel's
+  /// messages, or both. Always false on the web, which keeps none.
+  bool get isShowingSavedMessages =>
+      _channelsFromCache || (_messages?.isFromCache ?? false);
+
   /// Whether a user-triggered reconnect check is currently running.
   bool get isCheckingConnection => _isCheckingConnection;
 
@@ -794,6 +812,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         encryptionStatus == ChatEncryptionStatus.waitingForKey) {
       return null;
     }
+    if (isShowingSavedMessages) return Errors.chatOfflineShowingSaved;
     if (isOffline) return Errors.chatOfflineBanner;
     final outbox = _outbox;
     if (outbox != null &&
@@ -1519,8 +1538,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   ];
 
   /// Whether account [userId] is online, as far as this account may see
-  /// (#4636).
-  bool isOnline(int userId) => _online.contains(userId);
+  /// (#4636). Nobody is while the Quark is out of reach: what was last heard
+  /// would be a stale green dot (#5430).
+  bool isOnline(int userId) => !isOffline && _online.contains(userId);
 
   /// The members for `QuarkMemberList`: accounts by their id, groups as
   /// `group_<id>` with their accounts under them, each account marked when
@@ -3022,6 +3042,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     final deleted = await _save(() async {
       await _deleteChannel(channel.id);
       await _outbox?.clearChannel(channel.id);
+      await _readCache.removeChannel(channel.id);
       await _loadChannels();
       return true;
     });
@@ -3080,6 +3101,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       final change = await _removeMember(channel.id, userId: me);
       await _signMemberChange(change.event, userId: channel.selfId ?? me);
       await _outbox?.clearChannel(channel.id);
+      await _readCache.removeChannel(channel.id);
       await _loadChannels();
       return true;
     });
@@ -3412,7 +3434,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _previews.dispose();
     _nicknameSource.removeListener(notifyListeners);
     _searchIndex.removeListener(_onSearchIndexChanged);
-    _connectionChanges.removeListener(notifyListeners);
+    _connectionChanges.removeListener(_onConnectionChanged);
     _outbox?.removeListener(notifyListeners);
     _outboxStoredSub?.cancel();
     _closeMessages();
@@ -3479,11 +3501,29 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       _unread.setChannels(channels);
       _previews.setChannels(channels);
       _searchIndex.keepChannels(channels);
+      _readCache.saveChannels(channels);
       _channelsLoaded = true;
+      _channelsFromCache = false;
       _channelsError = null;
       _applySelection();
     } catch (e) {
-      _channelsError = e;
+      // Out of reach with nothing listed yet: the list this device kept.
+      final kept = !_channelsLoaded && isQuarkUnreachableError(e)
+          ? await _readCache.readChannels()
+          : null;
+      if (isDisposed) return;
+      if (kept == null || _channelsLoaded) {
+        _channelsError = e;
+      } else {
+        _channels = kept;
+        _rememberChannels(kept);
+        _unread.setChannels(kept);
+        _previews.setChannels(kept);
+        _channelsLoaded = true;
+        _channelsFromCache = true;
+        _channelsError = null;
+        _applySelection();
+      }
     } finally {
       _isLoadingChannels = false;
       notifyListeners();
@@ -3513,8 +3553,18 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       if (isDisposed || _selected?.id != channel.id) return;
       _members = members;
       _membersError = null;
+      _readCache.saveMembers(channel.id, members);
     } catch (e) {
-      if (_selected?.id == channel.id) _membersError = e;
+      final kept = isQuarkUnreachableError(e)
+          ? await _readCache.readMembers(channel.id)
+          : null;
+      if (isDisposed || _selected?.id != channel.id) return;
+      if (kept == null) {
+        _membersError = e;
+      } else {
+        _members = kept;
+        _membersError = null;
+      }
     } finally {
       _isLoadingMembers = false;
       notifyListeners();
@@ -3760,10 +3810,27 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// Opens the channel when chat just unlocked, and repaints for key and
   /// waiting changes.
+  /// Reads everything again when the Quark comes back into reach while what
+  /// is on screen is what this device kept (#5430): a first connection since
+  /// the app started is no reconnect, so nothing else would.
+  void _onConnectionChanged() {
+    final mode = _connectionMode();
+    if (isShowingSavedMessages &&
+        mode != null &&
+        mode != ConnectionMode.offline &&
+        !_isLoadingChannels) {
+      unawaited(refresh());
+    }
+    notifyListeners();
+  }
+
   void _onKeysChanged() {
     final unlocked = _isUnlocked();
     if (unlocked && !_wasUnlocked) {
       _unlockError = null;
+      // The list this device kept opens with chat: read it if the Quark was
+      // out of reach while chat was still locked (#5430).
+      if (!_channelsLoaded && !_isLoadingChannels) unawaited(_loadChannels());
       final messages = _messages;
       if (messages != null) unawaited(messages.open());
       final branch = _branch;

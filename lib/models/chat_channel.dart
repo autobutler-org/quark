@@ -164,6 +164,35 @@ class ChatChannel {
     return others.isEmpty ? 'Only you' : others.join(', ');
   }
 
+  /// This channel as [ChatChannel.fromJson] reads it, for the on-device read
+  /// cache (#5430).
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'topic': topic,
+    'isDefault': isDefault,
+    'isPrivate': isPrivate,
+    'permissions': [for (final p in permissions) p.id],
+    'createdBy': ?createdBy,
+    'unreadCount': unreadCount,
+    'branchUnreadCount': branchUnreadCount,
+    'otherBranchUnreadCount': otherBranchUnreadCount,
+    'lastReadMessageId': lastReadMessageId,
+    'kind': kind,
+    'forked': forked,
+    'createdAt': ?createdAt?.toUtc().toIso8601String(),
+    'anonymous': anonymous,
+    'hideHistory': hideHistory,
+    'selfId': ?selfId,
+    'slowModeSeconds': slowModeSeconds,
+    'slowModeExempt': slowModeExempt,
+    'nextPostAt': ?nextPostAt?.toUtc().toIso8601String(),
+    'retentionDays': retentionDays,
+    'lastMessageId': lastMessageId,
+    'lastMessageAt': ?lastMessageAt?.toUtc().toIso8601String(),
+    'members': [for (final m in members) m.toJson()],
+  };
+
   /// Reads one channel. Permission names this version doesn't know are
   /// dropped.
   factory ChatChannel.fromJson(Map<String, dynamic> json) => ChatChannel(
@@ -325,6 +354,20 @@ class ChatMember {
   /// caller who only sees pseudonyms, whose account rows list them instead.
   final List<ChatMemberUser> users;
 
+  /// This row as [ChatMember.fromJson] reads it.
+  Map<String, dynamic> toJson() => {
+    'userId': ?userId,
+    'groupId': ?groupId,
+    'name': name,
+    'builtin': builtin,
+    'permissions': [for (final p in permissions) p.id],
+    'avatarUpdatedAt': ?avatarUpdatedAt,
+    'users': [for (final u in users) u.toJson()],
+    'pseudonymId': ?pseudonymId,
+    'alias': ?alias,
+    'label': ?label,
+  };
+
   /// Reads one member row.
   factory ChatMember.fromJson(Map<String, dynamic> json) => ChatMember(
     userId: (json['userId'] as num?)?.toInt(),
@@ -430,6 +473,16 @@ class ChatMemberUser {
   /// As [ChatMember.accountName].
   String? get accountName =>
       pseudonymId != null && id != pseudonymId ? username : null;
+
+  /// This account as [ChatMemberUser.fromJson] reads it.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'username': username,
+    'avatarUpdatedAt': ?avatarUpdatedAt,
+    'pseudonymId': ?pseudonymId,
+    'alias': ?alias,
+    'label': ?label,
+  };
 
   /// Reads one.
   factory ChatMemberUser.fromJson(Map<String, dynamic> json) => ChatMemberUser(

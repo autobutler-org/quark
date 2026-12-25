@@ -123,6 +123,27 @@ class ChatMessage {
   ChatMessage withReactions(List<ChatReaction> reactions) =>
       copyWith(reactions: reactions);
 
+  /// This message as [ChatMessage.fromJson] reads it, for the on-device read
+  /// cache (#5430). The ciphertext stays ciphertext.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'channelId': channelId,
+    'authorId': authorId,
+    'keyVersion': keyVersion,
+    'ciphertext': ?_base64OrNull(ciphertext),
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    'editedAt': ?editedAt?.toUtc().toIso8601String(),
+    'deletedAt': ?deletedAt?.toUtc().toIso8601String(),
+    'reactions': [for (final r in reactions) r.toJson()],
+    'poll': ?poll?.toJson(),
+    'rootId': ?rootId,
+    'branch': ?branch?.toJson(),
+    'saved': saved,
+  };
+
+  static String? _base64OrNull(Uint8List? bytes) =>
+      bytes == null ? null : base64Encode(bytes);
+
   /// Reads one message as the API or a `chat_message_created` event sends it.
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     DateTime? time(String key) {
@@ -210,6 +231,14 @@ class ChatBranch {
   /// which is when [unreadCount] counts toward the channel's badge (#4349).
   final bool involved;
 
+  /// This summary as [ChatBranch.fromJson] reads it.
+  Map<String, dynamic> toJson() => {
+    'replyCount': replyCount,
+    'lastReplyAt': ?lastReplyAt?.toUtc().toIso8601String(),
+    'unreadCount': unreadCount,
+    'involved': involved,
+  };
+
   /// Reads a message's `branch`, or a `chat_branch_changed` event's data,
   /// which carries only [replyCount] and [lastReplyAt].
   factory ChatBranch.fromJson(Map<dynamic, dynamic> json) {
@@ -270,6 +299,16 @@ class ChatReaction {
 
   /// When the Quark stored it.
   final DateTime createdAt;
+
+  /// This reaction as [ChatReaction.fromJson] reads it.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'messageId': messageId,
+    'userId': userId,
+    'keyVersion': keyVersion,
+    'ciphertext': base64Encode(ciphertext),
+    'createdAt': createdAt.toUtc().toIso8601String(),
+  };
 
   /// Reads one reaction as the API or a `chat_reaction_changed` event sends
   /// it.

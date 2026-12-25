@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
+import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_keys.dart';
@@ -11,6 +12,7 @@ import 'package:quark/services/chat_channel_keys_service.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:sodium/sodium_sumo.dart';
@@ -37,8 +39,13 @@ import 'package:sodium/sodium_sumo.dart';
 ///   waiting channel opens as soon as its grant lands.
 ///
 /// Messages (#2418) call [keyFor] with the version a message names and
-/// encrypt new ones under [currentVersion]. Nothing is cached on disk: a
-/// restart fetches the grants again.
+/// encrypt new ones under [currentVersion]. No opened key is ever written to
+/// disk. On native the grants are kept as the Quark served them, still sealed
+/// to this account, in [ChatReadCacheController] (#5430): when [ensureKeys]
+/// can't reach the Quark it verifies and opens those instead, so a channel
+/// read before can be read, and written to, offline. Nothing is created,
+/// shared or handed back from kept grants; the next [ensureKeys] that gets
+/// through does that.
 ///
 /// In an anonymous channel (#2949) this account is its pseudonym, the
 /// channel's `selfId`, wherever it would otherwise be its account id: the
@@ -86,7 +93,9 @@ class ChatChannelKeysController extends ChangeNotifier {
     Future<int?> Function(int channelId, ChatPublicKeys keys)? putChannelKeys,
     Future<void> Function()? republishKeys,
     ChatIdentityTrustStore? trustStore,
-  }) : _republishKeys =
+    ChatReadCacheController? readCache,
+  }) : _cache = readCache ?? ChatReadCacheController.instance,
+       _republishKeys =
            republishKeys ?? ChatKeysController.instance.republishKeys,
        _identity = identity ?? (() => ChatKeysController.instance.identity),
        _crypto = crypto ?? (() => ChatKeysController.instance.crypto),
@@ -141,6 +150,7 @@ class ChatChannelKeysController extends ChangeNotifier {
   _putChannelKeys;
   final Future<void> Function() _republishKeys;
   final ChatIdentityTrustStore _trustStore;
+  final ChatReadCacheController _cache;
 
   /// Each channel seen in a channel list: this account's pseudonym in an
   /// anonymous one, null in any other.
@@ -349,8 +359,16 @@ class ChatChannelKeysController extends ChangeNotifier {
 
   Future<bool> _ensure(int channelId) async {
     final (account, crypto, userId) = _unlocked();
-    final (me, identity) = await _selfIn(channelId, account, crypto, userId);
-    var state = await _fetchKeys(channelId);
+    final int me;
+    final ChatIdentity identity;
+    ChatChannelKeys state;
+    try {
+      (me, identity) = await _selfIn(channelId, account, crypto, userId);
+      state = await _fetchKeys(channelId);
+    } on Object catch (e) {
+      if (!isQuarkUnreachableError(e)) rethrow;
+      return _ensureKept(channelId, account, crypto, userId, e);
+    }
     await _reject(
       channelId,
       await _open(channelId, state.grants, identity, crypto, me),
@@ -380,7 +398,62 @@ class ChatChannelKeysController extends ChangeNotifier {
       await _fillPending(channelId, identity, crypto);
     }
     _remember(channelId, current);
+    _keep(channelId, state, isStale: current != state.currentVersion);
     return keyFor(channelId, current) == null;
+  }
+
+  /// Opens the grants of [channelId] kept on this device, when the Quark is
+  /// out of reach (#5430), and returns whether the channel is waiting for its
+  /// current version. Throws [failure], why the Quark wasn't reached, when
+  /// none are kept or the channel isn't one this account is known to be in.
+  ///
+  /// A kept grant is verified like a fetched one. One that fails stays
+  /// unopened and is not handed back: that needs the Quark.
+  Future<bool> _ensureKept(
+    int channelId,
+    ChatIdentity account,
+    ChatCrypto crypto,
+    int userId,
+    Object failure,
+  ) async {
+    final kept = await _cache.readKeys(channelId);
+    if (kept == null) throw failure;
+    if (!_selves.containsKey(channelId)) {
+      final channels = await _cache.readChannels();
+      if (channels != null) rememberChannels(channels);
+    }
+    if (!_selves.containsKey(channelId)) throw failure;
+    final self = _selves[channelId];
+    // An anonymous channel's identity comes from the account's seeds and the
+    // channel id alone. It is not kept as published: that is the next
+    // reachable ensureKeys' to do.
+    final identity = self == null
+        ? account
+        : crypto.channelIdentity(account, channelId);
+    try {
+      await _open(channelId, kept.grants, identity, crypto, self ?? userId);
+    } finally {
+      if (self != null) identity.dispose();
+    }
+    _remember(channelId, kept.currentVersion);
+    return keyFor(channelId, kept.currentVersion) == null;
+  }
+
+  /// Keeps [state], what the Quark said of [channelId]'s keys, for reading
+  /// offline. With [isStale], when this run made a version [state] doesn't
+  /// list, it is read once more first; a failure keeps nothing new.
+  void _keep(int channelId, ChatChannelKeys state, {bool isStale = false}) {
+    if (!_cache.isOpen) return;
+    if (!isStale) return _cache.saveKeys(channelId, state);
+    unawaited(
+      _fetchKeys(channelId).then<void>(
+        (fresh) => _cache.saveKeys(channelId, fresh),
+        onError: (Object e) => debugPrint(
+          '[chat_channel_keys_controller.dart] keys of channel $channelId '
+          'not kept: $e',
+        ),
+      ),
+    );
   }
 
   /// Mints the next key version and grants it to every member with published
@@ -406,6 +479,7 @@ class ChatChannelKeysController extends ChangeNotifier {
     }
     await _fillPending(channelId, identity, crypto);
     _remember(channelId, version);
+    _keep(channelId, state, isStale: true);
   }
 
   /// Records [version] as current and whether this account is still waiting

@@ -3,7 +3,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
+import 'package:quark/controllers/chat_read_cache_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_keys.dart';
@@ -12,6 +14,9 @@ import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
+
+import '../support/fake_chat_read_cache.dart';
+import '../support/fake_search_index.dart' show FakeChatIdentity;
 
 const _channel = 7;
 
@@ -52,6 +57,18 @@ class _FakeQuark {
   /// How many times a client republished its account keys.
   int republishes = 0;
 
+  /// Whether every request fails as one to a Quark out of reach does.
+  bool offline = false;
+
+  void _reach() {
+    if (offline) throw http.ClientException('no route');
+  }
+
+  T _reached<T>(T value) {
+    _reach();
+    return value;
+  }
+
   Uint8List signKeyOf(int user) => published[user]!.signPublicKey;
 
   /// A client for [me], the id the channel knows it by. In an anonymous
@@ -61,6 +78,7 @@ class _FakeQuark {
     int me, {
     int? account,
     ChatIdentityTrustStore? trustStore,
+    ChatReadCacheController? readCache,
   }) {
     Future<ChatChannelEvent?> store(
       int channelId,
@@ -95,6 +113,7 @@ class _FakeQuark {
       identity: () => members[me],
       crypto: () => crypto,
       userId: () => account ?? me,
+      readCache: readCache,
       trustStore:
           trustStore ??
           ChatIdentityTrustStore(
@@ -103,6 +122,7 @@ class _FakeQuark {
             selfUserId: () => account ?? me,
           ),
       listChannels: () async => [
+        if (offline) throw http.ClientException('no route'),
         if (!unlisted.contains(me))
           ChatChannel(
             id: _channel,
@@ -112,13 +132,14 @@ class _FakeQuark {
           ),
       ],
       putChannelKeys: (channelId, keys) async {
+        _reach();
         if (account == null) return null;
         puts[me] = (puts[me] ?? 0) + 1;
         published[me] = keys;
         return me;
       },
       fetchKeys: (channelId) async => ChatChannelKeys(
-        currentVersion: current,
+        currentVersion: _reached(current),
         versions: [for (var v = 1; v <= current; v++) v],
         grants: [
           for (final g in grants.values)
@@ -707,6 +728,144 @@ void main() {
     expect(quark.events.last.actorId, adminPseudonym);
     expect(admin.verifyEvent(quark.events.last), isTrue);
     expect(quark.puts[adminPseudonym], 1);
+  });
+
+  group('with the Quark out of reach (#5430)', () {
+    /// A read cache for [identity], open, over [storage].
+    Future<ChatReadCacheController> cacheFor(
+      ChatIdentity identity,
+      MemoryChatReadCacheStorage storage, {
+      required int userId,
+    }) => openReadCache(
+      crypto,
+      FakeChatIdentity(identity),
+      storage,
+      userId: userId,
+    );
+
+    test('a channel opened before opens from its kept grants, every version, '
+        'and asks the Quark for nothing it can\'t answer', () async {
+      publish(1);
+      publish(2);
+      final storage = MemoryChatReadCacheStorage();
+      final cache = await cacheFor(quark.members[2]!, storage, userId: 2);
+      final alice = quark.client(1);
+      await alice.ensureKeys(_channel);
+      quark.rotationNeeded = true;
+      await alice.ensureKeys(_channel);
+      final online = quark.client(2, readCache: cache);
+      expect(await online.ensureKeys(_channel), isFalse);
+      final v1 = online.keyFor(_channel, 1)!.extractBytes();
+      cache.saveChannels(const [ChatChannel(id: _channel, name: 'c')]);
+      await cache.flush();
+      online.dispose();
+      expect(
+        latin1.decode(storage.files[('https://quark.local', 2, 'keys_7')]!),
+        isNot(contains('sealedKey')),
+        reason: 'the grants are sealed again on disk',
+      );
+
+      quark.offline = true;
+      final bob = quark.client(2, readCache: cache);
+      expect(await bob.ensureKeys(_channel), isFalse);
+      expect(bob.currentVersion(_channel), 2);
+      expect(bob.keyFor(_channel, 1)!.extractBytes(), v1);
+      expect(bob.keyFor(_channel, 2), isNotNull);
+      expect(bob.isWaiting(_channel), isFalse);
+      expect(quark.rejected, isEmpty);
+      bob.dispose();
+      cache.dispose();
+    });
+
+    test('a kept grant is verified again: a forged one stays unopened and is '
+        'not handed back', () async {
+      publish(1);
+      publish(2);
+      final storage = MemoryChatReadCacheStorage();
+      final cache = await cacheFor(quark.members[2]!, storage, userId: 2);
+      await quark.client(1).ensureKeys(_channel);
+      final real = quark.grants[(1, 2)]!;
+      cache
+        ..saveChannels(const [ChatChannel(id: _channel, name: 'c')])
+        ..saveKeys(
+          _channel,
+          ChatChannelKeys(
+            currentVersion: 1,
+            versions: const [1],
+            grants: [
+              ChatKeyGrant(
+                version: 1,
+                userId: 2,
+                sealedKey: real.sealedKey,
+                grantedBy: 1,
+                granterSignKey: real.granterSignKey,
+                signature: Uint8List(real.signature.length),
+              ),
+            ],
+            rotationNeeded: false,
+          ),
+        );
+      quark.offline = true;
+      final bob = quark.client(2, readCache: cache);
+
+      expect(await bob.ensureKeys(_channel), isTrue);
+      expect(bob.keyFor(_channel, 1), isNull);
+      expect(quark.rejected, isEmpty);
+      bob.dispose();
+      cache.dispose();
+    });
+
+    test('with nothing kept it fails as out of reach', () async {
+      publish(2);
+      final storage = MemoryChatReadCacheStorage();
+      final cache = await cacheFor(quark.members[2]!, storage, userId: 2);
+      quark.offline = true;
+      final bob = quark.client(2, readCache: cache);
+
+      await expectLater(
+        bob.ensureKeys(_channel),
+        throwsA(isA<http.ClientException>()),
+      );
+      bob.dispose();
+      cache.dispose();
+    });
+
+    test('an anonymous channel opens from kept grants with the identity '
+        'derived on the device', () async {
+      const alicePseudonym = -11;
+      enroll(alicePseudonym);
+      final storage = MemoryChatReadCacheStorage();
+      final cache = await cacheFor(
+        quark.members[alicePseudonym]!,
+        storage,
+        userId: 1,
+      );
+      final online = quark.client(alicePseudonym, account: 1, readCache: cache);
+      expect(await online.ensureKeys(_channel), isFalse);
+      final key = online.keyFor(_channel, 1)!.extractBytes();
+      // She made version 1, so her grant is read back before it is kept.
+      await Future<void>.delayed(Duration.zero);
+      cache.saveChannels(const [
+        ChatChannel(
+          id: _channel,
+          name: 'c',
+          anonymous: true,
+          selfId: alicePseudonym,
+        ),
+      ]);
+      await cache.flush();
+      online.dispose();
+      final puts = quark.puts[alicePseudonym];
+
+      quark.offline = true;
+      final alice = quark.client(alicePseudonym, account: 1, readCache: cache);
+      expect(await alice.ensureKeys(_channel), isFalse);
+      expect(alice.selfIdIn(_channel), alicePseudonym);
+      expect(alice.keyFor(_channel, 1)!.extractBytes(), key);
+      expect(quark.puts[alicePseudonym], puts, reason: 'nothing published');
+      alice.dispose();
+      cache.dispose();
+    });
   });
 
   test('a locked chat refuses to fetch keys', () async {

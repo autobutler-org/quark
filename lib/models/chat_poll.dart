@@ -66,6 +66,13 @@ class ChatPoll {
     'resultsAfterClose': resultsAfterClose,
   };
 
+  /// This poll as [ChatPoll.fromJson] reads it, answers included.
+  Map<String, dynamic> toJson() => {
+    ...settingsJson(),
+    'closed': closed,
+    'answers': [for (final a in answers) a.toJson()],
+  };
+
   /// Reads a message's `poll` object, or a close's answer.
   factory ChatPoll.fromJson(Map<String, dynamic> json) {
     final closesAt = json['closesAt'] as String?;
@@ -130,6 +137,16 @@ class ChatPollResponse {
     userId: userId,
     mine: true,
   );
+
+  /// This answer as [ChatPollResponse.fromJson] reads it.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'messageId': messageId,
+    'userId': ?userId,
+    'mine': mine,
+    'keyVersion': keyVersion,
+    'ciphertext': base64Encode(ciphertext),
+  };
 
   /// Reads one answer as the API or a `chat_poll_answer_changed` event sends
   /// it. An anonymous poll's `chat_poll_answers_changed` event carries no

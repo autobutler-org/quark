@@ -99,6 +99,22 @@ abstract final class ChatConfig {
   /// so a page of history is one write.
   static const Duration searchIndexSaveDelay = Duration(seconds: 2);
 
+  /// The most messages of one channel the native read cache keeps, the newest
+  /// ones, and the most a reconnect reads again (#5430).
+  static const int readCacheMessagesPerChannel = 500;
+
+  /// How long a channel's cached messages are kept after they were last
+  /// written (#5430).
+  static const Duration readCacheMaxAge = Duration(days: 30);
+
+  /// The most bytes one account's read cache holds; past it the channels
+  /// written longest ago go first (#5430).
+  static const int readCacheMaxBytes = 50 << 20;
+
+  /// How long the read cache waits after a change before writing it, so a
+  /// burst of messages is one write. A deletion is written at once (#5430).
+  static const Duration readCacheSaveDelay = Duration(seconds: 2);
+
   /// The most messages the native on-device outbox holds across all channels
   /// (#3702).
   static const int outboxMaxEntriesNative = 200;

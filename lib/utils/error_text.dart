@@ -2325,6 +2325,12 @@ abstract final class Errors {
       "Can't reach your Quark. Messages you send will wait until you "
       'reconnect.';
 
+  /// Banner shown in Chat when the Quark cannot be reached and the channels
+  /// or messages on screen are the ones kept on this device (#5430).
+  static const String chatOfflineShowingSaved =
+      "Can't reach your Quark. Showing messages saved on this device. "
+      'Messages you send will wait until you reconnect.';
+
   /// Supporting line on the web app explaining the tab-scoped `sessionStorage`
   /// outbox boundary (#3702).
   static const String chatOfflineWebNotice =

@@ -28,6 +28,17 @@ class ChatChannelKeys {
   /// online creates a new one.
   final bool rotationNeeded;
 
+  /// These keys as [ChatChannelKeys.fromJson] reads them, for the on-device
+  /// read cache (#5430). The grants stay sealed.
+  Map<String, dynamic> toJson() => {
+    'currentVersion': currentVersion,
+    'versions': [
+      for (final v in versions) {'version': v},
+    ],
+    'grants': [for (final g in grants) g.toJson()],
+    'rotationNeeded': rotationNeeded,
+  };
+
   /// Reads the route's JSON.
   factory ChatChannelKeys.fromJson(Map<String, dynamic> json) =>
       ChatChannelKeys(
@@ -75,6 +86,16 @@ class ChatKeyGrant {
 
   /// The granter's signature over `ChatCrypto.grantMessage`.
   final Uint8List signature;
+
+  /// This grant as [ChatKeyGrant.fromJson] reads it.
+  Map<String, dynamic> toJson() => {
+    'version': version,
+    'userId': userId,
+    'sealedKey': base64Encode(sealedKey),
+    'grantedBy': grantedBy,
+    'granterSignKey': base64Encode(granterSignKey),
+    'signature': base64Encode(signature),
+  };
 
   /// Reads one grant.
   factory ChatKeyGrant.fromJson(Map<String, dynamic> json) => ChatKeyGrant(
@@ -275,6 +296,18 @@ class ChatChannelEvent {
       return false;
     }
   }
+
+  /// This event as [ChatChannelEvent.fromJson] reads it.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'channelId': channelId,
+    'kind': kind,
+    'actorId': actorId,
+    'payload': payload,
+    'createdAt': createdAt.toUtc().toIso8601String(),
+    if (signature case final signature?) 'signature': base64Encode(signature),
+    if (signerSignKey case final key?) 'signerSignKey': base64Encode(key),
+  };
 
   /// Reads one event.
   factory ChatChannelEvent.fromJson(Map<String, dynamic> json) {

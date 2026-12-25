@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
+import 'package:quark/controllers/chat_read_cache_controller.dart';
+import 'package:quark/models/chat_cached_window.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
@@ -19,6 +21,7 @@ import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/utils/chat_config.dart';
+import 'package:quark/utils/connection_error.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -49,8 +52,16 @@ typedef UploadChatAttachmentFn =
 ///   conversation's reply (#4345) and stays out of the channel's timeline.
 /// - The socket drops events when a client falls behind and has no replay.
 ///   [open] fetches `?after=` the newest id held, and [catchUp], on every
-///   reconnect and refresh, reads the whole loaded window again from the
-///   oldest id held, so reactions and deletions it missed land too.
+///   reconnect and refresh, reads the newest
+///   `ChatConfig.readCacheMessagesPerChannel` messages held again, so
+///   reactions and deletions it missed land too. Older ones held are dropped
+///   and load again on scrolling back, and a gap of more new messages than
+///   that starts the window over at the newest page (#5430).
+/// - On native the channel's window is kept on the device, as the Quark
+///   served it, through [ChatReadCacheController] (#5430). When [open] can't
+///   reach the Quark it shows that window and sets [isFromCache]; the next
+///   [open] or [catchUp] that gets through brings it up to date. A side
+///   conversation is not kept.
 /// - [send] encrypts under the channel's current key version, binding the
 ///   channel id and version as additional data, and posts. [edit] encrypts
 ///   new text for one of this account's messages afresh and replaces it
@@ -179,7 +190,9 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     UploadChatAttachmentFn? uploadAttachmentFile,
     Future<Uint8List?> Function(String name, Uint8List bytes)?
     renderVideoThumbnail,
+    ChatReadCacheController? readCache,
   }) : _keys = keys ?? ChatChannelKeysController.instance,
+       _cache = readCache ?? ChatReadCacheController.instance,
        _crypto = crypto ?? (() => ChatKeysController.instance.crypto),
        _fetchMessages = fetchMessages ?? ChatMessagesService.fetchMessages,
        _fetchReplies = fetchReplies ?? ChatMessagesService.fetchReplies,
@@ -224,6 +237,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   static const _eventsPage = 200;
 
   final ChatChannelKeysController _keys;
+  final ChatReadCacheController _cache;
   final ChatCrypto? Function() _crypto;
   final Future<List<ChatMessage>> Function(
     int channelId, {
@@ -400,6 +414,19 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   /// `Errors.message`; null when it worked.
   Object? error;
 
+  /// Whether the messages shown are the ones kept on this device, because
+  /// the last [open] couldn't reach the Quark (#5430). False again once an
+  /// [open] or [catchUp] gets through.
+  bool isFromCache = false;
+
+  /// Whether the window was read from the Quark since this controller was
+  /// made, so it is worth keeping.
+  bool _synced = false;
+
+  /// Whether a message was deleted since the window was last kept, so the
+  /// next save is written at once.
+  bool _deletedSinceKept = false;
+
   /// The id of the newest message loaded, deleted ones included; null with
   /// none. What a read marker moves to (#2424).
   int? get newestMessageId => _messages.lastKey();
@@ -572,26 +599,88 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
         if (isRootMissing) return;
         root = _open(held!);
       }
-      final page = await _page(limit: pageSize);
-      hasOlder = page.length == pageSize;
-      page.forEach(_putPaged);
-      await _sync(() => _messages.isEmpty ? 0 : _messages.lastKey()!);
-      error = null;
+      if (isFromCache && _messages.isNotEmpty) {
+        // The kept window may be far behind: read it again from its start,
+        // which starts over at the newest page past a long gap.
+        await _sync(_rereadFrom, trim: true);
+      } else {
+        final page = await _page(limit: pageSize);
+        hasOlder = page.length == pageSize;
+        page.forEach(_putPaged);
+        await _sync(() => _messages.isEmpty ? 0 : _messages.lastKey()!);
+        error = null;
+        _markSynced();
+      }
     } catch (e) {
-      error = e;
+      error = await _showKept(e) ? null : e;
     } finally {
       isLoading = false;
       notifyListeners();
     }
   }
 
-  /// Fetches every message from the oldest one held on, again, so newer
-  /// messages and any deletions and reactions the socket dropped land, and
-  /// the channel's events. Concurrent calls share one run.
-  // ponytail: rereads the whole loaded window; page reactions separately if
-  // long sessions make reconnects heavy.
-  Future<void> catchUp() =>
-      _sync(() => _messages.isEmpty ? 0 : _messages.firstKey()! - 1);
+  /// Fetches the newest `ChatConfig.readCacheMessagesPerChannel` messages
+  /// held again and everything after them, so newer messages and any
+  /// deletions and reactions the socket dropped land, and the channel's
+  /// events. Messages held before those are dropped, since nothing checked
+  /// them, and [loadOlder] reads them again. Concurrent calls share one run.
+  Future<void> catchUp() => _sync(_rereadFrom, trim: true);
+
+  /// The id just before the oldest message [catchUp] reads again.
+  int _rereadFrom() {
+    if (_messages.isEmpty) return 0;
+    final skip = _messages.length - ChatConfig.readCacheMessagesPerChannel;
+    return (skip > 0 ? _messages.keys.elementAt(skip) : _messages.firstKey()!) -
+        1;
+  }
+
+  /// Shows the window kept on this device when [failure] is the Quark being
+  /// out of reach and nothing is loaded. Returns whether it did.
+  Future<bool> _showKept(Object failure) async {
+    if (rootId != null ||
+        _messages.isNotEmpty ||
+        !isQuarkUnreachableError(failure)) {
+      return false;
+    }
+    final window = await _cache.readWindow(channelId);
+    if (isDisposed || window == null || _messages.isNotEmpty) return false;
+    window.messages.forEach(_putPaged);
+    _system = [
+      for (final e in window.events)
+        ChatTimelineSystem(event: e, isVerified: _keys.verifyEvent(e)),
+    ];
+    hasOlder = window.hasOlder;
+    isFromCache = true;
+    _deletedSinceKept = false;
+    return true;
+  }
+
+  /// Records that the window now matches the Quark's, and keeps it.
+  void _markSynced() {
+    isFromCache = false;
+    _synced = true;
+    _keepWindow();
+  }
+
+  /// Hands the newest messages held to the read cache (#5430), once they
+  /// have been read from the Quark. A side conversation is not kept.
+  void _keepWindow() {
+    if (rootId != null || !_synced || !_cache.isOpen) return;
+    final skip = _messages.length - ChatConfig.readCacheMessagesPerChannel;
+    _cache.saveWindow(
+      channelId,
+      ChatCachedWindow(
+        messages: [
+          for (final entry in _messages.values.skip(skip > 0 ? skip : 0))
+            entry.message.copyWith(saved: _saved.contains(entry.message.id)),
+        ],
+        events: [for (final s in _system) s.event],
+        hasOlder: hasOlder || skip > 0,
+      ),
+      immediate: _deletedSinceKept,
+    );
+    _deletedSinceKept = false;
+  }
 
   /// Loads the page before the oldest message held.
   Future<void> loadOlder() async {
@@ -601,6 +690,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
       hasOlder = page.length == pageSize;
       page.forEach(_putPaged);
       error = null;
+      _keepWindow();
     } catch (e) {
       error = e;
     }
@@ -613,6 +703,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   void ingestStored(ChatMessage stored) {
     if (stored.channelId != channelId || stored.rootId != rootId) return;
     _put(stored);
+    _keepWindow();
     notifyListeners();
   }
 
@@ -1274,15 +1365,21 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   }
 
   /// Fetches every message after [from]'s id, and the channel's events.
+  /// With [trim], messages held up to [from] are dropped once that worked.
   /// Concurrent calls share one run.
-  Future<void> _sync(int Function() from) =>
-      _catchingUp ??= _catchUp(from()).whenComplete(() {
+  Future<void> _sync(int Function() from, {bool trim = false}) =>
+      _catchingUp ??= _catchUp(from(), trim: trim).whenComplete(() {
         _catchingUp = null;
       });
 
-  Future<void> _catchUp(int from) async {
+  Future<void> _catchUp(int from, {required bool trim}) async {
     try {
+      final newestHeld = _messages.lastKey() ?? 0;
+      final heldBefore = _messages.keys.toSet();
+      final seen = <int>{};
       var after = from;
+      var fresh = 0;
+      var startOver = false;
       while (true) {
         final page = await _page(
           after: after,
@@ -1290,11 +1387,48 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
         );
         if (isDisposed) return;
         page.forEach(_putPaged);
+        for (final message in page) {
+          seen.add(message.id);
+          if (message.id > newestHeld) fresh++;
+        }
+        if (page.isNotEmpty) after = page.last.id;
         if (page.length < ChatMessagesService.maxPage) break;
-        after = page.last.id;
+        // Too far behind to page through: the newest page is the window.
+        if (fresh > ChatConfig.readCacheMessagesPerChannel) {
+          startOver = true;
+          break;
+        }
+      }
+      if (startOver) {
+        final page = await _page(limit: pageSize);
+        if (isDisposed) return;
+        _messages.clear();
+        _saved.clear();
+        hasOlder = page.length == pageSize;
+        page.forEach(_putPaged);
+      } else {
+        // A message read again and not there is gone from the Quark, as one
+        // past the channel's auto-delete period is. [after] is the last id
+        // the pages reached; one that arrived while they were read is kept.
+        final gone = [
+          for (final id in heldBefore)
+            if (id > from && id <= after && !seen.contains(id)) id,
+        ];
+        final unchecked = [
+          if (trim)
+            for (final id in _messages.keys)
+              if (id <= from) id,
+        ];
+        if (gone.isNotEmpty) _deletedSinceKept = true;
+        if (unchecked.isNotEmpty) hasOlder = true;
+        for (final id in [...gone, ...unchecked]) {
+          _messages.remove(id);
+          _saved.remove(id);
+        }
       }
       await _reloadEvents();
       error = null;
+      _markSynced();
     } catch (e) {
       error = e;
     }
@@ -1326,6 +1460,9 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
   /// Stores [message], decrypted. A tombstone is on no saved list.
   void _put(ChatMessage message) {
     if (message.channelId != channelId) return;
+    if (message.isDeleted && _messages[message.id]?.message.isDeleted != true) {
+      _deletedSinceKept = true;
+    }
     _messages[message.id] = _open(message);
     if (message.isDeleted) _saved.remove(message.id);
   }
@@ -1416,6 +1553,7 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
       held,
       held.message.copyWith(poll: change(poll)),
     );
+    _keepWindow();
     notifyListeners();
   }
 
@@ -1619,7 +1757,19 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
     if (changed) notifyListeners();
   }
 
+  /// Applies [event], and keeps the window it left when it is this
+  /// channel's. Typing changes nothing kept.
   void _onEvent(FileEvent event) {
+    _applyEvent(event);
+    final data = event.data;
+    if (event.kind == 'chat_typing' || data is! Map) return;
+    if (event.kind == 'chat_saved_changed' ||
+        (data['channelId'] as num?)?.toInt() == channelId) {
+      _keepWindow();
+    }
+  }
+
+  void _applyEvent(FileEvent event) {
     final data = event.data;
     if (data is! Map) return;
     if (event.kind == 'chat_saved_changed') {
@@ -1724,9 +1874,16 @@ class ChatMessagesController extends ChangeNotifier with SafeNotifier {
           debugPrint('[chat_messages_controller.dart] poll $messageId: $e');
         });
       case 'chat_channel_changed':
-        _reloadEvents().then((_) => notifyListeners()).catchError((Object e) {
-          debugPrint('[chat_messages_controller.dart] channel $channelId: $e');
-        });
+        _reloadEvents()
+            .then((_) {
+              _keepWindow();
+              notifyListeners();
+            })
+            .catchError((Object e) {
+              debugPrint(
+                '[chat_messages_controller.dart] channel $channelId: $e',
+              );
+            });
     }
   }
 
