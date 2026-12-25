@@ -21,7 +21,7 @@ differs from this document. By [build ticket](#follow-up-build-tickets):
 | 9, native autofill checks the manifest | Not built |
 | 10, refuse legacy item writes | Not built; until then a legacy write clears the vault's manifest |
 | 11, item id in the additional data (`formatVersion` 2) | Not built; deferred (Q3) |
-| 12, settled guarantees in the docs | `docs/chat-security.md` done; `docs/user-journeys/vault.md` not yet |
+| 12, settled guarantees in the docs | Built (#3617): `docs/chat-security.md` and JN-VT-032 to JN-VT-036 in `docs/user-journeys/vault.md` |
 
 #5355 took the recommended answer to each of the [open questions](#open-questions-for-the-owner). For Q4, accepting
 a restored or replaced vault asks for confirmation on each device but not for the password again.

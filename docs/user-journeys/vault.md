@@ -805,3 +805,139 @@ password autofill (JN-VT-025 or JN-VT-027) turned on, and optionally iOS keyboar
   immediately.
 - Because autofill works offline from an encrypted copy on the phone, signing that phone out remotely from another
   device clears its autofill copy the next time Quark connects on that phone.
+
+---
+
+### JN-VT-032: The vault looks older than it was after a restore
+
+**Preconditions:** On this device the vault has been unlocked at least once since #5355 (JN-VT-003), so the device
+remembers the newest version of the vault it checked. Since then the Quark went back to an older copy of the vault,
+for example because its database was restored from a backup taken before the latest entry was saved (JN-VT-006).
+
+**Steps:**
+
+1. Open **Vault** and unlock it.
+2. Read the banner above the list, and open and copy an entry.
+3. Try to edit or delete an entry, and look at **New entry**, **New folder** and **Import**.
+4. Tap **Refresh** on the banner.
+5. Tap **Keep this version**, then **Keep this version** again in the "Keep this version?" dialog.
+
+**Expected result:**
+
+- In step 2 the banner says "Your vault looks older than it was" and "Only continue if you restored it yourself. The
+  entries shown here are from &lt;date&gt;. If your Quark was restored from a backup, that explains it." The date is
+  when that older copy was saved. Every entry the Quark sent still opens, copies and exports (JN-VT-015).
+- In step 3 editing or deleting says "Saving changes is paused until you review your vault.", and **New entry**,
+  **New folder** and **Import** are turned off. Native autofill (JN-VT-025, JN-VT-027) has nothing to fill until the
+  warning is settled.
+- In step 4 the banner stays while the Quark still sends the older copy.
+- In step 5 the dialog says "Only continue if you restored your vault yourself. This device will treat the entries
+  shown now as current and resume saving changes." Confirming removes the banner and saving and autofill resume.
+  **Cancel** leaves everything as it was.
+
+**Notes:**
+
+- The check runs every time the app loads the vault, and nothing is ever accepted without the dialog. Each device
+  that had seen the newer copy asks on its own.
+- When the Quark sends a vault with no check at all, the message instead ends "Your Quark sent a vault without its
+  history check, which is older than what this device last saw." Until the browser extension writes the check, an
+  entry saved from the extension does this too.
+- The memory survives signing out and an expired session. Removing the Quark from the app, deleting the account,
+  setting up a new vault or starting over (JN-VT-021), and uninstalling the app forget it.
+- Banner keys: `vault_integrity_banner`, `vault_integrity_banner_primary` (**Keep this version**),
+  `vault_integrity_banner_secondary` (**Refresh**); dialog buttons `vault_integrity_confirm_confirm` and
+  `vault_integrity_confirm_cancel`. [Chat security](../chat-security.md#rollback-swap-and-omission-3617) covers what
+  is checked.
+
+---
+
+### JN-VT-033: Some entries don't match what was saved
+
+**Preconditions:** The vault has been unlocked on this device before. On the Quark, an entry has since been changed,
+swapped with another entry, put back to an older copy, or removed, without going through the app.
+
+**Steps:**
+
+1. Open **Vault** and unlock it.
+2. Look at the banner and the list.
+3. Open an entry marked **Changed**.
+
+**Expected result:**
+
+- The banner says "Some entries in your vault don't match what was saved" and names what it found, for example "1
+  saved entry is missing and 2 look different from what was saved. You can still view, copy, and export your
+  entries, while saving changes is paused."
+- Each entry that looks different carries a **Changed** badge (`vault_entry_flagged_<id>`) and still opens. A
+  missing entry is counted but not listed, because the Quark did not send it.
+- Saving and autofill are paused as in JN-VT-032. **Keep this version** accepts the entries shown as current and
+  resumes saving.
+
+**Notes:**
+
+- If the Quark sends a version this device already checked but with different contents, the banner says "Your vault
+  doesn't match what this device last saved" instead, with the same choices.
+- A device that has never opened this vault catches entries that disagree with what the Quark sends with them, but
+  it cannot tell that the whole vault was put back to an older copy (JN-VT-036).
+
+---
+
+### JN-VT-034: The vault was replaced with a different one
+
+**Preconditions:** Two devices have opened the vault. On the first, the vault is started over (JN-VT-021) and set up
+again (JN-VT-001).
+
+**Steps:**
+
+1. On the second device, open **Vault** and unlock it with the password.
+2. Tap **Use this vault**, then **Use this vault** in the "Use this vault?" dialog.
+
+**Expected result:**
+
+- In step 1 the banner says "Your vault was replaced with a different one" and "If you started your vault over on
+  another device, that explains it. You can still view, copy, and export your entries, while saving changes is
+  paused."
+- In step 2 the dialog says "Only continue if you started your vault over on another device. This device will trust
+  this vault and resume saving changes." Confirming removes the banner and saving resumes. Face or fingerprint
+  unlock asks for the password once (JN-VT-024).
+
+---
+
+### JN-VT-035: Entries that can't be opened are counted
+
+**Preconditions:** The vault holds an item this app cannot open: one saved by a newer app version in a layout this one
+does not read, or one whose encryption does not open.
+
+**Steps:**
+
+1. Open **Vault** and unlock it.
+
+**Expected result:**
+
+- A calm notice (`vault_unopenable_notice`) says "1 item couldn't be opened" (or "&lt;n&gt; items couldn't be
+  opened") and "Your other entries are still available to view, copy, and export."
+- Every other entry is listed and works as usual, and saving is not paused for this alone.
+
+---
+
+### JN-VT-036: A new or reinstalled device trusts the vault it first sees
+
+**Preconditions:** The account has a vault with entries. This device has never opened it: a new phone, a reinstall,
+or a Quark just added to the app.
+
+**Steps:**
+
+1. Sign in, open **Vault** and unlock it.
+2. Save an entry on another device, then refresh the vault here.
+
+**Expected result:**
+
+- In step 1 no warning appears and every entry is listed. From then on this device remembers the vault and warns as
+  in JN-VT-032 to JN-VT-034.
+- In step 2 the new entry appears with no warning.
+
+**Notes:**
+
+- On a first visit the app can only check that the entries agree with what the Quark sends with them. A vault put
+  back as a whole to an older copy looks current to a device that never saw the newer one.
+- In the web app the memory is kept in the browser and the checking code comes from the Quark itself, so it catches
+  mistakes and restores, not a Quark that means harm.
