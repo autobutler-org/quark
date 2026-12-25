@@ -8375,6 +8375,26 @@ final List<GalleryEntry> registry = [
       onMovementTap: (m) =>
           log('ClassicalRecordingCard.onMovementTap(${m.path})'),
       onOpenAlbum: () => log('ClassicalRecordingCard.onOpenAlbum()'),
+      onPerformerTap: (name) =>
+          log('ClassicalRecordingCard.onPerformerTap($name)'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ClassicalPersonRecordingTile',
+    group: 'Music',
+    build: (context, log) => ClassicalPersonRecordingTile(
+      item: const ClassicalPersonRecordingItem(
+        recordingKey: 'rec-mahler5',
+        role: 'conductor',
+        workKey: 'mb:mahler5',
+        workTitle: 'Symphony No. 5 in C-sharp minor',
+        composer: 'Gustav Mahler',
+        albumKey: 'alb-mahler5',
+        albumTitle: 'Mahler: Symphony No. 5',
+        year: 1987,
+      ),
+      onTap: (item) =>
+          log('ClassicalPersonRecordingTile.onTap(${item.recordingKey})'),
     ),
   ),
   GalleryEntry(

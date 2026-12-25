@@ -756,3 +756,27 @@ scan, on play, or on opening the lyrics panel. Keys: `settings_lyrics_lookup`, `
 `lyrics_lookup_find`, `lyrics_lookup_title`, `lyrics_lookup_artist`, `lyrics_lookup_album`, `lyrics_lookup_send`,
 `lyrics_lookup_cancel`, `lyrics_lookup_preview`, `lyrics_lookup_save`, `lyrics_lookup_retry`, `lyrics_lookup_close`
 and `lyrics_lookup_error`.
+
+---
+
+### JN-MU-028: See everything one musician composed, conducted, and performed
+
+**Preconditions:** JN-MU-025 passes. The library holds one person credited in more than one part — for example `COMPOSER` on one album and `CONDUCTOR` on another — and one conductor or soloist who is no album's `ALBUMARTIST`.
+
+**Steps:**
+
+1. Open a work at `/music/works/<workKey>` and look under a recording's **Play whole work** button.
+2. Tap a performer's name beside **More from**.
+3. Tap the **Recordings** tab, then a recording.
+4. Open the person credited as both composer and conductor at `/music/artists/<name>`.
+5. Open an album artist with no classical tags at `/music/artists/<name>`.
+
+**Expected result:**
+
+- Step 1 lists each tagged soloist, ensemble, and conductor of that recording once, as a link. A recording with no performer tags shows no links.
+- Step 2 opens `/music/artists/<name>` for that musician. A conductor or soloist with no album of their own sees only the classical tabs, never an empty **Albums** tab.
+- Step 3 lists each recording with the musician's part beside it (**Conductor**, **Ensemble**, **Soloist**, or the tagged instrument such as **Piano**), then the composer, year, and album. Tapping one opens its work page, or its album when the tracks carry no work.
+- Step 4 shows **Works composed** and **Recordings** on the same page, after **Albums** and **Songs** when the person is also an album artist.
+- Step 5 shows **Albums** and **Songs** exactly as before, with no classical tabs.
+
+**Notes:** #2995. Reads `GET /api/v0/music/people/{name}`; a 404 means the name has no credits and is not an error. Keys: `classical_recording_performer_<recordingKey>_<name>`, `classical_person_recording_<role>_<recordingKey>`, and `classical_work_<workKey>`.

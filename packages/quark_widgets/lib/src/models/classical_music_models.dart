@@ -157,4 +157,80 @@ class ClassicalRecordingItem {
     if (albumTitle.trim().isNotEmpty) return albumTitle.trim();
     return 'Recording';
   }
+
+  /// Every credited soloist, ensemble and conductor by name, in that order
+  /// and without repeats, split out of the `; `-joined tag values. Empty when
+  /// no performer role is tagged.
+  List<String> get performers {
+    final seen = <String>{};
+    return [
+      for (final joined in [soloist, ensemble, conductor])
+        for (final name in joined.split(';'))
+          if (name.trim().isNotEmpty && seen.add(name.trim().toLowerCase()))
+            name.trim(),
+    ];
+  }
+}
+
+/// Immutable recording a musician took part in, rendered by
+/// [ClassicalPersonRecordingTile].
+@immutable
+class ClassicalPersonRecordingItem {
+  /// Creates one recording credit for a musician.
+  const ClassicalPersonRecordingItem({
+    required this.recordingKey,
+    required this.role,
+    required this.workTitle,
+    this.instrument = '',
+    this.workKey = '',
+    this.composer = '',
+    this.albumKey = '',
+    this.albumTitle = '',
+    this.year = 0,
+  });
+
+  /// Canonical recording key, or the album key when the tracks carry no
+  /// grouped work.
+  final String recordingKey;
+
+  /// The part the musician played: `conductor`, `ensemble`, `soloist`, or
+  /// `performer`.
+  final String role;
+
+  /// Tagged instrument or voice (e.g. `piano`), empty when untagged.
+  final String instrument;
+
+  /// Canonical work key, empty when the tracks carry no grouped work.
+  final String workKey;
+
+  /// Work title, or the album title when the tracks carry no grouped work.
+  final String workTitle;
+
+  /// Credited composer(s) of the work, empty when untagged.
+  final String composer;
+
+  /// Album key holding this recording, empty when unknown.
+  final String albumKey;
+
+  /// Album title from file tags.
+  final String albumTitle;
+
+  /// Release or recording year, 0 when untagged.
+  final int year;
+
+  /// Plain word for the musician's part: the tagged instrument when there is
+  /// one (`Piano`), otherwise `Conductor`, `Ensemble`, `Soloist`, or
+  /// `Performer`.
+  String get roleLabel {
+    final tagged = instrument.trim();
+    if (tagged.isNotEmpty) {
+      return tagged[0].toUpperCase() + tagged.substring(1);
+    }
+    return switch (role) {
+      'conductor' => 'Conductor',
+      'ensemble' => 'Ensemble',
+      'soloist' => 'Soloist',
+      _ => 'Performer',
+    };
+  }
 }

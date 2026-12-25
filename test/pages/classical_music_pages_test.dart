@@ -1,4 +1,4 @@
-// cspell:ignore Karajan Kleiber Berliner Philharmoniker Wiener moto Frédéric Argerich
+// cspell:ignore Karajan Kleiber Berliner Philharmoniker Wiener moto Frédéric Argerich Mahler Bernstein
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,15 +8,18 @@ import 'package:quark/controllers/classical_music_controller.dart';
 import 'package:quark/controllers/music_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/classical_music.dart';
+import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_history_entry.dart';
 import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/pages/classical_composer_page.dart';
 import 'package:quark/pages/classical_work_page.dart';
+import 'package:quark/pages/music_artist_page.dart';
 import 'package:quark/pages/music_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -250,4 +253,164 @@ void main() {
       expect(find.text('Ludwig van Beethoven'), findsOneWidget);
     },
   );
+
+  group('MusicArtistPage classical credits', () {
+    late StreamController<FileEvent> events;
+    setUp(() => events = StreamController<FileEvent>.broadcast());
+    tearDown(() => events.close());
+
+    MusicController albums(List<MusicAlbum> albums) {
+      final c = MusicController(
+        artist: 'Leonard Bernstein',
+        listTracks: ({albumKey, artist, genre}) async => const [],
+        listAlbums: ({artist}) async => albums,
+        events: events.stream,
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    ClassicalPersonController person(GetClassicalPersonFn getPerson) {
+      final c = ClassicalPersonController(
+        name: 'Leonard Bernstein',
+        getPerson: getPerson,
+        events: events.stream,
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    const detail = MusicPersonDetail(
+      name: 'Leonard Bernstein',
+      worksComposed: [MusicWork(workKey: 'nm:wss', title: 'West Side Story')],
+      recordingsPerformed: [
+        MusicPersonRecording(
+          role: 'conductor',
+          recordingKey: 'rec-mahler5',
+          workKey: 'mb:mahler5',
+          workTitle: 'Symphony No. 5',
+          composer: 'Gustav Mahler',
+          year: 1987,
+        ),
+        MusicPersonRecording(
+          role: 'soloist',
+          instrument: 'piano',
+          recordingKey: 'alb-recital',
+          albumKey: 'alb-recital',
+          workTitle: 'Recital',
+          albumTitle: 'Recital',
+        ),
+      ],
+    );
+
+    testWidgets(
+      'a conductor with no album of their own sees only the classical tabs',
+      (tester) async {
+        final navigated = <String>[];
+        await tester.pumpWidget(
+          _routerApp(
+            navigated: navigated,
+            child: MusicArtistPage(
+              name: 'Leonard Bernstein',
+              controller: albums(const []),
+              personController: person((_) async => detail),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Albums'), findsNothing);
+        expect(find.text('Songs'), findsNothing);
+        expect(find.text('Works composed'), findsOneWidget);
+        expect(find.text('West Side Story'), findsOneWidget);
+
+        await tester.tap(find.text('Recordings'));
+        await tester.pumpAndSettle();
+        expect(find.text('Conductor · Gustav Mahler · 1987'), findsOneWidget);
+        expect(find.text('Piano'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(
+            const ValueKey('classical_person_recording_conductor_rec-mahler5'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(navigated.last, AppRoutes.musicWork('mb:mahler5'));
+      },
+    );
+
+    testWidgets('a recording with no work opens its album', (tester) async {
+      final navigated = <String>[];
+      await tester.pumpWidget(
+        _routerApp(
+          navigated: navigated,
+          child: MusicArtistPage(
+            name: 'Leonard Bernstein',
+            controller: albums(const []),
+            personController: person((_) async => detail),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recordings'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          const ValueKey('classical_person_recording_soloist_alb-recital'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(navigated.last, AppRoutes.musicAlbum('alb-recital'));
+    });
+
+    testWidgets('an album artist keeps Albums and Songs beside the credits', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _routerApp(
+          child: MusicArtistPage(
+            name: 'Leonard Bernstein',
+            controller: albums(const [
+              MusicAlbum(
+                key: 'candide',
+                title: 'Candide',
+                albumArtist: 'Leonard Bernstein',
+                trackCount: 1,
+              ),
+            ]),
+            personController: person((_) async => detail),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Albums'), findsOneWidget);
+      expect(find.text('Songs'), findsOneWidget);
+      expect(find.text('Works composed'), findsOneWidget);
+      expect(find.text('Recordings'), findsOneWidget);
+      expect(find.text('Candide'), findsOneWidget);
+    });
+
+    testWidgets('an artist with no classical credits sees the two usual tabs', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _routerApp(
+          child: MusicArtistPage(
+            name: 'Leonard Bernstein',
+            controller: albums(const []),
+            personController: person(
+              (_) async => throw const ApiException(404),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Albums'), findsOneWidget);
+      expect(find.text('Songs'), findsOneWidget);
+      expect(find.text('Works composed'), findsNothing);
+      expect(find.text('Recordings'), findsNothing);
+    });
+  });
 }

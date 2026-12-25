@@ -16,8 +16,9 @@ import 'music_cover_art.dart';
 /// Key prefixes: `classical_recording_<recordingKey>` on the card,
 /// `classical_recording_play_<recordingKey>` on the play button,
 /// `classical_recording_album_<recordingKey>` on the album link button,
-/// `classical_recording_expand_<recordingKey>` on the expand toggle, and
-/// `classical_movement_<path>` on each movement row.
+/// `classical_recording_expand_<recordingKey>` on the expand toggle,
+/// `classical_recording_performer_<recordingKey>_<name>` on each performer
+/// link, and `classical_movement_<path>` on each movement row.
 ///
 /// ```dart
 /// ClassicalRecordingCard(
@@ -34,6 +35,7 @@ class ClassicalRecordingCard extends StatelessWidget {
     required this.onMovementTap,
     this.coverBuilder,
     this.onOpenAlbum,
+    this.onPerformerTap,
     this.expanded = false,
     this.onToggleExpanded,
     this.collapsedLimit = 8,
@@ -55,6 +57,10 @@ class ClassicalRecordingCard extends StatelessWidget {
   /// Optional callback when **Open album** is tapped.
   final VoidCallback? onOpenAlbum;
 
+  /// Called with a performer's name when their link is tapped. Null, or a
+  /// recording with no tagged performer, shows no links.
+  final ValueChanged<String>? onPerformerTap;
+
   /// Whether all movements are shown when there are more than [collapsedLimit].
   final bool expanded;
 
@@ -69,6 +75,7 @@ class ClassicalRecordingCard extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = QuarkTokens.of(context);
     final movements = recording.movements;
+    final performers = recording.performers;
     final showNumbers =
         movements.length > 1 ||
         movements.any((m) => m.movementName.trim().isNotEmpty);
@@ -183,6 +190,36 @@ class ClassicalRecordingCard extends StatelessWidget {
                       ),
                   ],
                 ),
+                if (onPerformerTap != null && performers.isNotEmpty) ...[
+                  SizedBox(height: tokens.spacingSm),
+                  Wrap(
+                    spacing: tokens.spacingSm,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        'More from',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: tokens.mutedForeground,
+                        ),
+                      ),
+                      for (final name in performers)
+                        TextButton(
+                          key: ValueKey(
+                            'classical_recording_performer_'
+                            '${recording.recordingKey}_$name',
+                          ),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(
+                              kMinInteractiveDimension,
+                              kMinInteractiveDimension,
+                            ),
+                          ),
+                          onPressed: () => onPerformerTap!(name),
+                          child: Text(name),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),

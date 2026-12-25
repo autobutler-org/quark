@@ -158,4 +158,64 @@ void main() {
       expect(controller.works.single.workKey, 'mb:sym5');
     },
   );
+
+  test(
+    'ClassicalPersonController loads composed works and performed recordings',
+    () async {
+      final events = StreamController<FileEvent>.broadcast();
+      addTearDown(events.close);
+      var calls = 0;
+      final controller = ClassicalPersonController(
+        name: 'Leonard Bernstein',
+        events: events.stream,
+        getPerson: (name) async {
+          calls++;
+          return MusicPersonDetail(
+            name: name,
+            worksComposed: const [
+              MusicWork(workKey: 'nm:wss', title: 'West Side Story'),
+            ],
+            recordingsPerformed: const [
+              MusicPersonRecording(role: 'conductor', recordingKey: 'rec-1'),
+            ],
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+
+      expect(controller.hasCredits, isFalse);
+      await controller.refresh();
+      expect(controller.worksComposed.single.title, 'West Side Story');
+      expect(controller.recordingsPerformed.single.role, 'conductor');
+      expect(controller.hasCredits, isTrue);
+      expect(controller.error, isNull);
+
+      events.add(const FileEvent(kind: 'music_library_changed', path: ''));
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 2);
+    },
+  );
+
+  test(
+    'ClassicalPersonController treats an unknown musician as no credits',
+    () async {
+      final events = StreamController<FileEvent>.broadcast();
+      addTearDown(events.close);
+      Object failure = const ApiException(404);
+      final controller = ClassicalPersonController(
+        name: 'Nobody',
+        events: events.stream,
+        getPerson: (name) async => throw failure,
+      );
+      addTearDown(controller.dispose);
+
+      await controller.refresh();
+      expect(controller.hasCredits, isFalse);
+      expect(controller.error, isNull);
+
+      failure = const ApiException(500);
+      await controller.refresh();
+      expect(controller.error, isA<ApiException>());
+    },
+  );
 }
