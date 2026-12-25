@@ -226,7 +226,12 @@ class ChatRemindersController extends ChangeNotifier
   }
 
   Future<void> _loadForScope((String, int) scope) async {
-    final loaded = await _store.read(scope.$1, scope.$2);
+    List<ChatMessageReminder> loaded = const [];
+    try {
+      loaded = await _store.read(scope.$1, scope.$2);
+    } on Object catch (e) {
+      debugPrint('[chat_reminders_controller.dart] load failed: $e');
+    }
     if (isDisposed || _desiredScope != scope) return;
     _openScope = scope;
     _reminders = loaded;
@@ -347,24 +352,28 @@ class ChatRemindersController extends ChangeNotifier
   Future<void> forgetHost(String host) async {
     final normalized = ChatRemindersStore.normalizeHost(host);
     if (normalized.isEmpty) return;
-    final stored = await _store.readAllForHost(normalized);
-    if (_isAlertsSupported()) {
-      for (final entry in stored) {
-        try {
-          await _cancelAlert(
-            alertIdFor(
-              host: normalized,
-              accountId: entry.accountId,
-              channelId: entry.reminder.channelId,
-              messageId: entry.reminder.messageId,
-            ),
-          );
-        } on Object {
-          // Best-effort cleanup on host removal.
+    try {
+      final stored = await _store.readAllForHost(normalized);
+      if (_isAlertsSupported()) {
+        for (final entry in stored) {
+          try {
+            await _cancelAlert(
+              alertIdFor(
+                host: normalized,
+                accountId: entry.accountId,
+                channelId: entry.reminder.channelId,
+                messageId: entry.reminder.messageId,
+              ),
+            );
+          } on Object {
+            // Best-effort cleanup on host removal.
+          }
         }
       }
+      await _store.forgetHost(normalized);
+    } on Object catch (e) {
+      debugPrint('[chat_reminders_controller.dart] host wipe failed: $e');
     }
-    await _store.forgetHost(normalized);
     if (_openScope?.$1 == normalized) {
       _clearMemory();
       notifyListeners();
@@ -394,26 +403,30 @@ class ChatRemindersController extends ChangeNotifier
     (String, int) scope,
     List<ChatMessageReminder> inMemory,
   ) async {
-    final persisted = inMemory.isNotEmpty
-        ? inMemory
-        : await _store.read(scope.$1, scope.$2);
-    if (_isAlertsSupported()) {
-      for (final r in persisted) {
-        try {
-          await _cancelAlert(
-            alertIdFor(
-              host: scope.$1,
-              accountId: scope.$2,
-              channelId: r.channelId,
-              messageId: r.messageId,
-            ),
-          );
-        } on Object {
-          // Best-effort cleanup on sign-out.
+    try {
+      final persisted = inMemory.isNotEmpty
+          ? inMemory
+          : await _store.read(scope.$1, scope.$2);
+      if (_isAlertsSupported()) {
+        for (final r in persisted) {
+          try {
+            await _cancelAlert(
+              alertIdFor(
+                host: scope.$1,
+                accountId: scope.$2,
+                channelId: r.channelId,
+                messageId: r.messageId,
+              ),
+            );
+          } on Object {
+            // Best-effort cleanup on sign-out.
+          }
         }
       }
+      await _store.forget(scope.$1, scope.$2);
+    } on Object catch (e) {
+      debugPrint('[chat_reminders_controller.dart] sign-out wipe failed: $e');
     }
-    await _store.forget(scope.$1, scope.$2);
   }
 
   void _armNextTimer() {
