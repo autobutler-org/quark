@@ -117,9 +117,7 @@ void main() {
     },
   );
 
-  testWidgets('Apps links to the drives instead of listing them', (
-    tester,
-  ) async {
+  testWidgets('Apps links to the drives for admins only', (tester) async {
     await pumpAt(tester, SettingsTab.apps, const Size(1280, 800));
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('settings_open_storage')),
@@ -128,6 +126,10 @@ void main() {
     );
 
     expect(find.byKey(const ValueKey('settings_open_storage')), findsOneWidget);
+
+    settings.isAdmin.value = false;
+    await pumpAt(tester, SettingsTab.apps, const Size(1280, 800));
+    expect(find.byKey(const ValueKey('settings_open_storage')), findsNothing);
   });
 
   testWidgets('reports the section the user picks', (tester) async {

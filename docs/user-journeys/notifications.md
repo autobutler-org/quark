@@ -4,8 +4,8 @@ Covers the notifications a Quark has for an account: the bell in every main page
 the Settings switch that turns a type off. The types today are the admin-only backup and camera reminders
 (`backup_due`, `backup_stale`, `backup_check_failed`, `camera_card`), the admin-only reminders about the copy kept
 away from home (`offsite_backup_failed`, `offsite_backup_stale`), the admin-only reminder to name a second admin
-(`one_admin`), plus per-account batched feed notifications (`feed_new_entries`) and due calendar reminders
-(`calendar_reminder`).
+(`one_admin`), plus per-account batched feed notifications (`feed_new_entries`), shared-album photo comment
+notifications (`photo_comments`), and due calendar reminders (`calendar_reminder`).
 
 The bell shows whenever someone is signed in. It wears a count while the account has notifications and no count
 while it has none. Push delivery waits on #1150; this is in-app only (#2493, under the epic #1145).
@@ -97,7 +97,7 @@ snapshot-backup role is connected.
 
 **Steps:**
 
-1. Open Settings. On the General tab, find **Notifications**.
+1. Open Settings. On the **Apps and notifications** section, find **Notifications**.
 2. Turn **No backup yet** off.
 3. Tap the bell in the top bar, then close the sheet.
 4. Pick a different theme color on the same tab.
@@ -105,7 +105,7 @@ snapshot-backup role is connected.
 
 **Expected result:**
 
-- After step 1, admins see switches for **No backup yet**, **Backup out of date**, **Camera card connected**, **Backup failed its check**, **New feed articles**, **Calendar reminders**, and **Only one admin**, plus a **Quiet hours** control, all enabled by default (Quiet hours off by default).
+- After step 1, admins see switches for **No backup yet**, **Backup out of date**, **Camera card connected**, **Backup failed its check**, **New feed articles**, **Calendar reminders**, **Only one admin**, **Copy away from home stopped**, **Copy away from home out of date**, and **Comments on shared albums**, plus a **Quiet hours** control, all enabled by default (Quiet hours off by default).
 - After step 2, the bell's count goes away.
 - After step 3, the sheet says **You're all caught up**.
 - After step 4, the switch is still off and the bell still has no count.
@@ -132,12 +132,12 @@ snapshot-backup role is connected.
 **Steps:**
 
 1. Tap the bell in the top bar.
-2. Open Settings and look through the General tab.
+2. Open Settings and look through **Apps and notifications**.
 
 **Expected result:**
 
 - After step 1, the bell has no backup count and the sheet shows no backup or camera notifications (saying **You're all caught up** when no feed notifications are active).
-- After step 2, **Notifications** shows **New feed articles** and **Quiet hours**, and hides all admin-only backup and camera switches (`notification_toggle_backup_due` etc.).
+- After step 2, **Notifications** shows **New feed articles**, **Calendar reminders**, **Comments on shared albums**, and **Quiet hours**, and hides all admin-only backup and camera switches (`notification_toggle_backup_due` etc.).
 
 **Notes:**
 
@@ -184,7 +184,7 @@ damaged (JN-SD-022).
 1. Wait for or trigger a non-first feed sync (`POST /api/v0/feeds/sync`) that adds new entries.
 2. Tap the bell in the top bar.
 3. Tap the **New feed articles** or **Feed digest** row.
-4. Optionally configure **New feed articles** global mute or **Quiet hours** in Settings -> General -> **Notifications**.
+4. Optionally configure **New feed articles** global mute or **Quiet hours** in Settings -> Apps and notifications -> **Notifications**.
 
 **Expected result:**
 
@@ -230,7 +230,7 @@ damaged (JN-SD-022).
 - An account gets the reminders of the events it is reminded of (#4857, JN-CA-007): those that name it, those for the
   whole household, those that name nobody which it added, and those that name nobody which nobody added. An event it
   added for someone else reminds that person, not it, unless it turned on **Also remind me about everyone else's
-  events** in Settings > General. A followed calendar it hid on the Calendar page (#4885) sends it none.
+  events** in Settings > Apps and notifications. A followed calendar it hid on the Calendar page (#4885) sends it none.
 - The entry carries `eventId`, `eventTitle`, `startsAt` and `allDay`. The answer's `refreshAt` says when the list next
   changes, and the app asks again then; it also asks on `calendar_changed`.
 - Keys: `notification_tile_calendar_reminder_<eventId>_<start in ms>`, `notification_toggle_calendar_reminder`.
@@ -295,7 +295,7 @@ failing or it has not finished one for two weeks.
   (the provider was unreachable) raises it after two failures in a row. One slow night raises nothing.
 - The entry is `type` `offsite_backup_failed` with `failure` (`sign-in`, `bucket`, `full`, `unreachable`, `key` or
   `other`) and `checkedAt` when it failed, or `offsite_backup_stale` with `lastBackupAt`. Both link to
-  `/admin/storage`.
+  `/settings/storage`.
 - Out of date means no finished copy for 14 days, or 35 on a weekly schedule.
 - Each can be turned off in Settings under **Copy away from home stopped** and **Copy away from home out of date**
   (JN-NT-004).

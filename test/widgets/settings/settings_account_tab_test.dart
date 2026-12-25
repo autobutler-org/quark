@@ -233,6 +233,16 @@ void main() {
     );
   }
 
+  testWidgets('Account and data subtitle does not advertise Reset this Quark', (
+    tester,
+  ) async {
+    for (final isAdmin in [false, true]) {
+      await pumpTab(tester, isAdmin: isAdmin);
+      expect(find.textContaining('reset this Quark'), findsNothing);
+      expect(find.text('Import data or delete your account'), findsOneWidget);
+    }
+  });
+
   // #2345: in a browser the tab offers a QR code a phone scans to sign in.
   testWidgets('Connect a phone shows only when given', (tester) async {
     final connectRow = find.byKey(
