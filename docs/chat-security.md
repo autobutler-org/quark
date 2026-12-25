@@ -758,6 +758,28 @@ account's device opens it with the channel key it already has.
   or sealed before the history it is served there, is left out of the list either way.
 - **What the Quark learns:** which messages an account saved and when. Never the text.
 
+### Pinned messages (#5497, #5498)
+
+Each channel keeps a shared list of up to 25 pinned messages (`chat_pinned_messages`) so standing household
+facts — Wi-Fi details, gate codes, shared schedules — stay one tap away for everyone in the channel. The Quark
+stores `(channel_id, message_id, pinned_by, pinned_at)` and zero plaintext: each entry serves the message's
+ciphertext exactly as the channel holds it, and each member's device opens it under the channel key.
+
+- **Who reads and who pins.** Listing pins needs `read_messages` on the channel (`404` otherwise, delegated
+  managers and non-member admins included). Pinning and unpinning need `read_messages` together with at least
+  one of `send_messages`, `delete_messages` or `manage_channel`, so any `Member`, `Moderator` or `Owner` can
+  pin or unpin standing facts while a read-only `Viewer` receives `403`.
+- **25-pin cap and deletions.** A channel holds at most 25 live pins, enforced under a row lock on the channel
+  (`409` when full). Deleting a pinned message for everyone (by hand or by auto-delete) removes its pin row in
+  the same transaction, frees its slot, and publishes `chat_pins_changed` to the channel's readers.
+- **Late joiners and hidden history.** On a normal channel (`hideHistory` off), a newly added member receives
+  the sealed pin entries immediately; until another member grants them the required `keyVersion`, their device
+  shows an honest key-waiting state and opens the pins automatically once the grant arrives. On a channel with
+  `hideHistory` on (#4426), pins sealed before the newcomer's join point are withheld, matching the timeline.
+- **Anonymous channels.** In an anonymous channel (#2949), `pinnedBy` and `pinnedByName` carry the pinner's
+  per-channel pseudonym and alias, never their account id or username.
+- **What the Quark learns:** which messages in a channel are pinned, who pinned them, and when. Never the text.
+
 ### Routes
 
 All need `read_messages`: anyone else gets 404, delegated managers and admins included.
@@ -774,6 +796,11 @@ All need `read_messages`: anyone else gets 404, delegated managers and admins in
 - `PUT /api/v0/chat/messages/:id/saved` saves a live message to the caller's list. `DELETE` on the same path
   takes it off, and needs no access to the channel, since it only touches the caller's own list.
   `GET /api/v0/chat/saved?before=<save id>&limit=50` pages the list, most recently saved first.
+- `GET /api/v0/chat/channels/:id/pins` lists the channel's live pinned messages, most recently pinned first,
+  capped at 25. `POST /api/v0/chat/channels/:id/pins` with `{messageId}` pins a live message in the channel
+  (`409` at 25 pins), and `DELETE /api/v0/chat/channels/:id/pins/:messageId` unpins it; both writes need
+  `send_messages`, `delete_messages` or `manage_channel` alongside `read_messages` (`403` for a read-only
+  `Viewer`).
 
 ## Attachments
 

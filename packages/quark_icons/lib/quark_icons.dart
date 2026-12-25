@@ -913,6 +913,14 @@ class QuarkIcons {
   /// The filled glyph of saved_message.
   static const IconData saved_message_filled = Icons.bookmark;
 
+  /// Pin a message in a channel, and open the channel's pinned messages
+  /// (#5498). Outlined.
+  static const IconData pinned_message = Icons.push_pin_outlined;
+
+  /// A message already pinned in its channel, and unpinning it (#5498).
+  /// The filled glyph of [pinned_message].
+  static const IconData pinned_message_filled = Icons.push_pin;
+
   /// Open the sidebar. Sharp.
   static const IconData menu = Icons.menu;
 

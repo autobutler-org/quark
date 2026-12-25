@@ -32,6 +32,7 @@ class ChatMessage {
     this.rootId,
     this.branch,
     this.saved = false,
+    this.pinned = false,
   });
 
   /// Increasing within the Quark, across every channel.
@@ -76,6 +77,10 @@ class ChatMessage {
   /// the page holding it was read. False from an event.
   final bool saved;
 
+  /// Whether the message was pinned in its channel (#5498) when the page
+  /// holding it was read.
+  final bool pinned;
+
   /// Whether this is a tombstone.
   bool get isDeleted => deletedAt != null;
 
@@ -94,13 +99,14 @@ class ChatMessage {
     branch: branch,
   );
 
-  /// This message with [reactions], [poll], [branch] or [saved] in place
-  /// of its own.
+  /// This message with [reactions], [poll], [branch], [saved] or [pinned] in
+  /// place of its own.
   ChatMessage copyWith({
     List<ChatReaction>? reactions,
     ChatPoll? poll,
     ChatBranch? branch,
     bool? saved,
+    bool? pinned,
   }) => ChatMessage(
     id: id,
     channelId: channelId,
@@ -117,6 +123,7 @@ class ChatMessage {
     rootId: rootId,
     branch: branch ?? this.branch,
     saved: saved ?? this.saved,
+    pinned: pinned ?? this.pinned,
   );
 
   /// This message with [reactions] in place of its own.
@@ -139,6 +146,7 @@ class ChatMessage {
     'rootId': ?rootId,
     'branch': ?branch?.toJson(),
     'saved': saved,
+    if (pinned) 'pinned': true,
   };
 
   static String? _base64OrNull(Uint8List? bytes) =>
@@ -173,6 +181,7 @@ class ChatMessage {
           ? ChatBranch.fromJson(json['branch'] as Map<String, dynamic>)
           : null,
       saved: json['saved'] == true,
+      pinned: json['pinned'] == true,
     );
   }
 }
@@ -202,6 +211,42 @@ class ChatSavedMessage {
       ChatSavedMessage(
         id: (json['id'] as num).toInt(),
         savedAt: DateTime.parse(json['savedAt'] as String),
+        message: ChatMessage.fromJson(json['message'] as Map<String, dynamic>),
+      );
+}
+
+/// One entry of a channel's shared pinned messages list (#5498): when it was
+/// pinned, who pinned it, and the sealed message as the channel holds it.
+class ChatPinnedMessage {
+  /// Builds an entry explicitly; tests use it.
+  const ChatPinnedMessage({
+    required this.pinnedAt,
+    required this.message,
+    this.pinnedBy = 0,
+    this.pinnedByName = '',
+  });
+
+  /// When it was pinned.
+  final DateTime pinnedAt;
+
+  /// Who pinned it (or their pseudonym in an anonymous channel), 0 once
+  /// deleted.
+  final int pinnedBy;
+
+  /// The pinner's username (or alias in an anonymous channel), empty once
+  /// deleted.
+  final String pinnedByName;
+
+  /// The message as its channel holds it, still encrypted.
+  final ChatMessage message;
+
+  /// Reads one entry of `GET /chat/channels/{id}/pins` or
+  /// `POST /chat/channels/{id}/pins`.
+  factory ChatPinnedMessage.fromJson(Map<String, dynamic> json) =>
+      ChatPinnedMessage(
+        pinnedAt: DateTime.parse(json['pinnedAt'] as String),
+        pinnedBy: (json['pinnedBy'] as num?)?.toInt() ?? 0,
+        pinnedByName: json['pinnedByName'] as String? ?? '',
         message: ChatMessage.fromJson(json['message'] as Map<String, dynamic>),
       );
 }
