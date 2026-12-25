@@ -4,6 +4,7 @@ package notifications
 import (
 	"context"
 	"fmt"
+	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/calendar"
 	"github.com/autobutler-org/quark/internal/camera"
 	"github.com/autobutler-org/quark/internal/db"
@@ -47,6 +48,13 @@ const (
 	// TypePhotoComments means other people commented on photos in an album
 	// the account owns or is a member of (#4182).
 	TypePhotoComments = usersettingsutil.NotificationTypePhotoComments
+	// TypeAccountActivity means something was done to the account that it
+	// has not looked at yet in its account activity (#5448).
+	TypeAccountActivity = usersettingsutil.NotificationTypeAccountActivity
+	// TypeHouseholdActivity means another admin changed who runs the Quark
+	// or shut an account out, and this admin has not looked at the activity
+	// log since (#5448).
+	TypeHouseholdActivity = usersettingsutil.NotificationTypeHouseholdActivity
 )
 
 // BackupStaleAfter is how old the last snapshot backup gets before it is
@@ -74,6 +82,10 @@ const OneAdminAfter = 7 * 24 * time.Hour
 // PeopleLink is the app route TypeOneAdmin opens: Settings > People, where
 // an admin makes another account an admin.
 const PeopleLink = "/settings/people"
+
+// AccountActivityLink is the app route TypeAccountActivity opens: Settings >
+// Account, where the account reads what was done to it.
+const AccountActivityLink = "/settings/account"
 
 // AlbumLink is the app route a photo comments notification opens, followed by
 // the album's id: the Photos page showing that album.
@@ -130,6 +142,16 @@ type Notification struct {
 	AlbumID      int64  `json:"albumId,omitempty"`
 	AlbumName    string `json:"albumName,omitempty"`
 	CommentCount int64  `json:"commentCount,omitempty"`
+	// ActivityCount, ActivityAction and ActivityActor are set for
+	// TypeAccountActivity and TypeHouseholdActivity (#5448): how many audit
+	// events the account has not looked at, and the newest one's action and
+	// the username of who did it. TypeHouseholdActivity also carries
+	// ActivityTarget, the username it was done to. A path, a reason and
+	// metadata are never included.
+	ActivityCount  int64  `json:"activityCount,omitempty"`
+	ActivityAction string `json:"activityAction,omitempty"`
+	ActivityActor  string `json:"activityActor,omitempty"`
+	ActivityTarget string `json:"activityTarget,omitempty"`
 }
 
 // ListParams describes the account to list notifications for.
@@ -197,6 +219,14 @@ type ListResult struct {
 // QuietHours): one per album it owns or is a member of that holds comments by
 // other people it has not looked at, carrying the album and the count and
 // never the text (#4182). Looking at a photo's comments clears them.
+//
+// TypeAccountActivity goes to any signed-in account while [audit.UnseenNotice]
+// finds events done to it that it has not looked at, and
+// TypeHouseholdActivity to an admin while it finds events between other
+// accounts (#5448). Each is one notification carrying the count and the
+// newest event's action and usernames, gone once the account marks the view
+// seen. Quiet hours do not hold them back: they are about who can get into
+// the account.
 //
 // TypeCalendarReminder is one per reminder due at Now, as
 // [calendar.DueReminders] decides, for the events [calendar.Event.Reminds]
@@ -296,6 +326,36 @@ func List(ctx context.Context, params ListParams) (ListResult, error) {
 				AlbumName:    album.AlbumName,
 				CommentCount: album.CommentCount,
 			})
+		}
+	}
+	if params.UserID > 0 && params.Queries != nil {
+		type activityView struct {
+			notification Type
+			view         audit.View
+			link         string
+		}
+		views := []activityView{{TypeAccountActivity, audit.ViewAccount, AccountActivityLink}}
+		if params.IsAdmin {
+			views = append(views, activityView{TypeHouseholdActivity, audit.ViewHousehold, PeopleLink})
+		}
+		for _, v := range views {
+			if slices.Contains(params.Disabled, v.notification) {
+				continue
+			}
+			unseen, err := audit.UnseenNotice(ctx, params.Queries, params.UserID, v.view, params.Now)
+			if err != nil {
+				return ListResult{}, fmt.Errorf("list notifications: %w", err)
+			}
+			if unseen.Count > 0 {
+				result.Notifications = append(result.Notifications, Notification{
+					Type:           v.notification,
+					Link:           v.link,
+					ActivityCount:  unseen.Count,
+					ActivityAction: unseen.Action,
+					ActivityActor:  unseen.Actor,
+					ActivityTarget: unseen.Target,
+				})
+			}
 		}
 	}
 	if params.UserID > 0 &&

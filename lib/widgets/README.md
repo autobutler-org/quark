@@ -793,6 +793,9 @@ lib/widgets/
                                 People (#5224)
     user_avatar.dart            UserAvatar, a QuarkAvatar showing an account's
                                 picture from UsersService.avatarUrl
+    activity_section.dart       ActivityList over ActivityController (#5448): the
+                                audit log as sentences from ActivityText, for
+                                Settings › Account and Settings › People
     recent_decisions/
       recent_decisions_list.dart  Settings › People's approved and denied account
       recent_decision_row.dart    requests, one row each; reads the app's

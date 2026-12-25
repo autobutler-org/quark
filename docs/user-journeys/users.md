@@ -2,7 +2,7 @@
 
 Covers the admin-only **People** section of Settings (`/settings/people`): the accounts on a Quark, and what an
 admin can do with each. It was the Users page until #4152 and a tab of Quark admin until #5166; `/users` and every
-path under it now open `/settings/people`, as do the old `/admin/people` and `/system/people`. The section is one list: **Requests**, **People**, **Groups**, then **Recent decisions**.
+path under it now open `/settings/people`, as do the old `/admin/people` and `/system/people`. The section is one list: **Requests**, **People**, **Groups**, **Recent decisions**, then **Activity log**.
 
 Every journey assumes the user is signed in as an admin unless its preconditions say otherwise.
 
@@ -632,3 +632,61 @@ and has no account session yet.
   `pending_invitation_cancel_<id>`, `sign_in_have_invitation`, `invite_code_input`, `invite_password_field`,
   `invite_confirm_password_field`, `invite_password_submit`, `invite_phrase_ack`, `invite_phrase_continue`,
   `invite_backup_enable`, `invite_backup_skip`, `invite_backup_progress`, `invite_open_photos`.
+
+---
+
+### JN-USR-027: Read what was done to your own account
+
+**Preconditions:** Signed in as any account, admin or not. An admin has turned the account off and on again, or
+changed who can open one of its folders.
+
+**Steps:**
+
+1. Navigate to `/settings/account`.
+2. Scroll to **Account activity**.
+3. Tap **Show older**, when it is offered.
+
+**Expected result:**
+
+- Each event is one sentence, newest first, with how long ago it happened: "alex turned off your account.",
+  "alex turned your account back on.", "alex changed who can open your folder Home › Taxes.", "Your password was
+  changed."
+- An event with a reason shows it underneath as "Reason: ...".
+- Nothing about any other account is listed, for an admin either.
+- **Show older** adds the next 50 events under the ones showing, and goes away on the last page.
+- An account nothing has happened to reads "Nothing has been done to your account".
+
+**Notes:**
+
+- The list is `GET /api/v0/account/activity`, which only ever returns events whose target is the caller (#5448).
+  It is the audit log of `docs/design/admin-access-to-accounts.md`; nobody can edit or delete an entry, an admin
+  included.
+- Events older than 365 days are removed, though the newest 10,000 on the Quark are always kept.
+- Opening the section clears the bell's notice about these events (JN-NT-011).
+- Keys: `activity_row_<id>`, `activity_show_older`.
+
+---
+
+### JN-USR-028: An admin reads the Activity log
+
+**Preconditions:** Signed in as an admin. Accounts have been created, approved, made admin or turned off.
+
+**Steps:**
+
+1. Navigate to `/settings/people`.
+2. Scroll to **Activity log**, after **Recent decisions**.
+
+**Expected result:**
+
+- Every account's events are listed newest first, naming who did it and to whom: "alex made mom an admin.",
+  "alex deleted sam's account.", "mom's password was changed.", "alex added sam to the group Parents."
+- What the admin reading did reads "You ...", and what was done to them reads "... you ...".
+- A change to someone's sharing names the folder and nothing inside it.
+- **Recent decisions** above it is unchanged.
+
+**Notes:**
+
+- The list is `GET /api/v0/admin/activity`, admin-only, which also takes `category` (`accounts`, `security` or
+  `sharing`) and `account`; the app does not offer those filters yet (#5448).
+- A non-admin has no People section (JN-USR-002), and the route answers them 403.
+- Keys: `activity_row_<id>`, `activity_show_older`.

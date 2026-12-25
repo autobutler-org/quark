@@ -12126,6 +12126,34 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ActivityList',
+    group: 'Users',
+    build: (context, log) => ActivityList(
+      items: const [
+        ActivityItem(
+          id: 3,
+          icon: QuarkIcons.lock_outline,
+          text: 'Your password was changed.',
+          when: '5 minutes ago',
+        ),
+        ActivityItem(
+          id: 2,
+          icon: QuarkIcons.share_outlined,
+          text: 'Alex changed who can open your folder Home › Taxes.',
+          when: 'Yesterday',
+        ),
+        ActivityItem(
+          id: 1,
+          icon: QuarkIcons.person_outline,
+          text: 'Alex made you an admin.',
+          when: '3 days ago',
+        ),
+      ],
+      hasMore: true,
+      onShowOlder: () => log('ActivityList.onShowOlder'),
+    ),
+  ),
+  GalleryEntry(
     name: 'GroupList',
     group: 'Users',
     build: (context, log) => GroupList(

@@ -49,6 +49,36 @@ void main() {
     expect(notification?.checkedAt, DateTime.utc(2026, 12, 8, 3));
   });
 
+  test('reads an account_activity entry with its count and newest event', () {
+    final notification = AppNotification.tryFromJson({
+      'type': 'account_activity',
+      'link': '/settings/account',
+      'activityCount': 2,
+      'activityAction': 'account.disabled',
+      'activityActor': 'alex',
+    });
+    expect(notification?.type, NotificationType.accountActivity);
+    expect(notification?.activityCount, 2);
+    expect(notification?.activityAction, 'account.disabled');
+    expect(notification?.activityActor, 'alex');
+    expect(notification?.activityTarget, '');
+    expect(NotificationType.accountActivity.adminOnly, isFalse);
+  });
+
+  test('reads a household_activity entry, which names who it was done to', () {
+    final notification = AppNotification.tryFromJson({
+      'type': 'household_activity',
+      'link': '/settings/people',
+      'activityCount': 1,
+      'activityAction': 'account.deleted',
+      'activityActor': 'alex',
+      'activityTarget': 'sam',
+    });
+    expect(notification?.type, NotificationType.householdActivity);
+    expect(notification?.activityTarget, 'sam');
+    expect(NotificationType.householdActivity.adminOnly, isTrue);
+  });
+
   test('skips a type this app does not know', () {
     expect(
       AppNotification.tryFromJson({'type': 'parcel_arrived', 'link': '/x'}),
@@ -108,7 +138,8 @@ void main() {
           type.adminOnly,
           type != NotificationType.feedNewEntries &&
               type != NotificationType.calendarReminder &&
-              type != NotificationType.photoComments,
+              type != NotificationType.photoComments &&
+              type != NotificationType.accountActivity,
         );
       }
       expect(NotificationType.tryParse('nope'), isNull);

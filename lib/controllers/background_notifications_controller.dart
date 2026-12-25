@@ -16,6 +16,7 @@ import 'package:quark/services/chat_channels_service.dart';
 import 'package:quark/services/local_alerts.dart';
 import 'package:quark/services/notifications_service.dart';
 import 'package:quark/services/settings_service.dart';
+import 'package:quark/utils/activity_text.dart';
 
 /// Coordinates lightweight periodic background sync on Android (WorkManager
 /// every 15 minutes) and iOS (`BGAppRefreshTask`) (#5524).
@@ -342,6 +343,8 @@ class BackgroundNotificationsController {
       'photo_comments:${n.albumId ?? 0}:${n.commentCount}',
     NotificationType.calendarReminder =>
       'calendar_reminder:${n.eventId ?? 0}:${n.startsAt?.toUtc().toIso8601String() ?? ''}',
+    NotificationType.accountActivity || NotificationType.householdActivity =>
+      '${n.type.wire}:${n.activityCount}:${n.activityAction}:${n.activityActor}:${n.activityTarget}',
   };
 
   /// Builds a concise phone alert for bell notification [n].
@@ -391,6 +394,29 @@ class BackgroundNotificationsController {
       NotificationType.calendarReminder => (
         n.eventTitle.isNotEmpty ? n.eventTitle : 'Calendar',
         'Upcoming reminder',
+      ),
+      NotificationType.accountActivity => (
+        'A change to your account',
+        n.activityCount > 1
+            ? '${n.activityCount} changes were made to your account.'
+            : ActivityText.sentence(
+                action: n.activityAction,
+                actor: n.activityActor,
+                target: '',
+                self: null,
+                own: true,
+              ),
+      ),
+      NotificationType.householdActivity => (
+        'A change to who uses this Quark',
+        n.activityCount > 1
+            ? '${n.activityCount} changes were made to other accounts.'
+            : ActivityText.sentence(
+                action: n.activityAction,
+                actor: n.activityActor,
+                target: n.activityTarget,
+                self: null,
+              ),
       ),
     };
     final route = n.link.startsWith('/') ? n.link : '/${n.link}';

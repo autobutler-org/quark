@@ -31,6 +31,12 @@ type AuditEvent struct {
 	MetadataJson   json.RawMessage
 }
 
+type AuditEventRead struct {
+	UserID          int64
+	AccountSeenID   int64
+	HouseholdSeenID int64
+}
+
 type AuthPendingCode struct {
 	PollHash   string
 	Kind       string
