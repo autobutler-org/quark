@@ -33,9 +33,10 @@ class _FakeTimer implements Timer {
 }
 
 class _FakeSave {
-  _FakeSave(this.text);
+  _FakeSave(this.text, this.base);
 
   final String text;
+  final String base;
   final Completer<void> answer = Completer<void>();
 }
 
@@ -46,6 +47,7 @@ void main() {
   late String text;
   late List<_FakeTimer> timers;
   late List<_FakeSave> saves;
+  late Future<Uint8List> Function() fetch;
   late ValueNotifier<bool> autoSave;
   late StreamController<void> reconnects;
   late ValueNotifier<ConnectionMode?> connection;
@@ -55,13 +57,15 @@ void main() {
     text = '';
     timers = [];
     saves = [];
+    fetch = () => throw StateError('nothing should be read back');
     autoSave = ValueNotifier(true);
     reconnects = StreamController<void>.broadcast(sync: true);
     connection = ValueNotifier(ConnectionMode.local);
     controller = DocumentSaveController(
       encode: () => utf8.encode(text),
-      save: (bytes) {
-        final save = _FakeSave(utf8.decode(bytes));
+      fetch: () => fetch(),
+      save: (bytes, base) {
+        final save = _FakeSave(utf8.decode(bytes), base);
         saves.add(save);
         return save.answer.future;
       },
@@ -369,5 +373,169 @@ void main() {
     await fail(unreachable);
     expect(pending(), isEmpty);
     expect(reconnects.hasListener, isFalse);
+  });
+
+  group('a save that would replace another copy (#5391)', () {
+    const refusal = ApiException(412);
+
+    String hash(String text) => documentSha256(utf8.encode(text));
+
+    void holds(String text) => fetch = () async => utf8.encode(text);
+
+    setUp(() => controller.opened(utf8.encode('start')));
+
+    test('every save names the copy its edits started from', () async {
+      edit('one');
+      await elapse();
+      expect(saves.last.base, hash('start'));
+      edit('two');
+      await land();
+      await elapse();
+      expect(saves.last.text, 'two');
+      expect(saves.last.base, hash('one'));
+    });
+
+    test('a new, empty document has a copy to name too', () async {
+      controller.opened(const []);
+      edit('one');
+      await elapse();
+      expect(saves.last.base, hash(''));
+    });
+
+    test('a newer copy stops auto-save until the user saves', () async {
+      holds('theirs');
+      await editAndFail(refusal);
+      expect(controller.status, DocumentSaveStatus.changed);
+      expect(controller.failure!.isConflict, isTrue);
+      expect(controller.hasUnsavedEdits, isTrue);
+
+      edit('two');
+      if (pending().isNotEmpty) await elapse();
+      reconnects.add(null);
+      await pumpEventQueue();
+      expect(saves, hasLength(1));
+      expect(controller.status, DocumentSaveStatus.changed);
+
+      final first = controller.failure;
+      final again = controller.saveNow();
+      await pumpEventQueue();
+      expect(saves.last.base, hash('start'));
+      await fail(refusal);
+      expect(await again, isNot(same(first)));
+      expect(controller.status, DocumentSaveStatus.changed);
+    });
+
+    test('a document that is gone says so', () async {
+      fetch = () async => throw const ApiException(404);
+      await editAndFail(refusal);
+      expect(controller.status, DocumentSaveStatus.missing);
+      expect(controller.failure!.isConflict, isTrue);
+    });
+
+    test('an unplugged drive is not a document that is gone', () async {
+      fetch = () async => throw const DriveNotConnected();
+      await editAndFail(refusal);
+      expect(controller.status, DocumentSaveStatus.failed);
+    });
+
+    test('a copy that cannot be read back is asked for again', () async {
+      fetch = () async => throw unreachable;
+      await editAndFail(refusal);
+      expect(controller.status, DocumentSaveStatus.waiting);
+      holds('theirs');
+      await elapse();
+      await fail(refusal);
+      expect(controller.status, DocumentSaveStatus.changed);
+    });
+
+    test('a save whose answer got lost is done when it had landed', () async {
+      await editAndFail(unreachable);
+      holds('one');
+      await elapse();
+      expect(saves.last.base, hash('start'));
+      await fail(refusal);
+      expect(controller.status, DocumentSaveStatus.saved);
+      expect(controller.baseSha256, hash('one'));
+      expect(saves, hasLength(2));
+    });
+
+    test('newer edits go over an earlier save whose answer got lost', () async {
+      await editAndFail(unreachable);
+      edit('two');
+      await pumpEventQueue();
+      for (final timer in pending()) {
+        timer.fire();
+      }
+      await pumpEventQueue();
+      expect(saves.last.text, 'two');
+      holds('one');
+      await fail(refusal);
+      expect(saves.last.text, 'two');
+      expect(saves.last.base, hash('one'));
+      expect(controller.status, DocumentSaveStatus.waiting);
+      await land();
+      expect(controller.status, DocumentSaveStatus.saved);
+      expect(saves, hasLength(3));
+    });
+
+    test('a copy changed again under that second try still asks', () async {
+      await editAndFail(unreachable);
+      text = 'two';
+      controller.markEdited();
+      unawaited(controller.saveNow());
+      await pumpEventQueue();
+      holds('one');
+      await fail(refusal);
+      holds('theirs');
+      await fail(refusal);
+      expect(controller.status, DocumentSaveStatus.changed);
+    });
+
+    test(
+      'what was sent before the last save that landed does not count',
+      () async {
+        edit('one');
+        await elapse();
+        await land();
+        edit('two');
+        await elapse();
+        await land();
+        holds('one');
+        edit('three');
+        await elapse();
+        await fail(refusal);
+        expect(controller.status, DocumentSaveStatus.changed);
+      },
+    );
+
+    test('edits restored without a base never pass as current', () async {
+      controller.restoredEdits(null);
+      await elapse();
+      expect(saves.last.base, hash(''));
+    });
+
+    test('adopting the newer copy leaves nothing unsaved', () async {
+      holds('theirs');
+      await editAndFail(refusal);
+      text = 'theirs';
+      controller.adopt(utf8.encode('theirs'));
+      expect(controller.status, DocumentSaveStatus.saved);
+      expect(controller.hasUnsavedEdits, isFalse);
+      edit('theirs and mine');
+      await elapse();
+      expect(saves.last.base, hash('theirs'));
+    });
+
+    test('saving elsewhere goes on from there, or changes nothing', () async {
+      holds('theirs');
+      await editAndFail(refusal);
+      final error = await controller.saveElsewhere((_) async => throw refusal);
+      expect(error, refusal);
+      expect(controller.status, DocumentSaveStatus.changed);
+
+      expect(await controller.saveElsewhere((_) async {}), isNull);
+      expect(controller.status, DocumentSaveStatus.saved);
+      expect(controller.baseSha256, hash('one'));
+    });
   });
 }

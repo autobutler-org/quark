@@ -108,6 +108,8 @@ void main() {
   for (final (status, label) in [
     (DocumentSaveStatus.waiting, 'Waiting for Quark'),
     (DocumentSaveStatus.failed, "Couldn't save"),
+    (DocumentSaveStatus.changed, 'Changed elsewhere'),
+    (DocumentSaveStatus.missing, 'Document is gone'),
   ]) {
     for (final size in [const Size(360, 640), const Size(1280, 800)]) {
       testWidgets('$label shows in full with its reason at ${size.width}', (

@@ -51,11 +51,16 @@ class EmbeddedFileViewer extends StatefulWidget {
     this.onSelectFilePath,
     this.onFileDeleted,
     this.viewerBuilder,
+    this.reloads = 0,
     super.key,
   });
 
   /// The currently selected file, or null for the empty preview state.
   final FileNode? selectedFile;
+
+  /// Changes when the app replaced the content of [selectedFile], which then
+  /// opens afresh.
+  final int reloads;
 
   /// Whether the left file tree sidebar is currently collapsed.
   final bool isSidebarCollapsed;
@@ -129,7 +134,8 @@ class _EmbeddedFileViewerState extends State<EmbeddedFileViewer> {
         final apps = AppSettings.instance.effectiveApps;
         final kind = fileKindForName(file.name);
         final viewerKey = ValueKey(
-          '${file.deviceSerial}:${file.apiPath}:${_editingPlaintext ? 'edit' : 'view'}',
+          '${file.deviceSerial}:${file.apiPath}:${widget.reloads}:'
+          '${_editingPlaintext ? 'edit' : 'view'}',
         );
 
         final extraActions = <Widget>[

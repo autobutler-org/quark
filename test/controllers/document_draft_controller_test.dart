@@ -44,10 +44,11 @@ void main() {
   void open({String path = '/notes/a.qdoc'}) {
     saving = DocumentSaveController(
       encode: () => bytes(text),
-      save: (_) {
+      save: (_, _) {
         saves.add(Completer<void>());
         return saves.last.future;
       },
+      fetch: () async => bytes('start'),
       autoSave: autoSave,
       reconnects: const Stream.empty(),
       connectionChanges: ValueNotifier(0),

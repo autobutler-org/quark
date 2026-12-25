@@ -225,5 +225,45 @@ save lands (JN-DOC-010). A second account exists on the same Quark.
   Quark is removed without asking.
 - Renaming or moving the document in the app takes its draft along. A draft does not follow a document inside a folder
   that is renamed or moved while the document is closed, or a document renamed on another device.
+- Restored edits go through the same check as any others when the document changed in the meantime (JN-DOC-011).
 - The web app keeps drafts in memory only, so they last until the tab closes.
 - With the Quark away, opening the document shows the usual error and offers nothing. The draft waits.
+
+---
+
+### JN-DOC-011: A document changed or went away while it was being edited
+
+**Preconditions:** The same document is open for editing on two devices (JN-DOC-004), with auto-save on.
+
+**Steps:**
+
+1. Change the document on the second device and let it save. Then type in it on the first.
+2. Tap **Decide later**, type some more, then tap **Save** (on a phone, **More** > **Save now**).
+3. Tap **Keep mine as a copy**.
+4. Repeat step 1, and tap **Use newer version**.
+5. Delete the document on the second device. Type in it on the first, and tap **Save as new file**.
+
+**Expected result:**
+
+- After step 1 the first device asks, under **This document changed elsewhere**. The document on the Quark still holds the
+  second device's version.
+- After step 2 the status reads **Changed elsewhere** and stays, and nothing is saved while the user types. **Save** brings
+  the question back.
+- After step 3 the edits are in a new document beside the original, named like "Budget (my copy)", or the next free name.
+  The editor goes on in that copy, and the original is untouched.
+- After step 4 the editor shows the second device's version, and the edits are gone.
+- After step 5 the question reads **This document was deleted or moved**, and the status **Document is gone**. The edits
+  land in the same folder under the document's name, or the next free one if something took it.
+
+**Notes:**
+
+- No save replaces a copy its edits did not start from: not auto-save, **Save**, **Done**, the save before a rename, or
+  edits restored from a draft (JN-DOC-010).
+- Closing the question decides later. The edits stay in the editor and in the draft.
+- **Use newer version** gives the edits up only once the newer version has been read. If it can't be, the edits stay.
+- A save that reached the Quark while its answer got lost is not a conflict, and is not asked about. That holds while the
+  document stays open.
+- Going back with unsaved edits asks "Leave without saving?" first.
+- Restoring a version of the document shown in the Files split view (JN-FB-046) opens it afresh. Edits that were not saved
+  are offered back.
+- An unplugged drive reads **Couldn't save** (JN-DOC-008), not **Document is gone**.

@@ -143,6 +143,12 @@ written, snapshotted or published. It works for any file on any device, versione
   or moved away while a save of it is streaming, the save is refused, but the snapshot of the copy it matched
   has already been taken and stays.
 
+The document editor names its base on every save (#5391). `DocumentSaveController` keeps the hash of the copy the edits
+started from: the downloaded file, then the last save that landed. A `412` is not always someone else's change, since a
+save can land while its answer is lost. So the controller reads the document back first. When it holds something sent
+from this editor since the base, that becomes the base and the save goes on; otherwise auto-save stops and the user
+chooses. The sheet and slide editors do not send `baseSha256` yet, so there the last save still replaces the file.
+
 ## Following the file
 
 `Store.Watch` subscribes to the event bus:

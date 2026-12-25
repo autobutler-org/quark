@@ -433,4 +433,33 @@ void main() {
       await expectTapTargetGuidelines(tester);
     },
   );
+
+  testWidgets('a document the app restored to a version opens afresh (#5391)', (
+    tester,
+  ) async {
+    final docFile = _file('notes.qdoc', fileType: 'qdoc');
+    final controller = FileTreeController(
+      fetchFiles: (_, {serials}) async => const [],
+    );
+    addTearDown(controller.dispose);
+    controller.syncRootFiles('', [docFile]);
+    await mountSplitView(tester, controller);
+    controller.selectFile(docFile);
+    await tester.pumpAndSettle();
+
+    String shown() => tester
+        .widget<QuillEditor>(find.byType(QuillEditor))
+        .controller
+        .document
+        .toPlainText();
+    expect(shown(), 'Embedded doc body\n');
+
+    filesByPath['notes.qdoc'] = (_) =>
+        http.Response('{"ops":[{"insert":"An older version\\n"}]}', 200);
+    controller.reloadFile(docFile);
+    await tester.pumpAndSettle();
+    expect(shown(), 'An older version\n');
+
+    await unmount(tester);
+  });
 }

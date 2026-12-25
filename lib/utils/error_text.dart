@@ -317,6 +317,21 @@ abstract final class Errors {
   /// The document editor's status once the Quark has refused a save (#5389).
   static const String documentNotSaved = "Couldn't save";
 
+  /// The document editor's status once a newer copy on the Quark stopped a
+  /// save (#5391).
+  static const String documentChanged = 'Changed elsewhere';
+
+  /// The document editor's status once a save found its document gone (#5391).
+  static const String documentMissing = 'Document is gone';
+
+  /// Why a document save stopped to ask (#5391): the document is [missing], or
+  /// holds changes made since it was opened.
+  static String documentConflict({required bool missing}) => missing
+      ? 'This document was deleted or moved. Save to choose what to do with '
+            'your edits.'
+      : 'This document changed after you opened it. Save to choose which '
+            'version to keep.';
+
   /// The fallback: what the app was doing, and that it didn't work.
   static String couldNot(String action) => "Couldn't $action.";
 
