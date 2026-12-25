@@ -58,6 +58,19 @@ const (
 	// AutoUpdateStatusChanged; Path is empty. Reaches admins only.
 	EventAutoUpdateStatusChanged EventKind = "auto_update_status_changed"
 
+	// EventBluetoothChanged fires when the Bluetooth speaker state changes: a
+	// scan starts or stops, a pairing window opens or closes, or a speaker is
+	// connected, disconnected or forgotten (#5465). Path and Data are empty;
+	// refetch GET /system/bluetooth. Reaches admins only.
+	EventBluetoothChanged EventKind = "bluetooth_changed"
+
+	// EventBluetoothChime asks the display kiosk to play its 1-second test
+	// chime on the connected Bluetooth speaker, so the person can confirm it
+	// is the speaker in the room (#5465). Path and Data are empty. It reaches
+	// every signed-in app, because the kiosk may be signed in as any account;
+	// an app with no speaker of its own ignores it.
+	EventBluetoothChime EventKind = "bluetooth_chime"
+
 	// Background job lifecycle (jobutil). Data is the jobutil.Job as it stands
 	// after the change; Path is empty. A job that changes the file tree also
 	// publishes the file event for what it changed.

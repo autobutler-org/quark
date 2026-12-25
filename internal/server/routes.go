@@ -603,6 +603,11 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		system.NewSSHRouter(system.SSHDeps{
 			SSHSystem: deps.SSHSystem,
 		}),
+		system.NewBluetoothRouter(system.BluetoothDeps{
+			Bus:      deps.BluetoothBus,
+			EventBus: deps.EventBus,
+			Limiter:  deps.BluetoothRateLimiter,
+		}),
 		system.NewUpdatesRouter(system.UpdatesDeps{
 			Updater: autoUpdater,
 		}),

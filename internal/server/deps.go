@@ -103,6 +103,8 @@ type Deps struct {
 	MultiInstance         bool
 	OTASystem             system.OTASystem
 	AutoUpdater           *system.AutoUpdater
+	BluetoothBus          system.BluetoothBus
+	BluetoothRateLimiter  *ratelimitutil.Limiter
 	PairDeviceRateLimiter *ratelimitutil.Limiter
 	PhotoEdits            *photos.EditStore
 	PhotoIndex            *photos.IndexControl
@@ -151,6 +153,8 @@ func NewDeps() *Deps {
 		GuestUploadRateLimiter: ratelimitutil.NewWithRate(albums.GuestUploadRate, albums.GuestUploadBurst),
 		PairDeviceRateLimiter:  ratelimitutil.NewWithRate(settings.PairDeviceRate, settings.PairDeviceBurst),
 		SSHSystem:              system.DefaultSSHSystem(),
+		BluetoothBus:           system.DefaultBluetoothBus(),
+		BluetoothRateLimiter:   ratelimitutil.NewWithRate(system.BluetoothRate, system.BluetoothBurst),
 		HostnameSystem:         system.DefaultHostnameSystem(),
 		OTASystem:              system.DefaultOTASystem(),
 		PhotoIndex:             photos.NewIndexControl(),
@@ -296,12 +300,13 @@ func (d *Deps) ensureAutoUpdater() *system.AutoUpdater {
 }
 
 // WithMultiInstance configures d for multi-instance mode: host-level SSH,
-// hostname, and Avahi operations are disabled so no replica mutates host state
-// or regenerates self-signed TLS certificates (#2969). It returns d.
+// hostname, Bluetooth, and Avahi operations are disabled so no replica mutates
+// host state or regenerates self-signed TLS certificates (#2969). It returns d.
 func (d *Deps) WithMultiInstance() *Deps {
 	d.MultiInstance = true
 	d.SSHSystem = system.MultiInstanceSSHSystem()
 	d.HostnameSystem = system.MultiInstanceHostnameSystem()
+	d.BluetoothBus = system.UnavailableBluetoothBus(system.ReasonMultiInstance)
 	return d
 }
 

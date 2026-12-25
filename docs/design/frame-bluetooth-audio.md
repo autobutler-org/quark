@@ -497,6 +497,8 @@ NixOS desktop kiosks (`rpi4b-desktop` / `odroidn2-desktop`).
    admin-only `/api/v0/system/bluetooth/*` endpoints (strictly denied to display sessions and non-admins). Waits for
    Ticket 4.
    **Difficulty: hard (D-Bus agent lifecycle, Bluetooth pairing security invariants, profile allowlisting, and cross-platform build-tag isolation).**
+   **Shipped in #5465:** `internal/system/bluetooth.go` and `bluetooth_platform_{linux,other}.go`; the chime is the
+   `bluetooth_chime` event, which the kiosk app plays.
 
 6. **`frontend: add phone-app Display speaker pairing flow and kiosk pause-on-disconnect`** — **Size: M.**
    Add the admin-only **Display speaker** screen under **Settings → System** (hidden when `available == false`) with
