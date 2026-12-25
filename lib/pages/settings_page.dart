@@ -64,6 +64,7 @@ import 'package:quark/widgets/settings/photo_folders_setting.dart';
 import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
 import 'package:quark/widgets/settings/settings_about_tab.dart';
+import 'package:quark/widgets/settings/network_drive_section.dart';
 import 'package:quark/widgets/settings/opds_setup_section.dart';
 import 'package:quark/widgets/settings/sessions_section.dart';
 import 'package:quark/widgets/settings/share_links_section.dart';
@@ -511,6 +512,7 @@ class _SettingsPageState extends State<SettingsPage> {
             canConvertPhotoFormat: canConvertImageToJpeg,
             hasCalendar: settings.hasApp(AppId.calendar),
             hasChat: settings.hasApp(AppId.chat),
+            hasFiles: settings.hasApp(AppId.files),
             hasPhotos: settings.hasApp(AppId.photos),
             hasMusic: settings.hasApp(AppId.music),
             hasBooks: settings.hasApp(AppId.books),
@@ -842,6 +844,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   : null,
               readingApps: hasHost && signedIn && settings.hasApp(AppId.books)
                   ? const OpdsSetupSection()
+                  : null,
+              networkDrive: hasHost && signedIn && settings.hasApp(AppId.files)
+                  ? NetworkDriveSection(isAdmin: isAdmin)
                   : null,
               // Password autofill service chooser on Android (#3600) and
               // opt-in QuickType login suggestions on iOS (#3599).

@@ -1672,11 +1672,11 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 
 ### JN-FB-066: Mount Quark as a network drive
 
-**Preconditions:** Logged in (JN-AUTH-002) to an account granted the Files app. An admin has turned **Network drive** on in Settings, and the user has generated a one-time per-device password (read-write or read-only) for the device they are connecting. The device is on the home Wi-Fi (or connected via Quark remote access).
+**Preconditions:** Logged in (JN-AUTH-002) to an account granted the Files app. An admin has turned **Network drive** on in Settings › Apps, and the user has added a device password there (**Can view and change files** or **View only**) for the device they are connecting (JN-ST-054). The device is on the home Wi-Fi (or connected via Quark remote access).
 
 **Steps:**
 
-1. Note your Quark **username**, the one-time **device password**, and the **Server address** (`https://<quark>/dav/files/` for all accessible folders, `https://<quark>/dav/files/users/<username>/` for your personal folder only, or `https://<quark>/dav/drives/<serial>/` for an attached USB drive).
+1. Open Settings › Apps and scroll to **Connect a computer or phone** under **Network drive**. Note your Quark **username**, the one-time **device password**, and the **Server address** (`https://<quark>/dav/files/` for all accessible folders, `https://<quark>/dav/files/users/<username>/` for your personal folder only, or `https://<quark>/dav/drives/<serial>/` for an attached USB drive).
 2. **On a Mac (Finder):**
    1. Open **Finder**, click **Go** in the top menu bar, and choose **Connect to Server…** (or press **⌘K**).
    2. Paste the **Server address** and click **Connect**.
@@ -1693,7 +1693,7 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
    3. Paste the **Server address**, enter your Quark **username** and the **device password**, and tap **Save**.
    4. On first connection, tap **Trust** when prompted to accept your Quark's certificate.
 5. Browse folders, open a file, save a new or edited file, rename or move a file, and delete a file from the mounted drive.
-6. Revoke that device's password when the device is no longer needed.
+6. Remove that device's password in Settings › Apps when the device is no longer needed (JN-ST-054).
 
 **Expected result:**
 

@@ -608,6 +608,7 @@ export 'src/settings/download_privacy_setting.dart';
 export 'src/settings/look_back_setting.dart';
 export 'src/settings/lyrics_lookup_setting.dart';
 export 'src/settings/morning_summary_setting.dart';
+export 'src/settings/network_drive_switch_card.dart';
 export 'src/settings/new_event_reminder_setting.dart';
 export 'src/settings/opds_setup_create_dialog.dart';
 export 'src/settings/opds_setup_reveal_dialog.dart';

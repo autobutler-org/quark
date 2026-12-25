@@ -8,7 +8,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Apps section of Settings (#5170, #5470, #5516): app navigation (opening
 /// app and pinned apps), per-app settings grouped cleanly by app (Calendar,
-/// Photos, Music, Books, Vault), and data import shortcuts.
+/// Files, Photos, Music, Books, Vault), and data import shortcuts.
 class SettingsAppsTab extends StatelessWidget {
   /// Creates the Apps section.
   const SettingsAppsTab({
@@ -31,6 +31,7 @@ class SettingsAppsTab extends StatelessWidget {
     this.lyricsLookup,
     this.musicApps,
     this.readingApps,
+    this.networkDrive,
     this.vaultAutofill,
     this.onImportCloud,
     this.onOpenGoogleDriveImport,
@@ -97,6 +98,10 @@ class SettingsAppsTab extends StatelessWidget {
   /// Connected reading apps & e-readers (OPDS, #4921).
   final Widget? readingApps;
 
+  /// The network drive's switch, device passwords and mount guide, for
+  /// accounts with the Files app (#5442).
+  final Widget? networkDrive;
+
   /// Password autofill service control on Android (#3600) or QuickType on iOS.
   final Widget? vaultAutofill;
 
@@ -159,6 +164,7 @@ class SettingsAppsTab extends StatelessWidget {
           ?calendarHolidays,
         ],
       ),
+      (title: 'Files', icon: QuarkIcons.folder, items: <Widget>[?networkDrive]),
       (
         title: 'Photos',
         icon: QuarkIcons.photo_library,
