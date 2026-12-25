@@ -2,11 +2,29 @@
 
 <!-- cspell:ignore generichash outlen unopenable ciphertexts unkeyed strongbox biometry -->
 
-**Status: Proposed** ([#3703](https://github.com/autobutler-org/quark/issues/3703), design for
-[#3617](https://github.com/autobutler-org/quark/issues/3617)). This pull request adds the design document only and
-changes no app code. Nothing here is built until the owner signs off on the
-[open questions](#open-questions-for-the-owner). Once approved and built, the settled guarantees move into the vault
-section of [`docs/chat-security.md`](../chat-security.md) and [`docs/user-journeys/vault.md`](../user-journeys/vault.md).
+**Status: Partly built** ([#3703](https://github.com/autobutler-org/quark/issues/3703), design for
+[#3617](https://github.com/autobutler-org/quark/issues/3617)). [#5355](https://github.com/autobutler-org/quark/pull/5355)
+built the server side and the app; the shipped guarantees and their limits are in the vault section of
+[`docs/chat-security.md`](../chat-security.md#rollback-swap-and-omission-3617), which follows the code where it
+differs from this document. By [build ticket](#follow-up-build-tickets):
+
+| Ticket | State |
+| --- | --- |
+| 1, threat model in `docs/chat-security.md` | Built (#3617), together with ticket 12's chat-security half |
+| 2, count unopenable items | Built (#5355) |
+| 3, manifest format and verifier | Built (#5355) in `lib/services/vault_integrity.dart`; the shared `test/fixtures/vault_vectors.json` was not added |
+| 4, random per-account ids, manifest columns, staged restore | Built (#5355); `vault_items.id` keeps its identity default for rolling upgrades |
+| 5, `GET /vault/state`, `POST /vault/commit`, optional create id | Built (#5355) |
+| 6, head pins in the platform keystore | Built (#5355) as `VaultIntegrityPinStore` |
+| 7, verify and commit in the app, with the rollback warnings | Built (#5355) |
+| 8, browser extension | Not built |
+| 9, native autofill checks the manifest | Not built |
+| 10, refuse legacy item writes | Not built; until then a legacy write clears the vault's manifest |
+| 11, item id in the additional data (`formatVersion` 2) | Not built; deferred (Q3) |
+| 12, settled guarantees in the docs | `docs/chat-security.md` done; `docs/user-journeys/vault.md` not yet |
+
+#5355 took the recommended answer to each of the [open questions](#open-questions-for-the-owner). For Q4, accepting
+a restored or replaced vault asks for confirmation on each device but not for the password again.
 
 ## The decision in short
 
