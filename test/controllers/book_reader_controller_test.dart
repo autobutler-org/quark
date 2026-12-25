@@ -558,6 +558,96 @@ void main() {
       expect(saved.single.deviceName, 'Pixel 8');
     });
 
+    test('a place KOReader left opens at the chapter and block that far '
+        'through, with the notice and the way back', () async {
+      const localLoc = BookLocator(chapter: 1, block: 2);
+      localPlace = LocalReadingPlace(
+        locator: ReadingState.encodeBookLocator(localLoc),
+        progress: 0.2,
+        updatedAt: DateTime.utc(2026, 12, 16, 9, 0),
+        deviceId: 'device-pixel-8',
+        deviceName: 'Pixel 8',
+      );
+      // 0.75 of [100, 300, 600] is over half way through the third chapter.
+      state = ReadingState(
+        locator: '{"progress":0.75}',
+        progress: 0.75,
+        deviceName: 'Paperwhite',
+        updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+      );
+
+      final reader = controller();
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      const resolved = BookLocator(chapter: 2, block: 5);
+      expect(reader.startLocator, resolved);
+      expect(
+        reader.resumeNotice?.message,
+        'Picked up where you left off on Paperwhite',
+      );
+      expect(reader.resumeNotice!.previousLocator, localLoc);
+      await pumpEventQueue();
+      expect(localPlace?.bookLocator, resolved);
+      expect(localPlace?.pendingSync, isFalse);
+      expect(saved, isEmpty, reason: 'opening must not overwrite the place');
+
+      expect(reader.goBackToPreviousPlace(), localLoc);
+    });
+
+    test('a place KOReader left opens there on a device that has never read '
+        'the book, and again on the next open without a notice', () async {
+      state = ReadingState(
+        locator: '{"progress":0.39,"chapterHint":2}',
+        progress: 0.39,
+        deviceName: 'Paperwhite',
+        updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+      );
+
+      final reader = controller();
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      // 0.39 is the end of the second chapter; the hint says the third.
+      const resolved = BookLocator(chapter: 2);
+      expect(reader.startLocator, resolved);
+      expect(reader.resumeNotice, isNull);
+      await pumpEventQueue();
+      expect(localPlace?.bookLocator, resolved);
+
+      await reader.load();
+      expect(reader.startLocator, resolved);
+      expect(reader.resumeNotice, isNull);
+      expect(localDeleted, isFalse);
+      expect(saved, isEmpty);
+    });
+
+    test('a newer unsynced place on this device beats an older KOReader '
+        'place', () async {
+      const localLoc = BookLocator(chapter: 2, block: 8);
+      localPlace = LocalReadingPlace(
+        locator: ReadingState.encodeBookLocator(localLoc),
+        progress: 0.9,
+        updatedAt: DateTime.utc(2026, 12, 16, 11, 30),
+        deviceId: 'device-pixel-8',
+        deviceName: 'Pixel 8',
+        pendingSync: true,
+      );
+      state = ReadingState(
+        locator: '{"progress":0.7}',
+        progress: 0.7,
+        deviceName: 'Paperwhite',
+        updatedAt: DateTime.utc(2026, 12, 16, 11, 0),
+      );
+
+      final reader = controller();
+      addTearDown(reader.dispose);
+      await reader.load();
+
+      expect(reader.startLocator, localLoc);
+      expect(reader.resumeNotice, isNull);
+    });
+
     test('unnamed other device uses fallback notice copy and dismiss clears '
         'without moving', () async {
       const localLoc = BookLocator(chapter: 1, block: 0);

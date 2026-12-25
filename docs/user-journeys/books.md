@@ -2316,6 +2316,10 @@ Kindle, or FB2) indexed in Quark, and is on home Wi-Fi or Quark Remote Access.
 - Reading progress updates Quark's `reading_state` under the friendly device name (`Kobo Clara`): PDFs and comics
   sync to the exact page in both directions, EPUB and other reflowable books convert by whole-book percentage (with
   an EPUB chapter hint) and stay lossless between two KOReader devices.
+- Opening an EPUB or other reflowable book in Quark after KOReader pushed a newer place lands in the chapter and
+  near the paragraph that far through the book (within a few pages), with *"Picked up where you left off on Kobo
+  Clara"* and **Go back** when this device had its own place. Opening it without reading on does not replace
+  KOReader's place.
 - Opening and immediately closing a reflowable book in KOReader without turning pages does not degrade an exact
   Quark reading position or bump its timestamp.
 - Each household account sees and writes only its own reading progress (account B never reads account A's matched or
