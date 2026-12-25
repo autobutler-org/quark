@@ -64,7 +64,7 @@ the design in what is already shipped avoids duplicating logic and protects exis
 
 **Recommendation: Option V1.** Ship rock-solid OPDS 1.2 in v1; structure `internal/opds/` as two thin layers — a
 protocol-neutral catalog query service (wrapping `internal/books`) and an Atom 1.2 XML renderer — so OPDS 2.0 is a
-self-contained follow-up (Ticket 6) at `/opds/v2` (or via `Accept: application/opds+json`).
+self-contained follow-up (Ticket 6, shipped in #5483) at `/opds/v2` and via `Accept: application/opds+json` on `/opds`.
 
 ### Route prefix: `/opds` vs `/api/v0/opds`
 
@@ -540,11 +540,14 @@ Ordered in landing order so each pull request is focused, testable, and independ
    inside Books without cluttering the library bar.
    **Difficulty: mechanical (well-specified navigation shortcut from Books overflow menu to Settings > Account).**
 
-6. **`opds: OPDS 2.0 JSON feed serializer (follow-up)`** — **Size: M.**
+6. **`opds: OPDS 2.0 JSON feed serializer (follow-up)`** — **Size: M.** *(Shipped in #5483)*
    *Waits for: Ticket 3.*
-   Add an OPDS 2.0 (`application/opds+json`, Readium Web Publication Manifest) serializer mounted at `/opds/v2` (and
-   optional content negotiation) backed by the same `internal/opds` catalog service, unlocking OPDS 2.0 navigation
-   groups, facets, and future audiobook manifest support for Thorium, Panels, Cantook, and Readest.
+   Add an OPDS 2.0 (`application/opds+json; charset=utf-8`, Readium Web Publication Manifest) serializer mounted at
+   `/opds/v2` (`/`, `/continue`, `/recent`, `/all`, `/authors`, `/authors/:author`, `/series`, `/series/:series`,
+   `/collections`, `/collections/:id`, `/formats`, `/formats/:format`, `/search{?q}`) and optional
+   `Accept: application/opds+json` content negotiation on `/opds`, backed by the same `internal/opds` `CatalogService`,
+   cover/download routes (`/opds/books/:id/...`), and security middleware stack, unlocking OPDS 2.0 navigation feeds
+   and Readium publication manifests for Thorium, Panels, Cantook, and Readest.
    **Difficulty: standard (additive JSON serializer over an existing catalog service with conformance tests).**
 
 ## Open questions for the owner

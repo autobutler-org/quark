@@ -1,10 +1,12 @@
-// Package opds serves an OPDS 1.2 Atom book catalog at /opds and setup info at
-// /api/v0/opds/info so reading apps and e-ink devices (such as KOReader,
-// PocketBook, Moon+ Reader, and Panels) can browse, search, view covers, and
-// download books over HTTP Basic with per-device scoped passwords (#4921).
+// Package opds serves an OPDS 1.2 Atom book catalog at /opds, an OPDS 2.0 JSON
+// catalog at /opds/v2 (and via Accept: application/opds+json on /opds), and
+// setup info at /api/v0/opds/info so reading apps and e-ink devices (such as
+// KOReader, PocketBook, Moon+ Reader, Panels, Cantook, and Thorium) can browse,
+// search, view covers, and download books over HTTP Basic with per-device
+// scoped passwords (#4921, #5483).
 package opds
 
-// cspell:ignore opds OPDS opensearch opensearchdescription KOReader PocketBook
+// cspell:ignore opds OPDS opensearch opensearchdescription KOReader PocketBook Cantook Thorium
 
 import (
 	"github.com/autobutler-org/quark/internal/db"
@@ -21,6 +23,9 @@ import (
 // CatalogPrefix is the short root URL mounted outside /api/v0 for e-ink
 // keyboards and third-party OPDS reading apps.
 const CatalogPrefix = "/opds"
+
+// CatalogV2Prefix is the OPDS 2.0 JSON catalog root mounted under /opds/v2.
+const CatalogV2Prefix = "/opds/v2"
 
 // Rate limits and concurrency bounds from docs/design/opds-catalog.md.
 const (
@@ -96,34 +101,44 @@ func NewRouter(deps Deps) serverutil.Router {
 	return &router{deps: deps.withDefaults()}
 }
 
-// Register mounts the OPDS 1.2 Atom catalog at /opds and /opds/* directly on
-// engine outside /api/v0, protected by its own dedicated middleware stack
-// (private-network guard, HTTP Basic device-password auth, isolated lockout,
-// AppBooks grant, and per-account accessutil visibility).
+// Register mounts the OPDS 1.2 Atom catalog at /opds and /opds/* (with
+// optional Accept: application/opds+json content negotiation) and the OPDS 2.0
+// JSON catalog at /opds/v2 and /opds/v2/* directly on engine outside /api/v0,
+// protected by their shared dedicated middleware stack (private-network guard,
+// HTTP Basic device-password auth, isolated lockout, AppBooks grant, and
+// per-account accessutil visibility).
 func Register(engine *gin.Engine, deps Deps) {
 	h := newHandler(deps.withDefaults())
 	mw := h.middleware()
 
-	engine.GET(CatalogPrefix, mw, h.rootFeed)
+	mountFeeds := func(group *gin.RouterGroup, forceV2 bool) {
+		group.GET("/", h.serveFeed(forceV2, h.rootFeed))
+		group.GET("/continue", h.serveFeed(forceV2, h.continueFeed))
+		group.GET("/recent", h.serveFeed(forceV2, h.recentFeed))
+		group.GET("/all", h.serveFeed(forceV2, h.allFeed))
+		group.GET("/authors", h.serveFeed(forceV2, h.authorsFeed))
+		group.GET("/authors/:author", h.serveFeed(forceV2, h.authorBooksFeed))
+		group.GET("/series", h.serveFeed(forceV2, h.seriesFeed))
+		group.GET("/series/:series", h.serveFeed(forceV2, h.seriesBooksFeed))
+		group.GET("/collections", h.serveFeed(forceV2, h.collectionsFeed))
+		group.GET("/collections/:id", h.serveFeed(forceV2, h.collectionBooksFeed))
+		group.GET("/formats", h.serveFeed(forceV2, h.formatsFeed))
+		group.GET("/formats/:format", h.serveFeed(forceV2, h.formatBooksFeed))
+		group.GET("/search", h.serveFeed(forceV2, h.searchFeed))
+	}
+
+	engine.GET(CatalogPrefix, mw, h.serveFeed(false, h.rootFeed))
 	group := engine.Group(CatalogPrefix, mw)
-	group.GET("/", h.rootFeed)
-	group.GET("/continue", h.continueFeed)
-	group.GET("/recent", h.recentFeed)
-	group.GET("/all", h.allFeed)
-	group.GET("/authors", h.authorsFeed)
-	group.GET("/authors/:author", h.authorBooksFeed)
-	group.GET("/series", h.seriesFeed)
-	group.GET("/series/:series", h.seriesBooksFeed)
-	group.GET("/collections", h.collectionsFeed)
-	group.GET("/collections/:id", h.collectionBooksFeed)
-	group.GET("/formats", h.formatsFeed)
-	group.GET("/formats/:format", h.formatBooksFeed)
+	mountFeeds(group, false)
 	group.GET("/opensearch.xml", h.opensearchXML)
-	group.GET("/search", h.searchFeed)
 	group.GET("/books/:id/cover", h.serveCover(photos.SizeLg))
 	group.GET("/books/:id/thumbnail", h.serveCover(photos.SizeMd))
 	group.GET("/books/:id/download/:filename", h.downloadBook)
 	group.HEAD("/books/:id/download/:filename", h.downloadBook)
+
+	group.GET("/v2", h.serveFeed(true, h.rootFeed))
+	v2 := group.Group("/v2")
+	mountFeeds(v2, true)
 }
 
 type router struct {

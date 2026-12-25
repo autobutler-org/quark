@@ -493,8 +493,8 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 		VFSRegistry: deps.VFSRegistry,
 		RemoteURL:   remoteURL,
 	}
-	// OPDS 1.2 book catalog is served outside /api/v0 behind its own Basic
-	// device-password middleware (#4921).
+	// OPDS 1.2 (/opds) and OPDS 2.0 (/opds/v2) book catalogs are served outside
+	// /api/v0 behind their shared Basic device-password middleware (#4921, #5483).
 	opds.Register(engine, opdsDeps)
 
 	kosyncDeps := kosync.Deps{

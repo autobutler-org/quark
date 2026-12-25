@@ -77,8 +77,8 @@ func MIMETypeForBook(format books.Format, relPath string) string {
 }
 
 // CatalogService is the protocol-neutral book catalog layer shared by the
-// OPDS 1.2 Atom renderer (and future OPDS 2.0 JSON renderer). Every method
-// enforces accessutil.Access and omits audiobooks.
+// OPDS 1.2 Atom and OPDS 2.0 JSON renderers. Every method enforces
+// accessutil.Access and omits audiobooks.
 type CatalogService struct {
 	database *db.DatabaseSqlc
 	registry vfs.Registry
@@ -112,6 +112,9 @@ type PageResult struct {
 	Books      []books.LibraryBook
 	NextCursor string
 	Indexing   bool
+	// Total is the exact total item count when known without scanning extra
+	// pages, or nil when unknown.
+	Total *int
 }
 
 // GroupPageResult is a bounded page of author or series groups.
@@ -119,12 +122,14 @@ type GroupPageResult struct {
 	Groups     []books.Group
 	NextCursor string
 	Indexing   bool
+	Total      *int
 }
 
 // CollectionPageResult is a bounded page of caller-owned collections.
 type CollectionPageResult struct {
 	Collections []books.Collection
 	NextCursor  string
+	Total       *int
 }
 
 func encodeOffsetCursor(offset int) string {
@@ -188,7 +193,12 @@ func (s *CatalogService) listPage(ctx context.Context, access accessutil.Access,
 	if err != nil {
 		return PageResult{}, err
 	}
-	return PageResult{Books: res.Books, NextCursor: res.NextCursor}, nil
+	var total *int
+	if params.Cursor == "" && res.NextCursor == "" {
+		n := len(res.Books)
+		total = &n
+	}
+	return PageResult{Books: res.Books, NextCursor: res.NextCursor, Total: total}, nil
 }
 
 // ContinueReading returns books the caller has started and not finished, most
@@ -289,7 +299,8 @@ func (s *CatalogService) AuthorsPage(ctx context.Context, access accessutil.Acce
 	if err != nil {
 		return GroupPageResult{}, err
 	}
-	return GroupPageResult{Groups: page, NextCursor: next}, nil
+	total := len(groups)
+	return GroupPageResult{Groups: page, NextCursor: next, Total: &total}, nil
 }
 
 // Series returns readable non-audiobook series with counts and covers.
@@ -326,7 +337,8 @@ func (s *CatalogService) SeriesPage(ctx context.Context, access accessutil.Acces
 	if err != nil {
 		return GroupPageResult{}, err
 	}
-	return GroupPageResult{Groups: page, NextCursor: next}, nil
+	total := len(groups)
+	return GroupPageResult{Groups: page, NextCursor: next, Total: &total}, nil
 }
 
 // Collections returns the caller's own private collections (audiobooks omitted).
@@ -353,7 +365,8 @@ func (s *CatalogService) CollectionsPage(ctx context.Context, access accessutil.
 	if err != nil {
 		return CollectionPageResult{}, err
 	}
-	return CollectionPageResult{Collections: page, NextCursor: next}, nil
+	total := len(cols)
+	return CollectionPageResult{Collections: page, NextCursor: next, Total: &total}, nil
 }
 
 // CollectionBooks returns the name and readable non-audiobook books of one of
@@ -402,7 +415,8 @@ func (s *CatalogService) CollectionBooksPage(ctx context.Context, access accessu
 	if err != nil {
 		return "", PageResult{}, err
 	}
-	return name, PageResult{Books: page, NextCursor: next}, nil
+	total := len(list)
+	return name, PageResult{Books: page, NextCursor: next, Total: &total}, nil
 }
 
 // AvailableFormats returns only the format buckets that have at least one
