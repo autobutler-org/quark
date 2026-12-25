@@ -2209,19 +2209,21 @@ class BookReaderController extends ChangeNotifier
         ?_highlightFor(annotation),
   ];
 
-  /// Bookmark locators ready to be drawn by `QuarkBookView`.
+  /// Bookmark locators ready to be drawn by `QuarkBookView`, each where its
+  /// text is in this edition of the book (#5447). One whose text is gone from
+  /// the edition is left out.
   List<BookLocator> get bookmarks => [
     for (final annotation in annotations)
       if (annotation.kind == ReadingAnnotationKind.bookmark)
-        ?annotation.startBookLocator,
+        ?_bookmarkLocator(annotation),
   ];
 
-  /// Highlights whose excerpts could not be found in this edition of the book,
-  /// kept rather than silently dropped so the notebook can list them.
+  /// Bookmarks and highlights whose excerpts could not be found in this
+  /// edition of the book, kept rather than silently dropped so the notebook
+  /// can list them.
   List<ReadingAnnotation> get unanchoredAnnotations => [
     for (final annotation in annotations)
-      if (annotation.kind == ReadingAnnotationKind.highlight &&
-          anchorStatusOf(annotation.id) == AnnotationAnchorStatus.unanchored)
+      if (anchorStatusOf(annotation.id) == AnnotationAnchorStatus.unanchored)
         annotation,
   ];
 
@@ -2240,7 +2242,7 @@ class BookReaderController extends ChangeNotifier
     final here = currentLocator;
     for (final annotation in annotations) {
       if (annotation.kind != ReadingAnnotationKind.bookmark) continue;
-      final loc = annotation.startBookLocator;
+      final loc = _bookmarkLocator(annotation);
       if (loc == null) continue;
       if (range != null) {
         if (range.contains(loc)) return annotation;
@@ -2262,6 +2264,11 @@ class BookReaderController extends ChangeNotifier
     _visibleRange = range;
     if (isCurrentPageBookmarked != wasBookmarked) notifyListeners();
   }
+
+  /// Where the bookmark [annotation] is drawn, or null when its locator is
+  /// unreadable or its text is gone from this edition.
+  BookLocator? _bookmarkLocator(ReadingAnnotation annotation) =>
+      _isUnanchored(annotation) ? null : _effectiveStartLocator(annotation);
 
   BookHighlight? _highlightFor(ReadingAnnotation annotation) {
     final anchor = _anchors[annotation.id];
@@ -2297,7 +2304,7 @@ class BookReaderController extends ChangeNotifier
       return;
     }
     final loc = _visibleRange?.start ?? currentLocator;
-    final excerpt = _excerptAt(loc);
+    final excerpt = bookmarkExcerptAt(_chapters[loc.chapter], loc);
     final now = clock().toUtc();
     final created = ReadingAnnotation(
       id: generateId(),
@@ -2390,11 +2397,7 @@ class BookReaderController extends ChangeNotifier
     _close(_Panel.notebook);
     await _jump(() async {
       await _blocksFor(target.chapter);
-      if (annotation.kind == ReadingAnnotationKind.highlight) {
-        final resolved = _anchors[id];
-        if (resolved?.range != null) return resolved!.range!.start;
-      }
-      return target;
+      return _anchors[id]?.range?.start ?? target;
     });
   }
 
@@ -2414,18 +2417,14 @@ class BookReaderController extends ChangeNotifier
     return a.id.compareTo(b.id);
   }
 
-  BookLocator? _effectiveStartLocator(ReadingAnnotation annotation) {
-    if (annotation.kind == ReadingAnnotationKind.highlight) {
-      final anchored = _anchors[annotation.id]?.range?.start;
-      if (anchored != null) return anchored;
-    }
-    return annotation.startBookLocator;
-  }
+  BookLocator? _effectiveStartLocator(ReadingAnnotation annotation) =>
+      _anchors[annotation.id]?.range?.start ?? annotation.startBookLocator;
 
   bool _isUnanchored(ReadingAnnotation annotation) {
-    if (annotation.kind == ReadingAnnotationKind.highlight) {
-      return anchorStatusOf(annotation.id) == AnnotationAnchorStatus.unanchored;
+    if (anchorStatusOf(annotation.id) == AnnotationAnchorStatus.unanchored) {
+      return true;
     }
+    if (annotation.kind == ReadingAnnotationKind.highlight) return false;
     final loc = annotation.startBookLocator;
     if (loc == null) return true;
     final count = _manifest?.chapterCount;
@@ -2485,24 +2484,14 @@ class BookReaderController extends ChangeNotifier
   }
 
   void _resolveAnchorFor(ReadingAnnotation annotation) {
-    if (annotation.kind != ReadingAnnotationKind.highlight) {
-      _anchors.remove(annotation.id);
-      return;
-    }
-    _anchors[annotation.id] = resolveHighlightAnchor(
+    final resolve = annotation.kind == ReadingAnnotationKind.bookmark
+        ? resolveBookmarkAnchor
+        : resolveHighlightAnchor;
+    _anchors[annotation.id] = resolve(
       annotation,
       _chapters,
       chapterCount: _manifest?.chapterCount,
     );
-  }
-
-  String _excerptAt(BookLocator locator) {
-    final blocks = _chapters[locator.chapter];
-    if (blocks == null || locator.block >= blocks.length) return '';
-    final plain = annotationBlockPlainText(blocks[locator.block]);
-    if (plain.isEmpty) return '';
-    final from = locator.offset.clamp(0, plain.length);
-    return clampAnnotationRunes(plain.substring(from).trim(), 200);
   }
 
   /// Where each chapter starts, from 0 to 1, measured in the chapters'
@@ -3343,9 +3332,28 @@ class BookReaderController extends ChangeNotifier
       total += blocks[i].characters;
     }
     if (blockIndex < blocks.length) {
-      total += locator.offset.clamp(0, blocks[blockIndex].characters);
+      total += _charactersInto(blocks[blockIndex], locator.offset);
     }
     return total;
+  }
+
+  /// How many of [block]'s characters lie before [offset] (#5447). An offset
+  /// counts UTF-16 code units, as Flutter's text positions do, and the Quark
+  /// counts a block's characters in code points with line breaks left out, so
+  /// the text before the offset is counted the Quark's way. Without that a
+  /// block of emoji or rare CJK characters, each two code units and one code
+  /// point, reads as finished halfway through.
+  int _charactersInto(QuarkDocumentBlock block, int offset) {
+    final text = annotationBlockPlainText(block);
+    // The two counts agree, or the block has no prose to count.
+    if (text.isEmpty || text.length == block.characters) {
+      return offset.clamp(0, block.characters);
+    }
+    var before = 0;
+    for (final rune in text.substring(0, offset.clamp(0, text.length)).runes) {
+      if (rune != 0x0A) before++;
+    }
+    return before.clamp(0, block.characters);
   }
 
   int? _charactersAdvanced(BookLocator from, BookLocator to) {
