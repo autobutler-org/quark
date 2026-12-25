@@ -17,7 +17,8 @@ import 'package:quark/utils/error_text.dart';
 /// the switches in Settings. The list is fetched again when the session
 /// changes, when a `backup_completed`, `backup_checked`, `account_changed`,
 /// `devices_changed`, `feed_synced`, `feed_state_changed`,
-/// `calendar_changed`, or `resync` event arrives, when the app comes back to
+/// `calendar_changed`, `photo_comments_changed`, `albums_changed`, or `resync`
+/// event arrives, when the app comes back to
 /// the foreground, after a switch or quiet hours setting is saved, and at the
 /// list's `refreshAt`, when a calendar reminder falls due or stops being due
 /// (#4843). While a calendar reminder is listed it notifies every minute, so
@@ -190,6 +191,8 @@ class NotificationsController extends ChangeNotifier {
           'feed_synced',
           'feed_state_changed',
           'calendar_changed',
+          'photo_comments_changed',
+          'albums_changed',
           'resync',
         }.contains(event.kind)) {
       _refetch();

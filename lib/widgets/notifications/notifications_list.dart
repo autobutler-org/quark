@@ -19,7 +19,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Keys: `notification_tile_<type>` on each row, where `<type>` is the
 /// type as the API spells it (`notification_tile_backup_due`); a calendar
 /// reminder's adds its event id and start in milliseconds since the epoch
-/// (`notification_tile_calendar_reminder_12_1772971200000`), and
+/// (`notification_tile_calendar_reminder_12_1772971200000`), a photo
+/// comments one adds its album id (`notification_tile_photo_comments_7`), and
 /// `notifications_retry`.
 class NotificationsList extends StatelessWidget {
   /// Creates the list of [controller]'s notifications.
@@ -90,6 +91,11 @@ class NotificationsList extends StatelessWidget {
                   ) =>
                     'notification_tile_${notification.type.wire}_${eventId}_'
                         '${startsAt?.millisecondsSinceEpoch}',
+                  AppNotification(
+                    type: NotificationType.photoComments,
+                    :final albumId,
+                  ) =>
+                    'notification_tile_${notification.type.wire}_$albumId',
                   _ => 'notification_tile_${notification.type.wire}',
                 }),
                 contentPadding: EdgeInsets.zero,
@@ -98,6 +104,7 @@ class NotificationsList extends StatelessWidget {
                   NotificationType.calendarReminder =>
                     QuarkIcons.calendar_month_outlined,
                   NotificationType.oneAdmin => QuarkIcons.shield_outlined,
+                  NotificationType.photoComments => QuarkIcons.forum_outlined,
                   _ => QuarkIcons.backup_outlined,
                 }),
                 title: Text(notification.headline(now)),

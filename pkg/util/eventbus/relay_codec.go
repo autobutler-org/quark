@@ -160,6 +160,8 @@ func attachPrivateFields(env *RelayEnvelope, data any) {
 		env.UserID = d.UserID
 	case AlbumsChanged:
 		env.Audience = d.Audience
+	case PhotoCommentsChanged:
+		env.Audience = d.Audience
 	case Job:
 		env.UserID = d.UserID
 	}
@@ -392,6 +394,13 @@ func decodeEventData(env RelayEnvelope) (any, error) {
 		return d, nil
 	case EventAlbumsChanged:
 		var d AlbumsChanged
+		if err := json.Unmarshal(env.Data, &d); err != nil {
+			return nil, err
+		}
+		d.Audience = env.Audience
+		return d, nil
+	case EventPhotoCommentsChanged:
+		var d PhotoCommentsChanged
 		if err := json.Unmarshal(env.Data, &d); err != nil {
 			return nil, err
 		}

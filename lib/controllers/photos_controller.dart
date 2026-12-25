@@ -16,6 +16,7 @@ import 'package:quark/models/file_node.dart';
 import 'package:quark/models/montage_photo.dart';
 import 'package:quark/models/paginated_photos_response.dart' as wire;
 import 'package:quark/models/photo_album.dart';
+import 'package:quark/models/photo_comments.dart';
 import 'package:quark/models/photo_filter.dart';
 import 'package:quark/models/photo_media_type_counts.dart';
 import 'package:quark/models/photo_sort.dart';
@@ -875,6 +876,21 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
   /// custom order is saved by (#4194).
   Map<String, int> _albumItemIds = const {};
 
+  /// The comment counts of the showing album's items, by album item id, which
+  /// put a badge on its photos (#4182). The page supplies them.
+  Map<int, PhotoCommentSummary> _commentSummaries = const {};
+
+  /// Shows [summaries] as the comment badges on the showing album's photos.
+  set commentSummaries(Map<int, PhotoCommentSummary> summaries) {
+    if (identical(summaries, _commentSummaries)) return;
+    _commentSummaries = summaries;
+    notifyListeners();
+  }
+
+  /// The album item id of the photo [id] in the showing album, or null when
+  /// no album shows or the photo is not one of its items.
+  int? albumItemIdOf(String id) => _albumItemIds[id];
+
   /// Bumped by every album items request, so a slow answer for an album the
   /// user has already left cannot land on the one they moved to.
   int _albumRequest = 0;
@@ -942,6 +958,11 @@ class PhotosController extends ChangeNotifier with SafeNotifier {
           inSharedLibrary: !_showsShared && _isShared(photo),
           addedByGuest: photo.addedByGuest,
           guestName: photo.guestName,
+          commentCount:
+              _commentSummaries[_albumItemIds[photo.id]]?.commentCount ?? 0,
+          hasNewComments:
+              (_commentSummaries[_albumItemIds[photo.id]]?.unseenCount ?? 0) >
+              0,
         ),
   ];
 

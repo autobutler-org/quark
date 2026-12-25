@@ -722,6 +722,28 @@ type PhotoCaption struct {
 	UpdatedAt    time.Time
 }
 
+type PhotoComment struct {
+	ID          int64
+	AlbumItemID int64
+	UserID      int64
+	Body        string
+	CreatedAt   time.Time
+	EditedAt    sql.NullTime
+}
+
+type PhotoCommentReaction struct {
+	AlbumItemID int64
+	UserID      int64
+	Reaction    string
+	CreatedAt   time.Time
+}
+
+type PhotoCommentRead struct {
+	AlbumItemID int64
+	UserID      int64
+	SeenAt      time.Time
+}
+
 type PhotoEdit struct {
 	DeviceSerial       string
 	RelPath            string

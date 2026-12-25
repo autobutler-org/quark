@@ -37,6 +37,8 @@ class PhotoItem {
     this.inSharedLibrary = false,
     this.addedByGuest = false,
     this.guestName,
+    this.commentCount = 0,
+    this.hasNewComments = false,
   }) : isPlaceholder = false;
 
   /// Creates a slot for a photo the caller knows is there but has not loaded
@@ -57,6 +59,8 @@ class PhotoItem {
       inSharedLibrary = false,
       addedByGuest = false,
       guestName = null,
+      commentCount = 0,
+      hasNewComments = false,
       isPlaceholder = true;
 
   /// The photo's stable identifier, unique across every source, and what
@@ -114,6 +118,14 @@ class PhotoItem {
   /// Optional display name typed by the guest who uploaded this photo (#4183).
   final String? guestName;
 
+  /// How many comments the photo has in the shared album being shown (#4182).
+  /// Above zero earns it a `PhotoCommentBadge`.
+  final int commentCount;
+
+  /// Whether some of those comments are new to the viewer, which adds a dot
+  /// to the badge.
+  final bool hasNewComments;
+
   /// Whether this item stands for a stack, open or folded.
   bool get isStack => stackCount > 1 && stackKind != null;
 
@@ -135,7 +147,9 @@ class PhotoItem {
           other.projection == projection &&
           other.inSharedLibrary == inSharedLibrary &&
           other.addedByGuest == addedByGuest &&
-          other.guestName == guestName;
+          other.guestName == guestName &&
+          other.commentCount == commentCount &&
+          other.hasNewComments == hasNewComments;
 
   @override
   int get hashCode => Object.hash(
@@ -154,5 +168,7 @@ class PhotoItem {
     inSharedLibrary,
     addedByGuest,
     guestName,
+    commentCount,
+    hasNewComments,
   );
 }

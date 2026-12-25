@@ -705,3 +705,34 @@ func TestFilterEvent_AlbumsChanged(t *testing.T) {
 		t.Errorf("albums_changed JSON = %s %v", body, err)
 	}
 }
+
+// TestFilterEvent_PhotoCommentsChanged delivers photo_comments_changed only to
+// its audience (never to non-members or admins outside the album) and sends
+// only the album and item ids (#4182).
+func TestFilterEvent_PhotoCommentsChanged(t *testing.T) {
+	f := newFixture(t)
+	carolID := createUser(t, f.database, "carol")
+	daveID := createUser(t, f.database, "dave")
+	evt := eventbus.Event{
+		Kind: eventbus.EventPhotoCommentsChanged,
+		Data: eventbus.PhotoCommentsChanged{AlbumID: 12, ItemID: 34, Audience: []int64{f.userID, carolID}},
+	}
+	for name, tc := range map[string]struct {
+		principal accessutil.Principal
+		want      bool
+	}{
+		"owner":    {accessutil.Principal{UserID: f.userID}, true},
+		"member":   {accessutil.Principal{UserID: carolID}, true},
+		"stranger": {accessutil.Principal{UserID: daveID}, false},
+		"admin":    {accessutil.Principal{UserID: 99, IsAdmin: true}, false},
+		"system":   {accessutil.System, false},
+	} {
+		access := f.load(t, tc.principal)
+		if got := accessutil.FilterEvent(accessutil.FilterEventParams{Access: access, Event: evt}).Deliver; got != tc.want {
+			t.Errorf("photo_comments_changed to %s = %v, want %v", name, got, tc.want)
+		}
+	}
+	if body, err := json.Marshal(evt); err != nil || string(body) != `{"kind":"photo_comments_changed","data":{"albumId":12,"itemId":34}}` {
+		t.Errorf("photo_comments_changed JSON = %s %v", body, err)
+	}
+}

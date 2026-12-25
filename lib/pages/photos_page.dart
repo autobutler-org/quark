@@ -11,6 +11,7 @@ import 'package:quark/controllers/cast_controller.dart';
 import 'package:quark/utils/kept_albums_text.dart';
 import 'package:quark/controllers/kept_albums_controller.dart';
 import 'package:quark/controllers/look_back_controller.dart';
+import 'package:quark/controllers/photo_comment_summaries_controller.dart';
 import 'package:quark/controllers/photo_dates_controller.dart';
 import 'package:quark/controllers/photo_edit_clipboard.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
@@ -73,6 +74,7 @@ import 'package:quark/widgets/photos/delete_album_dialog.dart';
 import 'package:quark/widgets/photos/keep_album_dialog.dart';
 import 'package:quark/widgets/photos/phone_backup_pending_line.dart';
 import 'package:quark/widgets/photos/phone_backup_status_line.dart';
+import 'package:quark/widgets/photos/photo_comments_sheet_host.dart';
 import 'package:quark/widgets/photos/photo_filter_sheet.dart';
 import 'package:quark/widgets/photos/photo_folders_note.dart';
 import 'package:quark/widgets/photos/photo_library_nav.dart';
@@ -104,6 +106,7 @@ class PhotosPage extends StatefulWidget {
     this.controller,
     this.recentlyDeleted,
     this.photoTags,
+    this.photoComments,
     this.lookBack,
     this.playVideo = ImageViewerPage.pushVideoPlayer,
     super.key,
@@ -128,6 +131,11 @@ class PhotosPage extends StatefulWidget {
   /// page disposes it either way.
   @visibleForTesting
   final PhotoTagsController? photoTags;
+
+  /// A comment counts controller to show instead of the page's own, for a
+  /// test. The page disposes it either way.
+  @visibleForTesting
+  final PhotoCommentSummariesController? photoComments;
 
   /// A look-back controller to show instead of the page's own, for a test.
   /// The page disposes it either way.
@@ -166,6 +174,11 @@ class PhotosPageState extends State<PhotosPage>
   late final PhotoTagsController _tags =
       widget.photoTags ??
       (_demo ? PhotoTagsController.demo() : PhotoTagsController());
+
+  /// The comment counts on a shared album's photos (#4182), shown as a badge
+  /// on each. It follows the album on screen and counts nothing elsewhere.
+  late final PhotoCommentSummariesController _comments =
+      widget.photoComments ?? PhotoCommentSummariesController();
 
   /// Corrects the capture dates of the selection, and undoes it (#4174).
   final PhotoDatesController _dates = PhotoDatesController();
@@ -290,6 +303,7 @@ class PhotosPageState extends State<PhotosPage>
     );
     _seenSparseLoadVersion = _controller.sparseLoadVersion;
     _controller.addListener(_onControllerChanged);
+    _comments.addListener(_onCommentCountsChanged);
     _controller.showAlbumLink(widget.album);
   }
 
@@ -325,9 +339,38 @@ class PhotosPageState extends State<PhotosPage>
     });
   }
 
+  void _onCommentCountsChanged() =>
+      _controller.commentSummaries = _comments.summaries;
+
+  /// Opens the comments on the photo [id] of the shared [album], and counts
+  /// again once they close.
+  Future<void> _showComments(PhotoAlbum album, String id) async {
+    final itemId = _controller.albumItemIdOf(id);
+    final path = _controller.quarkPathOf(id);
+    if (itemId == null || path == null) return;
+    await showPhotoCommentsSheet(
+      context,
+      albumId: album.id,
+      itemId: itemId,
+      photoName: path.relPath.split('/').last,
+    );
+    unawaited(_comments.refresh());
+  }
+
   void _onControllerChanged() {
     _scheduleAlbumUrlSync();
     final c = _controller;
+    // Only a shared album has anyone to talk to, so only one has counts.
+    final showing = c.selectedAlbum;
+    unawaited(
+      _comments.showAlbum(
+        !_demo &&
+                showing != null &&
+                (showing.isSharedWithMe || showing.isSharedByMe)
+            ? showing.id
+            : null,
+      ),
+    );
     final nextView = (
       c.selectedAlbumId,
       c.smartAlbum,
@@ -381,6 +424,8 @@ class PhotosPageState extends State<PhotosPage>
     _topPhoto.dispose();
     _libraryPane.dispose();
     _controller.removeListener(_onControllerChanged);
+    _comments.removeListener(_onCommentCountsChanged);
+    _comments.dispose();
     _controller.dispose();
     _deleted.dispose();
     _tags.dispose();
@@ -1363,6 +1408,9 @@ class PhotosPageState extends State<PhotosPage>
     if (_demo || path == null) return;
     AlbumItemMenu(
       onAddToAnotherAlbum: () => _showAddToAlbumSheet(path),
+      onComments: album.isSharedWithMe || album.isSharedByMe
+          ? () => _showComments(album, id)
+          : null,
       onMakeCover: album.isArrangeable ? () => _makeCover(id) : null,
       onRemoveFromFavorites: album.isFavorites
           ? () => _toggleFavorite(id)

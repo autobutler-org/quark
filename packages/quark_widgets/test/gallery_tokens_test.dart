@@ -74,6 +74,7 @@ const Set<String> _entriesWithPlaceholderFrames = {
   'VideoBadge',
   'SharedLibraryBadge',
   'GuestUploadBadge',
+  'PhotoCommentBadge',
   'StackBadge',
   'PhotoGridTile',
   'TrashedPhotoGrid',

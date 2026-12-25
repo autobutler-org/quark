@@ -5548,6 +5548,66 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'PhotoCommentBadge',
+    group: 'Photos',
+    build: (context, log) => Container(
+      width: 300,
+      color: const Color(0xFF7C8AA0),
+      alignment: Alignment.topLeft,
+      padding: const EdgeInsets.all(4),
+      child: const Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          PhotoCommentBadge(count: 1),
+          PhotoCommentBadge(count: 12, hasNew: true),
+        ],
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'PhotoCommentsPanel',
+    group: 'Photos',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: PhotoCommentsPanel(
+        comments: const [
+          PhotoCommentEntry(
+            id: 1,
+            author: 'grandma',
+            text: "Look at the dog's face!",
+            timeLabel: 'Yesterday, 3:40 PM',
+            canDelete: true,
+          ),
+          PhotoCommentEntry(
+            id: 2,
+            author: 'alice',
+            text: 'He knew exactly what he was doing.',
+            timeLabel: 'Today, 9:05 AM',
+            edited: true,
+            canEdit: true,
+            canDelete: true,
+          ),
+        ],
+        reactions: const [
+          PhotoReactionEntry(
+            username: 'grandma',
+            kind: PhotoReactionKind.heart,
+          ),
+          PhotoReactionEntry(username: 'bob', kind: PhotoReactionKind.heart),
+          PhotoReactionEntry(username: 'alice', kind: PhotoReactionKind.smile),
+        ],
+        myReaction: PhotoReactionKind.smile,
+        onSend: (text) => log('PhotoCommentsPanel.onSend($text)'),
+        onEdit: (comment, text) =>
+            log('PhotoCommentsPanel.onEdit(${comment.id}, $text)'),
+        onDelete: (comment) =>
+            log('PhotoCommentsPanel.onDelete(${comment.id})'),
+        onReact: (kind) => log('PhotoCommentsPanel.onReact(${kind?.label})'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'StackBadge',
     group: 'Photos',
     build: (context, log) => Container(

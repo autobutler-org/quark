@@ -61,6 +61,9 @@ const (
 	// NotificationTypeOffsiteBackupStale means the newest whole off-site copy
 	// is 14 days old, or 35 on a weekly schedule (#4448).
 	NotificationTypeOffsiteBackupStale NotificationType = "offsite_backup_stale"
+	// NotificationTypePhotoComments means other people commented on photos in
+	// an album the account owns or is a member of (#4182).
+	NotificationTypePhotoComments NotificationType = "photo_comments"
 )
 
 // NotificationTypes returns every notification type.
@@ -68,7 +71,7 @@ func NotificationTypes() []NotificationType {
 	return []NotificationType{
 		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed, NotificationTypeFeedNewEntries,
 		NotificationTypeCalendarReminder, NotificationTypeOneAdmin,
-		NotificationTypeOffsiteBackupFailed, NotificationTypeOffsiteBackupStale,
+		NotificationTypeOffsiteBackupFailed, NotificationTypeOffsiteBackupStale, NotificationTypePhotoComments,
 	}
 }
 

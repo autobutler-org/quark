@@ -292,6 +292,7 @@ type Querier interface {
 	// CreatePendingUser records an account request from the sign-in page (#1908).
 	// It cannot sign in until an admin approves it.
 	CreatePendingUser(ctx context.Context, arg CreatePendingUserParams) (User, error)
+	CreatePhotoComment(ctx context.Context, arg CreatePhotoCommentParams) (PhotoComment, error)
 	// Photo tags (#3567). A tag belongs to one account, so every query that
 	// changes one names the account. A taken name_key is a unique violation the
 	// caller turns into a conflict.
@@ -477,6 +478,8 @@ type Querier interface {
 	// DeletePhotoCaptionsUnder drops the caption of a deleted path, and of every
 	// photo under it when the path is a folder.
 	DeletePhotoCaptionsUnder(ctx context.Context, arg DeletePhotoCaptionsUnderParams) error
+	DeletePhotoComment(ctx context.Context, arg DeletePhotoCommentParams) (int64, error)
+	DeletePhotoCommentReaction(ctx context.Context, arg DeletePhotoCommentReactionParams) (int64, error)
 	// DeletePhotoEditsUnder drops the edits of a deleted path, and of every photo
 	// under it when the path is a folder.
 	DeletePhotoEditsUnder(ctx context.Context, arg DeletePhotoEditsUnderParams) error
@@ -773,6 +776,14 @@ type Querier interface {
 	// Photo captions (#4176). A caption belongs to the photo, so no query names
 	// an account; the caller has checked the photo's access.
 	GetPhotoCaption(ctx context.Context, arg GetPhotoCaptionParams) (string, error)
+	// GetPhotoComment finds one comment on one album item.
+	GetPhotoComment(ctx context.Context, arg GetPhotoCommentParams) (PhotoComment, error)
+	// Comments and reactions on photos in shared albums (#4182). Every row hangs
+	// off a photo_album_items row; callers resolve the caller's role on the album
+	// (albums.ResolveAlbumAccess) before running any of these.
+	// GetPhotoCommentItem finds one album item by id within an album, so an item
+	// id from another album never resolves.
+	GetPhotoCommentItem(ctx context.Context, arg GetPhotoCommentItemParams) (PhotoAlbumItem, error)
 	// GetPhotoDateEdit reads one photo's corrected capture date and its time
 	// zone, when it has one (#4174).
 	GetPhotoDateEdit(ctx context.Context, arg GetPhotoDateEditParams) (GetPhotoDateEditRow, error)
@@ -1341,6 +1352,17 @@ type Querier interface {
 	// Go, so case folds the same way for every alphabet. The
 	// caller checks access to each path, so no order is promised.
 	ListPhotoCaptionTexts(ctx context.Context) ([]ListPhotoCaptionTextsRow, error)
+	// ListPhotoCommentReactions lists who reacted to a photo, oldest first.
+	ListPhotoCommentReactions(ctx context.Context, albumItemID int64) ([]ListPhotoCommentReactionsRow, error)
+	// ListPhotoCommentSummaries counts, for every item of an album that has a
+	// comment or a reaction, its comments, its reactions, and the comments other
+	// accounts wrote since the caller last looked (or, for a recipient who never
+	// looked, since the album was shared with them). The caller filters the rows
+	// to the photos the account can see.
+	ListPhotoCommentSummaries(ctx context.Context, arg ListPhotoCommentSummariesParams) ([]ListPhotoCommentSummariesRow, error)
+	// ListPhotoComments lists a photo's comments oldest first, each with its
+	// author's username.
+	ListPhotoComments(ctx context.Context, albumItemID int64) ([]ListPhotoCommentsRow, error)
 	// ListPhotoDateEdits returns every corrected capture date, for the
 	// date-taken sort and everything else that orders or groups by it.
 	ListPhotoDateEdits(ctx context.Context) ([]ListPhotoDateEditsRow, error)
@@ -1446,6 +1468,12 @@ type Querier interface {
 	// were stored before created_at, so a sweep can remove their files and then
 	// delete the rows. The cutoff is passed from Go.
 	ListUnboundChatAttachmentsBefore(ctx context.Context, createdAt time.Time) ([]ListUnboundChatAttachmentsBeforeRow, error)
+	// ListUnseenPhotoCommentCounts counts, per album, the comments other accounts
+	// wrote that the caller has not looked at, for the notifications bell. It
+	// covers ordinary albums the caller owns and albums an active account shares
+	// with the caller, and leaves out photos the album's owner, or the caller,
+	// keeps private. It returns counts and album names only, never comment text.
+	ListUnseenPhotoCommentCounts(ctx context.Context, userID int64) ([]ListUnseenPhotoCommentCountsRow, error)
 	// ListUntaggedAnonymousChatPollAnswers is the answers to anonymous polls that
 	// still name their account: stored before migration 052, and converted once
 	// at start (#3942).
@@ -1542,6 +1570,9 @@ type Querier interface {
 	MarkAllFeedEntriesRead(ctx context.Context, arg MarkAllFeedEntriesReadParams) (int64, error)
 	// MarkDownloadTokenConsumed marks a token started and increments in_flight.
 	MarkDownloadTokenConsumed(ctx context.Context, arg MarkDownloadTokenConsumedParams) error
+	// MarkPhotoCommentsSeen records that an account has looked at a photo's
+	// comments now, which clears them from its "new comments" count.
+	MarkPhotoCommentsSeen(ctx context.Context, arg MarkPhotoCommentsSeenParams) error
 	// Each account's archive and private collection (#3499). A row only ever
 	// changes the view of the account that wrote it.
 	MarkPhotoVisibility(ctx context.Context, arg MarkPhotoVisibilityParams) error
@@ -2013,6 +2044,9 @@ type Querier interface {
 	// run that is no longer its own.
 	UpdateJobProgress(ctx context.Context, arg UpdateJobProgressParams) (int64, error)
 	UpdateMusicTrackWorkGrouping(ctx context.Context, arg UpdateMusicTrackWorkGroupingParams) error
+	// UpdatePhotoCommentBody replaces a comment's text. Only its author's row
+	// matches, so nobody edits another account's words.
+	UpdatePhotoCommentBody(ctx context.Context, arg UpdatePhotoCommentBodyParams) (PhotoComment, error)
 	UpdateShareLinkExpiry(ctx context.Context, arg UpdateShareLinkExpiryParams) (UpdateShareLinkExpiryRow, error)
 	// UpdateUploadSessionOffset advances a session's committed byte offset after
 	// appending a chunk.
@@ -2086,6 +2120,9 @@ type Querier interface {
 	// the overwrite and returns no rows so setup cannot clobber an active factor.
 	UpsertPendingUserTotp(ctx context.Context, arg UpsertPendingUserTotpParams) (UserTotp, error)
 	UpsertPhotoCaption(ctx context.Context, arg UpsertPhotoCaptionParams) error
+	// UpsertPhotoCommentReaction sets an account's one reaction on a photo,
+	// replacing the one it had.
+	UpsertPhotoCommentReaction(ctx context.Context, arg UpsertPhotoCommentReactionParams) error
 	// UpsertPhotoHash stores a photo's or video's hashes, and its capture date and
 	// GPS position when taken_checked says the EXIF was read. NULL dhash or
 	// content_hash keeps the value already stored; a non-NULL value replaces it.
