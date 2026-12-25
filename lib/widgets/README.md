@@ -124,10 +124,22 @@ lib/widgets/
     calendar_swipe_detector.dart
                                 the sideways swipe that steps a span, by
                                 distance or fling
-    calendar_sync_dialog.dart   the calendar link (CalendarLinkPanel, #4872),
-                                the .ics import (#1151), and the calendars
-                                the household follows (#4885); reads the
-                                controller, the clipboard and the file picker
+    calendar_sync_dialog.dart   the phone calendar two-way sync controls
+                                (#5485), the calendar link (CalendarLinkPanel,
+                                #4872), the .ics import (#1151), and the
+                                calendars the household follows (#4885); reads
+                                the controllers, the clipboard and the file
+                                picker
+    phone_calendar_bulk_removal_card.dart
+                                warning card in CalendarSyncDialog when the
+                                bulk-wipe circuit breaker holds back a mass
+                                deletion from the phone's Quark calendar, with
+                                Restore to phone and Delete from Quark (#5485)
+    phone_calendar_sync_section.dart
+                                presentational Phone calendar section in
+                                CalendarSyncDialog: Sync with this phone's
+                                calendar, Sync now, scope switches, and
+                                conflict/skipped-repeat notes (#5485)
     show_calendar_deleted_events.dart
                                 opens Recently deleted as a sheet or a dialog
                                 (#4828)

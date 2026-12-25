@@ -993,3 +993,34 @@ printing.
 
 **Notes:** Observances and religious or cultural calendars stay read-only, never appear in `quark.ics`, never fire
 reminders or morning summaries, and never count toward empty states or event dots (#4887).
+
+---
+
+### JN-CA-034: Sync two-way with this phone's calendar app
+
+**Preconditions:** Signed in on an iPhone or Android phone, on the Calendar page (`/calendar`).
+
+**Steps:**
+
+1. Tap **Sync** in the top bar (on a phone, **More**, then **Sync**).
+2. Under **Phone calendar**, turn on **Sync with this phone's calendar** and allow Calendar access when the phone asks (on an iPhone that stores every calendar in iCloud, confirm **Use iCloud calendar** if asked).
+3. Open the phone's own Calendar app, add a new event inside the **Quark** calendar, and edit an existing synced event's time or place.
+4. Return to Quark (or tap **Sync now** in **Sync**) and check the household calendar.
+5. Toggle **Include everyone else's events** and **Include my private events** (on an iCloud-backed phone calendar, confirm **Include private events** or choose **Keep off**).
+6. Edit an event's title or time in both Quark and the phone's Calendar app before syncing, then tap **Sync now**.
+7. Remove more than five (and at least half) of the synced events from the phone's **Quark** calendar at once, open **Sync**, and choose **Restore to phone** (or **Delete from Quark**).
+8. Turn off **Sync with this phone's calendar** (or sign out).
+
+**Expected result:**
+
+- **Phone calendar** appears inside **Sync** on iPhone and Android and is omitted on web and desktop, using plain household words throughout (never technical protocol or format acronyms).
+- Turning sync on creates one dedicated **Quark** calendar in the phone's Calendar app and keeps it in step in both directions over home Wi-Fi or Remote Access; Quark never reads or modifies any of the person's other phone calendars.
+- Events added, edited, or deleted inside the phone's **Quark** calendar sync back to Quark while preserving Quark-only details (who the event is for, color, birthday or anniversary kind, omitted `1604` birth years, and privacy). Deleting an event on the phone soft-deletes it into Quark's 30-day **Recently deleted** (JN-CA-028).
+- While phone calendar sync is on and healthy, Quark pauses firing duplicate per-event local alerts on that phone so the phone's Calendar app delivers reminders once, while keeping Quark's **Morning summary** (JN-CA-022); if sync turns off or Calendar access is revoked, Quark's local alerts resume automatically.
+- Turning **Include everyone else's events** off removes other household members' events from the phone's **Quark** calendar without deleting them on the Quark.
+- On a phone whose **Quark** calendar syncs through iCloud, **Include my private events** starts off and prompts before turning on, explaining that private events in that calendar will be stored in iCloud too (**Include private events** / **Keep off**). Turning it off removes private events from the phone without deleting them on the Quark.
+- If one side edited an event while the other deleted it, the edited version is kept in both places. If both sides changed an event's title, time, all-day setting, or repeat schedule differently before syncing, Quark keeps its edit on the original event and saves the phone's edit as `"<Title> (Conflict copy)"` so neither appointment is lost.
+- If more than five and at least half of the synced events disappear from the phone's **Quark** calendar in one pass while the calendar itself still exists, sync pauses deletions and shows `"N events were removed from this phone's calendar"` with **Restore to phone** and **Delete from Quark**. If the **Quark** calendar container itself was missing while sync remained enabled, Quark recreates it and re-hydrates events from Quark without deleting anything.
+- Turning sync off or signing out deletes the **Quark** calendar and its local sync ledger from the phone while leaving all events safe on the Quark.
+
+**Notes:** Events with repeat schedules Quark cannot represent yet are left untouched on the phone and noted quietly in **Sync** (#4890, #5484, #5485).

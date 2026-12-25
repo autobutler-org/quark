@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/calendar_controller.dart';
 import 'package:quark/controllers/calendar_search_controller.dart';
+import 'package:quark/controllers/phone_calendar_sync_controller.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/events_service.dart';
@@ -69,15 +70,25 @@ class _CalendarPageState extends State<CalendarPage>
   final TextEditingController _searchText = TextEditingController();
   bool _searchOpen = false;
   bool _lastHasHousehold = false;
+  int _lastPhoneSyncRevision =
+      PhoneCalendarSyncController.instance.remoteMutationRevision;
   StreamSubscription<FileEvent>? _events;
 
   @override
   void initState() {
     super.initState();
     _calendar.addListener(_onCalendarChanged);
+    PhoneCalendarSyncController.instance.addListener(_onPhoneSyncChanged);
     _events = EventsService.instance.events.listen(
       (event) => _calendar.onServerEvent(event.kind),
     );
+  }
+
+  void _onPhoneSyncChanged() {
+    final rev = PhoneCalendarSyncController.instance.remoteMutationRevision;
+    if (rev == _lastPhoneSyncRevision) return;
+    _lastPhoneSyncRevision = rev;
+    unawaited(_calendar.refresh());
   }
 
   void _onCalendarChanged() {
@@ -100,6 +111,7 @@ class _CalendarPageState extends State<CalendarPage>
 
   @override
   void dispose() {
+    PhoneCalendarSyncController.instance.removeListener(_onPhoneSyncChanged);
     _calendar.removeListener(_onCalendarChanged);
     _events?.cancel();
     _searchText.dispose();

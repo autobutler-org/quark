@@ -29,6 +29,7 @@ import 'package:quark/controllers/upload_sessions_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/phone_calendar_sync_controller.dart';
 import 'package:quark/controllers/vault_autofill_controller.dart';
 import 'package:quark/controllers/vault_autofill_quicktype_controller.dart';
 import 'package:quark/controllers/vault_autofill_save_controller.dart';
@@ -158,6 +159,11 @@ Future<void> _startServices() async {
   // Plans the phone's morning summary of the calendar (#4852). Does nothing
   // off iOS and Android, or with the summary off.
   MorningSummaryController.instance.start();
+  // Keeps this phone's dedicated Quark calendar container in step with the
+  // household calendar when enabled (#4890, #5485). Started before
+  // CalendarAlertsController so duplicate local notifications pause whenever
+  // phone calendar sync is active and healthy.
+  unawaited(PhoneCalendarSyncController.instance.start());
   // The phone's own alerts for calendar reminders (#4845), kept in step
   // with the calendar. Does nothing off iOS and Android. Not awaited: the
   // first sync loads events.

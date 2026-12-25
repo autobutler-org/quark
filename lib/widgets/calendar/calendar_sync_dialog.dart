@@ -3,13 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/calendar_controller.dart';
 import 'package:quark/controllers/calendar_link_controller.dart';
 import 'package:quark/controllers/followed_calendars_controller.dart';
+import 'package:quark/controllers/phone_calendar_sync_controller.dart';
 import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/phone_calendar.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/calendar/calendar_import_summary.dart';
+import 'package:quark/widgets/calendar/phone_calendar_sync_section.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Connects the calendar to other calendar apps (#1151): the calendar link
@@ -32,17 +35,25 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// first. A successful import stays open on a [CalendarImportSummary] of what
 /// came in and what was left out, with **Done** (#4880).
 ///
-/// Keys: [CalendarLinkPanel]'s, `calendar_link_new_dialog_confirm`,
+/// Keys: [PhoneCalendarSyncSection]'s (`phone_calendar_*`,
+/// `phone_calendar_cloud_private_confirm`,
+/// `phone_calendar_cloud_private_cancel`, `phone_calendar_use_icloud_confirm`,
+/// `phone_calendar_use_icloud_cancel`), [CalendarLinkPanel]'s,
+/// `calendar_link_new_dialog_confirm`,
 /// `calendar_link_turn_off_dialog_confirm`, `calendar_download_ics`,
 /// `calendar_import_ics`, `calendar_sync_close`, the `FollowedCalendarList`
 /// and `CalendarFollowForm` keys, `stop_following` on the confirmation, and,
 /// after an import, `calendar_import_done`.
 class CalendarSyncDialog extends StatefulWidget {
-  /// Creates the dialog over [calendar].
-  const CalendarSyncDialog({required this.calendar, super.key});
+  /// Creates the dialog over [calendar] and optional [phoneSync].
+  const CalendarSyncDialog({required this.calendar, this.phoneSync, super.key});
 
   /// Loads the link and imports the file.
   final CalendarController calendar;
+
+  /// Coordinates optional two-way sync with this phone's own Calendar app;
+  /// defaults to [PhoneCalendarSyncController.instance].
+  final PhoneCalendarSyncController? phoneSync;
 
   @override
   State<CalendarSyncDialog> createState() => _CalendarSyncDialogState();
@@ -97,6 +108,109 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
 
   FollowedCalendarsController get _followed => widget.calendar.followed;
 
+  PhoneCalendarSyncController get _phoneSync =>
+      widget.phoneSync ?? PhoneCalendarSyncController.instance;
+
+  bool get _showsPhoneSync => widget.phoneSync != null
+      ? widget.phoneSync!.isSupported
+      : PhoneCalendar.platform.isSupported;
+
+  Future<void> _togglePhoneSync(bool enable) async {
+    if (!enable) {
+      await _phoneSync.setEnabled(false);
+      if (_phoneSync.lastError != null && mounted) {
+        showMessage(
+          context,
+          Errors.message(_phoneSync.lastError, 'turn off phone calendar sync'),
+        );
+      }
+      return;
+    }
+
+    final ok = await _phoneSync.setEnabled(true);
+    if (!mounted) return;
+    if (!ok && _phoneSync.needsCloudConfirmation) {
+      final useCloud = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => ConfirmDeleteDialog(
+          title: 'Use iCloud calendar?',
+          body:
+              "This phone's calendar syncs through iCloud, so synced Quark "
+              'events will be stored in iCloud too. Your private events stay '
+              'in Quark unless you choose to include them.',
+          confirmLabel: 'Use iCloud calendar',
+          cancelLabel: 'Cancel',
+          keyPrefix: 'phone_calendar_use_icloud',
+          destructive: false,
+          onConfirm: () => Navigator.of(dialogContext).pop(true),
+          onCancel: () => Navigator.of(dialogContext).pop(false),
+        ),
+      );
+      if (useCloud == true && mounted) {
+        await _phoneSync.setEnabled(true, allowCloud: true);
+      }
+    }
+    if (_phoneSync.lastError != null && mounted) {
+      showMessage(
+        context,
+        Errors.message(_phoneSync.lastError, 'turn on phone calendar sync'),
+      );
+    }
+  }
+
+  Future<void> _syncPhoneNow() async {
+    await _phoneSync.syncNow();
+    if (_phoneSync.lastError != null &&
+        !_phoneSync.isOfflineWaiting &&
+        mounted) {
+      showMessage(
+        context,
+        Errors.message(_phoneSync.lastError, "sync with this phone's calendar"),
+      );
+    }
+  }
+
+  Future<void> _toggleIncludeHousehold(bool include) => _run(
+    () => _phoneSync.setIncludeHouseholdEvents(include),
+    'update synced events',
+  );
+
+  Future<void> _toggleIncludePrivate(bool include) async {
+    if (include && _phoneSync.isCloudContainer) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => ConfirmDeleteDialog(
+          title: 'Include private events in iCloud?',
+          body:
+              "This phone's calendar syncs through iCloud, so private events "
+              'in it will be stored in iCloud too.',
+          confirmLabel: 'Include private events',
+          cancelLabel: 'Keep off',
+          keyPrefix: 'phone_calendar_cloud_private',
+          destructive: false,
+          onConfirm: () => Navigator.of(dialogContext).pop(true),
+          onCancel: () => Navigator.of(dialogContext).pop(false),
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await _run(
+        () => _phoneSync.setIncludePrivateEvents(true, allowCloudOptIn: true),
+        'update synced events',
+      );
+      return;
+    }
+    await _run(
+      () => _phoneSync.setIncludePrivateEvents(include),
+      'update synced events',
+    );
+  }
+
+  Future<void> _restoreBulkToPhone() =>
+      _run(_phoneSync.restoreBulkToPhone, 'restore events to this phone');
+
+  Future<void> _confirmBulkDelete() =>
+      _run(_phoneSync.confirmBulkDelete, 'delete the removed events');
+
   Future<void> _setShowHolidays(bool visible) async {
     try {
       await widget.calendar.holidays.setShowHolidays(visible);
@@ -115,6 +229,9 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
     super.initState();
     // A refusal from the last time the dialog was open is not news.
     _followed.clearFollowError();
+    if (_showsPhoneSync && !_phoneSync.isLoaded) {
+      _phoneSync.load();
+    }
   }
 
   Future<void> _follow(String link, String name) async {
@@ -317,6 +434,34 @@ class _CalendarSyncDialogState extends State<CalendarSyncDialog> {
                     );
                   },
                 ),
+                if (_showsPhoneSync) ...[
+                  SizedBox(height: tokens.spacingLg),
+                  ListenableBuilder(
+                    listenable: _phoneSync,
+                    builder: (context, _) => PhoneCalendarSyncSection(
+                      isEnabled: _phoneSync.isEnabled,
+                      isSyncing: _phoneSync.isSyncing,
+                      statusMessage: _phoneSync.statusMessage,
+                      includeHouseholdEvents: _phoneSync.includeHouseholdEvents,
+                      includePrivateEvents: _phoneSync.includePrivateEvents,
+                      isCloudContainer: _phoneSync.isCloudContainer,
+                      hasAttentionState:
+                          _phoneSync.isPermissionBlocked ||
+                          _phoneSync.hasFatalError,
+                      pendingBulkRemovalCount:
+                          _phoneSync.pendingBulkRemovalCount,
+                      skippedRepeatCount: _phoneSync.skippedNativeEvents.length,
+                      conflictCopiesCreated:
+                          _phoneSync.lastConflictCopiesCreated,
+                      onToggleEnabled: _togglePhoneSync,
+                      onSyncNow: _syncPhoneNow,
+                      onToggleHouseholdEvents: _toggleIncludeHousehold,
+                      onTogglePrivateEvents: _toggleIncludePrivate,
+                      onRestoreBulkToPhone: _restoreBulkToPhone,
+                      onConfirmBulkDelete: _confirmBulkDelete,
+                    ),
+                  ),
+                ],
                 SizedBox(height: tokens.spacingLg),
                 Text('Download', style: heading),
                 SizedBox(height: tokens.spacingSm),
