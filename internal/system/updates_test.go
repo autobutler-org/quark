@@ -202,9 +202,14 @@ func (h *updateHarness) setNow(ts time.Time) {
 	h.nowMu.Unlock()
 }
 
+// waitLimit bounds a wait for the update job, which writes to the database many
+// times first, on a CI runner busy with other packages' tests (#5401). A wait
+// ends as soon as what it is for happens, so only a failing test takes this long.
+const waitLimit = 15 * time.Second
+
 func (h *updateHarness) waitJobStatus(t *testing.T, id int64, want ...jobutil.Status) jobutil.Job {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(waitLimit)
 	for time.Now().Before(deadline) {
 		res, err := h.queue.Get(context.Background(), jobutil.GetParams{ID: id})
 		if err != nil {
@@ -220,6 +225,22 @@ func (h *updateHarness) waitJobStatus(t *testing.T, id int64, want ...jobutil.St
 	res, _ := h.queue.Get(context.Background(), jobutil.GetParams{ID: id})
 	t.Fatalf("job %d stayed in status %q; want one of %v", id, res.Job.Status, want)
 	return jobutil.Job{}
+}
+
+// waitStatusEvent returns the first auto_update_status_changed event with state.
+func waitStatusEvent(t *testing.T, events <-chan eventbus.Event, state string) eventbus.AutoUpdateStatusChanged {
+	t.Helper()
+	deadline := time.After(waitLimit)
+	for {
+		select {
+		case evt := <-events:
+			if data, ok := evt.Data.(eventbus.AutoUpdateStatusChanged); ok && data.State == state {
+				return data
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for auto_update_status_changed (%s) event", state)
+		}
+	}
 }
 
 // TestAutoUpdate_SettingHasRealReader pins #3113's requirement that the stored
@@ -285,26 +306,24 @@ func TestAutoUpdate_SettingHasRealReader(t *testing.T) {
 	}
 
 	// Confirm an auto_update_status_changed event with staged state was published.
-	sawStaged := false
-	drainDeadline := time.After(200 * time.Millisecond)
-	for !sawStaged {
-		select {
-		case evt := <-events:
-			if evt.Kind == eventbus.EventAutoUpdateStatusChanged {
-				if data, ok := evt.Data.(eventbus.AutoUpdateStatusChanged); ok && data.State == "staged" && data.Version == "1.2.0" {
-					sawStaged = true
-				}
-			}
-		case <-drainDeadline:
-			t.Fatal("timed out waiting for auto_update_status_changed (staged) event")
-		}
+	if data := waitStatusEvent(t, events, "staged"); data.Version != "1.2.0" {
+		t.Errorf("staged event version = %q; want 1.2.0", data.Version)
 	}
 }
 
 // TestAutoUpdate_DefersWhileUploadRunsThenProceeds checks that an active upload
 // pauses the update and lets it proceed as soon as the upload finishes.
 func TestAutoUpdate_DefersWhileUploadRunsThenProceeds(t *testing.T) {
+	checks := make(chan struct{}, 3)
 	h := newUpdateHarness(t, func(p *system.AutoUpdaterParams) {
+		uploads := p.ActiveUploads
+		p.ActiveUploads = func() int {
+			select {
+			case checks <- struct{}{}:
+			default:
+			}
+			return uploads()
+		}
 		p.BusyWaitMax = 500 * time.Millisecond
 		p.BusyPollInterval = 10 * time.Millisecond
 	})
@@ -320,18 +339,13 @@ func TestAutoUpdate_DefersWhileUploadRunsThenProceeds(t *testing.T) {
 	}
 
 	// Wait for the deferred event while upload is still active.
-	sawDeferred := false
-	deadline := time.After(500 * time.Millisecond)
-	for !sawDeferred {
+	waitStatusEvent(t, events, "deferred")
+	// The first check deferred the update; two more show it is still waiting.
+	for range 3 {
 		select {
-		case evt := <-events:
-			if evt.Kind == eventbus.EventAutoUpdateStatusChanged {
-				if data, ok := evt.Data.(eventbus.AutoUpdateStatusChanged); ok && data.State == "deferred" {
-					sawDeferred = true
-				}
-			}
-		case <-deadline:
-			t.Fatal("timed out waiting for deferred status event")
+		case <-checks:
+		case <-time.After(waitLimit):
+			t.Fatal("update stopped waiting while the upload was active")
 		}
 	}
 	if h.ota.startCount() != 0 {
