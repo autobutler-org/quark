@@ -3276,6 +3276,11 @@ final List<GalleryEntry> registry = [
       warmthStepCount: 11,
       onWarmthChanged: (step) =>
           log('QuarkReaderLightControl.onWarmthChanged $step'),
+      brightnessStep: 4,
+      isMatchingDevice: false,
+      onBrightnessChanged: (step) =>
+          log('QuarkReaderLightControl.onBrightnessChanged $step'),
+      onMatchDevice: () => log('QuarkReaderLightControl.onMatchDevice'),
     ),
   ),
   GalleryEntry(

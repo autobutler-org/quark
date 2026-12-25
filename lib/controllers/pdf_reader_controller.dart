@@ -12,9 +12,11 @@ import 'package:quark/controllers/book_reader_controller.dart'
         ListBookExportFilesFn,
         LoadDeviceNameFn,
         LoadLocalReadingPlaceFn,
+        LoadReaderSettingsFn,
         LoadReadingStateFn,
         SaveAnnotationFn,
         SaveLocalReadingPlaceFn,
+        SaveReaderSettingsFn,
         SaveReadingStateFn,
         UploadBookNotesFn;
 import 'package:quark/controllers/reading_annotations_mixin.dart';
@@ -22,6 +24,7 @@ import 'package:quark/models/local_reading_place.dart';
 import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_text_locator.dart';
 import 'package:quark/models/pdf_view_settings.dart';
+import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/models/reading_state.dart';
 import 'package:quark/services/app_settings.dart';
@@ -34,6 +37,7 @@ import 'package:quark/utils/book_offline_sync.dart';
 import 'package:quark/utils/book_reader_config.dart';
 import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/pdf_reader_utils.dart';
+import 'package:quark/utils/reader_config.dart';
 import 'package:quark/utils/reading_device_name.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -130,6 +134,8 @@ class PdfReaderController extends ChangeNotifier
     this.saveDelay = BookReaderConfig.saveDelay,
     this.loadViewSettings = _storedViewSettings,
     this.saveViewSettings = _storeViewSettings,
+    this.loadReaderSettings = _storedReaderSettings,
+    this.saveReaderSettings = _storeReaderSettings,
     this.loadMarginTrim = _storedMarginTrim,
     this.saveMarginTrim = _storeMarginTrim,
     this.searchDebounce = BookReaderConfig.searchDebounce,
@@ -177,6 +183,12 @@ class PdfReaderController extends ChangeNotifier
     Orientation orientation,
     PdfViewSettings settings,
   ) => AppSettings.instance.setPdfViewSettings(orientation, settings);
+
+  static ReaderSettings? _storedReaderSettings() =>
+      AppSettings.instance.readerSettings;
+
+  static Future<void> _storeReaderSettings(ReaderSettings? settings) =>
+      AppSettings.instance.setReaderSettings(settings);
 
   static PdfMarginTrim? _storedMarginTrim(String bookKey) =>
       AppSettings.instance.pdfMarginTrim(bookKey);
@@ -258,11 +270,19 @@ class PdfReaderController extends ChangeNotifier
 
   final LoadPdfViewSettingsFn loadViewSettings;
   final SavePdfViewSettingsFn saveViewSettings;
+  final LoadReaderSettingsFn loadReaderSettings;
+  final SaveReaderSettingsFn saveReaderSettings;
   final LoadPdfMarginTrimFn loadMarginTrim;
   final SavePdfMarginTrimFn saveMarginTrim;
 
+  /// The device's own text size multiple, used if [setWarmthStep] initializes
+  /// device-local [ReaderSettings] before an EPUB has been customized (#5482).
+  double systemTextScale = 1;
+
   Orientation _orientation = Orientation.portrait;
   late PdfViewSettings _view = loadViewSettings(_orientation);
+  late double _warmth =
+      loadReaderSettings()?.warmth ?? ReaderConfig.defaultWarmth;
   late PdfMarginTrim? _marginTrim = loadMarginTrim(marginTrimKey);
 
   /// The screen's orientation, which picks the [viewSettings] in use. The
@@ -277,6 +297,31 @@ class PdfReaderController extends ChangeNotifier
 
   /// How the pages are laid out in the current [orientation].
   PdfViewSettings get viewSettings => _view;
+
+  /// Warm-light color-temperature filter strength shared with the EPUB reader
+  /// on this device, from `0.0` (off) to `1.0` (#5482).
+  double get warmth => _warmth;
+
+  /// Index in [ReaderConfig.warmthSteps] nearest [warmth] (#5482).
+  int get warmthStep =>
+      ReaderSettings.nearestStep(ReaderConfig.warmthSteps, _warmth);
+
+  /// Sets the shared device-local warm-light filter to step [step] of
+  /// [ReaderConfig.warmthSteps] (#5482).
+  void setWarmthStep(int step) {
+    final next = ReaderConfig
+        .warmthSteps[step.clamp(0, ReaderConfig.warmthSteps.length - 1)];
+    if (next == _warmth) return;
+    _warmth = next;
+    notifyListeners();
+    final base =
+        loadReaderSettings() ?? ReaderSettings.startingAt(systemTextScale);
+    unawaited(
+      saveReaderSettings(base.copyWith(warmth: next)).catchError((Object e) {
+        debugPrint('PdfReaderController: could not keep warmth: $e');
+      }),
+    );
+  }
 
   /// Whether the "View" panel is open.
   bool get settingsOpen => _panel == _PdfPanel.settings;
@@ -327,9 +372,29 @@ class PdfReaderController extends ChangeNotifier
     setMarginTrim(current.withOutlier(pageNumber));
   }
 
-  /// Puts the view back to its defaults, a column scrolled at the page's
-  /// width in original colors without trimming margins.
-  void resetView() => _setView(const PdfViewSettings());
+  /// Puts the view and warmth back to their defaults: a column scrolled at the
+  /// page's width in original colors without trimming margins or warming the
+  /// page (#5482). Leaves unrelated EPUB typography settings in
+  /// [ReaderSettings] intact.
+  void resetView() {
+    final warmthChanged = _warmth != ReaderConfig.defaultWarmth;
+    _warmth = ReaderConfig.defaultWarmth;
+    if (_view != const PdfViewSettings()) {
+      _setView(const PdfViewSettings());
+    } else if (warmthChanged) {
+      notifyListeners();
+    }
+    final existing = loadReaderSettings();
+    if (existing != null && existing.warmth != ReaderConfig.defaultWarmth) {
+      unawaited(
+        saveReaderSettings(
+          existing.copyWith(warmth: ReaderConfig.defaultWarmth),
+        ).catchError((Object e) {
+          debugPrint('PdfReaderController: could not reset warmth: $e');
+        }),
+      );
+    }
+  }
 
   void _setView(PdfViewSettings view) {
     if (view == _view) return;
@@ -556,6 +621,7 @@ class PdfReaderController extends ChangeNotifier
   /// first page.
   Future<void> load() async {
     final generation = ++_generation;
+    _warmth = loadReaderSettings()?.warmth ?? ReaderConfig.defaultWarmth;
     _isLoading = true;
     _resumeNotice = null;
     resetAnnotations();

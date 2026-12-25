@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/pdf_reader_controller.dart';
 import 'package:quark/models/pdf_locator.dart';
 import 'package:quark/models/pdf_text_locator.dart';
+import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/reading_annotation.dart';
 import 'package:quark/models/pdf_view_settings.dart';
 import 'package:quark/models/reading_state.dart';
@@ -966,6 +967,68 @@ void main() {
       expect(reader.isLoading, isFalse);
       expect(reader.annotationsLoadError, isA<ApiException>());
       expect(reader.annotationsLoading, isFalse);
+    });
+  });
+
+  group('shared reader warmth (#5482)', () {
+    test('reads and persists warmth in ReaderSettings while preserving EPUB '
+        'typography choices on update and reset', () {
+      ReaderSettings? stored = const ReaderSettings(
+        font: BookFont.literata,
+        textSize: 27,
+        pageColor: 'sepia',
+        warmth: 0.3,
+      );
+      final saved = <ReaderSettings?>[];
+      final reader = PdfReaderController(
+        path: 'papers/report.pdf',
+        loadReadingState: (_, {serial}) async => const ReadingState(),
+        saveReadingState:
+            (
+              _, {
+              serial,
+              required locator,
+              required progress,
+              deviceName,
+            }) async => const ReadingState(),
+        loadDeviceName: () async => 'This phone',
+        listAnnotations: (_, {serial}) async => const [],
+        loadReaderSettings: () => stored,
+        saveReaderSettings: (next) async {
+          stored = next;
+          saved.add(next);
+        },
+      );
+      addTearDown(reader.dispose);
+
+      expect(reader.warmth, 0.3);
+      expect(reader.warmthStep, 3);
+
+      reader.setWarmthStep(7);
+      expect(reader.warmth, 0.7);
+      expect(reader.warmthStep, 7);
+      expect(saved.last?.warmth, 0.7);
+      expect(saved.last?.font, BookFont.literata);
+      expect(saved.last?.textSize, 27);
+      expect(saved.last?.pageColor, 'sepia');
+
+      // Clamps out-of-range steps cleanly.
+      reader.setWarmthStep(99);
+      expect(reader.warmth, 1.0);
+      reader.setWarmthStep(-4);
+      expect(reader.warmth, 0.0);
+
+      // Resetting PDF view resets warmth to 0.0 without erasing EPUB font or
+      // text size.
+      reader.setWarmthStep(5);
+      reader.setViewMode(PdfViewMode.onePage);
+      reader.resetView();
+      expect(reader.viewSettings, const PdfViewSettings());
+      expect(reader.warmth, 0.0);
+      expect(reader.warmthStep, 0);
+      expect(stored?.warmth, 0.0);
+      expect(stored?.font, BookFont.literata);
+      expect(stored?.textSize, 27);
     });
   });
 }
