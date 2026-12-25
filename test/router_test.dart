@@ -2157,6 +2157,10 @@ void main() {
       expect(landingRouteFor([AppId.vault, AppId.books]), AppRoutes.books);
       expect(landingRouteFor([AppId.vault, AppId.chat]), AppRoutes.chat);
       expect(landingRouteFor([AppId.vault]), AppRoutes.vault);
+      // Every account gained Feeds on upgrade; none starts opening on it
+      // (#5325).
+      expect(landingRouteFor([AppId.feeds, AppId.vault]), AppRoutes.vault);
+      expect(landingRouteFor([AppId.feeds]), AppRoutes.feeds);
       expect(landingRouteFor(const []), AppRoutes.settings);
     });
 
@@ -2216,9 +2220,15 @@ void main() {
         AppId.books,
       });
       expect(requiredAppsForRoute('/trash/item'), {AppId.files});
-      expect(requiredAppsForRoute('/music/albums/k'), {AppId.files});
+      expect(requiredAppsForRoute('/music/albums/k'), {AppId.music});
       expect(requiredAppsForRoute('/photos/trips'), {AppId.photos});
-      expect(requiredAppsForRoute('/videos'), {AppId.files, AppId.photos});
+      expect(requiredAppsForRoute('/videos/tv'), {AppId.videos});
+      expect(requiredAppsForRoute('/feeds?feedId=4'), {AppId.feeds});
+      expect(requiredAppsForRoute('/view/Movies/heat.mkv'), {
+        AppId.files,
+        AppId.photos,
+        AppId.videos,
+      });
       expect(requiredAppsForRoute('/calendar/day'), {AppId.calendar});
       expect(requiredAppsForRoute('/docs/some/file.qdoc'), {AppId.docs});
       expect(requiredAppsForRoute('/sheets/budget.qsheet'), {AppId.sheets});

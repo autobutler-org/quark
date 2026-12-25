@@ -1,8 +1,8 @@
 # Feeds
 
 RSS and Atom reader for each authenticated account. Navigation and layout match the rest of the app
-([Navigation](navigation.md)): **Feeds** appears in the drawer for every signed-in account with at least
-one granted app (`AppDrawer.apps`), opens `/feeds` (`FeedsPage`), renders three resizable panes on wide
+([Navigation](navigation.md)): **Feeds** appears in the drawer for every signed-in account granted
+the Feeds app (JN-USR-023, #5325), opens `/feeds` (`FeedsPage`), renders three resizable panes on wide
 screens (`>= 900dp`), and drills down (`Library -> Articles -> Reader`) on phones.
 
 Remote content stays private: article HTML is sanitized on the backend (`internal/feeds/sanitize.go`)

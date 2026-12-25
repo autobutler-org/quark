@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/grantable_app.dart';
 import '../theme/quark_tokens.dart';
 
-/// Switches for each of the nine [GrantableApp]s, together with a one-line
+/// Switches for each app in [availableApps], together with a one-line
 /// explanation of what turning an app off means (#4118).
 ///
 /// The selection belongs to the caller: [selected] in, [onChanged] out with
@@ -25,6 +25,7 @@ class AccountAppsPicker extends StatelessWidget {
   const AccountAppsPicker({
     required this.selected,
     this.onChanged,
+    this.availableApps = GrantableApp.all,
     this.keyPrefix = 'account_apps',
     super.key,
   });
@@ -35,6 +36,10 @@ class AccountAppsPicker extends StatelessWidget {
   /// Called with the whole new set whenever a switch changes. Null disables
   /// every switch.
   final ValueChanged<Set<GrantableApp>>? onChanged;
+
+  /// Apps the Quark can grant, which get a switch. Defaults to every app; an
+  /// older Quark knows fewer.
+  final Set<GrantableApp> availableApps;
 
   /// Prefix for every widget key in the picker so dialogs on the same screen
   /// stay distinct.
@@ -60,7 +65,7 @@ class AccountAppsPicker extends StatelessWidget {
           style: TextStyle(color: tokens.mutedForeground),
         ),
         SizedBox(height: tokens.spacingXs),
-        for (final app in GrantableApp.values)
+        for (final app in GrantableApp.values.where(availableApps.contains))
           SwitchListTile(
             key: ValueKey('${keyPrefix}_${app.id}'),
             contentPadding: EdgeInsets.zero,

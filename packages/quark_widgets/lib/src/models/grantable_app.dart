@@ -2,13 +2,20 @@ import 'package:flutter/widgets.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 /// Every everyday app an admin can grant or revoke on a Quark account
-/// (#4113, #4116, #4118), in canonical order.
+/// (#4113, #4116, #4118, #5325), in canonical order: an account without a
+/// chosen opening app opens on the first it holds.
 enum GrantableApp {
-  /// Files, Music, Trash, and file-backed Videos.
+  /// Files and Trash.
   files('files', 'Files', QuarkIcons.storage),
 
-  /// Photos and photo-backed Videos.
+  /// The photo library.
   photos('photos', 'Photos', QuarkIcons.photo_library),
+
+  /// The music library.
+  music('music', 'Music', QuarkIcons.music_note),
+
+  /// Films and shows.
+  videos('videos', 'Videos', QuarkIcons.movie_outlined),
 
   /// The household calendar.
   calendar('calendar', 'Calendar', QuarkIcons.calendar_month_outlined),
@@ -29,7 +36,10 @@ enum GrantableApp {
   chat('chat', 'Chat', QuarkIcons.forum_outlined),
 
   /// The encrypted vault.
-  vault('vault', 'Vault', QuarkIcons.lock_outline);
+  vault('vault', 'Vault', QuarkIcons.lock_outline),
+
+  /// The RSS and Atom reader.
+  feeds('feeds', 'Feeds', QuarkIcons.rss_feed);
 
   const GrantableApp(this.id, this.label, this.icon);
 
@@ -46,6 +56,8 @@ enum GrantableApp {
   static const Set<GrantableApp> all = {
     files,
     photos,
+    music,
+    videos,
     calendar,
     docs,
     sheets,
@@ -53,12 +65,15 @@ enum GrantableApp {
     books,
     chat,
     vault,
+    feeds,
   };
 
   /// Every grantable app id in canonical order.
   static const List<String> allIds = [
     'files',
     'photos',
+    'music',
+    'videos',
     'calendar',
     'docs',
     'sheets',
@@ -66,6 +81,7 @@ enum GrantableApp {
     'books',
     'chat',
     'vault',
+    'feeds',
   ];
 
   /// The app named [id], or null for an id this version does not know.

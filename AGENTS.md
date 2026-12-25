@@ -742,6 +742,7 @@ Every page's top bar looks like Files' (#2311): bordered, filled buttons at one 
   2. Add a `GoRoute` entry to the `router` in `lib/router.dart`
   3. Use `context.go(AppRoutes.yourRoute)` for navigation (not `Navigator.pushReplacement`)
   4. Use `context.push(AppRoutes.yourRoute)` for drill-down/detail flows that should be back-stackable
+  5. If the page is in the menu, it is an app: follow [Adding an app to the menu](#adding-an-app-to-the-menu-always-follow-this)
 - `context.push` does **not** update the browser address bar: `optionURLReflectsImperativeAPIs` is off, so a
   pushed route renders without changing the URL. Anything that must be reflected in the URL (deep links,
   reload, sharing) uses `context.go`.
@@ -759,6 +760,32 @@ Every page's top bar looks like Files' (#2311): bordered, filled buttons at one 
   `push`. The page passes the tab and that callback to `QuarkTabView`'s `selectedIndex` and `onTabSelected`. Keep
   every tab in the one `/:tab` route: that is what keeps the page's `State` across tab switches. `publicRoutes` and
   `adminRoutes` match a path and everything under it, so gating the page gates its tabs.
+
+### Adding an app to the menu (always follow this)
+
+Every app in the menu can be hidden (#5325). An admin turns it on or off for each account in Settings > People, and
+an account can pin it or open on it. Trash and Settings are the only menu entries that are not apps. A new app ships
+with a grant of its own, and never borrows another app's: Music once followed Files, so nobody could turn it off.
+
+**Backend**
+
+1. Add an `App...` id to `grantableApps` in `pkg/util/authutil/apps.go`. An account with no chosen opening app opens
+   on the first id it holds, so where the id goes in the list matters.
+2. Mount the app's routes with `mountAppRouters` in `internal/server/routes.go` under that id, so hiding the app also
+   closes its API. Send its notifications only to accounts holding it.
+3. Add a migration that grants the app to the existing accounts that should have it, and update
+   `db.AppsGrantedOnUpgrade` and the SQLite move's backfill to match. The failure message of
+   `TestAllApps_PinnedForTheDefault` lists what that migration has to cover.
+
+**Client**
+
+1. Add the same id to `AppId` in `lib/services/app_settings.dart` and to `GrantableApp` in
+   `packages/quark_widgets/lib/src/models/grantable_app.dart`, which gives it its switch, in the backend's order.
+2. Map it in `appIdForSection` and `sectionForAppId` in `lib/widgets/layout/app_drawer.dart`.
+3. Add its route to `_landingOrder` and `_routeAppRules` in `lib/router.dart`.
+
+`test/widgets/app_drawer_test.dart` fails when an app in the menu has no grant, route or switch of its own. Fix the
+app, not the test.
 
 ### Widget package rules (`packages/quark_widgets`, always follow this)
 

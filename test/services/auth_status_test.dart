@@ -145,8 +145,12 @@ void main() {
     'parses apps from /auth/status and defaults omitted apps to all',
     () async {
       await settings.setSessionToken('token');
-      serve('{"setup":true,"username":"ada","apps":["chat","vault"]}');
+      serve(
+        '{"setup":true,"username":"ada","apps":["chat","vault"],'
+        '"grantableApps":["files","chat","vault","feeds"]}',
+      );
       await AuthService.refreshAccount();
+      expect(settings.grantableApps, {'files', 'chat', 'vault', 'feeds'});
       expect(settings.apps.value, {'chat', 'vault'});
       expect(settings.effectiveApps, {'chat', 'vault'});
 
@@ -167,6 +171,31 @@ void main() {
       expect(settings.apps.value, isNull);
     },
   );
+
+  // Music, Videos and Feeds used to follow other apps' grants (#5325).
+  test('a Quark from before the three were grantable still shows them, '
+      'and offers no choice it would refuse', () async {
+    await settings.setSessionToken('token');
+    for (final (granted, shown) in [
+      ('"files"', {'files', 'music', 'videos', 'feeds'}),
+      ('"photos"', {'photos', 'videos', 'feeds'}),
+      ('"chat"', {'chat', 'feeds'}),
+      ('', <String>{}),
+    ]) {
+      serve('{"setup":true,"username":"ada","apps":[$granted]}');
+      await AuthService.refreshAccount();
+      expect(settings.apps.value, shown);
+      expect(settings.grantableApps, hasLength(9));
+      expect(
+        settings.selectableApps.intersection({'music', 'videos', 'feeds'}),
+        isEmpty,
+      );
+    }
+
+    await settings.setSessionToken(null);
+    await AuthService.refreshAccount();
+    expect(settings.grantableApps, AppId.all.toSet());
+  });
 
   test(
     'parses landingApp from /auth/status, persists per account, and clears in memory on sign-out (#4120)',

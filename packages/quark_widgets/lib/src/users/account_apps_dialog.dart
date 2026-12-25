@@ -43,6 +43,7 @@ class AccountAppsDialog extends StatefulWidget {
     required this.onSubmit,
     required this.onCancel,
     this.initialApps = GrantableApp.all,
+    this.availableApps = GrantableApp.all,
     this.initialLandingApp,
     this.isSubmitting = false,
     this.error,
@@ -65,6 +66,9 @@ class AccountAppsDialog extends StatefulWidget {
 
   /// Apps turned on when the dialog opens. Defaults to every grantable app.
   final Set<GrantableApp> initialApps;
+
+  /// Apps the Quark can grant, which the picker offers. Defaults to every app.
+  final Set<GrantableApp> availableApps;
 
   /// Opening app stored when the dialog opens, or null for automatic.
   final GrantableApp? initialLandingApp;
@@ -127,6 +131,7 @@ class _AccountAppsDialogState extends State<AccountAppsDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AccountAppsPicker(
+                availableApps: widget.availableApps,
                 selected: _apps,
                 keyPrefix: prefix,
                 onChanged: widget.isSubmitting

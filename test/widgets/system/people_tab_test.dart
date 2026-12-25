@@ -253,7 +253,7 @@ void main() {
   });
 
   testWidgets(
-    'add user lists all nine apps on by default, sends apps, and keeps dialog open on 400 (#4118)',
+    'add user lists every app on by default, sends apps, and keeps dialog open on 400 (#4118)',
     (tester) async {
       final createBodies = <Map<String, dynamic>>[];
       var returnBadRequest = true;
@@ -656,7 +656,8 @@ void main() {
               'isAdmin': true,
               'status': 'active',
               'apps': appsByUser['ada'],
-              'appsCustomized': appsByUser['ada']!.length < 9,
+              'appsCustomized':
+                  appsByUser['ada']!.length < GrantableApp.values.length,
             },
             {
               'id': 2,
@@ -664,7 +665,8 @@ void main() {
               'isAdmin': false,
               'status': 'active',
               'apps': appsByUser['bob'],
-              'appsCustomized': appsByUser['bob']!.length < 9,
+              'appsCustomized':
+                  appsByUser['bob']!.length < GrantableApp.values.length,
             },
           ],
           '/api/v0/auth/status' => {

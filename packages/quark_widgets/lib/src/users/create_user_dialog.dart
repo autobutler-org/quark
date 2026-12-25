@@ -9,7 +9,7 @@ import 'account_apps_picker.dart';
 import 'landing_app_picker.dart';
 
 /// The form an admin fills in to add an account: a username, an initial
-/// password typed twice, the nine grantable apps (starting from
+/// password typed twice, the grantable apps (starting from
 /// [initialApps], the Quark's default apps, #5132), and which granted app the
 /// account opens on by default (#4120).
 ///
@@ -52,6 +52,7 @@ class CreateUserDialog extends StatefulWidget {
     this.isSubmitting = false,
     this.error,
     this.initialApps = GrantableApp.all,
+    this.availableApps = GrantableApp.all,
     super.key,
   });
 
@@ -71,6 +72,9 @@ class CreateUserDialog extends StatefulWidget {
   /// Apps turned on when the dialog opens: the Quark's default apps, which a
   /// new account follows unless the admin changes them here (#5132).
   final Set<GrantableApp> initialApps;
+
+  /// Apps the Quark can grant, which the picker offers. Defaults to every app.
+  final Set<GrantableApp> availableApps;
 
   /// The rule a new username has to meet, the same one the Quark applies.
   static final RegExp usernamePattern = RegExp(r'^[a-z0-9][a-z0-9._-]{0,31}$');
@@ -202,6 +206,7 @@ class _CreateUserDialogState extends State<CreateUserDialog> {
                 Text('Apps', style: Theme.of(context).textTheme.labelLarge),
                 SizedBox(height: tokens.spacingXs),
                 AccountAppsPicker(
+                  availableApps: widget.availableApps,
                   selected: _apps,
                   keyPrefix: 'create_user_app',
                   onChanged: widget.isSubmitting

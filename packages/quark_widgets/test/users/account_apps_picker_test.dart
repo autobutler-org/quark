@@ -4,10 +4,10 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/pump.dart';
 
-/// The nine-app switch picker shared by Add user, Approve request, and Edit
+/// The app switch picker shared by Add user, Approve request, and Edit
 /// apps (#4118).
 void main() {
-  testBothViewports('renders all nine apps, explanation, and toggles sets', (
+  testBothViewports('renders every app, explanation, and toggles sets', (
     tester,
     size,
   ) async {
@@ -56,6 +56,21 @@ void main() {
     expect(changes.last, GrantableApp.all);
     expect(tester.widget<SwitchListTile>(chatTile).value, isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offers only the apps the Quark can grant (#5325)', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      const AccountAppsPicker(
+        selected: {GrantableApp.files},
+        availableApps: {GrantableApp.files, GrantableApp.chat},
+      ),
+    );
+
+    expect(find.byType(SwitchListTile), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('account_apps_feeds')), findsNothing);
   });
 
   testWidgets('allows turning every app off', (tester) async {

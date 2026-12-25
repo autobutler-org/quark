@@ -48,10 +48,13 @@ import 'package:quark_widgets/quark_widgets.dart'
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Stable ids for every grantable drawer app in canonical priority order
-/// (#4113, #4114).
+/// (#4113, #4114). Feeds comes last so an account without a chosen opening app
+/// keeps opening where it did before Feeds was grantable (#5325).
 abstract final class AppId {
   static const files = 'files';
   static const photos = 'photos';
+  static const music = 'music';
+  static const videos = 'videos';
   static const calendar = 'calendar';
   static const docs = 'docs';
   static const sheets = 'sheets';
@@ -59,10 +62,13 @@ abstract final class AppId {
   static const books = 'books';
   static const chat = 'chat';
   static const vault = 'vault';
+  static const feeds = 'feeds';
 
   static const List<String> all = [
     files,
     photos,
+    music,
+    videos,
     calendar,
     docs,
     sheets,
@@ -70,6 +76,7 @@ abstract final class AppId {
     books,
     chat,
     vault,
+    feeds,
   ];
 }
 
@@ -502,8 +509,19 @@ class AppSettings {
   /// [apps] is null.
   Set<String> get effectiveApps => apps.value ?? _allAppsSet;
 
-  /// Updates [apps], notifying listeners only when the loaded set changed.
-  void setApps(Iterable<String> granted) {
+  /// The app ids the current [activeHost] can grant, pin and open on. An older
+  /// Quark knows fewer than [AppId.all] and refuses the rest (#5325).
+  Set<String> get grantableApps => _grantableApps;
+  Set<String> _grantableApps = _allAppsSet;
+
+  /// The apps the signed-in account can pin or choose to open on: the granted
+  /// ones among [grantableApps].
+  Set<String> get selectableApps => effectiveApps.intersection(grantableApps);
+
+  /// Updates [apps] and [grantableApps] (every app when omitted), notifying
+  /// listeners of [apps] only when the loaded set changed.
+  void setApps(Iterable<String> granted, {Set<String>? grantable}) {
+    _grantableApps = grantable ?? _allAppsSet;
     final next = Set<String>.unmodifiable(granted);
     final current = apps.value;
     if (current != null && setEquals(current, next)) return;
@@ -512,6 +530,7 @@ class AppSettings {
 
   /// Clears loaded [apps] back to the pre-load default.
   void clearApps() {
+    _grantableApps = _allAppsSet;
     if (apps.value != null) apps.value = null;
   }
 

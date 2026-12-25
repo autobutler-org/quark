@@ -37,6 +37,7 @@ class InviteUserDialog extends StatefulWidget {
     this.isSubmitting = false,
     this.error,
     this.initialApps = GrantableApp.all,
+    this.availableApps = GrantableApp.all,
     super.key,
   });
 
@@ -54,6 +55,9 @@ class InviteUserDialog extends StatefulWidget {
 
   /// Apps selected when the dialog opens: the Quark's default apps.
   final Set<GrantableApp> initialApps;
+
+  /// Apps the Quark can grant, which the picker offers. Defaults to every app.
+  final Set<GrantableApp> availableApps;
 
   @override
   State<InviteUserDialog> createState() => _InviteUserDialogState();
@@ -140,6 +144,7 @@ class _InviteUserDialogState extends State<InviteUserDialog> {
                 Text('Apps', style: Theme.of(context).textTheme.labelLarge),
                 SizedBox(height: tokens.spacingXs),
                 AccountAppsPicker(
+                  availableApps: widget.availableApps,
                   selected: _apps,
                   keyPrefix: 'invite_user_app',
                   onChanged: widget.isSubmitting
