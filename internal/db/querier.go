@@ -998,7 +998,9 @@ type Querier interface {
 	// account's answers by their voter tags.
 	ListAnonymousChatPollIDs(ctx context.Context) ([]int64, error)
 	// ListAuditEvents pages every event, newest first. A before_id of zero starts
-	// at the newest.
+	// at the newest. A non-empty account keeps the events that account did or
+	// that were done to it, by the username recorded at the time. actions is a
+	// JSON list of actions to keep; an empty list keeps them all.
 	ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error)
 	// ListAuditEventsForTarget pages one account's events, newest first. A
 	// before_id of zero starts at the newest.
@@ -1617,11 +1619,19 @@ type Querier interface {
 	// LockUserInvitations serializes invitation creation so the pending cap and
 	// per-username uniqueness hold across concurrent instances.
 	LockUserInvitations(ctx context.Context) error
+	// MarkAccountActivitySeen records the newest event an account has looked at
+	// in its Account activity. It never moves back, and never past the newest
+	// event there is.
+	MarkAccountActivitySeen(ctx context.Context, arg MarkAccountActivitySeenParams) error
 	// MarkAllFeedEntriesRead marks matching unread entries read in a single
 	// statement while preserving existing starred flags and read_at timestamps.
 	MarkAllFeedEntriesRead(ctx context.Context, arg MarkAllFeedEntriesReadParams) (int64, error)
 	// MarkDownloadTokenConsumed marks a token started and increments in_flight.
 	MarkDownloadTokenConsumed(ctx context.Context, arg MarkDownloadTokenConsumedParams) error
+	// MarkHouseholdActivitySeen records the newest event an admin has looked at
+	// in the Activity log. It never moves back, and never past the newest event
+	// there is.
+	MarkHouseholdActivitySeen(ctx context.Context, arg MarkHouseholdActivitySeenParams) error
 	// MarkPhotoCommentsSeen records that an account has looked at a photo's
 	// comments now, which clears them from its "new comments" count.
 	MarkPhotoCommentsSeen(ctx context.Context, arg MarkPhotoCommentsSeenParams) error
@@ -1741,6 +1751,15 @@ type Querier interface {
 	// device copied, from the dates the library index read out of each photo. No
 	// row when none of them has a date yet.
 	NewestPhotoBackupTakenAt(ctx context.Context, backupDeviceID int64) (sql.NullTime, error)
+	// NewestUnseenAccountActivity is the newest event done to an account since
+	// it last looked at its Account activity, with how many there are. Only the
+	// listed actions count (a JSON list), no older than since. One the account
+	// did itself counts only when its action is in own_actions (a JSON list).
+	NewestUnseenAccountActivity(ctx context.Context, arg NewestUnseenAccountActivityParams) (NewestUnseenAccountActivityRow, error)
+	// NewestUnseenHouseholdActivity is the newest event between other accounts
+	// since an admin last looked at the Activity log, with how many there are.
+	// Only the listed actions count (a JSON list), no older than since.
+	NewestUnseenHouseholdActivity(ctx context.Context, arg NewestUnseenHouseholdActivityParams) (NewestUnseenHouseholdActivityRow, error)
 	// PinChatMessage pins a message in its channel. Re-pinning one already there
 	// leaves its row untouched and changes 0 rows.
 	PinChatMessage(ctx context.Context, arg PinChatMessageParams) (int64, error)

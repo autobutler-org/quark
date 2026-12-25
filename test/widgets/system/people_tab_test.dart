@@ -54,6 +54,17 @@ void main() {
             'decidedAt': DateTime.now().toUtc().toIso8601String(),
           },
         ],
+        '/api/v0/admin/activity' => {
+          'events': [
+            {
+              'id': 4,
+              'occurredAt': DateTime.now().toUtc().toIso8601String(),
+              'actor': 'ada',
+              'target': 'eli',
+              'action': 'account.denied',
+            },
+          ],
+        },
         _ => null,
       };
       return body == null
@@ -118,6 +129,29 @@ void main() {
   }
 
   // #2730: who was let in or turned away, by whom and when.
+  // #5448: the audit log, as sentences, under everything else.
+  testWidgets('lists the activity log under the recent decisions', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(1280, 4000));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+        home: const Scaffold(body: PeopleTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Activity log'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity_row_4')), findsOneWidget);
+    expect(find.text("ada denied eli's account request."), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Activity log')).dy,
+      greaterThan(tester.getTopLeft(find.text('Recent decisions')).dy),
+    );
+  });
+
   testWidgets('lists the recent decisions under the accounts', (tester) async {
     setViewport(tester, const Size(1280, 2400));
 

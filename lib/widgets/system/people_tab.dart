@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/account_request_history_controller.dart';
+import 'package:quark/controllers/activity_controller.dart';
 import 'package:quark/controllers/groups_controller.dart';
 import 'package:quark/controllers/invitations_controller.dart';
+import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/users_controller.dart';
 import 'package:quark/models/user_invitation.dart';
 import 'package:quark/router.dart';
@@ -14,6 +16,7 @@ import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
+import 'package:quark/widgets/users/activity_section.dart';
 import 'package:quark/widgets/users/recent_decisions/recent_decisions_list.dart';
 import 'package:quark/widgets/users/show_household_sheet_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
@@ -26,8 +29,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// requests at all; **People**, every account on the Quark with what an
 /// admin can do to each, the Quark's default apps (#5132) and adding one;
 /// **Groups** (#1910), creating,
-/// renaming and deleting one and who is in each; and **Recent decisions**,
-/// the requests admins recently approved or denied (#2730).
+/// renaming and deleting one and who is in each; **Recent decisions**,
+/// the requests admins recently approved or denied (#2730); and **Activity
+/// log**, what was done to every account and by whom (#5448).
 ///
 /// The router only opens it for an admin, and the Quark refuses its requests
 /// from anyone else.
@@ -51,6 +55,9 @@ class _PeopleTabState extends State<PeopleTab>
   final _invitations = InvitationsController();
   final _groups = GroupsController();
   final _history = AccountRequestHistoryController();
+  final _activity = ActivityController.household(
+    onSeen: NotificationsController.instance.load,
+  );
   final _peopleSectionKey = GlobalKey();
   late final Listenable _controllers = Listenable.merge([
     _controller,
@@ -84,6 +91,7 @@ class _PeopleTabState extends State<PeopleTab>
     _invitations.dispose();
     _groups.dispose();
     _history.dispose();
+    _activity.dispose();
     super.dispose();
   }
 
@@ -94,6 +102,7 @@ class _PeopleTabState extends State<PeopleTab>
       _invitations.load(),
       _groups.load(),
       _history.load(),
+      _activity.load(),
     ]);
   }
 
@@ -657,6 +666,11 @@ class _PeopleTabState extends State<PeopleTab>
                 isLoading: !h.hasLoaded && historyLoadError == null,
                 error: historyShownError,
               ),
+            ),
+            const SizedBox(height: 24),
+            QuarkSection(
+              title: 'Activity log',
+              child: ActivitySection(household: true, controller: _activity),
             ),
           ],
         );

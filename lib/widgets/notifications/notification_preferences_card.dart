@@ -129,6 +129,8 @@ class _NotificationPreferencesCardState
       if (widget.hasCalendar) NotificationType.calendarReminder,
       if (widget.hasFeeds) NotificationType.feedNewEntries,
       if (widget.hasPhotos) NotificationType.photoComments,
+      // Every account has one, whatever apps it holds (#5448).
+      NotificationType.accountActivity,
     ];
     final showQuietHours = widget.hasFeeds || widget.hasPhotos;
     final hasInAppSection = personalTypes.isNotEmpty || showQuietHours;
@@ -245,6 +247,7 @@ class _NotificationPreferencesCardState
             for (final type in const [
               NotificationType.cameraCard,
               NotificationType.oneAdmin,
+              NotificationType.householdActivity,
             ])
               SettingsRow.toggle(
                 key: ValueKey('notification_toggle_${type.wire}'),

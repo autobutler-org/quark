@@ -333,4 +333,69 @@ void main() {
     );
     expect(opened.single.link, '/photos?album=9');
   });
+
+  // #5448: one event reads as its sentence, several as a count, and neither
+  // ever shows a path or a reason.
+  testWidgets('account_activity says what was done to the account', (
+    tester,
+  ) async {
+    final opened = <AppNotification>[];
+    final controller = build(
+      () async => const [
+        AppNotification(
+          type: NotificationType.accountActivity,
+          link: '/settings/account',
+          activityCount: 1,
+          activityAction: 'account.promoted_admin',
+          activityActor: 'alex',
+        ),
+      ],
+    );
+    await controller.load();
+    await pumpList(tester, controller, onOpen: opened.add);
+    expect(find.text('A change to your account'), findsOneWidget);
+    expect(
+      find.text('alex made you an admin. Open Settings to see it.'),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('notification_tile_account_activity')),
+    );
+    expect(opened.single.link, '/settings/account');
+  });
+
+  testWidgets('several activity events read as a count', (tester) async {
+    final controller = build(
+      () async => const [
+        AppNotification(
+          type: NotificationType.accountActivity,
+          link: '/settings/account',
+          activityCount: 3,
+          activityAction: 'account.disabled',
+          activityActor: 'alex',
+        ),
+        AppNotification(
+          type: NotificationType.householdActivity,
+          link: '/settings/people',
+          activityCount: 1,
+          activityAction: 'account.deleted',
+          activityActor: 'alex',
+          activityTarget: 'sam',
+        ),
+      ],
+    );
+    await controller.load();
+    await pumpList(tester, controller);
+    expect(
+      find.text(
+        '3 changes were made to your account. Open Settings to see them.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('A change to who uses this Quark'), findsOneWidget);
+    expect(
+      find.text("alex deleted sam's account. Open People to see it."),
+      findsOneWidget,
+    );
+  });
 }

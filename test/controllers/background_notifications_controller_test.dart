@@ -306,4 +306,45 @@ void main() {
 
     controller.dispose();
   });
+
+  test('audit log notices alert once per change and name the count', () {
+    const one = AppNotification(
+      type: NotificationType.accountActivity,
+      link: '/settings/account',
+      activityCount: 1,
+      activityAction: 'user.password_reset',
+      activityActor: 'alex',
+    );
+    const three = AppNotification(
+      type: NotificationType.householdActivity,
+      link: '/admin/people',
+      activityCount: 3,
+      activityAction: 'user.created',
+      activityActor: 'alex',
+      activityTarget: 'sam',
+    );
+
+    expect(
+      BackgroundNotificationsController.notificationKey(one),
+      isNot(BackgroundNotificationsController.notificationKey(three)),
+    );
+    expect(
+      BackgroundNotificationsController.notificationKey(three),
+      startsWith('household_activity:3:'),
+    );
+
+    final at = DateTime.utc(2026, 12, 25);
+    final single = BackgroundNotificationsController.alertForNotification(
+      one,
+      at: at,
+    );
+    expect(single.title, 'A change to your account');
+    expect(single.body, isNotEmpty);
+    final many = BackgroundNotificationsController.alertForNotification(
+      three,
+      at: at,
+    );
+    expect(many.title, 'A change to who uses this Quark');
+    expect(many.body, '3 changes were made to other accounts.');
+  });
 }
