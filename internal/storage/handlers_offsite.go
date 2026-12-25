@@ -53,6 +53,7 @@ func (r *adminRouter) offsiteParams(c *gin.Context) backup.OffsiteParams {
 		Queue:    r.deps.JobQueue,
 		EventBus: r.deps.EventBus,
 		Open:     r.deps.Offsite,
+		Now:      r.deps.Now,
 		UserID:   apiutil.OptionalCallerID(c),
 	}
 }

@@ -31,6 +31,9 @@ type Deps struct {
 	// Offsite reaches the off-site backup's bucket; nil is restic's own S3
 	// backend ([backup.OpenOffsiteRepository]). Tests set a fake.
 	Offsite backup.OffsiteOpener
+	// Now is the clock the off-site copy's schedule is judged from; nil is
+	// time.Now. Tests set a fixed one.
+	Now func() time.Time
 	// DBConfig is how to reach Database; a restore from a backup drive
 	// stages the backup's dump beside it.
 	DBConfig db.Config

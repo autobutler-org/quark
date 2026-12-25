@@ -59,7 +59,7 @@ func beginOffsiteRun(ctx context.Context, params OffsiteParams) (offsiteRun, err
 		record(func(state *offsiteState) {
 			state.Failures++
 			state.Failure = failure
-			state.LastFailureAt = time.Now()
+			state.LastFailureAt = params.now()
 		})
 		// The job's error is shown in Jobs: restic's words, without the keys.
 		return fmt.Errorf("off-site backup failed (%s): %s", failure, scrubOffsiteSecrets(err.Error(), creds))
@@ -85,7 +85,7 @@ func beginOffsiteRun(ctx context.Context, params OffsiteParams) (offsiteRun, err
 		switch {
 		case err == nil:
 			record(func(state *offsiteState) {
-				state.LastSuccessAt = time.Now()
+				state.LastSuccessAt = params.now()
 				state.Failures, state.Failure, state.LastFailureAt = 0, "", time.Time{}
 				if runner.pruned {
 					state.LastPrunedAt = state.LastSuccessAt
@@ -96,7 +96,7 @@ func beginOffsiteRun(ctx context.Context, params OffsiteParams) (offsiteRun, err
 			return err
 		case errors.Is(runCtx.Err(), context.DeadlineExceeded):
 			record(func(state *offsiteState) {
-				state.PausedAt = time.Now()
+				state.PausedAt = params.now()
 				state.Failures, state.Failure, state.LastFailureAt = 0, "", time.Time{}
 			})
 			log.Printf("off-site backup: the overnight window closed; the copy continues in the next one")

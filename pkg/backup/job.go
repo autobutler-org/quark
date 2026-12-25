@@ -63,6 +63,9 @@ type NewHandlerParams struct {
 	// DataDir is the Quark's data directory, where the off-site access keys'
 	// machine key is; empty is storageutil.GetDataDir().
 	DataDir string
+	// Now is the clock an off-site copy's overnight window is judged from;
+	// nil is time.Now.
+	Now func() time.Time
 }
 
 // offsiteLane is the lane a copy to the off-site bucket runs in: a first
@@ -121,7 +124,7 @@ func runSnapshotJob(ctx context.Context, params NewHandlerParams, raw json.RawMe
 	)
 	if jobParams.TargetDeviceSerial == OffsiteSerial {
 		offsite, err := beginOffsiteRun(ctx, OffsiteParams{
-			Ctx: ctx, Queries: params.Database.Queries, DataDir: params.DataDir, Open: params.Offsite,
+			Ctx: ctx, Queries: params.Database.Queries, DataDir: params.DataDir, Open: params.Offsite, Now: params.Now,
 		})
 		if err != nil {
 			return err
