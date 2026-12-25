@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
+import 'package:quark/controllers/instant_chat_service_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/models/app_notification.dart';
 import 'package:quark/models/chat_channel.dart';
@@ -75,7 +76,9 @@ class BackgroundNotificationsController {
        _loadState = loadState,
        _saveState = saveState,
        _clearState = clearState,
-       _skipChatFallback = skipChatFallback ?? (() => false),
+       _skipChatFallback =
+           skipChatFallback ??
+           (() => InstantChatServiceController.instance.enabled),
        _clock = clock;
 
   /// The app's singleton controller.
