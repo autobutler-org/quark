@@ -42,11 +42,24 @@ class SettingsNotificationsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final sectionGap = SizedBox(height: tokens.spacingMd);
+    final phoneItems = <Widget>[?calendarAlerts, ?morningSummary];
     final sections = <Widget>[
       ?header,
       ?phoneAlertsPermission,
-      ?calendarAlerts,
-      ?morningSummary,
+      if (phoneItems.isNotEmpty)
+        QuarkSection(
+          key: const ValueKey('settings_notifications_this_phone'),
+          title: 'This phone',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, item) in phoneItems.indexed) ...[
+                if (index > 0) const Divider(height: 1),
+                item,
+              ],
+            ],
+          ),
+        ),
       ?chatAlerts,
       ?notifications,
     ];

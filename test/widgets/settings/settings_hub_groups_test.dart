@@ -123,12 +123,26 @@ void main() {
       hasVault: true,
       hasFeeds: true,
     );
+    expect(adminGroups.first.items.map((item) => item.id).toList(), [
+      'account',
+      'appearance',
+      'notifications',
+      'apps',
+      'device',
+    ]);
     expect(
       findItem(adminGroups, 'notifications').settings,
       containsAll(['Notifications', 'Quiet hours', 'Backup alerts']),
     );
     expect(findItem(adminGroups, 'apps').settings, contains('Public holidays'));
-    expect(findItem(adminGroups, 'apps').settings, contains('Chat nickname'));
+    expect(
+      findItem(adminGroups, 'account').settings,
+      contains('Chat nickname'),
+    );
+    expect(
+      findItem(adminGroups, 'apps').settings,
+      isNot(contains('Chat nickname')),
+    );
     expect(findItem(adminGroups, 'apps').settings, contains('Online lyrics'));
     expect(findItem(adminGroups, 'apps').settings, contains('Quark opens on'));
     expect(findItem(adminGroups, 'apps').settings, contains('Pinned apps'));

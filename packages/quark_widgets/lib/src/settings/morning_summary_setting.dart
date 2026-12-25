@@ -30,6 +30,7 @@ class MorningSummarySetting extends StatelessWidget {
   const MorningSummarySetting({
     required this.enabled,
     required this.timeLabel,
+    this.embedded = false,
     this.onChanged,
     this.onPickTime,
     this.note,
@@ -41,6 +42,10 @@ class MorningSummarySetting extends StatelessWidget {
 
   /// When it comes, already worded: "7:30 AM".
   final String timeLabel;
+
+  /// When true, renders the controls directly inside a parent [QuarkSection]
+  /// instead of wrapping itself in its own section.
+  final bool embedded;
 
   /// Called with the new value when the switch is flipped. Null disables it.
   final ValueChanged<bool>? onChanged;
@@ -55,36 +60,39 @@ class MorningSummarySetting extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final note = this.note;
-    return QuarkSection(
-      title: 'Morning summary',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SettingsRow.toggle(
-            key: const ValueKey('settings_morning_summary'),
-            title: const Text("Tell me each morning what's on today"),
-            subtitle: const Text(
-              "Daily phone alert listing today's reminded events.",
-            ),
-            value: enabled,
-            onChanged: onChanged,
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsRow.toggle(
+          key: const ValueKey('settings_morning_summary'),
+          title: Text(
+            embedded
+                ? 'Morning summary'
+                : "Tell me each morning what's on today",
           ),
-          if (enabled)
-            SettingsRow(
-              key: const ValueKey('settings_morning_summary_time'),
-              title: const Text('Time'),
-              subtitle: Text(timeLabel),
-              chevron: true,
-              onTap: onPickTime,
-            ),
-          if (note != null)
-            Text(
-              note,
-              key: const ValueKey('settings_morning_summary_note'),
-              style: TextStyle(color: QuarkTokens.of(context).mutedForeground),
-            ),
-        ],
-      ),
+          subtitle: const Text(
+            "Daily phone alert listing today's reminded events.",
+          ),
+          value: enabled,
+          onChanged: onChanged,
+        ),
+        if (enabled)
+          SettingsRow(
+            key: const ValueKey('settings_morning_summary_time'),
+            title: const Text('Time'),
+            subtitle: Text(timeLabel),
+            chevron: true,
+            onTap: onPickTime,
+          ),
+        if (note != null)
+          Text(
+            note,
+            key: const ValueKey('settings_morning_summary_note'),
+            style: TextStyle(color: QuarkTokens.of(context).mutedForeground),
+          ),
+      ],
     );
+    if (embedded) return body;
+    return QuarkSection(title: 'Morning summary', child: body);
   }
 }

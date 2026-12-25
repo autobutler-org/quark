@@ -85,6 +85,15 @@ List<SettingsHubGroup> settingsHubGroups({
     SettingsHubGroup(
       title: 'For you',
       items: [
+        _accountItem(
+          signedIn: signedIn,
+          hasHost: connectedHost,
+          username: username,
+          shortRecoveryPhrase: shortRecoveryPhrase,
+          totpEnabled: totpEnabled,
+          supportsConnectPhone: supportsConnectPhone,
+          hasChat: hasChat,
+        ),
         _item(
           SettingsTab.appearance,
           QuarkIcons.palette_outlined,
@@ -101,25 +110,6 @@ List<SettingsHubGroup> settingsHubGroups({
             'Left-handed mode',
             if (accountOnline) 'Theme color',
             if (connectedHost && showQuark) "This Quark's default theme color",
-          ],
-        ),
-        _item(
-          SettingsTab.device,
-          QuarkIcons.devices,
-          'This device',
-          _deviceStatus(activeHostName: activeHostName, demoMode: demoMode),
-          settings: [
-            'Backend hosts',
-            'Manage hosts',
-            if (supportsPhoneBackup && accountOnline) 'Phone backup',
-            if (supportsPhotoCache) ...['Photo cache', 'Kept albums'],
-            'Auto-refresh interval',
-            'Demo mode',
-            if (connectedHost) ...[
-              'Remote access on this device',
-              'Details for support',
-              if (signedIn) 'Connection speed',
-            ],
           ],
         ),
         _item(
@@ -166,7 +156,6 @@ List<SettingsHubGroup> settingsHubGroups({
                 'Public holidays',
               ],
             ],
-            if (accountOnline && hasChat) 'Chat nickname',
             if (hasPhotos) ...[
               if (canConvertPhotoFormat) 'Photo downloads',
               'Photo details in downloads',
@@ -197,13 +186,24 @@ List<SettingsHubGroup> settingsHubGroups({
             ],
           ],
         ),
-        _accountItem(
-          signedIn: signedIn,
-          hasHost: connectedHost,
-          username: username,
-          shortRecoveryPhrase: shortRecoveryPhrase,
-          totpEnabled: totpEnabled,
-          supportsConnectPhone: supportsConnectPhone,
+        _item(
+          SettingsTab.device,
+          QuarkIcons.devices,
+          'This device',
+          _deviceStatus(activeHostName: activeHostName, demoMode: demoMode),
+          settings: [
+            'Backend hosts',
+            'Manage hosts',
+            if (supportsPhoneBackup && accountOnline) 'Phone backup',
+            if (supportsPhotoCache) ...['Photo cache', 'Kept albums'],
+            'Auto-refresh interval',
+            'Demo mode',
+            if (connectedHost) ...[
+              'Remote access on this device',
+              'Details for support',
+              if (signedIn) 'Connection speed',
+            ],
+          ],
         ),
       ],
     ),
@@ -297,6 +297,7 @@ SettingsHubItem _accountItem({
   required bool shortRecoveryPhrase,
   required bool? totpEnabled,
   required bool supportsConnectPhone,
+  required bool hasChat,
 }) {
   String description;
   if (!signedIn || username == null || username.isEmpty) {
@@ -321,6 +322,7 @@ SettingsHubItem _accountItem({
     settings: [
       if (signedIn) ...[
         'Profile picture',
+        if (hasHost && hasChat) 'Chat nickname',
         if (supportsConnectPhone) 'Connect a phone',
         if (hasHost) 'Two-factor authentication',
         'Change password',

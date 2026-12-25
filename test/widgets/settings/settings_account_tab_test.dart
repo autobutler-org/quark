@@ -209,11 +209,47 @@ void main() {
           find.ancestor(of: newPhraseButton, matching: find.byType(Card)),
           findsOneWidget,
         );
-        expect(find.byType(Divider), findsNWidgets(3));
+        expect(find.byType(Divider), findsNWidgets(2));
         await expectTapTargetGuidelines(tester);
       },
     );
   }
+
+  testWidgets(
+    'places chatNickname right below profile and omits fallback Sign out',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SettingsAccountTab(
+              signedIn: true,
+              isAdmin: false,
+              profile: const Text('PROFILE_CARD'),
+              chatNickname: const Text('CHAT_NICKNAME'),
+              onSignOut: () {},
+              onChangePassword: () {},
+              onNewRecoveryPhrase: () {},
+              onOpenAccountAndData: () {},
+              onOpenUsers: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        find.byKey(const ValueKey('settings_account_sign_out')),
+        findsNothing,
+      );
+      expect(
+        tester.getTopLeft(find.text('CHAT_NICKNAME')).dy,
+        greaterThan(tester.getTopLeft(find.text('PROFILE_CARD')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Sign-in & security')).dy,
+        greaterThan(tester.getTopLeft(find.text('CHAT_NICKNAME')).dy),
+      );
+    },
+  );
 
   testWidgets('Account and data subtitle does not advertise Reset this Quark', (
     tester,

@@ -47,6 +47,8 @@ class SettingsAccountTab extends StatelessWidget {
     this.shortRecoveryPhrase = false,
     this.header,
     this.profile,
+    this.chatNickname,
+    this.showSignOutRow,
     this.twoFactor,
     this.sessions,
     this.shareLinks,
@@ -57,9 +59,8 @@ class SettingsAccountTab extends StatelessWidget {
   /// Whether there is a session to sign out of or an account to delete.
   final bool signedIn;
 
-  /// Whether the Quark says this user is an admin, which adds Reset this
-  /// Quark to what the Account and data row names (#1899), and swaps the
-  /// note on who manages accounts for a row to Users.
+  /// Whether the Quark says this user is an admin, which swaps the note on who
+  /// manages accounts for a row to People.
   final bool isAdmin;
 
   /// Called when the user taps Sign out.
@@ -92,6 +93,15 @@ class SettingsAccountTab extends StatelessWidget {
   /// The Profile card, shown first while signed in; null shows nothing.
   final Widget? profile;
 
+  /// The account's chat nickname control, shown right below [profile] (#5516);
+  /// null hides it.
+  final Widget? chatNickname;
+
+  /// Whether to render a standalone top-level Sign out row. Defaults to true
+  /// only when [profile] is null, because [SettingsProfileCard] surfaces Sign
+  /// out directly on the card (#5516).
+  final bool? showSignOutRow;
+
   /// The "Two-factor authentication" card, shown above Sign-in & security while
   /// signed in (#1341); null shows nothing.
   final Widget? twoFactor;
@@ -106,6 +116,7 @@ class SettingsAccountTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
     final sectionGap = SizedBox(height: tokens.spacingMd);
+    final showFallbackSignOut = showSignOutRow ?? (profile == null);
     return ListView(
       padding: EdgeInsets.all(tokens.spacingMd),
       children: [
@@ -114,6 +125,16 @@ class SettingsAccountTab extends StatelessWidget {
           const Text('Not signed in')
         else ...[
           if (profile != null) ...[profile!, sectionGap],
+          if (showFallbackSignOut) ...[
+            SettingsRow(
+              key: const ValueKey('settings_account_sign_out'),
+              leading: const Icon(QuarkIcons.logout),
+              title: const Text('Sign out'),
+              onTap: onSignOut,
+            ),
+            sectionGap,
+          ],
+          if (chatNickname != null) ...[chatNickname!, sectionGap],
           if (shortRecoveryPhrase) ...[
             Card(
               margin: EdgeInsets.zero,
@@ -195,12 +216,6 @@ class SettingsAccountTab extends StatelessWidget {
                     chevron: true,
                     onTap: onNewRecoveryPhrase,
                   ),
-                ),
-                const Divider(height: 1),
-                SettingsRow(
-                  leading: const Icon(QuarkIcons.logout),
-                  title: const Text('Sign out'),
-                  onTap: onSignOut,
                 ),
               ],
             ),

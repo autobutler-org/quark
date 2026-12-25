@@ -25,6 +25,7 @@ class CalendarAlertsSetting extends StatelessWidget {
   const CalendarAlertsSetting({
     required this.enabled,
     this.blocked = false,
+    this.embedded = false,
     this.onChanged,
     super.key,
   });
@@ -36,25 +37,28 @@ class CalendarAlertsSetting extends StatelessWidget {
   /// can show until they are allowed in the phone's own settings.
   final bool blocked;
 
+  /// When true, renders the toggle row directly inside a parent [QuarkSection]
+  /// instead of wrapping itself in its own section.
+  final bool embedded;
+
   /// Called with the new value when the switch is flipped. Null disables it.
   final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return QuarkSection(
-      title: 'Calendar alerts',
-      child: SettingsRow.toggle(
-        key: const ValueKey('settings_calendar_alerts'),
-        title: const Text('Alert me on this phone'),
-        subtitle: Text(
-          enabled && blocked
-              ? "Blocked on this phone — allow notifications for Quark in your phone's settings."
-              : 'Show calendar reminders on this phone, even when the app is '
-                    'closed.',
-        ),
-        value: enabled,
-        onChanged: onChanged,
+    final row = SettingsRow.toggle(
+      key: const ValueKey('settings_calendar_alerts'),
+      title: Text(embedded ? 'Calendar alerts' : 'Alert me on this phone'),
+      subtitle: Text(
+        enabled && blocked
+            ? "Blocked on this phone — allow notifications for Quark in your phone's settings."
+            : 'Show calendar reminders on this phone, even when the app is '
+                  'closed.',
       ),
+      value: enabled,
+      onChanged: onChanged,
     );
+    if (embedded) return row;
+    return QuarkSection(title: 'Calendar alerts', child: row);
   }
 }
