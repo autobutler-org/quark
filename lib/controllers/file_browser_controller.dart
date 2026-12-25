@@ -6,9 +6,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/file_node.dart';
+import 'package:quark/models/ical_import_result.dart';
 import 'package:quark/models/takeout_import.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/auth_service.dart';
+import 'package:quark/services/calendar_service.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/file_browser_actions.dart';
@@ -16,6 +18,7 @@ import 'package:quark/services/photo_jpeg_download.dart';
 import 'package:quark/services/slides_service.dart';
 import 'package:quark/services/storage_service.dart';
 import 'package:quark/services/takeout_import_service.dart';
+import 'package:quark/utils/calendar_import_config.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_landing_config.dart';
@@ -25,6 +28,7 @@ import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
 import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/save_to_phone_controller.dart';
+import 'package:quark/widgets/calendar/show_calendar_file_added_dialog.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
 import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
@@ -159,6 +163,8 @@ class FileBrowserController {
     this.transcodeVideo = FilesService.transcodeVideo,
     this.importPowerPoint = SlidesService.importPowerPoint,
     this.startTakeoutImport = TakeoutImportService.start,
+    this.downloadFileBytes = FilesService.downloadFileBytes,
+    this.importCalendarFile = CalendarService.importICal,
     this.saveNode = downloadNode,
     this.saveArchiveFile = FilesService.saveArchiveFile,
     this.saveBytesToFile = FilesService.saveBytesToFile,
@@ -223,6 +229,12 @@ class FileBrowserController {
   /// injectable so a test can see it.
   final Future<QueuedTakeoutImport> Function(String path, {String? serial})
   startTakeoutImport;
+
+  /// The calls Add to calendar reads a calendar file and imports it with,
+  /// injectable so a test can fake them.
+  final Future<Uint8List?> Function(String path, {String? serial})
+  downloadFileBytes;
+  final Future<ICalImportResult> Function(Uint8List bytes) importCalendarFile;
 
   /// The `serial` filter for the devices whose paths are in [activePaths]:
   /// null when every known device is selected (no filter), otherwise their
@@ -689,6 +701,28 @@ class FileBrowserController {
           message: takeoutImportStartedMessage,
           shouldRefresh: true,
         );
+      case FileMenuAction.addToCalendar:
+        // The Quark refuses a larger import, so do not carry one to it.
+        if (node.size > CalendarImportConfig.maxFileBytes) {
+          throw const MessageException(Errors.calendarFileTooLarge);
+        }
+        final bytes = await downloadFileBytes(
+          node.apiPath,
+          serial: serialOrNull(node.deviceSerial),
+        );
+        if (bytes == null) throw Exception('calendar file has no content');
+        final result = await importCalendarFile(bytes);
+        // The dialog reports the outcome, as the Sync dialog's import does.
+        if (context.mounted &&
+            await showCalendarFileAddedDialog(
+              context,
+              fileName: node.name,
+              result: result,
+            ) &&
+            context.mounted) {
+          context.go(AppRoutes.calendar);
+        }
+        return null;
       case FileMenuAction.editMusicInfo:
         final saved = await showMusicTagEditor(
           context,
@@ -734,6 +768,7 @@ class FileBrowserController {
         FileMenuAction.restoreToPhone => 'restore the photos to this phone',
         FileMenuAction.importGooglePhotos => 'start the Google Photos import',
         FileMenuAction.editMusicInfo => 'save the track info',
+        FileMenuAction.addToCalendar => 'add the calendar file',
       });
 
   /// The path a move of [nodeApiPath] to [targetInput] lands on, or null when

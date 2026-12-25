@@ -96,6 +96,10 @@ const proseExtensions = {'.txt', '.md', '.markdown', '.rst'};
 /// Whether [name] is a file people write prose in, and so worth spell checking.
 bool isProseFile(String name) => proseExtensions.contains(fileExtension(name));
 
+/// Whether [name] is a calendar file, the kind every calendar app exports
+/// and Calendar imports (#5451).
+bool isCalendarFile(String name) => fileExtension(name) == '.ics';
+
 /// Audio extensions whose embedded metadata tags Quark can edit in place
 /// (#4370): MP3 (ID3v2), FLAC, Ogg/Opus (Vorbis comments), and M4A/M4B (MP4
 /// atoms).
