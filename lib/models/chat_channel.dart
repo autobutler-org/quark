@@ -32,6 +32,8 @@ class ChatChannel {
     this.retentionDays = 0,
     this.lastMessageId = 0,
     this.lastMessageAt,
+    this.areaId,
+    this.areaPosition = 0,
   });
 
   /// [kind] of a named channel.
@@ -139,6 +141,12 @@ class ChatChannel {
   /// When [lastMessageId] was posted; null with it.
   final DateTime? lastMessageAt;
 
+  /// The household area this channel sits in (#3560), or null when ungrouped.
+  final int? areaId;
+
+  /// Display position within [areaId] (#3560), 0 by default.
+  final int areaPosition;
+
   /// Whether slow mode holds the caller to [slowModeSeconds] between posts.
   bool get slowModeApplies => slowModeSeconds > 0 && !slowModeExempt;
 
@@ -190,6 +198,8 @@ class ChatChannel {
     'retentionDays': retentionDays,
     'lastMessageId': lastMessageId,
     'lastMessageAt': ?lastMessageAt?.toUtc().toIso8601String(),
+    'areaId': ?areaId,
+    'areaPosition': areaPosition,
     'members': [for (final m in members) m.toJson()],
   };
 
@@ -220,6 +230,8 @@ class ChatChannel {
     retentionDays: (json['retentionDays'] as num?)?.toInt() ?? 0,
     lastMessageId: (json['lastMessageId'] as num?)?.toInt() ?? 0,
     lastMessageAt: DateTime.tryParse(json['lastMessageAt'] as String? ?? ''),
+    areaId: (json['areaId'] as num?)?.toInt(),
+    areaPosition: (json['areaPosition'] as num?)?.toInt() ?? 0,
     members: [
       for (final m in json['members'] as List? ?? const [])
         ChatMemberUser.fromJson(m as Map<String, dynamic>),
@@ -493,4 +505,38 @@ class ChatMemberUser {
     alias: json['alias'] as String?,
     label: json['label'] as String?,
   );
+}
+
+/// One named household area grouping chat channels on the Quark (#3560).
+class ChatChannelArea {
+  /// Builds a household area explicitly; tests use it.
+  const ChatChannelArea({
+    required this.id,
+    required this.name,
+    this.position = 0,
+  });
+
+  /// The area's server id.
+  final int id;
+
+  /// The area's display name.
+  final String name;
+
+  /// Display position among the server's areas.
+  final int position;
+
+  /// Serializes this area for JSON round-trips.
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'position': position,
+  };
+
+  /// Reads one area from `GET /api/v0/chat/areas` or area write responses.
+  factory ChatChannelArea.fromJson(Map<String, dynamic> json) =>
+      ChatChannelArea(
+        id: (json['id'] as num).toInt(),
+        name: json['name'] as String? ?? '',
+        position: (json['position'] as num?)?.toInt() ?? 0,
+      );
 }

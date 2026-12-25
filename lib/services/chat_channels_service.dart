@@ -36,13 +36,15 @@ class ChatChannelsService with AuthenticatedService {
   static Future<List<ChatChannel>> listAllChannels() => _list(all: true);
 
   /// Creates channel [name] with [topic], owned by the signed-in account.
-  /// [anonymous] makes it an anonymous channel for good (#2949).
+  /// [anonymous] makes it an anonymous channel for good (#2949). [areaId]
+  /// optionally places it in an existing household area (#3560).
   ///
   /// api: POST /api/v0/chat/channels
   static Future<ChatChannel> createChannel(
     String name,
     String topic, {
     bool anonymous = false,
+    int? areaId,
   }) async {
     final response = await instance.authenticatedPost(
       _uri(''),
@@ -51,6 +53,7 @@ class ChatChannelsService with AuthenticatedService {
         'name': name,
         'topic': topic,
         if (anonymous) 'anonymous': true,
+        'areaId': ?areaId,
       }),
     );
     _checkName(response, 'create a chat channel');
@@ -79,7 +82,8 @@ class ChatChannelsService with AuthenticatedService {
   /// Renames channel [channelId] to [name] and sets its [topic].
   /// [slowModeSeconds], when given, sets its slow mode (#4434), 0 for off.
   /// A non-null [hideHistory] also turns hiding earlier messages from new
-  /// members on or off (#4426).
+  /// members on or off (#4426). [areaId] moves the channel into a household
+  /// area, and [clearArea] moves it back to ungrouped (#3560).
   ///
   /// api: PATCH /api/v0/chat/channels/{id}
   static Future<ChatChannel> updateChannel(
@@ -88,6 +92,9 @@ class ChatChannelsService with AuthenticatedService {
     required String topic,
     int? slowModeSeconds,
     bool? hideHistory,
+    int? areaId,
+    bool clearArea = false,
+    int? areaPosition,
   }) async {
     final response = await instance.authenticatedPatch(
       _uri('/$channelId'),
@@ -97,6 +104,9 @@ class ChatChannelsService with AuthenticatedService {
         'topic': topic,
         'slowModeSeconds': ?slowModeSeconds,
         'hideHistory': ?hideHistory,
+        'areaId': ?areaId,
+        if (clearArea) 'clearArea': true,
+        'areaPosition': ?areaPosition,
       }),
     );
     _checkName(response, 'update chat channel $channelId');

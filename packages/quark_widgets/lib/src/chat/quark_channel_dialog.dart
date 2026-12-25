@@ -4,6 +4,7 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../core/quark_dropdown_field.dart';
 import '../core/quark_loader.dart';
+import '../models/chat_channel_area_item.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_channel_dialog/channel_privacy_option.dart';
 
@@ -42,11 +43,12 @@ import 'quark_channel_dialog/channel_privacy_option.dart';
 /// thrown away when the dialog closes.
 ///
 /// Key prefixes: `channel_dialog_name`, `channel_dialog_topic`,
-/// `channel_dialog_private`, `channel_dialog_public`,
-/// `channel_dialog_anonymous`, `channel_dialog_slow_mode`,
-/// `channel_dialog_slow_mode_<seconds>` on each of its choices,
-/// `channel_dialog_history`,
-/// `channel_dialog_cancel`, and `channel_dialog_submit`.
+/// `channel_dialog_area`, `channel_dialog_area_none`,
+/// `channel_dialog_area_<id>`, `channel_dialog_private`,
+/// `channel_dialog_public`, `channel_dialog_anonymous`,
+/// `channel_dialog_slow_mode`, `channel_dialog_slow_mode_<seconds>` on each of
+/// its choices, `channel_dialog_history`, `channel_dialog_cancel`, and
+/// `channel_dialog_submit`.
 ///
 /// ```dart
 /// showDialog<void>(
@@ -85,6 +87,9 @@ class QuarkChannelDialog extends StatefulWidget {
     this.onSlowModeChanged,
     this.showHistory = true,
     this.onShowHistoryChanged,
+    this.areas = const [],
+    this.selectedAreaId,
+    this.onAreaChanged,
     super.key,
   });
 
@@ -180,6 +185,18 @@ class QuarkChannelDialog extends StatefulWidget {
   /// switch is flipped. Null offers no choice, as for a new channel.
   final ValueChanged<bool>? onShowHistoryChanged;
 
+  /// Household areas available for grouping this channel (#3560). Shown only
+  /// when [onAreaChanged] is non-null and [areas] is non-empty.
+  final List<ChatChannelAreaItem> areas;
+
+  /// The id of the area currently chosen for this channel, or null for
+  /// `None (ungrouped)`.
+  final String? selectedAreaId;
+
+  /// Called with the chosen area id, or null for `None (ungrouped)`. Null
+  /// hides the area field (as for `general` and direct messages).
+  final ValueChanged<String?>? onAreaChanged;
+
   @override
   State<QuarkChannelDialog> createState() => _QuarkChannelDialogState();
 }
@@ -213,6 +230,12 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
     final onAnonymousChanged = widget.onAnonymousChanged;
     final onSlowModeChanged = widget.onSlowModeChanged;
     final onShowHistoryChanged = widget.onShowHistoryChanged;
+    final onAreaChanged = widget.onAreaChanged;
+    final selectedAreaValue =
+        widget.selectedAreaId != null &&
+            widget.areas.any((a) => a.id == widget.selectedAreaId)
+        ? widget.selectedAreaId!
+        : '';
 
     return AlertDialog(
       scrollable: true,
@@ -249,6 +272,32 @@ class _QuarkChannelDialogState extends State<QuarkChannelDialog> {
                 border: OutlineInputBorder(),
               ),
             ),
+            if (onAreaChanged != null && widget.areas.isNotEmpty) ...[
+              SizedBox(height: tokens.spacingMd),
+              QuarkDropdownField<String>(
+                key: const ValueKey('channel_dialog_area'),
+                labelText: 'Area',
+                initialValue: selectedAreaValue,
+                items: [
+                  const DropdownMenuItem(
+                    key: ValueKey('channel_dialog_area_none'),
+                    value: '',
+                    child: Text('None (ungrouped)'),
+                  ),
+                  for (final area in widget.areas)
+                    DropdownMenuItem(
+                      key: ValueKey('channel_dialog_area_${area.id}'),
+                      value: area.id,
+                      child: Text(area.name),
+                    ),
+                ],
+                onChanged: widget.isSubmitting
+                    ? null
+                    : (value) => onAreaChanged(
+                        value == null || value.isEmpty ? null : value,
+                      ),
+              ),
+            ],
             if (onPrivacyChanged != null) ...[
               SizedBox(height: tokens.spacingSm),
               Text(

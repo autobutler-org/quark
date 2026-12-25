@@ -20,6 +20,7 @@ import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/chat_crypto.dart';
+import 'package:quark/services/chat_collapsed_areas_store.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/chat_messages_service.dart';
 import 'package:quark/services/events_service.dart';
@@ -280,6 +281,7 @@ class FakeChat {
   /// Builds the fakes and the controller.
   FakeChat({
     List<ChatChannel>? channels,
+    List<ChatChannelArea>? areas,
     List<ChatMember>? members,
     this.otherChannels = const [],
     this.isAdmin = false,
@@ -297,8 +299,10 @@ class FakeChat {
     Listenable? connectionChanges,
     ChatOutboxController? outbox,
     ChatRemindersController? reminders,
+    ChatCollapsedAreasStore? collapsedAreasStore,
   }) : nicknames = nicknames ?? FakeChatNicknames(),
        channels = [...(channels ?? fakeChannels)],
+       areas = [...(areas ?? const <ChatChannelArea>[])],
        members =
            members ??
            [ChatMember(userId: 7, name: 'ada', permissions: ownerSet)],
@@ -317,6 +321,7 @@ class FakeChat {
       readCache: readCache,
       outbox: outbox,
       reminders: reminders,
+      collapsedAreasStore: collapsedAreasStore,
       connectionMode: connectionMode,
       connectionChanges: connectionChanges,
       listAllChannels: () async {
@@ -324,12 +329,140 @@ class FakeChat {
         return [...this.channels, ...otherChannels];
       },
       isAdmin: () => isAdmin,
+      listAreas: () async {
+        if (unreachable case final e?) throw e;
+        final manager =
+            isAdmin ||
+            this.channels.any(
+              (c) =>
+                  !c.isDirect &&
+                  c.permissions.contains(ChatPermission.manageChannel),
+            );
+        final sorted = [...this.areas]
+          ..sort((a, b) {
+            final cmp = a.position.compareTo(b.position);
+            return cmp != 0 ? cmp : a.id.compareTo(b.id);
+          });
+        return (
+          areas: [
+            for (final area in sorted)
+              if (manager ||
+                  this.channels.any(
+                    (c) => c.isMember && !c.isDirect && c.areaId == area.id,
+                  ))
+                area,
+          ],
+          canManage: manager,
+        );
+      },
+      createArea: (name) async {
+        calls.add('create area "$name"');
+        _fail();
+        final trimmed = name.trim();
+        if (this.areas.any(
+          (a) => a.name.toLowerCase() == trimmed.toLowerCase(),
+        )) {
+          throw const ApiException(409, 'create area');
+        }
+        final nextPos = this.areas.isEmpty
+            ? 0
+            : this.areas
+                      .map((a) => a.position)
+                      .reduce((a, b) => a > b ? a : b) +
+                  1;
+        final nextId = this.areas.isEmpty
+            ? 1
+            : this.areas.map((a) => a.id).reduce((a, b) => a > b ? a : b) + 1;
+        final created = ChatChannelArea(
+          id: nextId,
+          name: trimmed,
+          position: nextPos,
+        );
+        this.areas.add(created);
+        return created;
+      },
+      renameArea: (areaId, name) async {
+        calls.add('rename area $areaId "$name"');
+        _fail();
+        final trimmed = name.trim();
+        if (this.areas.any(
+          (a) =>
+              a.id != areaId && a.name.toLowerCase() == trimmed.toLowerCase(),
+        )) {
+          throw const ApiException(409, 'rename area');
+        }
+        final idx = this.areas.indexWhere((a) => a.id == areaId);
+        if (idx < 0) throw const ApiException(404, 'rename area');
+        final updated = ChatChannelArea(
+          id: areaId,
+          name: trimmed,
+          position: this.areas[idx].position,
+        );
+        this.areas[idx] = updated;
+        return updated;
+      },
+      reorderAreas: (areaIds) async {
+        calls.add('reorder areas ${areaIds.join(',')}');
+        _fail();
+        final reordered = <ChatChannelArea>[
+          for (var i = 0; i < areaIds.length; i++)
+            ChatChannelArea(
+              id: areaIds[i],
+              name: this.areas.firstWhere((a) => a.id == areaIds[i]).name,
+              position: i,
+            ),
+        ];
+        this.areas
+          ..clear()
+          ..addAll(reordered);
+        return reordered;
+      },
+      deleteArea: (areaId) async {
+        calls.add('delete area $areaId');
+        _fail();
+        this.areas.removeWhere((a) => a.id == areaId);
+        for (var i = 0; i < this.channels.length; i++) {
+          final old = this.channels[i];
+          if (old.areaId == areaId) {
+            this.channels[i] = ChatChannel(
+              id: old.id,
+              name: old.name,
+              topic: old.topic,
+              isDefault: old.isDefault,
+              isPrivate: old.isPrivate,
+              permissions: old.permissions,
+              createdBy: old.createdBy,
+              unreadCount: old.unreadCount,
+              branchUnreadCount: old.branchUnreadCount,
+              otherBranchUnreadCount: old.otherBranchUnreadCount,
+              lastReadMessageId: old.lastReadMessageId,
+              kind: old.kind,
+              members: old.members,
+              forked: old.forked,
+              createdAt: old.createdAt,
+              anonymous: old.anonymous,
+              hideHistory: old.hideHistory,
+              selfId: old.selfId,
+              slowModeSeconds: old.slowModeSeconds,
+              slowModeExempt: old.slowModeExempt,
+              nextPostAt: old.nextPostAt,
+              retentionDays: old.retentionDays,
+              lastMessageId: old.lastMessageId,
+              lastMessageAt: old.lastMessageAt,
+            );
+          }
+        }
+      },
       listPresence: () async {
         presenceFetches++;
         return {...online};
       },
-      createChannel: (name, topic, {anonymous = false}) async {
-        calls.add('create $name "$topic"${anonymous ? ' anonymous' : ''}');
+      createChannel: (name, topic, {anonymous = false, areaId}) async {
+        calls.add(
+          'create $name "$topic"'
+          '${anonymous ? ' anonymous' : ''}'
+          '${areaId == null ? '' : ' area=$areaId'}',
+        );
         _fail();
         final channel = ChatChannel(
           id: 10 + this.channels.length,
@@ -339,6 +472,7 @@ class FakeChat {
           permissions: ownerSet,
           anonymous: anonymous,
           selfId: anonymous ? -700 : null,
+          areaId: areaId,
         );
         this.channels.add(channel);
         return channel;
@@ -384,15 +518,21 @@ class FakeChat {
             required topic,
             slowModeSeconds,
             hideHistory,
+            areaId,
+            clearArea = false,
+            areaPosition,
           }) async {
             calls.add(
               'update $id $name "$topic"'
               '${slowModeSeconds == null ? '' : ' slow $slowModeSeconds'}'
-              '${hideHistory == null ? '' : ' hideHistory=$hideHistory'}',
+              '${hideHistory == null ? '' : ' hideHistory=$hideHistory'}'
+              '${areaId == null ? '' : ' area=$areaId'}'
+              '${clearArea ? ' clearArea' : ''}',
             );
             _fail();
             final i = this.channels.indexWhere((c) => c.id == id);
             final old = this.channels[i];
+            final nextAreaId = clearArea ? null : (areaId ?? old.areaId);
             return this.channels[i] = ChatChannel(
               id: id,
               name: name,
@@ -400,8 +540,13 @@ class FakeChat {
               isDefault: old.isDefault,
               isPrivate: old.isPrivate,
               permissions: old.permissions,
+              unreadCount: old.unreadCount,
               slowModeSeconds: slowModeSeconds ?? old.slowModeSeconds,
               hideHistory: hideHistory ?? old.hideHistory,
+              areaId: nextAreaId,
+              areaPosition: nextAreaId == null
+                  ? 0
+                  : (areaPosition ?? old.areaPosition),
             );
           },
       deleteChannel: (id) async {
@@ -679,6 +824,10 @@ class FakeChat {
   /// them to change what the account may do, then fire
   /// `chat_channel_changed`.
   List<ChatChannel> channels;
+
+  /// The household areas on the Quark (#3560); replace them and fire
+  /// `chat_areas_changed` to simulate a live area update.
+  List<ChatChannelArea> areas;
 
   /// The open channel's members, as the Quark holds them.
   List<ChatMember> members;

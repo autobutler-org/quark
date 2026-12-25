@@ -21,6 +21,7 @@ import 'package:quark/models/photo_sort.dart';
 import 'package:quark/models/reader_settings.dart';
 import 'package:quark/models/server_identity.dart';
 import 'package:quark/services/book_offline_store.dart';
+import 'package:quark/services/chat_collapsed_areas_store.dart';
 import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/services/reading_place_store.dart';
@@ -2224,9 +2225,11 @@ class AppSettings {
       unawaited(chatSearchStorage?.forget(oldAddress));
       // So is what was kept for reading offline (#5430).
       unawaited(chatReadCacheStorage?.forgetHost(oldAddress));
-      // And any private on-device chat message reminders (#5500).
+      // And any private on-device chat message reminders (#5500) and collapsed
+      // household areas (#5536).
       if (_prefs != null) {
         await ChatRemindersController.instance.forgetHost(oldAddress);
+        await ChatCollapsedAreasStore.instance.forgetHost(oldAddress);
       }
     }
     if (username != null) {
@@ -2301,6 +2304,9 @@ class AppSettings {
         unawaited(chatReadCacheStorage?.forgetHost(_hosts[idx].hostAddress));
         if (_prefs != null) {
           await ChatRemindersController.instance.forgetHost(
+            _hosts[idx].hostAddress,
+          );
+          await ChatCollapsedAreasStore.instance.forgetHost(
             _hosts[idx].hostAddress,
           );
         }

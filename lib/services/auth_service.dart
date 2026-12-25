@@ -15,6 +15,7 @@ import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/book_offline_store.dart';
+import 'package:quark/services/chat_collapsed_areas_store.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/feature_flags_service.dart';
@@ -1897,6 +1898,11 @@ class AuthService {
     await _forgetVaultBiometricKey();
     await _forgetVaultAutofillCache();
     await _forgetVaultAutofillQuickType();
+    final host = AppSettings.instance.activeHost;
+    final currentUserId = AppSettings.instance.userId.value;
+    if (host != null && currentUserId != null && currentUserId > 0) {
+      await ChatCollapsedAreasStore.instance.forget(host, currentUserId);
+    }
     await AppSettings.instance.setUsername(null);
     await AppSettings.instance.setSessionToken(null);
   }
