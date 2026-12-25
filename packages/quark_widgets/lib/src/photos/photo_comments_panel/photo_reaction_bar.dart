@@ -47,11 +47,16 @@ class PhotoReactionBar extends StatelessWidget {
               ];
               final mine = kind == myReaction;
               final count = names.length;
+              final onPressed = enabled
+                  ? () => onReact(mine ? null : kind)
+                  : null;
               return Tooltip(
                 message: names.isEmpty ? kind.label : names.join(', '),
                 child: Semantics(
                   button: true,
+                  enabled: enabled,
                   selected: mine,
+                  onTap: onPressed,
                   label: count == 0 ? kind.label : '${kind.label}, $count',
                   excludeSemantics: true,
                   child: OutlinedButton(
@@ -71,9 +76,7 @@ class PhotoReactionBar extends StatelessWidget {
                             : theme.colorScheme.outlineVariant,
                       ),
                     ),
-                    onPressed: enabled
-                        ? () => onReact(mine ? null : kind)
-                        : null,
+                    onPressed: onPressed,
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [

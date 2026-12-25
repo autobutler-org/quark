@@ -78,7 +78,7 @@ class PhotoCommentRow extends StatelessWidget {
             ],
           ),
           SizedBox(height: tokens.spacingXs),
-          SelectableText(comment.text, style: theme.textTheme.bodyLarge),
+          Text(comment.text, style: theme.textTheme.bodyLarge),
           if (isBusy)
             Padding(
               padding: EdgeInsets.only(top: tokens.spacingXs),
