@@ -1,0 +1,61 @@
+<!-- cspell:words apns healthz degoogled workmanager remotemessaging -->
+
+# Push Notifications and Background Sync
+
+Quark delivers phone notifications without leaking message content, senders, channels, or Quark hostnames to any cloud
+service, and without adding Firebase or Google Play Services on Android (#1602).
+
+## Platform Split
+
+| Platform | Bell & Calendar Alerts (app closed) | Instant Chat Alerts (app closed) |
+| --- | --- | --- |
+| **Android** (zero Google / F-Droid clean) | Periodic 15-minute `WorkManager` background sync (`NotificationSyncWorker`) | Opt-in `remoteMessaging` foreground service holding `/api/v0/events` open |
+| **iOS** | Periodic `BGAppRefreshTask` (`org.autobutler.quark.notifications-refresh`) | Signal-style zero-knowledge APNs wake-ping via `cmd/push-relay` + `NotificationServiceExtension` |
+
+## Signal-Style Zero-Knowledge iOS Wake Flow
+
+```mermaid
+sequenceDiagram
+    participant Q as User's Quark (home)
+    participant R as push-relay (stateless)
+    participant A as Apple APNs
+    participant E as iOS NotificationServiceExtension
+
+    Q->>R: POST /v1/wake {"token":"<hex>","sandbox":false}
+    R->>A: HTTP/2 POST /3/device/<token> {"aps":{"alert":{"title":"Quark","body":"New activity"},"mutable-content":1}}
+    A->>E: Wake extension with static alert
+    E->>Q: GET /api/v0/push/wake-summary (Authorization: Wake <secret>, pinned TLS cert)
+    Q-->>E: {"title":"New message","body":"#general","link":"quark://app/chat/1"}
+    Note over E: If Quark is unreachable, shows fallback "New activity"
+```
+
+### Privacy and Security Boundaries
+
+- **Stateless relay (`cmd/push-relay/`):** Holds no database, no user accounts, and no Quark hostnames. `POST /v1/wake`
+  caps bodies at 1 KiB and rejects unknown JSON fields so message text, channels, senders, or account IDs can never be
+  accepted. Every wake emits the exact same static `mutable-content: 1` payload. Device tokens and client IPs are never
+  logged and are rate-limited only by SHA-256 digest.
+- **Dead-token pruning:** When APNs replies `410 Unregistered` or `400 BadDeviceToken`, the relay returns `410 Gone` so
+  Quark deletes the dead row from `push_tokens`.
+- **Scoped wake secret:** `PUT /api/v0/push/tokens` mints a random per-device wake secret and stores only its SHA-256
+  hash in `push_tokens.wake_token_hash`. `NotificationServiceExtension` receives only this wake secret — never the user's
+  full session token, chat keys, or vault keys. `GET /api/v0/push/wake-summary` accepts only this wake secret, enforces
+  `AppChat`, `chatDoNotDisturb`, `mutedChatChannels`, and `notificationQuietHours`, and returns only channel/DM display
+  labels (never ciphertext). Signing out (`DELETE /api/v0/push/tokens/{deviceId}`) or deleting the account revokes the
+  secret immediately.
+- **Zero outbound traffic by default:** Quark never calls the push relay unless at least one iOS device has registered a
+  push token. Operators can point `QUARK_PUSH_RELAY_URL` at their own relay or set `QUARK_PUSH_RELAY_URL=off` to disable
+  outbound wakes completely.
+
+## Deploying `cmd/push-relay`
+
+Build the binary with `make build/push-relay` or build the container image from `cmd/push-relay/Dockerfile`.
+
+| Environment variable | Required | Description |
+| --- | --- | --- |
+| `APNS_KEY_PATH` or `APNS_KEY_B64` | Yes (one) | Apple Push Notifications `.p8` ECDSA P-256 private key (file path or standard base64) |
+| `APNS_KEY_ID` | Yes | 10-character Apple Key ID |
+| `APNS_TEAM_ID` | Yes | Apple Developer Team ID (`4NK7MWUA57` for official builds) |
+| `APNS_BUNDLE_ID` | No | Target iOS bundle ID (default `org.autobutler.quark`) |
+| `PORT` | No | Listen port (default `8080`) |
+| `TRUST_PROXY_HEADERS` | No | Set `true` behind a reverse proxy to read `X-Forwarded-For` / `X-Real-IP` for IP rate limits |
