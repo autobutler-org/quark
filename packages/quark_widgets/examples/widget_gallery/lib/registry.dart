@@ -10879,6 +10879,14 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'BackupReminderSetting',
+    group: 'Settings',
+    build: (context, log) => BackupReminderSetting(
+      enabled: true,
+      onChanged: (on) => log('BackupReminderSetting.onChanged($on)'),
+    ),
+  ),
+  GalleryEntry(
     name: 'CalendarAlertsSetting',
     group: 'Settings',
     build: (context, log) => Column(

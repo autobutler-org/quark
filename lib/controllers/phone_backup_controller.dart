@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/shared_library.dart';
@@ -132,6 +133,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     Future<bool> Function() isOnWifi = phoneIsOnWifi,
     Future<bool> Function() isCharging = phoneIsCharging,
     PhoneBackupBackground background = const PhoneBackupBackgroundChannel(),
+    Future<void> Function()? askNotifications,
     Future<String> Function() deviceModel = phoneModel,
     Future<List<StorageDevice>> Function() listDevices = listDevicesFresh,
     Future<String?> Function({
@@ -179,6 +181,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _isOnWifi = isOnWifi,
        _isCharging = isCharging,
        _background = background,
+       _askNotifications =
+           askNotifications ??
+           LocalAlertsPermissionController.instance.requestPermission,
        _deviceModel = deviceModel,
        _listDevices = listDevices,
        _resolveSerial = resolveSerial,
@@ -251,6 +256,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final Future<bool> Function() _isOnWifi;
   final Future<bool> Function() _isCharging;
   final PhoneBackupBackground _background;
+  final Future<void> Function() _askNotifications;
   final Future<String> Function() _deviceModel;
   final Future<List<StorageDevice>> Function() _listDevices;
   final Future<String?> Function({
@@ -296,6 +302,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   bool _loaded = false;
   bool _started = false;
   bool _listening = false;
+  Future<void> Function()? _afterWake;
 
   /// The run going now, which a second caller waits on rather than starting
   /// another.
@@ -577,19 +584,15 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> backUpPending() =>
       retry([for (final item in pending ?? const []) item.asset.id]);
 
+  /// The later of the last finished run and when backup was last turned on,
+  /// which [needsCatchUp] and the phone's own reminder (#5572) count from.
+  /// Null with backup off or signed out.
+  DateTime? get catchUpFrom => _settings.catchUpFrom(lastFinishedAt);
+
   /// Whether backup is on but no run has finished in
-  /// [PhoneBackupConfig.catchUpAfter], counted from the later of the last
-  /// finished run and when backup was last turned on.
+  /// [PhoneBackupConfig.catchUpAfter], counted from [catchUpFrom].
   bool get needsCatchUp {
-    if (!_settings.enabled) return false;
-    final finished = lastFinishedAt;
-    final enabled = _settings.enabledAt;
-    final since = switch ((finished, enabled)) {
-      (final a?, final b?) => a.isAfter(b) ? a : b,
-      (final a?, null) => a,
-      (null, final b?) => b,
-      (null, null) => null,
-    };
+    final since = catchUpFrom;
     return since != null &&
         _now().difference(since) >= PhoneBackupConfig.catchUpAfter;
   }
@@ -612,10 +615,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Runs a backup now, and again each time the app returns to the
   /// foreground or the signed-in account changes. A run the connection
   /// stopped starts again when it is back. Does nothing off iOS and Android.
-  void start() {
+  ///
+  /// [afterWake] is passed to [listenForWakes].
+  void start({Future<void> Function()? afterWake}) {
     if (_started || !_isSupported()) return;
     _started = true;
-    listenForWakes();
+    listenForWakes(afterWake: afterWake);
     WidgetsBinding.instance.addObserver(this);
     // A sign-in moves the token and a switch of Quark moves the host;
     // either can put another account's backup in front of this controller.
@@ -681,9 +686,13 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Answers the phone's background wakes with [wake] (#4164). [start]
   /// calls it; so does the app's background entry point, which iOS starts
   /// without a screen when it wakes a closed app.
-  void listenForWakes() {
+  ///
+  /// [afterWake] runs once a wake's run is over and before the phone is told
+  /// so, since the phone may stop the app right after (#5572).
+  void listenForWakes({Future<void> Function()? afterWake}) {
     if (_listening || !runsInBackground) return;
     _listening = true;
+    _afterWake = afterWake;
     _background.listen(onWake: wake, onStop: stopWake);
   }
 
@@ -729,7 +738,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     } finally {
       removeListener(report);
     }
-    return !_stopRequested;
+    final finished = !_stopRequested;
+    await _afterWake?.call();
+    return finished;
   }
 
   /// Whether a run at [status] still has more than
@@ -967,9 +978,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       ),
     );
     await _refreshDeviceName();
-    // A long background run shows its progress, which Android 13 and later
-    // allow only once asked.
-    if (runsInBackground) unawaited(_background.requestNotifications());
+    // A long background run shows its progress on Android, and the phone
+    // reminds its owner of a missed backup (#5572).
+    if (runsInBackground) unawaited(_askNotifications());
     unawaited(run());
   }
 

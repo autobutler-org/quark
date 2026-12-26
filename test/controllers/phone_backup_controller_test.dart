@@ -62,6 +62,7 @@ void main() {
       connectionMode: connection == null ? null : () => connection.mode,
       connectionSettled: connection == null ? null : () => connection.settled,
       isCharging: () async => phone.charging,
+      askNotifications: () async => phone.notificationRequests++,
       // Tests run as Android, where the real channel would now answer.
       background:
           background ??
@@ -1129,6 +1130,31 @@ void main() {
       expect(controller.status.phase, PhoneBackupPhase.finished);
     });
 
+    test('a wake is answered only after its reminder has moved '
+        '(#5572)', () async {
+      phone.add('a');
+      final moving = Completer<void>();
+      DateTime? finishedAt;
+      final controller = build(background: background);
+      controller.listenForWakes(
+        afterWake: () {
+          finishedAt = controller.lastFinishedAt;
+          return moving.future;
+        },
+      );
+
+      var answered = false;
+      final wake = background
+          .wake(PhoneBackupWake.processing)
+          .whenComplete(() => answered = true);
+      await pumpEventQueue();
+      expect(finishedAt, now);
+      expect(answered, isFalse);
+
+      moving.complete();
+      expect(await wake, isTrue);
+    });
+
     test('a long wake reports its progress for Android (#4165)', () async {
       for (var i = 0; i < 12; i++) {
         phone.add('a$i');
@@ -1312,7 +1338,7 @@ void main() {
         chargingOnly: true,
         wifiOnly: true,
       ));
-      expect(background.notificationRequests, 1);
+      expect(phone.notificationRequests, 1);
 
       await controller.setEnabled(false, pick: (_, _, _) async => null);
       expect(background.schedules.last, (
@@ -3174,6 +3200,7 @@ class _Phone {
   bool charging = true;
   String model = 'Pixel 8';
   int accessRequests = 0;
+  int notificationRequests = 0;
   int pickerOpened = 0;
   int listed = 0;
   int hashed = 0;
@@ -3609,7 +3636,6 @@ class _Background implements PhoneBackupBackground {
   VoidCallback? _onStop;
   final List<({bool enabled, bool chargingOnly, bool wifiOnly})> schedules = [];
   final List<({String title, String text, bool foreground})> reports = [];
-  int notificationRequests = 0;
   final List<
     ({
       String id,
@@ -3681,9 +3707,6 @@ class _Background implements PhoneBackupBackground {
     required String text,
     required bool foreground,
   }) async => reports.add((title: title, text: text, foreground: foreground));
-
-  @override
-  Future<void> requestNotifications() async => notificationRequests++;
 
   @override
   Future<bool> handOff({

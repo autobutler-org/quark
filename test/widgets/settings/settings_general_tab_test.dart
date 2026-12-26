@@ -160,12 +160,15 @@ void main() {
           theme: QuarkTheme.light(themeColor: QuarkThemeColor.classic),
           home: const Scaffold(
             body: SettingsNotificationsTab(
+              backupReminder: Text('Reminder'),
               notifications: Text('Switches', key: slot),
             ),
           ),
         ),
       );
       expect(find.byKey(slot), findsOneWidget);
+      expect(find.text('This phone'), findsOneWidget);
+      expect(find.text('Reminder'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

@@ -44,6 +44,27 @@ void main() {
     });
   });
 
+  test('schedule says which of the phone\'s channels an alert is on '
+      '(#5572)', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await LocalAlerts.schedule(alert);
+    await LocalAlerts.schedule(
+      LocalAlert(
+        id: 13,
+        at: alert.at,
+        title: alert.title,
+        body: alert.body,
+        link: alert.link,
+        channel: LocalAlertChannel.phoneBackup,
+      ),
+    );
+
+    expect(
+      [for (final call in calls) (call.arguments as Map)['channel']],
+      ['calendar', 'phoneBackup'],
+    );
+  });
+
   test('showChat does nothing on desktop', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     await LocalAlerts.showChat(alert);

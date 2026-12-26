@@ -165,7 +165,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                       ),
                       SizedBox(height: tokens.spacingXs),
                       Text(
-                        'Last updated: December 24, 2026',
+                        'Last updated: December 26, 2026',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: tokens.mutedForeground,
                         ),
@@ -324,8 +324,11 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'open (they name the channel, never the '
                                   'message, and pass through no push service), '
                                   'delivers scheduled calendar alerts and '
-                                  'morning summaries on time, and restores '
-                                  'alerts after a phone restart or app update.',
+                                  'morning summaries on time, reminds you when '
+                                  'your phone has not backed up in 7 days '
+                                  '(scheduled on the phone itself, with no push '
+                                  'service), and restores alerts after a phone '
+                                  'restart or app update.',
                               whenUsed:
                                   'Only when you enable chat alerts, calendar '
                                   'alerts, morning summaries, feed or backup '

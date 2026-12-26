@@ -49,22 +49,18 @@ object PhoneBackupBackground {
     /** Wakes not yet sent, waiting for Dart to say it is ready. */
     private val queued = mutableListOf<Wake>()
 
-    /**
-     * Listens on [messenger]'s channel. [isApp] is the app's own engine, which
-     * also asks for the notification permission with [requestNotifications].
-     */
+    /** Listens on [messenger]'s channel. [isApp] is the app's own engine. */
     fun attach(
         messenger: BinaryMessenger,
         context: Context,
         isApp: Boolean,
-        requestNotifications: () -> Unit = {},
     ): MethodChannel {
         val appContext = context.applicationContext
         // The app's engine outlives its activity while music plays (#4802), so
         // an activity made again on it keeps the channel wakes went out on.
         val channel = (if (isApp) appChannel else null) ?: MethodChannel(messenger, CHANNEL)
         channel.setMethodCallHandler { call, result ->
-            handle(call, result, channel, appContext, isApp, requestNotifications)
+            handle(call, result, channel, appContext, isApp)
         }
         if (isApp) appChannel = channel
         return channel
@@ -87,7 +83,6 @@ object PhoneBackupBackground {
         channel: MethodChannel,
         context: Context,
         isApp: Boolean,
-        requestNotifications: () -> Unit,
     ) {
         when (call.method) {
             "ready" -> {
@@ -120,10 +115,6 @@ object PhoneBackupBackground {
                 val text = call.argument<String>("text") ?: ""
                 val foreground = call.argument<Boolean>("foreground") ?: false
                 wakes.forEach { it.worker.showProgress(title, text, foreground) }
-                result.success(null)
-            }
-            "requestNotifications" -> {
-                requestNotifications()
                 result.success(null)
             }
             else -> result.notImplemented()
@@ -193,6 +184,8 @@ object PhoneBackupBackground {
         val engine = FlutterEngine(appContext)
         val messenger = engine.dartExecutor.binaryMessenger
         PhoneChannel.register(messenger, appContext)
+        // A finished run moves the backup reminder (#5572).
+        LocalAlertsChannel.registerHeadless(messenger, appContext)
         headlessChannel = attach(messenger, appContext, isApp = false)
         headless = engine
         engine.dartExecutor.executeDartEntrypoint(

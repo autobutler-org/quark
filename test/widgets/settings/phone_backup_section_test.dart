@@ -453,9 +453,6 @@ class _Background implements PhoneBackupBackground {
   }) async {}
 
   @override
-  Future<void> requestNotifications() async {}
-
-  @override
   Future<bool> handOff({
     required String id,
     required String sessionId,

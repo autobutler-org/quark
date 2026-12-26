@@ -3659,3 +3659,39 @@ own it, or it is shared with you as **Can view** or **Can add photos**.
   stays under their name for the people still in it. Deleting an account removes the comments and reactions it made.
 - Taking a photo out of the album, or deleting the album or the photo, removes its comments. Comment text is stored
   on the Quark as written and never appears in logs, events or notifications.
+
+---
+
+### JN-PH-100: Hear from the phone when a week goes by without a backup
+
+**Preconditions:** Running on iOS or Android, logged in (JN-AUTH-002), with **Back up this phone** on (JN-PH-032).
+
+**Steps:**
+
+1. Turn on **Back up this phone** on a phone that has not been asked about notifications, and allow them.
+2. Let a backup finish, then keep the phone from finishing another for 7 days: close Quark and keep the phone out of
+   the Quark's reach.
+3. Tap the notification.
+4. Open **Settings → Notifications** and turn off **Backup reminders** under **This phone**.
+
+**Expected result:**
+
+- Step 1 asks once for the phone's notification permission, the same one calendar and chat alerts use.
+- In step 2 the phone shows **"Your photos haven't backed up in 7 days"** with "Open Quark on Wi-Fi to catch up."
+  ("Open Quark to catch up." with **Wi-Fi only** off), at the first 10:00 AM after 7 full days. It needs neither Quark
+  to be running nor the Quark to be in reach.
+- With still no finished backup, another comes each week and says 14, 21 and then 28 days. Four wait at a time;
+  opening Quark adds the weeks after them.
+- Step 3 opens **Phone backup** (JN-PH-038), and opening Quark starts a backup.
+- A backup that gets through the whole library, in the app or in the background, starts the 7 days over. Backing up
+  some items with **Retry** does not.
+- Step 4 cancels every reminder waiting. So do turning backup off and signing out.
+
+**Notes:**
+
+- The 7 days count from the last finished backup or from when backup was turned on, whichever is later, like the
+  warning in JN-PH-038.
+- With notifications not allowed for Quark, none is scheduled, and **Settings → Notifications** shows how to allow
+  them. Allowing them later schedules the reminder.
+- The phone shows the reminder itself. No push service is involved.
+- On Android it has its own **Phone backup reminders** entry in the phone's notification settings for Quark.

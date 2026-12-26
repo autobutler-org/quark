@@ -82,6 +82,17 @@ class PhoneBackupSettings {
   /// mobile data (#5565). It is asked once, however it was answered.
   final bool mobileDataAsked;
 
+  /// When a phone that last finished a run at [lastFinishedAt] started
+  /// going without a backup: the later of that and when backup was turned on.
+  /// Null with backup off, or with neither known.
+  DateTime? catchUpFrom(DateTime? lastFinishedAt) {
+    if (!enabled) return null;
+    return switch ((lastFinishedAt, enabledAt)) {
+      (final a?, final b?) => a.isAfter(b) ? a : b,
+      (final a, final b) => a ?? b,
+    };
+  }
+
   /// A copy with the given fields replaced.
   PhoneBackupSettings copyWith({
     bool? enabled,

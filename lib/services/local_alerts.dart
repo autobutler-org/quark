@@ -1,6 +1,17 @@
 import 'package:quark/services/local_alerts_stub.dart'
     if (dart.library.io) 'package:quark/services/local_alerts_io.dart';
 
+/// Which of the phone's notification channels a scheduled alert goes to.
+/// Android lists them by name in its settings, each with its own switch; iOS
+/// has none.
+enum LocalAlertChannel {
+  /// Calendar alerts, the morning summary and chat reminders.
+  calendar,
+
+  /// A phone that has not backed up in a while (#5572).
+  phoneBackup,
+}
+
 /// One alert the phone shows on its own at [at] (#4852), whether or not the
 /// app is open and whether or not it can reach the Quark.
 class LocalAlert {
@@ -11,6 +22,7 @@ class LocalAlert {
     required this.title,
     required this.body,
     required this.link,
+    this.channel = LocalAlertChannel.calendar,
   });
 
   /// Which alert this is. Scheduling the same id again replaces it, and
@@ -30,6 +42,10 @@ class LocalAlert {
   /// The app link a tap opens, a `quark://app/...` URL routed by its path,
   /// the way the connect QR code is (#2345).
   final String link;
+
+  /// The channel a scheduled alert is shown on. [LocalAlerts.showChat] and
+  /// [LocalAlerts.showNotification] have their own.
+  final LocalAlertChannel channel;
 }
 
 /// The phone's own alerts (#4852), scheduled or shown at once: `LocalAlertsChannel.kt` on

@@ -78,7 +78,7 @@ abstract final class PhoneBackupConfig {
   static const Duration iCloudCheckEvery = Duration(seconds: 1);
 
   /// How long backup may be on without finishing a run before the Phone
-  /// backup screen warns (#4166).
+  /// backup screen warns (#4166) and the phone itself reminds (#5572).
   static const Duration catchUpAfter = Duration(days: 7);
 
   /// The edge of a failed item's thumbnail on the Phone backup screen, in
@@ -258,6 +258,15 @@ abstract final class PhoneBackupText {
   static const String catchUpWarning =
       "This phone hasn't backed up in 7 days. Open Quark on Wi-Fi to catch "
       'up.';
+
+  /// The first line of the phone's own reminder that nothing has backed up
+  /// for [days] days (#5572).
+  static String reminderTitle(int days) =>
+      "Your photos haven't backed up in $days days";
+
+  /// The rest of the reminder: what to do about it.
+  static String reminderBody({required bool wifiOnly}) =>
+      wifiOnly ? 'Open Quark on Wi-Fi to catch up.' : 'Open Quark to catch up.';
 
   /// The last backup on the Phone backup screen: "2 hours ago", or "Not yet"
   /// before a run has finished.
