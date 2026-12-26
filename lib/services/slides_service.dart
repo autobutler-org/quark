@@ -68,9 +68,16 @@ class SlidesService {
   /// `.ppt` is not Open XML and has no reader.
   static const powerPointExtensions = {'.pptx', '.pptm', '.ppsx'};
 
+  /// The OpenDocument presentation extension the Quark previews and imports
+  /// (#3274).
+  static const odpExtension = '.odp';
+
   /// Whether [name] is a PowerPoint file the Quark can import.
   static bool isPowerPoint(String name) =>
       powerPointExtensions.contains(fileExtension(name));
+
+  /// Whether [name] is an OpenDocument presentation the Quark can import.
+  static bool isOdp(String name) => fileExtension(name) == odpExtension;
 
   /// The folder new files land in — the root for an admin, a member's home
   /// otherwise, since a member cannot write the device root (#2139).
@@ -256,10 +263,48 @@ class SlidesService {
   static Future<PowerPointImport> importPowerPoint(
     String path, {
     String? serial,
+  }) => _importSlides(
+    '/api/v0/files/import/pptx',
+    path,
+    serial: serial,
+    label: 'PowerPoint',
+  );
+
+  /// Asks the Quark to import the OpenDocument presentation (`.odp`) at [path]
+  /// as a `.qslide` beside it (#3274). The Quark reads the file in place;
+  /// nothing is downloaded here. A refused import throws an [ApiException].
+  ///
+  /// api: POST /api/v0/files/import/odp
+  static Future<PowerPointImport> importOdp(String path, {String? serial}) =>
+      _importSlides(
+        '/api/v0/files/import/odp',
+        path,
+        serial: serial,
+        label: 'ODP',
+      );
+
+  /// Asks the Quark to import the presentation at [path] (`.odp` via
+  /// [importOdp], or `.pptx`/`.pptm`/`.ppsx` via [importPowerPoint]) as a
+  /// sibling `.qslide`.
+  static Future<PowerPointImport> importPresentation(
+    String path, {
+    String? serial,
+  }) => isOdp(path)
+      ? importOdp(path, serial: serial)
+      : importPowerPoint(path, serial: serial);
+
+  /// Posts [path] to [endpoint] and parses the imported `.qslide` response.
+  ///
+  /// api: none
+  static Future<PowerPointImport> _importSlides(
+    String endpoint,
+    String path, {
+    String? serial,
+    required String label,
   }) async {
     final serialValue = serial?.trim() ?? '';
     final uri = apiBaseUri
-        .resolve('/api/v0/files/import/pptx')
+        .resolve(endpoint)
         .replace(
           queryParameters: {
             'filePath': path,
@@ -268,12 +313,12 @@ class SlidesService {
         );
     final response = await FilesService.instance.authenticatedPost(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(response.statusCode, 'Failed to import PowerPoint');
+      throw ApiException(response.statusCode, 'Failed to import $label');
     }
     final decoded = jsonDecode(response.body);
     final landed = decoded is Map<String, dynamic> ? decoded['path'] : null;
     if (landed is! String || landed.isEmpty) {
-      throw Exception('PowerPoint import response carried no path');
+      throw Exception('$label import response carried no path');
     }
     return (
       path: landed,

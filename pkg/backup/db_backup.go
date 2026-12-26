@@ -69,6 +69,7 @@ var (
 var (
 	chatTables = []string{
 		"chat_servers",
+		"chat_channel_areas",
 		"chat_channels",
 		"chat_channel_members",
 		"chat_channel_pseudonyms",

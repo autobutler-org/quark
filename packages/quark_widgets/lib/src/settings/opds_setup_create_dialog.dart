@@ -10,6 +10,10 @@ import '../theme/quark_tokens.dart';
 /// password (#4921) by default, or a music app password with
 /// [DeviceAppCopy.musicApps] (#5424).
 ///
+/// With [accessOptions] it also asks what the device may do, as a network
+/// drive password that can change files or only view them (#5442). The
+/// choice is the caller's: [selectedAccess] in, [onAccessChanged] out.
+///
 /// Asks for a friendly device label and re-confirms the account's current
 /// Quark password before minting a one-time app password. Pure data
 /// in, callbacks out: the caller derives the auth key, calls the API, and
@@ -17,8 +21,9 @@ import '../theme/quark_tokens.dart';
 ///
 /// Key prefixes: `opds_setup_label_field`, `opds_setup_password_field`,
 /// `opds_setup_password_visibility`, `opds_setup_create_error`,
-/// `opds_setup_create_cancel`, and `opds_setup_create_submit`. With another
-/// [copy] every key starts with its [DeviceAppCopy.keyPrefix] instead.
+/// `opds_setup_create_cancel`, `opds_setup_create_submit`, and
+/// `opds_setup_access_<id>` on each access choice. With another [copy] every
+/// key starts with its [DeviceAppCopy.keyPrefix] instead.
 ///
 /// ```dart
 /// OpdsSetupCreateDialog(
@@ -32,10 +37,22 @@ class OpdsSetupCreateDialog extends StatefulWidget {
     required this.onSubmit,
     required this.onCancel,
     this.copy = DeviceAppCopy.readingApps,
+    this.accessOptions = const [],
+    this.selectedAccess,
+    this.onAccessChanged,
     this.isWorking = false,
     this.error,
     super.key,
   });
+
+  /// What the new password may be allowed to do. Empty shows no choice.
+  final List<DeviceAccessOption> accessOptions;
+
+  /// The [DeviceAccessOption.id] chosen now.
+  final String? selectedAccess;
+
+  /// Called with a [DeviceAccessOption.id] when the user picks it.
+  final ValueChanged<String>? onAccessChanged;
 
   /// Called with the trimmed device label and entered current Quark password.
   final void Function(String label, String password) onSubmit;
@@ -120,6 +137,31 @@ class _OpdsSetupCreateDialogState extends State<OpdsSetupCreateDialog> {
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (_) => _passwordFocus.requestFocus(),
               ),
+              if (widget.accessOptions.isNotEmpty) ...[
+                SizedBox(height: tokens.spacingMd),
+                Text(
+                  'This device',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: tokens.secondaryForeground,
+                  ),
+                ),
+                SizedBox(height: tokens.spacingXs),
+                Wrap(
+                  spacing: tokens.spacingXs,
+                  runSpacing: tokens.spacingXs,
+                  children: [
+                    for (final option in widget.accessOptions)
+                      ChoiceChip(
+                        key: ValueKey('${prefix}_access_${option.id}'),
+                        label: Text(option.label),
+                        selected: option.id == widget.selectedAccess,
+                        onSelected: widget.isWorking
+                            ? null
+                            : (_) => widget.onAccessChanged?.call(option.id),
+                      ),
+                  ],
+                ),
+              ],
               SizedBox(height: tokens.spacingMd),
               QuarkPasswordField(
                 key: ValueKey('${prefix}_password_field'),

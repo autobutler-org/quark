@@ -38,6 +38,26 @@ database.
 
 It does not touch the hostname, SSH, the firewall, Avahi, Tailscale, zram or `os-release`.
 
+## What the app leaves out
+
+The machine is not Quark's to manage, so the module sets `QUARK_SHARED_HOST=true` and the settings that belong to
+the appliance are not offered:
+
+- **SSH access** and the **device name** are gone from Settings > Network.
+- **Storage** lists the filesystem that holds `/var/lib/quark` and says Quark does not manage the computer's drives.
+  There is nothing to mount, eject or give a role, and no camera card import. The off-site backup stays.
+- **Bluetooth speakers** are not offered.
+
+Their endpoints answer like `GET /api/v0/admin/restart`: `available: false` with the reason `shared_host`, and a
+change is refused with 409 before anything on the machine is touched. `GET /api/v0/storage/devices/status` carries
+the same pair as `hardware`.
+
+**Restart Quark** stays, because it works here: Quark exits and `Restart=always` starts it again. Updates were
+already read-only, since a rebuild installs them. Casting, remote access and TLS are untouched, which is why this
+is not `--multi-instance`: that mode is for several instances behind a load balancer and turns those off too.
+
+`QUARK_SHARED_HOST` is read by `quark serve` anywhere, not only under the module.
+
 ## Options
 
 All under `services.quark`.
@@ -126,8 +146,8 @@ use the same server, port, database and password.
 
 ## What it does not do yet
 
-- **Hide the device settings.** USB storage, SSH access, the hostname and restart are for the appliance. The
-  module grants the `quark` user none of them, so where the app still offers one, it fails (#5458).
+- **Set up remote access.** The module does not run `tailscaled`, so turning remote access on in the app fails
+  unless the host runs it and lets the `quark` user reach its socket.
 - **Run two copies.** The user name and data directory are fixed.
 
 ## Checks
@@ -135,4 +155,16 @@ use the same server, port, database and password.
 `nix/checks/service-eval.nix` evaluates the module on a host with its own hostname, SSH and PostgreSQL and checks
 that none of them change. `nix/checks/service-vm.nix` boots two hosts: one with the defaults behind nginx beside
 another virtual host and database, bound to loopback only, and one that uses a second PostgreSQL server with a
-password from a file and answers the first host over the network.
+password from a file and answers the first host over the network. On the first it creates the owner account and
+signs in through nginx, checks that SSH, the hostname, Bluetooth and drive management answer `shared_host` and that
+a rename is refused, restarts Quark from the API, and loads the web app: its page, the scripts that start it, and
+the same page for a route only the app knows. It fetches them with `curl`; no browser runs the app.
+
+Flutter does not build inside Nix here, so the web app comes from outside: `make build/frontend/web`, then
+
+```bash
+QUARK_WEB_PUBLIC="$PWD/internal/server/public" nix build --impure .#checks.x86_64-linux.service-vm
+```
+
+Without `QUARK_WEB_PUBLIC` the check builds Quark with no web app and skips that last part. CI always passes one,
+built by the `nixos-web` job of `nixos-check.yml`.

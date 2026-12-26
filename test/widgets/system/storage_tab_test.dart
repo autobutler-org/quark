@@ -435,13 +435,66 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.byKey(const ValueKey('storage_multi_instance_note')),
+        find.byKey(const ValueKey('storage_hardware_unavailable_note')),
         findsOneWidget,
       );
-      expect(find.text(Errors.storageHardwareUnavailable), findsOneWidget);
+      expect(
+        find.text(Errors.storageHardwareUnavailable('multi_instance')),
+        findsOneWidget,
+      );
       expect(find.text('Set Role'), findsNothing);
       expect(find.text('Mount'), findsNothing);
       expect(find.text('Eject'), findsNothing);
     },
   );
+
+  // #5458: under the NixOS service module the Quark is one service among
+  // others, so it offers no drive actions and says why.
+  testWidgets('a shared host explains itself and offers no drive actions', (
+    tester,
+  ) async {
+    StorageService.invalidateDeviceCache();
+    resetSharedHttpClient();
+    sharedHttpClientFactory = () => MockClient((request) async {
+      if (request.url.path == '/api/v0/storage/devices/status') {
+        return http.Response(
+          jsonEncode({
+            'multiInstance': false,
+            'hardware': {'available': false, 'reason': 'shared_host'},
+            'count': 1,
+            'devices': [
+              {
+                'name': 'Built-in storage',
+                'isInternal': true,
+                'mountPoint': '/',
+                'role': 'default-storage',
+                'isEnabled': true,
+              },
+            ],
+          }),
+          200,
+        );
+      }
+      return http.Response(jsonEncode({'error': ''}), 404);
+    });
+
+    setViewport(tester, const Size(1280, 800));
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: StorageTab())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(StorageService.hardwareUnavailableReason, 'shared_host');
+    expect(
+      find.byKey(const ValueKey('storage_hardware_unavailable_note')),
+      findsOneWidget,
+    );
+    expect(
+      find.text(Errors.storageHardwareUnavailable('shared_host')),
+      findsOneWidget,
+    );
+    expect(find.text('Set Role'), findsNothing);
+    expect(find.text('Mount'), findsNothing);
+    expect(find.text('Eject'), findsNothing);
+  });
 }

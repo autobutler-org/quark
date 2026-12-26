@@ -233,18 +233,25 @@ class StorageService with AuthenticatedService {
   // HTTP request is ever in flight at a time (#1022).
   static const _deviceCacheTtl = Duration(seconds: 10);
   static List<StorageDevice>? _cachedDevices;
-  static bool _multiInstance = false;
+  static String? _hardwareUnavailableReason;
   static DateTime? _cachedAt;
   static Future<List<StorageDevice>>? _inFlight;
 
-  /// Whether the last `GET /api/v0/storage/devices/status` response reported
-  /// multi-instance mode, where hardware drive controls are disabled (#2969).
-  static bool get isMultiInstance => _multiInstance;
+  /// Why the Quark manages no drives, as the code the last
+  /// `GET /api/v0/storage/devices/status` sent: [multiInstance] (#2969) or
+  /// [sharedHost] (#5458). Null when it mounts, ejects and assigns them.
+  static String? get hardwareUnavailableReason => _hardwareUnavailableReason;
+
+  /// The Quark runs as several instances on shared storage.
+  static const String multiInstance = 'multi_instance';
+
+  /// The Quark is one service among others on a computer it does not manage.
+  static const String sharedHost = 'shared_host';
 
   /// Invalidate the device cache immediately (e.g. after mount/rename).
   static void invalidateDeviceCache() {
     _cachedDevices = null;
-    _multiInstance = false;
+    _hardwareUnavailableReason = null;
     _cachedAt = null;
     _inFlight = null;
   }
@@ -284,7 +291,13 @@ class StorageService with AuthenticatedService {
       throw ApiException(response.statusCode, 'Failed to list storage devices');
     }
     final body = jsonDecode(response.body) as Map<String, dynamic>;
-    _multiInstance = body['multiInstance'] as bool? ?? false;
+    // A Quark from before `hardware` only says `multiInstance`.
+    final hardware = body['hardware'];
+    _hardwareUnavailableReason = hardware is! Map<String, dynamic>
+        ? (body['multiInstance'] == true ? multiInstance : null)
+        : hardware['available'] == false
+        ? hardware['reason'] as String? ?? ''
+        : null;
     final devices = body['devices'];
     if (devices == null || devices is! List) return [];
     return devices

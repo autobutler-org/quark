@@ -12,9 +12,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// confirmation and one-time reveal (including per-app setup steps), and
 /// revokes individual devices after confirmation.
 ///
-/// It is **Reading apps & e-readers** (`books:opds`, #4921) by default and
+/// It is **Reading apps & e-readers** (`books:opds`, #4921) by default,
 /// **Music player apps** (`music:subsonic`, #5424) with
-/// [DeviceAppSetupConfig.musicApps].
+/// [DeviceAppSetupConfig.musicApps], and the network drive's **Device
+/// passwords** (#5442) with [DeviceAppSetupConfig.networkDrive], whose add
+/// dialog also asks whether the device may change files or only view them.
 ///
 /// Owns an [OpdsSetupController] unless [controller] is injected by a test.
 class OpdsSetupSection extends StatefulWidget {
@@ -66,6 +68,9 @@ class _OpdsSetupSectionState extends State<OpdsSetupSection> {
           if (_controller.created == null) {
             return OpdsSetupCreateDialog(
               copy: _config.copy,
+              accessOptions: _config.accessChoices,
+              selectedAccess: _controller.access,
+              onAccessChanged: _controller.selectAccess,
               isWorking: _controller.isWorking,
               error: _controller.dialogError,
               onCancel: () => Navigator.of(ctx).pop(),
@@ -135,6 +140,10 @@ class _OpdsSetupSectionState extends State<OpdsSetupSection> {
     await _controller.revokeDevice(parsedId);
   }
 
+  bool get _hasGuides =>
+      _config.fallbackGuides.isNotEmpty ||
+      (_controller.info?.guides.isNotEmpty ?? false);
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -148,7 +157,7 @@ class _OpdsSetupSectionState extends State<OpdsSetupSection> {
         onRetry: _controller.load,
         onAddDevice: _openAddFlow,
         onRemoveDevice: _confirmRemove,
-        onShowGuides: _openGuides,
+        onShowGuides: _hasGuides ? _openGuides : null,
       ),
     );
   }

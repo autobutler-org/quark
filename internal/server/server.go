@@ -387,7 +387,7 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 		rt.goLoop(func() { pushDispatcher.Run(ctx) })
 	}
 
-	if !deps.MultiInstance {
+	if deps.managesDrives() {
 		rt.goLoop(func() { watchUsbDevices(ctx, deps) })
 	}
 
@@ -537,7 +537,7 @@ func setupServices(parentCtx context.Context, deps *Deps) (*serviceRuntime, erro
 			log.Printf("[backup] start scheduled backups: %v", err)
 		}
 	}
-	if svc := deps.StorageService; svc != nil && !deps.MultiInstance {
+	if svc := deps.StorageService; svc != nil && deps.managesDrives() {
 		// Tell admins' apps the drives changed, so a camera card plugged in
 		// is offered without waiting for the next refresh (#4186).
 		svc.OnDevicesChanged(func() {
@@ -1042,6 +1042,9 @@ type StartOptions struct {
 	// plain HTTP without writing self-signed certificates and disables
 	// single-host features (#2969, #3086).
 	MultiInstance bool
+	// SharedHost hides the settings of the machine Quark runs on, which it
+	// does not manage (#5458). It changes nothing else.
+	SharedHost bool
 	// TLSCert and TLSKey name an operator-supplied certificate pair. Both or
 	// neither: with neither, a self-signed pair is generated under the data
 	// dir. The pair is reloaded when it changes on disk.
@@ -1133,6 +1136,9 @@ func StartServer(deps *Deps, opts StartOptions) error {
 	if deps != nil && (opts.MultiInstance || deps.MultiInstance) {
 		opts.MultiInstance = true
 		deps.WithMultiInstance()
+	}
+	if deps != nil && (opts.SharedHost || deps.SharedHost) {
+		deps.WithSharedHost()
 	}
 
 	// Before opening a listener or touching the database, so a bad TLS flag or
@@ -1237,6 +1243,7 @@ func StartServer(deps *Deps, opts StartOptions) error {
 		deps, err = DefaultDepsWithOptions(DepsOptions{
 			MultiInstance: opts.MultiInstance,
 			PushRelayURL:  opts.PushRelayURL,
+			SharedHost:    opts.SharedHost,
 		})
 		if err != nil {
 			closeListener()

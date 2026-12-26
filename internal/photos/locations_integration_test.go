@@ -12,6 +12,7 @@ import (
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/usersettingsutil"
 )
 
 // locations lists GET /photos/locations as whoever the harness acts as.
@@ -111,5 +112,33 @@ func TestListLocations_LeavesOutArchivedAndPrivate(t *testing.T) {
 	h.as(&admin)
 	if got := h.locations(t); got.Located != 3 {
 		t.Errorf("admin's map = %+v, want all three placed", got)
+	}
+}
+
+// TestListLocations_OffWithPhotoMap: an account that turned its photo
+// locations off is handed no position and no count, as it is handed no trips
+// (#3572). Counts are left out too: "2 of 3 photos have a location" says
+// something about the photos on its own.
+func TestListLocations_OffWithPhotoMap(t *testing.T) {
+	h := newPhotoHarness(t)
+	if err := h.database.Queries.UpsertPhotoHash(context.Background(), db.UpsertPhotoHashParams{
+		RelPath:      "shared/a.jpg",
+		Latitude:     sql.NullFloat64{Float64: 55.9533, Valid: true},
+		Longitude:    sql.NullFloat64{Float64: -3.1883, Valid: true},
+		TakenChecked: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	*h.principal = accessutil.Principal{UserID: h.userID}
+	h.grant(t, "shared", accessutil.Read)
+	if on := h.locations(t); on.Located != 1 {
+		t.Fatalf("on = %+v, want shared/a.jpg placed", on)
+	}
+
+	off := false
+	h.saveSettings(t, usersettingsutil.Settings{PhotoMapEnabled: &off})
+	got := h.locations(t)
+	if got.Points == nil || len(got.Points) != 0 || got.Total != 0 || got.Located != 0 || got.Unlocated != 0 || got.Pending != 0 {
+		t.Errorf("off = %+v, want no points and no counts", got)
 	}
 }

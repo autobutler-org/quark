@@ -233,6 +233,91 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/account/activity',
+    inSwagger: true,
+    tags: ['audit'],
+    summary: 'List what was done to your account',
+    description: 'Returns the audit events whose target is the caller, newest first (#5448): what an admin did to the account, its sharing or its links, and changes to how it signs in. It never returns an event about another account. Page with before and limit; nextBefore is absent on the last page. No route edits or deletes an event.',
+    parameters: [
+      ApiParameter(
+        name: 'before',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'The nextBefore of the page before; omit for the newest events',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'How many events to return, 1 to 200. Default 50',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/audit_ListResponse.json"],"format":"uri","readOnly":true,"type":"string"},"events":{"items":{"additionalProperties":false,"properties":{"action":{"type":"string"},"actor":{"type":"string"},"id":{"format":"int64","type":"integer"},"metadata":{"additionalProperties":{},"type":"object"},"occurredAt":{"format":"date-time","type":"string"},"reason":{"type":"string"},"scope":{"type":"string"},"target":{"type":"string"}},"required":["id","occurredAt","actor","target","action","scope","reason","metadata"],"type":"object"},"type":["array","null"]},"nextBefore":{"format":"int64","type":"integer"}},"required":["events"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ActivityService.listAccount'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/account/activity/seen',
+    inSwagger: true,
+    tags: ['audit'],
+    summary: 'Mark your account activity as seen',
+    description: 'Records the newest event the caller has looked at in its account activity, so GET /notifications stops listing account_activity for it and the events before it. The mark never moves back.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'eventId: the id of the newest event shown',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/audit_SeenBody.json"],"format":"uri","readOnly":true,"type":"string"},"eventId":{"format":"int64","type":"integer"}},"required":["eventId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ActivityService.markAccountSeen'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/admin/account-requests/history',
     inSwagger: true,
     tags: ['admin'],
@@ -261,6 +346,113 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['AccountRequestHistoryService.list'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/admin/activity',
+    inSwagger: true,
+    tags: ['audit'],
+    summary: 'List every account\'s audit events',
+    description: 'Admin-only (#5448): the household\'s audit log, newest first. category keeps one group of actions: accounts (accounts and group membership), security (password and recovery changes) or sharing (an admin changing someone\'s sharing or removing their link). account keeps the events that username did or that were done to it. Page with before and limit; nextBefore is absent on the last page. Scope names a folder at most, never a file\'s contents. No route edits or deletes an event.',
+    parameters: [
+      ApiParameter(
+        name: 'category',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep one group of actions',
+      ),
+      ApiParameter(
+        name: 'account',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep the events this username did or that were done to it',
+      ),
+      ApiParameter(
+        name: 'before',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'The nextBefore of the page before; omit for the newest events',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'How many events to return, 1 to 200. Default 50',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/audit_ListResponse.json"],"format":"uri","readOnly":true,"type":"string"},"events":{"items":{"additionalProperties":false,"properties":{"action":{"type":"string"},"actor":{"type":"string"},"id":{"format":"int64","type":"integer"},"metadata":{"additionalProperties":{},"type":"object"},"occurredAt":{"format":"date-time","type":"string"},"reason":{"type":"string"},"scope":{"type":"string"},"target":{"type":"string"}},"required":["id","occurredAt","actor","target","action","scope","reason","metadata"],"type":"object"},"type":["array","null"]},"nextBefore":{"format":"int64","type":"integer"}},"required":["events"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ActivityService.listHousehold'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/admin/activity/seen',
+    inSwagger: true,
+    tags: ['audit'],
+    summary: 'Mark the activity log as seen',
+    description: 'Admin-only. Records the newest event the caller has looked at in the activity log, so GET /notifications stops listing household_activity for it and the events before it. The mark never moves back.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'eventId: the id of the newest event shown',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/audit_SeenBody.json"],"format":"uri","readOnly":true,"type":"string"},"eventId":{"format":"int64","type":"integer"}},"required":["eventId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ActivityService.markHouseholdSeen'],
   ),
   ApiEndpoint(
     method: 'PUT',
@@ -7006,6 +7198,256 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/chat/areas',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List the household\'s chat channel areas',
+    description: 'Returns household areas (#3560, #5535) ordered by (position, id), plus canManage reporting whether the caller may create, rename, reorder and delete areas. An area is a visual grouping only and grants no channel access: callers who cannot manage areas receive only areas containing at least one channel visible to them, while area managers (admins and holders of manage_channel on any named channel) receive every area so newly created empty areas can be populated.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListAreasResult.json"],"format":"uri","readOnly":true,"type":"string"},"areas":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Area.json"],"format":"uri","readOnly":true,"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"position":{"format":"int32","type":"integer"}},"required":["id","name","position"],"type":"object"},"type":["array","null"]},"canManage":{"type":"boolean"}},"required":["areas","canManage"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/chat/areas',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Create a household chat channel area',
+    description: 'Creates a household area (#3560, #5535) at the next position on the chat server. Needs an admin or a holder of manage_channel on a named channel. The name is trimmed, has 1 to 48 characters and no line breaks or tabs, and is unique ignoring case. Publishes chat_areas_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The new area\'s name',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_CreateAreaBody.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"}},"required":["name"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Area.json"],"format":"uri","readOnly":true,"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"position":{"format":"int32","type":"integer"}},"required":["id","name","position"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/chat/areas/order',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Reorder the household\'s chat channel areas',
+    description: 'Atomically assigns positions 0..N-1 to every household area on the chat server in the order given by areaIds (#3560, #5535). areaIds must list each existing area once. Needs an admin or a holder of manage_channel on a named channel. Publishes chat_areas_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'Every area id in its new display order',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ReorderAreasBody.json"],"format":"uri","readOnly":true,"type":"string"},"areaIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"required":["areaIds"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListAreasResult.json"],"format":"uri","readOnly":true,"type":"string"},"areas":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Area.json"],"format":"uri","readOnly":true,"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"position":{"format":"int32","type":"integer"}},"required":["id","name","position"],"type":"object"},"type":["array","null"]},"canManage":{"type":"boolean"}},"required":["areas","canManage"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'PATCH',
+    path: '/api/v0/chat/areas/{areaId}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Rename a household chat channel area',
+    description: 'Renames an existing household area (#3560, #5535). Needs an admin or a holder of manage_channel on a named channel. The name rules match POST /chat/areas. Publishes chat_areas_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'areaId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Area id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The area\'s new name',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_RenameAreaBody.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"}},"required":["name"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Area.json"],"format":"uri","readOnly":true,"type":"string"},"id":{"format":"int64","type":"integer"},"name":{"type":"string"},"position":{"format":"int32","type":"integer"}},"required":["id","name","position"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/chat/areas/{areaId}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Delete a household chat channel area',
+    description: 'Deletes a household area (#3560, #5535) without deleting any channel; channels in the area become ungrouped. Needs an admin or a holder of manage_channel on a named channel. Publishes chat_areas_changed.',
+    parameters: [
+      ApiParameter(
+        name: 'areaId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Area id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/chat/channels',
     inSwagger: true,
     tags: ['chat'],
@@ -7023,7 +7465,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListChannelsResult.json"],"format":"uri","readOnly":true,"type":"string"},"channels":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"},"type":["array","null"]}},"required":["channels"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListChannelsResult.json"],"format":"uri","readOnly":true,"type":"string"},"channels":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"},"type":["array","null"]}},"required":["channels"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -7049,22 +7491,22 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['chat'],
     summary: 'Create a chat channel',
-    description: 'Creates a private channel and gives the caller every permission on it. Any signed-in account may. With anonymous set the channel is anonymous for good (#2949): its members see each other only by per-channel pseudonym and alias, and the result carries the caller\'s own pseudonym as selfId. The name is trimmed, has 1 to 64 characters and no line breaks or tabs, and is unique ignoring case; the topic has at most 512 characters. Publishes chat_channel_changed.',
+    description: 'Creates a private channel and gives the caller every permission on it. Any signed-in account may. With anonymous set the channel is anonymous for good (#2949): its members see each other only by per-channel pseudonym and alias, and the result carries the caller\'s own pseudonym as selfId. areaId optionally places the channel in an existing household area (#3560). The name is trimmed, has 1 to 64 characters and no line breaks or tabs, and is unique ignoring case; the topic has at most 512 characters. Publishes chat_channel_changed, and chat_areas_changed when placed in an area.',
     parameters: [
       ApiParameter(
         name: 'body',
         location: ApiParameterLocation.body,
         required: true,
         type: 'object',
-        description: 'The name and an optional topic',
+        description: 'The name, an optional topic, and an optional household area',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_CreateChannelBody.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"name":{"type":"string"},"topic":{"type":"string"}},"required":["name","topic"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_CreateChannelBody.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":"integer"},"areaPosition":{"format":"int32","minimum":0,"type":"integer"},"name":{"type":"string"},"topic":{"type":"string"}},"required":["name","topic"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '201',
         description: 'Created',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -7074,6 +7516,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '401',
         description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -7094,8 +7541,8 @@ const List<ApiEndpoint> apiEndpoints = [
     path: '/api/v0/chat/channels/{id}',
     inSwagger: true,
     tags: ['chat'],
-    summary: 'Rename a chat channel, change its topic, set its slow mode, or hide its history',
-    description: 'Changes a channel\'s name, topic, slow mode, whether its new members see earlier messages, or any of them; a field left out is unchanged. slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. With hideHistory on, a member who joins from then on is granted only key versions made after they joined, and served only messages sealed under them; everyone already in keeps the whole history. Turning it off makes those members pending for the earlier versions. Needs manage_channel, or an admin; a direct message is refused with 400. The name rules are create\'s. permissions in the answer is empty for an admin who isn\'t a member. Publishes chat_channel_changed, and chat_key_needed when members are owed versions.',
+    summary: 'Rename a chat channel, change its topic, set its slow mode, hide its history, or move its area',
+    description: 'Changes a channel\'s name, topic, slow mode, whether its new members see earlier messages, its household area (#3560), or any of them; a field left out is unchanged. areaId moves a non-default channel into an area, and clearArea (or areaId null/0) moves it back to ungrouped; general and direct messages cannot be placed in an area (400). slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. With hideHistory on, a member who joins from then on is granted only key versions made after they joined, and served only messages sealed under them; everyone already in keeps the whole history. Turning it off makes those members pending for the earlier versions. Needs manage_channel, or an admin; a direct message is refused with 400. The name rules are create\'s. permissions in the answer is empty for an admin who isn\'t a member. Publishes chat_channel_changed, chat_areas_changed when the channel\'s area changes, and chat_key_needed when members are owed versions.',
     parameters: [
       ApiParameter(
         name: 'id',
@@ -7109,15 +7556,15 @@ const List<ApiEndpoint> apiEndpoints = [
         location: ApiParameterLocation.body,
         required: true,
         type: 'object',
-        description: 'The new name, topic, slow mode, history setting, or any of them',
+        description: 'The new name, topic, slow mode, history setting, household area, or any of them',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_UpdateChannelBody.json"],"format":"uri","readOnly":true,"type":"string"},"hideHistory":{"type":"boolean"},"name":{"type":"string"},"slowModeSeconds":{"format":"int64","maximum":21600,"minimum":0,"type":"integer"},"topic":{"type":"string"}},"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_UpdateChannelBody.json"],"format":"uri","readOnly":true,"type":"string"},"areaId":{"format":"int64","type":"integer"},"areaPosition":{"format":"int32","minimum":0,"type":"integer"},"clearArea":{"type":"boolean"},"hideHistory":{"type":"boolean"},"name":{"type":"string"},"slowModeSeconds":{"format":"int64","maximum":21600,"minimum":0,"type":"integer"},"topic":{"type":"string"}},"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -8782,7 +9229,7 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SetRetentionResult.json"],"format":"uri","readOnly":true,"type":"string"},"channel":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"}},"required":["channel"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_SetRetentionResult.json"],"format":"uri","readOnly":true,"type":"string"},"channel":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"}},"required":["channel"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -8882,12 +9329,12 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '200',
         description: 'the direct message these people already had',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"}',
       ),
       ApiResponse(
         status: '201',
         description: 'a new direct message',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_Channel.json"],"format":"uri","readOnly":true,"type":"string"},"anonymous":{"type":"boolean"},"areaId":{"format":"int64","type":["integer","null"]},"areaPosition":{"format":"int32","type":"integer"},"branchUnreadCount":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"createdBy":{"format":"int64","type":"integer"},"forked":{"type":"boolean"},"hideHistory":{"type":"boolean"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"kind":{"enum":["channel","dm"],"type":"string"},"lastMessageAt":{"format":"date-time","type":"string"},"lastMessageId":{"format":"int64","type":"integer"},"lastReadMessageId":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"alias":{"type":"string"},"avatarUpdatedAt":{"format":"int64","type":"integer"},"id":{"format":"int64","type":"integer"},"label":{"type":"string"},"pseudonymId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["id","username"],"type":"object"},"type":["array","null"]},"name":{"type":"string"},"nextPostAt":{"format":"date-time","type":"string"},"otherBranchUnreadCount":{"format":"int64","type":"integer"},"permissions":{"items":{"enum":["read_messages","send_messages","add_reactions","delete_messages","manage_channel","manage_members","manage_reactions","attach_files","mention_everyone"],"type":"string"},"type":"array"},"retentionDays":{"format":"int64","type":"integer"},"selfId":{"format":"int64","type":"integer"},"serverId":{"format":"int64","type":"integer"},"slowModeExempt":{"type":"boolean"},"slowModeSeconds":{"format":"int64","type":"integer"},"topic":{"type":"string"},"unreadCount":{"format":"int64","type":"integer"}},"required":["id","serverId","kind","name","topic","isDefault","isPrivate","permissions","createdAt","unreadCount","branchUnreadCount","otherBranchUnreadCount","lastReadMessageId","anonymous","hideHistory","slowModeSeconds","slowModeExempt","retentionDays","areaId","areaPosition"],"type":"object"}',
       ),
       ApiResponse(
         status: '400',
@@ -11841,6 +12288,63 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['FilesService.createFolder'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/files/import/odp',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Import an OpenDocument presentation as a Quark presentation',
+    description: 'Reads an .odp and writes it as a .qslide, the format the Slides editor opens, in rootDir — the presentation\'s own folder when rootDir is left out. Its pictures are copied into a <name>_media folder beside the presentation. Nothing is overwritten: a name already taken is kept, and the import lands under the next free numbered name, as Talk_(1).qslide. What the editor cannot show — charts, video, audio, animations — is skipped and listed in the warnings, slide by slide. An encrypted presentation is refused with 400. The .odp file itself is left untouched. Needs read access on it and write access on rootDir; the caller owns what the import created.',
+    parameters: [
+      ApiParameter(
+        name: 'filePath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Path to the .odp file to import',
+      ),
+      ApiParameter(
+        name: 'rootDir',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Folder to write the presentation into; defaults to the presentation\'s folder',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_ImportOdpJSON.json"],"format":"uri","readOnly":true,"type":"string"},"mediaDir":{"type":"string"},"path":{"type":"string"},"pictures":{"format":"int64","type":"integer"},"slides":{"format":"int64","type":"integer"},"warnings":{"items":{"additionalProperties":false,"properties":{"message":{"type":"string"},"slide":{"format":"int64","type":"integer"}},"required":["slide","message"],"type":"object"},"type":["array","null"]}},"required":["path","slides","pictures","warnings"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SlidesService.importOdp'],
   ),
   ApiEndpoint(
     method: 'POST',
@@ -15481,12 +15985,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['notifications'],
     summary: 'List your notifications',
-    description: 'Returns the caller\'s current notifications. Backup and camera notifications are derived on each request for admins only: an admin gets backup_due while no snapshot-backup drive holds a complete backup run, backup_stale (with lastBackupAt) once the newest run is 30 days old, one camera_card per plugged-in USB drive with new DCIM photos or videos (#4186), and one backup_check_failed per backup drive whose last check found damaged data (#4447). An admin also gets offsite_backup_failed (with failure, one of sign-in, bucket, full, unreachable, key or other, and checkedAt as when it failed) once the copy to the off-site bucket has failed twice in a row or once in a way trying again cannot fix, or offsite_backup_stale (with lastBackupAt) once the newest whole off-site copy is 14 days old, 35 on a weekly schedule (#4448); a copy that succeeds clears either. An admin also gets one_admin, linking to Settings > People, while this Quark has exactly one active admin and at least one other active account created 7 or more days ago (#5223); a second active admin clears it. Any account holding the Feeds app with opted-in feeds also receives batched feed_new_entries notifications (at most one immediate and one digest summary carrying entryCount, feedCount, optional feedId/feedName, and digest, never article titles or feed URLs) unless disabled or suppressed during notificationQuietHours (#3717). Any account holding the Calendar app also gets one calendar_reminder per calendar reminder due now, for the events it is reminded of (#4857): those it is for (the household\'s, those naming it, and those naming nobody that it added), those naming nobody that nobody added, and with its calendarRemindEveryone setting every non-private event (private events remind only their owner, admins included, #4840); followed calendars listed in its hiddenCalendars setting are left out (#4843): from the reminder\'s time until a timed occurrence starts or an all-day one\'s last date ends. It carries eventId, eventTitle, startsAt (an all-day occurrence\'s is midnight UTC on its first date) and allDay, and its link opens the calendar on the occurrence\'s date. refreshAt, set while calendar reminders are on, is when the list next changes with no event published: refetch then. Any account holding the Photos app also gets one photo_comments per album it owns or is a member of in which other people wrote comments it has not looked at (#4182), carrying albumId, albumName and commentCount and never comment text or authors; its link opens that album, PUT /albums/{id}/items/{itemId}/comments/seen clears a photo\'s comments from the count, and notificationQuietHours hold it back as they do feed_new_entries. A type listed in the caller\'s disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. Refetch on backup_completed, backup_deleted, backup_checked, job_completed, devices_changed, feed_synced, feed_state_changed, calendar_changed, photo_comments_changed and albums_changed, after changing your own settings, and when the app comes back to the foreground.',
+    description: 'Returns the caller\'s current notifications. Backup and camera notifications are derived on each request for admins only: an admin gets backup_due while no snapshot-backup drive holds a complete backup run, backup_stale (with lastBackupAt) once the newest run is 30 days old, one camera_card per plugged-in USB drive with new DCIM photos or videos (#4186), and one backup_check_failed per backup drive whose last check found damaged data (#4447). An admin also gets offsite_backup_failed (with failure, one of sign-in, bucket, full, unreachable, key or other, and checkedAt as when it failed) once the copy to the off-site bucket has failed twice in a row or once in a way trying again cannot fix, or offsite_backup_stale (with lastBackupAt) once the newest whole off-site copy is 14 days old, 35 on a weekly schedule (#4448); a copy that succeeds clears either. An admin also gets one_admin, linking to Settings > People, while this Quark has exactly one active admin and at least one other active account created 7 or more days ago (#5223); a second active admin clears it. Any account holding the Feeds app with opted-in feeds also receives batched feed_new_entries notifications (at most one immediate and one digest summary carrying entryCount, feedCount, optional feedId/feedName, and digest, never article titles or feed URLs) unless disabled or suppressed during notificationQuietHours (#3717). Any account holding the Calendar app also gets one calendar_reminder per calendar reminder due now, for the events it is reminded of (#4857): those it is for (the household\'s, those naming it, and those naming nobody that it added), those naming nobody that nobody added, and with its calendarRemindEveryone setting every non-private event (private events remind only their owner, admins included, #4840); followed calendars listed in its hiddenCalendars setting are left out (#4843): from the reminder\'s time until a timed occurrence starts or an all-day one\'s last date ends. It carries eventId, eventTitle, startsAt (an all-day occurrence\'s is midnight UTC on its first date) and allDay, and its link opens the calendar on the occurrence\'s date. refreshAt, set while calendar reminders are on, is when the list next changes with no event published: refetch then. Any account holding the Photos app also gets one photo_comments per album it owns or is a member of in which other people wrote comments it has not looked at (#4182), carrying albumId, albumName and commentCount and never comment text or authors; its link opens that album, PUT /albums/{id}/items/{itemId}/comments/seen clears a photo\'s comments from the count, and notificationQuietHours hold it back as they do feed_new_entries. Any signed-in account also gets account_activity, linking to Settings > Account, while audit events done to it wait unread (#5448): an admin changed its role, turned it off or on, changed its sharing or removed its link, or its password or recovery key changed; it carries activityCount and the newest event\'s activityAction and activityActor, never a path or a reason, and PUT /account/activity/seen clears it. An admin also gets household_activity, linking to Settings > People, while another admin made or unmade an admin, or turned off or deleted an account other than the caller\'s; it adds activityTarget, and PUT /admin/activity/seen clears it. A type listed in the caller\'s disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. Refetch on backup_completed, backup_deleted, backup_checked, job_completed, devices_changed, feed_synced, feed_state_changed, calendar_changed, photo_comments_changed and albums_changed, after changing your own settings, and when the app comes back to the foreground.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/notifications_ListResult.json"],"format":"uri","readOnly":true,"type":"string"},"notifications":{"items":{"additionalProperties":false,"properties":{"albumId":{"format":"int64","type":"integer"},"albumName":{"type":"string"},"allDay":{"type":"boolean"},"checkedAt":{"format":"date-time","type":"string"},"commentCount":{"format":"int64","type":"integer"},"deviceSerial":{"type":"string"},"digest":{"type":"boolean"},"entryCount":{"format":"int64","type":"integer"},"eventId":{"format":"int64","type":"integer"},"eventTitle":{"type":"string"},"failure":{"type":"string"},"feedCount":{"format":"int64","type":"integer"},"feedId":{"format":"int64","type":"integer"},"feedName":{"type":"string"},"lastBackupAt":{"format":"date-time","type":"string"},"link":{"type":"string"},"photos":{"format":"int64","type":"integer"},"startsAt":{"format":"date-time","type":"string"},"type":{"type":"string"},"videos":{"format":"int64","type":"integer"}},"required":["type","link"],"type":"object"},"type":["array","null"]},"refreshAt":{"format":"date-time","type":"string"}},"required":["notifications"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/notifications_ListResult.json"],"format":"uri","readOnly":true,"type":"string"},"notifications":{"items":{"additionalProperties":false,"properties":{"activityAction":{"type":"string"},"activityActor":{"type":"string"},"activityCount":{"format":"int64","type":"integer"},"activityTarget":{"type":"string"},"albumId":{"format":"int64","type":"integer"},"albumName":{"type":"string"},"allDay":{"type":"boolean"},"checkedAt":{"format":"date-time","type":"string"},"commentCount":{"format":"int64","type":"integer"},"deviceSerial":{"type":"string"},"digest":{"type":"boolean"},"entryCount":{"format":"int64","type":"integer"},"eventId":{"format":"int64","type":"integer"},"eventTitle":{"type":"string"},"failure":{"type":"string"},"feedCount":{"format":"int64","type":"integer"},"feedId":{"format":"int64","type":"integer"},"feedName":{"type":"string"},"lastBackupAt":{"format":"date-time","type":"string"},"link":{"type":"string"},"photos":{"format":"int64","type":"integer"},"startsAt":{"format":"date-time","type":"string"},"type":{"type":"string"},"videos":{"format":"int64","type":"integer"}},"required":["type","link"],"type":"object"},"type":["array","null"]},"refreshAt":{"format":"date-time","type":"string"}},"required":["notifications"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -17864,7 +18368,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['photos'],
     summary: 'List where photos were taken',
-    description: 'Returns every photo the caller can read that has a GPS position in its EXIF data, for the Locations view\'s map, newest first. Positions come only from each photo\'s own EXIF, read by the library index; a photo with no position, or a 0,0 one, is never placed. total counts the caller\'s photos, located those placed, unlocated the rest, and pending those among the rest whose EXIF the index has not read yet. A photo the caller cannot read, has archived or put in the private collection, or keeps in a folder that does not feed Photos is neither placed nor counted.',
+    description: 'Returns every photo the caller can read that has a GPS position in its EXIF data, for the Locations view\'s map, newest first. Positions come only from each photo\'s own EXIF, read by the library index; a photo with no position, or a 0,0 one, is never placed. total counts the caller\'s photos, located those placed, unlocated the rest, and pending those among the rest whose EXIF the index has not read yet. A photo the caller cannot read, has archived or put in the private collection, or keeps in a folder that does not feed Photos is neither placed nor counted. When the caller\'s photo map is off (GET /settings/photo-map) points is empty and every count is 0, as GET /photos/trips has no trips then.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -19919,7 +20423,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['previews'],
     summary: 'Get an image from inside a document',
-    description: 'Streams one image a document preview\'s image block names. This is not a general zip browser: only a PNG, JPEG, GIF, WebP or BMP entry under the document\'s media folder (word/media/ for .docx and .docm, ppt/media/ for .pptx, .pptm and .ppsx, Pictures/ for .odt), named without any climbing, is served, and anything else is a 404. Needs read access on the document.',
+    description: 'Streams one image a document preview\'s image block names. This is not a general zip browser: only a PNG, JPEG, GIF, WebP or BMP entry under the document\'s media folder (word/media/ for .docx and .docm, ppt/media/ for .pptx, .pptm and .ppsx, Pictures/ for .odt and .odp), named without any climbing, is served, and anything else is a 404. Needs read access on the document.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -20081,7 +20585,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['previews'],
     summary: 'Preview a presentation',
-    description: 'Converts a .pptx, .pptm or .ppsx presentation to .qslide JSON for the read-only presentation viewer: what "Open as Quark slides" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png, which GET /previews/part serves. Macros are never opened. The import\'s warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says is a 400. Needs read access on the presentation.',
+    description: 'Converts a .pptx, .pptm, .ppsx or .odp presentation to .qslide JSON for the read-only presentation viewer: what "Open as Quark slides" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png or part:Pictures/image1.png, which GET /previews/part serves. Macros are never opened. The import\'s warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says, or an encrypted presentation, is a 400. Needs read access on the presentation.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -20156,6 +20660,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['PushService.status'],
   ),
   ApiEndpoint(
     method: 'PUT',
@@ -20195,6 +20700,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['PushService.registerToken'],
   ),
   ApiEndpoint(
     method: 'DELETE',
@@ -20233,6 +20739,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['PushService.unregisterToken'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -21004,7 +21511,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Get your own settings',
-    description: 'Returns the settings the caller chose for their own account. themeColor overrides the Quark\'s theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. notificationQuietHours (enabled, startMinute, endMinute, utcOffsetMinutes) holds the daily window when feed entry notifications are suppressed, left out until set. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. removeDownloadLocation (on when left out) and removeDownloadCamera (off when left out) say what a photo the caller downloads loses. photoFolders, left out until the account chooses, is the folders that feed its Photos: mode exclude (the default) lists everything but folders, include only what is in them; each folder is a device serial (empty for the internal drive) and a path, and covers its subfolders. photoMapEnabled, photoMapTiles (quark, openStreetMap or custom) and photoMapCustomTileUrl are the caller\'s photo map choices, each left out until the account chooses; GET /settings/photo-map applies the Quark\'s defaults to them. tripHome (lat, lon, radiusKm) is the point GET /photos/trips measures trips from, left out until set; tripOverrides maps a trip id to the name and hidden flag the caller gave it. subtitles (language, size, color, edge) is how the caller\'s video player shows subtitles, left out until the account chooses, and each of its fields is left out when unset: no language means subtitles off. hiddenCalendars lists the ids of the followed calendars the caller hid from its calendar (#4885), left out when every calendar shows. hideHolidays hides the household\'s public holiday layer for this account across all its devices (#4887), left out when false. calendarColor, 0 to 5, is the color the calendar draws the caller\'s events in (#4838), left out until the account chooses; GET /calendar/people gives every account\'s color, the one it takes until then included. newEventReminders (timed, allDay) is the reminder the app gives a new event the caller makes (#4850), each in minutes before the start or null for none; left out until the account chooses, and the app then gives a timed event 60 and an all-day event none. readingHistoryEnabled is whether POST /reading/time records daily reading time for this account (#4917), left out until chosen (on by default). readerStyles holds up to 20 saved book reading styles (#4863), left out when none are saved. readingDailyGoalMinutes (1 through 1440) and readingYearlyGoalBooks (1 through 1000) are the caller\'s optional reading goals (#4919), each left out until set. chatDoNotDisturb is whether the caller\'s phones show no chat alerts at all, and mutedChatChannels lists the ids of the chat channels they show none for (#2427); each is left out when off or empty, and unread counts ignore both. drawerOrder is the order the caller gave the apps in the drawer (#5264), by drawer row name, left out until set; pinned apps keep their own order in GET /auth/status. A new account starts with a copy of the settings of the admin who created or approved it, all but calendarColor, calendarRemindEveryone, readingHistoryEnabled, readingDailyGoalMinutes, readingYearlyGoalBooks, chatDoNotDisturb and mutedChatChannels.',
+    description: 'Returns the settings the caller chose for their own account. themeColor overrides the Quark\'s theme color; the empty string, which is also what an account that has chosen nothing gets, means follow the Quark. disabledNotifications lists the notification types the caller turned off, and is left out when every type is on. notificationQuietHours (enabled, startMinute, endMinute, utcOffsetMinutes) holds the daily window when feed entry notifications are suppressed, left out until set. themeMode (system, light or dark), refreshIntervalSeconds (0, auto-refresh off, through 3600), documentAutoSave, documentDarkPage and photoDownloadFormat (original or compatible, what downloading a HEIC photo saves) are each left out when the account never chose one, and the app then keeps its own. removeDownloadLocation (on when left out) and removeDownloadCamera (off when left out) say what a photo the caller downloads loses. photoFolders, left out until the account chooses, is the folders that feed its Photos: mode exclude (the default) lists everything but folders, include only what is in them; each folder is a device serial (empty for the internal drive) and a path, and covers its subfolders. photoMapEnabled, photoMapTiles (quark, openStreetMap or custom) and photoMapCustomTileUrl are the caller\'s photo map choices, each left out until the account chooses; GET /settings/photo-map applies the Quark\'s defaults to them. tripHome (lat, lon, radiusKm) is the point GET /photos/trips measures trips from, left out until set; tripOverrides maps a trip id to the name and hidden flag the caller gave it. subtitles (language, size, color, edge) is how the caller\'s video player shows subtitles, left out until the account chooses, and each of its fields is left out when unset: no language means subtitles off. hiddenCalendars lists the ids of the followed calendars the caller hid from its calendar (#4885), left out when every calendar shows. hideHolidays hides the household\'s public holiday layer for this account across all its devices (#4887), left out when false. calendarColor, 0 to 5, is the color the calendar draws the caller\'s events in (#4838), left out until the account chooses; GET /calendar/people gives every account\'s color, the one it takes until then included. newEventReminders (timed, allDay) is the reminder the app gives a new event the caller makes (#4850), each in minutes before the start or null for none; left out until the account chooses, and the app then gives a timed event 60 and an all-day event none. readingHistoryEnabled is whether POST /reading/time records daily reading time for this account (#4917), left out until chosen (on by default). readerStyles holds up to 20 saved book reading styles (#4863), left out when none are saved. readingDailyGoalMinutes (1 through 1440) and readingYearlyGoalBooks (1 through 1000) are the caller\'s optional reading goals (#4919), each left out until set. chatDoNotDisturb is whether the caller\'s phones show no chat alerts at all, and mutedChatChannels lists the ids of the chat channels they show none for (#2427); each is left out when off or empty, and unread counts ignore both. drawerOrder is the order the caller gave the apps in the drawer (#5264), by drawer row name, left out until set; pinned apps keep their own order in GET /auth/status. A new account starts with a copy of the settings of the admin who created or approved it, all but calendarColor, calendarRemindEveryone, readingHistoryEnabled, readingDailyGoalMinutes, readingYearlyGoalBooks, chatDoNotDisturb, mutedChatChannels and photoMapEnabled.',
     responses: [
       ApiResponse(
         status: '200',
@@ -21030,7 +21537,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Replace your own settings',
-    description: 'Replaces the settings of the caller\'s own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale, camera_card, backup_check_failed, feed_new_entries, calendar_reminder, one_admin, offsite_backup_failed, offsite_backup_stale, photo_comments) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. notificationQuietHours holds enabled, startMinute (0 through 1439), endMinute (0 through 1439), and utcOffsetMinutes (-720 through 840); startMinute and endMinute must differ when enabled, and overnight windows (startMinute > endMinute) as well as same-day windows (startMinute < endMinute) are supported. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. photoMapEnabled is a boolean, photoMapTiles is quark, openStreetMap or custom, and photoMapCustomTileUrl is empty or an http or https URL template of at most 2048 bytes containing {z}, {x} and {y}; leaving any of them out stores it as never chosen, and the Quark\'s defaults then apply. tripHome needs lat within ±90, lon within ±180 and radiusKm above 0 and at most 2000; tripOverrides holds at most 500 trips, each keyed by the YYYY-MM-DD day it started, with a name of at most 100 bytes and no control characters. subtitles.language is empty (off), und (a track with no language in its name) or a lowercase language tag of at most 35 bytes as GET /playback/subtitles names it; subtitles.size is small, medium or large, subtitles.color white or yellow, and subtitles.edge outline or box, each empty for the player\'s default. hiddenCalendars holds at most 200 distinct positive calendar ids; leaving it out shows every calendar. hideHolidays is a boolean hiding the household\'s public holiday layer for this account (#4887); leaving it out shows holidays when the household turned them on. calendarRemindEveryone true reminds the caller of every calendar event\'s reminder in the notifications bell and on its phone, not only of the events it is for; leaving it out turns it off (#4857). calendarColor is 0 to 5; leaving it out stores it as never chosen, and the account takes a color from the order accounts were made (PUT /calendar/people/{username}/color also sets it, and lets an admin set anyone\'s). newEventReminders.timed is null, 0, 15, 60 or 1440 and newEventReminders.allDay is null or -540 (9 AM on the day); leaving newEventReminders out stores it as never chosen. readingHistoryEnabled is a boolean; false stops POST /reading/time from storing daily reading time, and leaving it out stores it as never chosen (on by default, #4917). readerStyles holds at most 20 saved book reading styles (#4863), each with a unique id (1 to 64 letters, digits, hyphens or underscores), a unique non-empty name of at most 100 bytes with no control characters, and valid font, textSize, weight, lineHeight, sideMargin, paragraphStyle, textAlign, letterSpacing, wordSpacing, pageColor (empty to match the app, a built-in palette id, or custom with lowercase #rrggbb customPage and customText), and optional dimPictures; leaving it out clears saved styles. readingDailyGoalMinutes is 1 through 1440 and readingYearlyGoalBooks is 1 through 1000; leaving either out or sending null clears that goal back to off (#4919). chatDoNotDisturb is a boolean and mutedChatChannels holds at most 500 distinct positive chat channel ids; leaving them out turns chat alerts back on (#2427). drawerOrder holds at most 64 distinct app names, each a lowercase letter then up to 31 lowercase letters, digits, hyphens or underscores (#5264); a name the Quark does not know is kept, and leaving it out goes back to the app\'s own order. A field the settings do not have, an unknown photo map tile source, a malformed tile URL, an unknown notification type, a repeated one, invalid quiet hours, an unknown theme mode, an unknown photo download format, a new event reminder not on those lists, an invalid reading style, an invalid drawer order, a reading goal out of range and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.',
+    description: 'Replaces the settings of the caller\'s own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale, camera_card, backup_check_failed, feed_new_entries, calendar_reminder, one_admin, offsite_backup_failed, offsite_backup_stale, photo_comments, account_activity, household_activity) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. notificationQuietHours holds enabled, startMinute (0 through 1439), endMinute (0 through 1439), and utcOffsetMinutes (-720 through 840); startMinute and endMinute must differ when enabled, and overnight windows (startMinute > endMinute) as well as same-day windows (startMinute < endMinute) are supported. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. photoMapEnabled is a boolean, photoMapTiles is quark, openStreetMap or custom, and photoMapCustomTileUrl is empty or an http or https URL template of at most 2048 bytes containing {z}, {x} and {y}; leaving any of them out stores it as never chosen, and the Quark\'s defaults then apply. tripHome needs lat within ±90, lon within ±180 and radiusKm above 0 and at most 2000; tripOverrides holds at most 500 trips, each keyed by the YYYY-MM-DD day it started, with a name of at most 100 bytes and no control characters. subtitles.language is empty (off), und (a track with no language in its name) or a lowercase language tag of at most 35 bytes as GET /playback/subtitles names it; subtitles.size is small, medium or large, subtitles.color white or yellow, and subtitles.edge outline or box, each empty for the player\'s default. hiddenCalendars holds at most 200 distinct positive calendar ids; leaving it out shows every calendar. hideHolidays is a boolean hiding the household\'s public holiday layer for this account (#4887); leaving it out shows holidays when the household turned them on. calendarRemindEveryone true reminds the caller of every calendar event\'s reminder in the notifications bell and on its phone, not only of the events it is for; leaving it out turns it off (#4857). calendarColor is 0 to 5; leaving it out stores it as never chosen, and the account takes a color from the order accounts were made (PUT /calendar/people/{username}/color also sets it, and lets an admin set anyone\'s). newEventReminders.timed is null, 0, 15, 60 or 1440 and newEventReminders.allDay is null or -540 (9 AM on the day); leaving newEventReminders out stores it as never chosen. readingHistoryEnabled is a boolean; false stops POST /reading/time from storing daily reading time, and leaving it out stores it as never chosen (on by default, #4917). readerStyles holds at most 20 saved book reading styles (#4863), each with a unique id (1 to 64 letters, digits, hyphens or underscores), a unique non-empty name of at most 100 bytes with no control characters, and valid font, textSize, weight, lineHeight, sideMargin, paragraphStyle, textAlign, letterSpacing, wordSpacing, pageColor (empty to match the app, a built-in palette id, or custom with lowercase #rrggbb customPage and customText), and optional dimPictures; leaving it out clears saved styles. readingDailyGoalMinutes is 1 through 1440 and readingYearlyGoalBooks is 1 through 1000; leaving either out or sending null clears that goal back to off (#4919). chatDoNotDisturb is a boolean and mutedChatChannels holds at most 500 distinct positive chat channel ids; leaving them out turns chat alerts back on (#2427). drawerOrder holds at most 64 distinct app names, each a lowercase letter then up to 31 lowercase letters, digits, hyphens or underscores (#5264); a name the Quark does not know is kept, and leaving it out goes back to the app\'s own order. A field the settings do not have, an unknown photo map tile source, a malformed tile URL, an unknown notification type, a repeated one, invalid quiet hours, an unknown theme mode, an unknown photo download format, a new event reminder not on those lists, an invalid reading style, an invalid drawer order, a reading goal out of range and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -21109,6 +21616,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['NetworkDriveService.setEnabled'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -23155,7 +23663,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'List storage device statuses',
-    description: 'Returns statuses for all known storage devices, along with multiInstance (whether hardware drive management is disabled in multi-instance mode and only the shared files root is exposed). Each device\'s health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.',
+    description: 'Returns statuses for all known storage devices, along with hardware, whose available says whether this Quark manages drives (mounting, ejecting and giving them a role) and whose reason says why not: multi_instance, where only the shared files root is exposed, or shared_host, where the Quark is one service among others on a machine it does not manage. multiInstance repeats the first reason for older apps. Each device\'s health object is verdict (healthy, watch, replace-soon, or unknown), reason (one sentence), and when a read succeeded smartStatus, reallocatedSectors, pendingSectors, powerOnHours, temperatureCelsius, media (spinning or solid-state), and linkSpeed. worseThanDefault is true when the verdict is worse than the current default-storage drive (healthy, then watch, then unknown, then replace-soon). health is omitted until a read is attempted. Unknown is never reported as healthy, including when the health tool is not installed. Age is power-on hours; a heavily used drive does not claim a manufacture year. cameraCard is true for a mounted USB drive with a DCIM folder at the top of its volume, which GET /storage/devices/camera-card describes.',
     responses: [
       ApiResponse(
         status: '200',
@@ -23176,7 +23684,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Enable (mount) a USB storage device',
-    description: 'Mounts a USB storage device identified by serial and returns mount info. Refused with 409 in multi-instance mode.',
+    description: 'Mounts a USB storage device identified by serial and returns mount info. Refused with 409 when GET /storage/devices/status reports hardware as unavailable.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -23221,7 +23729,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['storage'],
     summary: 'Disable (unmount) a USB storage device',
-    description: 'Unmounts a USB storage device identified by serial. Refused with 409 in multi-instance mode.',
+    description: 'Unmounts a USB storage device identified by serial. Refused with 409 when GET /storage/devices/status reports hardware as unavailable.',
     parameters: [
       ApiParameter(
         name: 'serial',
@@ -25788,5 +26296,6 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['NetworkDriveService.getInfo', 'NetworkDriveService.getSetupInfo'],
   ),
 ];

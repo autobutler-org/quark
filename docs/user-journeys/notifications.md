@@ -4,8 +4,10 @@ Covers the notifications a Quark has for an account: the bell in every main page
 the Settings switch that turns a type off. The types today are the admin-only backup and camera reminders
 (`backup_due`, `backup_stale`, `backup_check_failed`, `camera_card`), the admin-only reminders about the copy kept
 away from home (`offsite_backup_failed`, `offsite_backup_stale`), the admin-only reminder to name a second admin
-(`one_admin`), plus per-account batched feed notifications (`feed_new_entries`), shared-album photo comment
-notifications (`photo_comments`), and due calendar reminders (`calendar_reminder`).
+(`one_admin`) and the admin-only notice of what another admin did to an account (`household_activity`), plus
+per-account batched feed notifications (`feed_new_entries`), shared-album photo comment notifications
+(`photo_comments`), due calendar reminders (`calendar_reminder`) and the notice of what was done to the account
+itself (`account_activity`).
 
 The bell shows whenever someone is signed in. It wears a count while the account has notifications and no count
 while it has none. Push delivery waits on #1150; this is in-app only (#2493, under the epic #1145).
@@ -302,3 +304,42 @@ failing or it has not finished one for two weeks.
 - Keys: `notification_tile_offsite_backup_failed`, `notification_tile_offsite_backup_stale`,
   `notification_toggle_offsite_backup_failed`, `notification_toggle_offsite_backup_stale`.
 
+
+---
+
+### JN-NT-011: Be told when something is done to your account
+
+**Preconditions:** Signed in as `mom`. An admin, `alex`, has just made `mom` an admin. A second admin, `sam`, is
+signed in on another device.
+
+**Steps:**
+
+1. As `mom`, tap the bell.
+2. Tap **A change to your account**.
+3. As `sam`, tap the bell, then tap **A change to who uses this Quark**.
+
+**Expected result:**
+
+- After step 1, the sheet has a row **A change to your account**: "alex made you an admin. Open Settings to see it."
+  Several unread events read as a count instead: "3 changes were made to your account. Open Settings to see them."
+- After step 2, Settings opens on **Account**, where **Account activity** lists the events (JN-USR-027), and the row
+  is gone from the bell.
+- After step 3, `sam`'s row reads "alex made mom an admin. Open People to see it.", Settings opens on **People**,
+  where the **Activity log** lists it (JN-USR-028), and the row is gone from `sam`'s bell.
+- `alex`, who did it, gets neither row.
+
+**Notes:**
+
+- `account_activity` goes to the account an event was done to: made or removed as an admin, turned off or on, an
+  admin changing its sharing or removing its public link, and any change to its password or recovery phrase, the
+  last three even when the account made the change itself. `household_activity` goes to the other admins when an
+  account is made or removed as an admin, turned off or deleted (#5448).
+- Each entry carries `activityCount` and the newest event's `activityAction` and `activityActor`
+  (`household_activity` also `activityTarget`), never a path or a reason. An event older than 30 days raises no
+  notice.
+- Opening the list is what clears the notice: the app sends `PUT /api/v0/account/activity/seen` or
+  `PUT /api/v0/admin/activity/seen` with the newest event shown. Quiet hours do not hold these back.
+- Each can be turned off in Settings under **Changes to my account** and **Changes to other accounts**
+  (JN-NT-004).
+- Keys: `notification_tile_account_activity`, `notification_tile_household_activity`,
+  `notification_toggle_account_activity`, `notification_toggle_household_activity`.

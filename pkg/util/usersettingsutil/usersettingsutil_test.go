@@ -458,6 +458,21 @@ func TestCopy_LeavesOutRemindEveryone(t *testing.T) {
 	}
 }
 
+// TestCopy_LeavesOutPhotoLocations checks a new account does not start with
+// its photo locations on because the admin it was started from turned theirs
+// on: each person opts in for themselves (#3572).
+func TestCopy_LeavesOutPhotoLocations(t *testing.T) {
+	queries := dbtest.NewDB(t).Queries
+	admin, member := addUser(t, queries, "admin"), addUser(t, queries, "member")
+	save(t, queries, admin, usersettingsutil.Settings{ThemeMode: ptr("dark"), PhotoMapEnabled: ptr(true)})
+	if !copySettings(t, queries, admin, member) {
+		t.Fatal("Copy reported nothing copied")
+	}
+	if got, want := load(t, queries, member), (usersettingsutil.Settings{ThemeMode: ptr("dark")}); !reflect.DeepEqual(got, want) {
+		t.Errorf("copied settings = %+v, want %+v", got, want)
+	}
+}
+
 // TestCopy_NoSourceRow checks an admin who chose nothing leaves the new
 // account with no row, so it keeps following the Quark.
 func TestCopy_NoSourceRow(t *testing.T) {

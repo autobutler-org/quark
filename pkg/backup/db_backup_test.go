@@ -43,9 +43,13 @@ func TestExportDatabaseDump_ChatVaultLibraryRoundTrip(t *testing.T) {
 		testVaultOwner{"bob", randomBytes(t, 32), []string{"secret-3"}},
 	)
 
-	// Seed chat channel, key version, and message.
-	if _, err := live.Db.Exec(`INSERT INTO chat_channels (server_id, name, topic, created_by)
-		SELECT 1, 'design', 'specs', id FROM users WHERE username = 'alice'`); err != nil {
+	// Seed household area, chat channel, key version, and message.
+	if _, err := live.Db.Exec(`INSERT INTO chat_channel_areas (server_id, name, position) VALUES (1, 'Projects', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.Db.Exec(`INSERT INTO chat_channels (server_id, name, topic, created_by, area_id, area_position)
+		SELECT 1, 'design', 'specs', u.id, a.id, 1 FROM users AS u, chat_channel_areas AS a
+		WHERE u.username = 'alice' AND a.name = 'Projects'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := live.Db.Exec(`INSERT INTO chat_channel_keys (channel_id, version, created_by)
@@ -110,7 +114,7 @@ func TestExportDatabaseDump_ChatVaultLibraryRoundTrip(t *testing.T) {
 		t.Errorf("second ImportVault = %v, want ErrVaultNotEmpty", err)
 	}
 
-	if _, err := live.Db.Exec(`DELETE FROM chat_channels WHERE is_default = 0; DELETE FROM chat_messages;`); err != nil {
+	if _, err := live.Db.Exec(`DELETE FROM chat_channels WHERE is_default = 0; DELETE FROM chat_channel_areas; DELETE FROM chat_messages;`); err != nil {
 		t.Fatal(err)
 	}
 	chatRes, err := ImportChat(ctx, live.Db, dumpDir)
@@ -119,6 +123,9 @@ func TestExportDatabaseDump_ChatVaultLibraryRoundTrip(t *testing.T) {
 	}
 	if chatRes.Channels != 2 || chatRes.Messages != 1 || len(chatRes.UnmatchedUsers) != 0 {
 		t.Errorf("ImportChat = %+v", chatRes)
+	}
+	if areas, grouped := countTableRows(t, live.Db, "chat_channel_areas WHERE name = 'Projects'"), countTableRows(t, live.Db, "chat_channels WHERE name = 'design' AND area_id IS NOT NULL"); areas != 1 || grouped != 1 {
+		t.Errorf("after ImportChat there are %d areas and %d grouped channels, want 1 of each", areas, grouped)
 	}
 	if labels, nicknames, resources := countTableRows(t, live.Db, "chat_channel_labels WHERE label = 'Treasurer'"),
 		countTableRows(t, live.Db, "chat_nicknames"),
@@ -141,6 +148,44 @@ func TestExportDatabaseDump_ChatVaultLibraryRoundTrip(t *testing.T) {
 	}
 	if _, err := ImportLibrary(ctx, live.Db, dumpDir); !errors.Is(err, ErrLibraryNotEmpty) {
 		t.Errorf("second ImportLibrary = %v, want ErrLibraryNotEmpty", err)
+	}
+}
+
+func TestChatTables_ForeignKeyDependencyOrder(t *testing.T) {
+	live := dbtest.NewDB(t)
+	if !slices.Contains(chatTables, "chat_channel_areas") {
+		t.Fatalf("chatTables missing chat_channel_areas: %v", chatTables)
+	}
+	pos := make(map[string]int, len(chatTables))
+	for i, tbl := range chatTables {
+		pos[tbl] = i
+	}
+	rows, err := live.Db.Query(`
+		SELECT tc.table_name, ccu.table_name
+		FROM information_schema.table_constraints AS tc
+		JOIN information_schema.constraint_column_usage AS ccu
+		  ON ccu.constraint_schema = tc.constraint_schema
+		 AND ccu.constraint_name = tc.constraint_name
+		WHERE tc.constraint_type = 'FOREIGN KEY'
+		  AND tc.table_schema = current_schema()
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var child, parent string
+		if err := rows.Scan(&child, &parent); err != nil {
+			t.Fatal(err)
+		}
+		childIdx, childInChat := pos[child]
+		parentIdx, parentInChat := pos[parent]
+		if childInChat && parentInChat && parent != child && parentIdx > childIdx {
+			t.Errorf("chatTables places %s (index %d) before FK parent %s (index %d)", child, childIdx, parent, parentIdx)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 }
 

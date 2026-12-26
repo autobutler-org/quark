@@ -15,6 +15,32 @@ import (
 // hardware drive role changes are requested in multi-instance mode (#2969).
 var ErrMultiInstanceStorageHardware = errors.New("hardware storage management is unavailable in multi-instance mode; only the configured shared files root is exposed")
 
+// ErrSharedHostStorageHardware is returned for the same requests on a shared
+// host (#5458).
+var ErrSharedHostStorageHardware = errors.New("this Quark shares its machine with other services and does not manage its drives")
+
+// hardwareStatus is whether this Quark manages drives, in the shape of
+// GET /admin/restart.
+type hardwareStatus struct {
+	Available bool `json:"available"`
+	// Reason is why not, when available is false: multi_instance or shared_host.
+	Reason string `json:"reason,omitempty"`
+}
+
+// hardwareUnavailable is why this Quark manages no drives, as the code the
+// device list reports and the error a change is refused with. Both are zero
+// when it does.
+func (d Deps) hardwareUnavailable() (string, error) {
+	switch {
+	case d.MultiInstance:
+		return "multi_instance", ErrMultiInstanceStorageHardware
+	case d.SharedHost:
+		return "shared_host", ErrSharedHostStorageHardware
+	default:
+		return "", nil
+	}
+}
+
 func (r *router) listDeviceStatuses(c *gin.Context) *serverutil.Response {
 	result, err := deviceutil.ListStatuses(deviceutil.ListStatusesParams{
 		Ctx:      c.Request.Context(),
@@ -25,7 +51,8 @@ func (r *router) listDeviceStatuses(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	if !r.deps.MultiInstance {
+	reason, _ := r.deps.hardwareUnavailable()
+	if reason == "" {
 		for _, status := range result.Statuses {
 			if status.UsbInfo != nil && status.IsEnabled {
 				status.CameraCard = camera.IsCameraCard(c.Request.Context(), r.deps.VFSRegistry, status.UsbInfo.GetSerial())
@@ -37,12 +64,13 @@ func (r *router) listDeviceStatuses(c *gin.Context) *serverutil.Response {
 		"devices":       result.Statuses,
 		"count":         len(result.Statuses),
 		"multiInstance": r.deps.MultiInstance,
+		"hardware":      hardwareStatus{Available: reason == "", Reason: reason},
 	})
 }
 
 func (r *adminRouter) enableUsbStorageDevice(c *gin.Context) *serverutil.Response {
-	if r.deps.MultiInstance {
-		return serverutil.Conflict(ErrMultiInstanceStorageHardware)
+	if _, err := r.deps.hardwareUnavailable(); err != nil {
+		return serverutil.Conflict(err)
 	}
 	serial := c.Param("serial")
 	if serial == "" {
@@ -66,8 +94,8 @@ func (r *adminRouter) enableUsbStorageDevice(c *gin.Context) *serverutil.Respons
 }
 
 func (r *adminRouter) disableUsbStorageDevice(c *gin.Context) *serverutil.Response {
-	if r.deps.MultiInstance {
-		return serverutil.Conflict(ErrMultiInstanceStorageHardware)
+	if _, err := r.deps.hardwareUnavailable(); err != nil {
+		return serverutil.Conflict(err)
 	}
 	serial := c.Param("serial")
 	if serial == "" {
@@ -119,8 +147,8 @@ func (r *adminRouter) renameDevice(c *gin.Context) *serverutil.Response {
 }
 
 func (r *adminRouter) setDeviceRole(c *gin.Context) *serverutil.Response {
-	if r.deps.MultiInstance {
-		return serverutil.Conflict(ErrMultiInstanceStorageHardware)
+	if _, err := r.deps.hardwareUnavailable(); err != nil {
+		return serverutil.Conflict(err)
 	}
 	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
 		return resp

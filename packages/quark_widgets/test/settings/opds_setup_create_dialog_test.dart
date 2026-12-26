@@ -151,4 +151,59 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testBothViewports(
+    'OpdsSetupCreateDialog offers access choices and reports the pick',
+    (tester, size) async {
+      final picked = <String>[];
+      await pumpAt(
+        tester,
+        SingleChildScrollView(
+          child: OpdsSetupCreateDialog(
+            copy: DeviceAppCopy.networkDrive,
+            accessOptions: const [
+              DeviceAccessOption(
+                id: 'dav:read-write',
+                label: 'Can view and change files',
+              ),
+              DeviceAccessOption(id: 'dav:read', label: 'View only'),
+            ],
+            selectedAccess: 'dav:read-write',
+            onAccessChanged: picked.add,
+            onSubmit: (_, _) {},
+            onCancel: () {},
+          ),
+        ),
+        size: size,
+      );
+
+      expect(find.text('Add device password'), findsOneWidget);
+      final readWrite = find.byKey(
+        const ValueKey('network_drive_access_dav:read-write'),
+      );
+      final readOnly = find.byKey(
+        const ValueKey('network_drive_access_dav:read'),
+      );
+      expect(tester.widget<ChoiceChip>(readWrite).selected, isTrue);
+      expect(tester.widget<ChoiceChip>(readOnly).selected, isFalse);
+
+      await tester.tap(readOnly);
+      await tester.pump();
+
+      expect(picked, ['dav:read']);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('OpdsSetupCreateDialog shows no access choice by default', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      OpdsSetupCreateDialog(onSubmit: (_, _) {}, onCancel: () {}),
+    );
+
+    expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('This device'), findsNothing);
+  });
 }

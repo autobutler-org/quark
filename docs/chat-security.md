@@ -1612,6 +1612,8 @@ Quark restarts.
 - **Metadata.** The Quark sees who is in which channel, when each message was sent, and how big it is, and
   who reacted to which message and when. For an attachment it sees the ciphertext length and which channel and
   account uploaded it, not the file's name, media type, or key.
+  Household area names, their ordering, and which area a channel sits in (#3560) are server-visible metadata too,
+  like channel names today; non-managers are listed only areas that hold at least one channel visible to them.
   Admins also see the names and topics of private channels they aren't in, through the admin channel list
   (`ListChannels` with `All`); that is by design, for admin tooling (#2488).
 - **A device that's already unlocked.** On phones and desktop the unwrapped seeds sit in the platform keystore

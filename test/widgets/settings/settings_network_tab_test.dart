@@ -58,9 +58,11 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(find.byType(HostnameSection), findsOneWidget);
+      // This Quark answers 404, so the device name takes no space and SSH
+      // access, which carries its own heading (#5458), starts where it does.
       expect(
         tester.getTopLeft(find.byType(HostnameSection)).dy,
-        lessThan(tester.getTopLeft(find.byType(SshAccessSection)).dy),
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(SshAccessSection)).dy),
       );
     });
   }

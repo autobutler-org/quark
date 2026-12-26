@@ -21,14 +21,21 @@ import (
 // mode (equivalent to --multi-instance).
 const MultiInstanceEnv = "QUARK_MULTI_INSTANCE"
 
-func multiInstanceFromEnv() (bool, error) {
-	raw := strings.TrimSpace(os.Getenv(MultiInstanceEnv))
+// SharedHostEnv names the environment variable that hides the settings of the
+// machine Quark runs on (USB storage, SSH access, the hostname, Bluetooth),
+// for a Quark that is one service among others there (#5458). The NixOS
+// services.quark module sets it.
+const SharedHostEnv = "QUARK_SHARED_HOST"
+
+// boolFromEnv reads the boolean variable name. Unset or empty is false.
+func boolFromEnv(name string) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
 	if raw == "" {
 		return false, nil
 	}
 	on, err := strconv.ParseBool(raw)
 	if err != nil {
-		return false, fmt.Errorf("%s=%q is not a boolean (use true or false)", MultiInstanceEnv, raw)
+		return false, fmt.Errorf("%s=%q is not a boolean (use true or false)", name, raw)
 	}
 	return on, nil
 }
@@ -52,11 +59,15 @@ func Cmd() *cobra.Command {
 				insecure = true
 			}
 			if !multiInstance {
-				fromEnv, err := multiInstanceFromEnv()
+				fromEnv, err := boolFromEnv(MultiInstanceEnv)
 				if err != nil {
 					return err
 				}
 				multiInstance = fromEnv
+			}
+			sharedHost, err := boolFromEnv(SharedHostEnv)
+			if err != nil {
+				return err
 			}
 			if tlsCert == "" {
 				tlsCert = os.Getenv("QUARK_TLS_CERT")
@@ -67,6 +78,7 @@ func Cmd() *cobra.Command {
 			startOpts := server.StartOptions{
 				Insecure:      insecure,
 				MultiInstance: multiInstance,
+				SharedHost:    sharedHost,
 				TLSCert:       tlsCert,
 				TLSKey:        tlsKey,
 				PushRelayURL:  os.Getenv("QUARK_PUSH_RELAY_URL"),

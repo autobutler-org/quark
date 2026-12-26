@@ -11,6 +11,7 @@ import (
 
 func TestServeCmd_MultiInstanceRejectsTLSFlags(t *testing.T) {
 	t.Setenv(MultiInstanceEnv, "")
+	t.Setenv(SharedHostEnv, "")
 	t.Setenv("QUARK_INSECURE", "")
 	t.Setenv("QUARK_TLS_CERT", "")
 	t.Setenv("QUARK_TLS_KEY", "")
@@ -41,6 +42,11 @@ func TestServeCmd_MultiInstanceRejectsTLSFlags(t *testing.T) {
 			name: "invalid QUARK_MULTI_INSTANCE value",
 			env:  map[string]string{MultiInstanceEnv: "not-a-bool"},
 			want: MultiInstanceEnv,
+		},
+		{
+			name: "invalid QUARK_SHARED_HOST value",
+			env:  map[string]string{SharedHostEnv: "not-a-bool"},
+			want: SharedHostEnv,
 		},
 		{
 			name: "missing QUARK_DATABASE_URL in multi-instance mode",

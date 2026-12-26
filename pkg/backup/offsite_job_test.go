@@ -30,7 +30,20 @@ type offsiteFixture struct {
 	// initErr, when set, is what opening the bucket fails with.
 	initErr error
 	queue   *jobutil.Queue
+	// now is what the clock reads: every off-site call and the job handler
+	// take it from here, never from the machine, so a test's overnight
+	// window does not depend on when it runs.
+	now time.Time
 }
+
+// offsiteAfternoon is 14:00 in the fixtures' time zone, outside the overnight
+// window; offsiteNight is 02:00 the next morning, inside it.
+var (
+	offsiteAfternoon = time.Date(2026, 11, 10, 20, 0, 0, 0, time.UTC)
+	offsiteNight     = time.Date(2026, 11, 11, 8, 0, 0, 0, time.UTC)
+)
+
+func (f *offsiteFixture) clock() time.Time { return f.now }
 
 // flakyBucket is the fake runner with the fixture's failures put in.
 type flakyBucket struct {
@@ -58,10 +71,11 @@ func newOffsiteFixture(t *testing.T) *offsiteFixture {
 		jobFixture: newJobFixture(t, dbtest.NewDB(t)),
 		dataDir:    t.TempDir(),
 		bucket:     vfstest.NewMemVFS(vfs.FilesNamespace("the-bucket")),
+		now:        offsiteAfternoon,
 	}
 	f.queue = jobutil.NewQueue(jobutil.NewQueueParams{Database: f.database})
 	f.queue.Register(jobutil.RegisterParams{Kind: Kind, Handler: NewHandler(NewHandlerParams{
-		Database: f.database, Storage: f.storage, Registry: f.registry, Offsite: f.open, DataDir: f.dataDir,
+		Database: f.database, Storage: f.storage, Registry: f.registry, Offsite: f.open, DataDir: f.dataDir, Now: f.clock,
 	})})
 	return f
 }
@@ -73,7 +87,7 @@ func (f *offsiteFixture) open(repo OffsiteRepository) (OffsiteRunner, vfs.VFS) {
 
 func (f *offsiteFixture) params() OffsiteParams {
 	return OffsiteParams{
-		Ctx: context.Background(), Queries: f.database.Queries, Queue: f.queue, DataDir: f.dataDir, Open: f.open,
+		Ctx: context.Background(), Queries: f.database.Queries, Queue: f.queue, DataDir: f.dataDir, Open: f.open, Now: f.clock,
 	}
 }
 
@@ -189,11 +203,11 @@ func TestOffsite_SetUpCopyAndRead(t *testing.T) {
 	if job.Status != BackupStatusCompleted || job.TargetName != offsiteTargetName || job.TargetDeviceSerial != OffsiteSerial {
 		t.Errorf("job = %+v, want completed onto the off-site copy", job)
 	}
-	if alert, err := OffsiteAlertFor(context.Background(), f.database.Queries, time.Now()); err != nil || alert != nil {
+	if alert, err := OffsiteAlertFor(context.Background(), f.database.Queries, f.now); err != nil || alert != nil {
 		t.Errorf("alert = %+v, %v; want none", alert, err)
 	}
 	// Two weeks without a copy and the admins are told.
-	if alert, _ := OffsiteAlertFor(context.Background(), f.database.Queries, time.Now().Add(15*24*time.Hour)); alert == nil || alert.State != OffsiteBehind {
+	if alert, _ := OffsiteAlertFor(context.Background(), f.database.Queries, f.now.Add(15*24*time.Hour)); alert == nil || alert.State != OffsiteBehind {
 		t.Errorf("alert after 15 days = %+v, want behind", alert)
 	}
 
@@ -303,11 +317,11 @@ func TestOffsite_FailedCopies(t *testing.T) {
 	if status.Failure != OffsiteFailureUnreachable || status.FailedAt == nil || job.Status != BackupStatusFailed {
 		t.Fatalf("first unreachable copy: status %+v, job %+v", status, job)
 	}
-	if alert, _ := OffsiteAlertFor(ctx, f.database.Queries, time.Now()); alert != nil {
+	if alert, _ := OffsiteAlertFor(ctx, f.database.Queries, f.now); alert != nil {
 		t.Errorf("alert after one unreachable copy = %+v, want none yet", alert)
 	}
 	copyOnce(OffsiteFailed)
-	if alert, _ := OffsiteAlertFor(ctx, f.database.Queries, time.Now()); alert == nil || alert.State != OffsiteFailed || alert.Failure != OffsiteFailureUnreachable {
+	if alert, _ := OffsiteAlertFor(ctx, f.database.Queries, f.now); alert == nil || alert.State != OffsiteFailed || alert.Failure != OffsiteFailureUnreachable {
 		t.Errorf("alert after two = %+v, want failed, unreachable", alert)
 	}
 
@@ -315,7 +329,7 @@ func TestOffsite_FailedCopies(t *testing.T) {
 	if status, _ := copyOnce(OffsiteCurrent); status.Failure != "" || status.FailedAt != nil {
 		t.Errorf("status after a good copy = %+v, want the failure cleared", status)
 	}
-	if alert, _ := OffsiteAlertFor(ctx, f.database.Queries, time.Now()); alert != nil {
+	if alert, _ := OffsiteAlertFor(ctx, f.database.Queries, f.now); alert != nil {
 		t.Errorf("alert after a good copy = %+v, want none", alert)
 	}
 
@@ -365,6 +379,33 @@ func TestOffsite_OneCopyAtATime(t *testing.T) {
 	}
 }
 
+// Setting up inside the overnight window starts the first copy at once, so a
+// copy asked for by hand finds it in the way. The clock is the fixture's:
+// read from the machine, this made every test that sets up the overnight
+// schedule fail between 01:00 and 06:00 in Chicago.
+func TestOffsite_SetUpInsideTheWindowStartsTheCopy(t *testing.T) {
+	f := newOffsiteFixture(t)
+	f.now = offsiteNight
+	status, err := SetOffsite(f.setUp(OffsiteScheduleOvernight))
+	if err != nil || status.State != OffsiteCopying || status.JobID == "" {
+		t.Fatalf("setup at 02:00 = %+v, %v; want the first copy started", status, err)
+	}
+	var inProgress *BackupInProgressError
+	if _, err := StartOffsiteBackup(f.params()); !errors.As(err, &inProgress) || inProgress.JobID != status.JobID {
+		t.Errorf("copy now = %v, want in progress as job %s", err, status.JobID)
+	}
+
+	// By day the same setup starts nothing, and a copy by hand goes ahead.
+	day := newOffsiteFixture(t)
+	status, err = SetOffsite(day.setUp(OffsiteScheduleOvernight))
+	if err != nil || status.JobID != "" || status.NextCopyAt == nil || !status.NextCopyAt.After(day.now) {
+		t.Fatalf("setup at 14:00 = %+v, %v; want nothing started and a next copy tonight", status, err)
+	}
+	if _, err := StartOffsiteBackup(day.params()); err != nil {
+		t.Errorf("copy now at 14:00: %v", err)
+	}
+}
+
 // The schedule starts the copy inside the overnight window and not by day,
 // through the same pass that starts the backup drives'.
 func TestOffsite_ScheduleStartsInTheWindow(t *testing.T) {
@@ -374,11 +415,11 @@ func TestOffsite_ScheduleStartsInTheWindow(t *testing.T) {
 	}
 	chicago, _ := time.LoadLocation("America/Chicago")
 	params := f.params()
-	params.Now = time.Date(2026, 11, 10, 14, 0, 0, 0, chicago)
+	f.now = time.Date(2026, 11, 10, 14, 0, 0, 0, chicago)
 	if jobID, err := startOffsiteIfDue(params); err != nil || jobID != "" {
 		t.Fatalf("at 14:00 = %q, %v; want nothing started", jobID, err)
 	}
-	params.Now = time.Date(2026, 11, 11, 1, 5, 0, 0, chicago)
+	f.now = time.Date(2026, 11, 11, 1, 5, 0, 0, chicago)
 	jobID, err := startOffsiteIfDue(params)
 	if err != nil || jobID == "" {
 		t.Fatalf("at 01:05 = %q, %v; want a copy started", jobID, err)
@@ -388,7 +429,7 @@ func TestOffsite_ScheduleStartsInTheWindow(t *testing.T) {
 	}
 
 	// The window closing on a copy pauses it: no error, no failure counted.
-	params.Now = time.Date(2026, 11, 11, 5, 59, 0, 0, chicago)
+	f.now = time.Date(2026, 11, 11, 5, 59, 0, 0, chicago)
 	run, err := beginOffsiteRun(context.Background(), params)
 	if err != nil {
 		t.Fatal(err)
@@ -401,7 +442,7 @@ func TestOffsite_ScheduleStartsInTheWindow(t *testing.T) {
 	if state.PausedAt.IsZero() || state.Failures != 0 {
 		t.Errorf("state = %+v, want paused and no failure", state)
 	}
-	if status := offsiteStatus(offsiteTarget{Endpoint: "e", Bucket: "b", Schedule: OffsiteScheduleOvernight}, state, "", time.Now()); status.State != OffsitePaused {
+	if status := offsiteStatus(offsiteTarget{Endpoint: "e", Bucket: "b", Schedule: OffsiteScheduleOvernight}, state, "", f.now); status.State != OffsitePaused {
 		t.Errorf("state = %s, want paused", status.State)
 	}
 
@@ -417,7 +458,7 @@ func TestOffsite_ScheduleStartsInTheWindow(t *testing.T) {
 	if _, err := SetOffsite(daily); err != nil {
 		t.Fatal(err)
 	}
-	started, err := StartDueBackups(StartDueBackupsParams{Ctx: context.Background(), Queries: f.database.Queries, Registry: f.registry, Queue: f.queue})
+	started, err := StartDueBackups(StartDueBackupsParams{Ctx: context.Background(), Queries: f.database.Queries, Registry: f.registry, Queue: f.queue, Now: f.clock})
 	if err != nil || len(started.JobIDs) != 1 {
 		t.Fatalf("StartDueBackups = %+v, %v; want the off-site copy started", started, err)
 	}

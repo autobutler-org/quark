@@ -12,12 +12,12 @@ import 'package:quark/pages/svg_viewer_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/previews_service.dart';
-import 'package:quark/services/slides_service.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/line_diff.dart';
+import 'package:quark/utils/presentation_viewer_files.dart';
 import 'package:quark/utils/quark_document_text.dart';
 import 'package:quark/widgets/file_browser/archive_text_preview.dart';
 import 'package:quark/widgets/file_versions/version_compare_image.dart';
@@ -124,11 +124,12 @@ class FileVersionsSheet extends StatefulWidget {
 
   /// Whether the Quark reads a version of [name] for the sheet (#4738): a
   /// word-processing document (`.docx`, `.docm`, `.odt`, `.rtf`) as the
-  /// document viewer's blocks, a PowerPoint file as slides, or an Excel
+  /// document viewer's blocks, a PowerPoint or OpenDocument presentation
+  /// (`.pptx`, `.pptm`, `.ppsx`, `.odp`, #3274) as slides, or an Excel
   /// workbook (`.xlsx`, `.xlsm`) as the `.qsheet` its import writes (#4745).
   static bool isReadByQuark(String name) => switch (fileKindForName(name)) {
     FileKind.docx || FileKind.xlsx => true,
-    _ => SlidesService.isPowerPoint(name),
+    _ => opensInPresentationViewer(name),
   };
 
   /// What the sheet says once a restore has landed.

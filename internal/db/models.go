@@ -31,6 +31,12 @@ type AuditEvent struct {
 	MetadataJson   json.RawMessage
 }
 
+type AuditEventRead struct {
+	UserID          int64
+	AccountSeenID   int64
+	HouseholdSeenID int64
+}
+
 type AuthPendingCode struct {
 	PollHash   string
 	Kind       string
@@ -209,6 +215,16 @@ type ChatChannel struct {
 	SlowModeSeconds int64
 	HideHistory     int64
 	RetentionDays   sql.NullInt64
+	AreaID          sql.NullInt64
+	AreaPosition    int32
+}
+
+type ChatChannelArea struct {
+	ID        int64
+	ServerID  int64
+	Name      string
+	Position  int32
+	CreatedAt time.Time
 }
 
 type ChatChannelEvent struct {

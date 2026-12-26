@@ -319,6 +319,11 @@ type Channel struct {
 	LastMessageID int64 `json:"lastMessageId,omitempty"`
 	// LastMessageAt is when LastMessageID was posted; absent with it.
 	LastMessageAt *time.Time `json:"lastMessageAt,omitempty"`
+	// AreaID is the household area the channel belongs to (#3560, #5535), or
+	// null when the channel is ungrouped (including general and direct messages).
+	AreaID *int64 `json:"areaId"`
+	// AreaPosition orders channels within an area (#3560, #5535), 0 by default.
+	AreaPosition int32 `json:"areaPosition"`
 }
 
 // Member is one row on a channel: an account or a group.
@@ -462,6 +467,8 @@ func ListChannels(params ListChannelsParams) (ListChannelsResult, error) {
 			HideHistory:     row.HideHistory != 0,
 			SlowModeSeconds: row.SlowModeSeconds,
 			RetentionDays:   row.RetentionDays.Int64,
+			AreaID:          nullableInt64Ptr(row.AreaID),
+			AreaPosition:    row.AreaPosition,
 		})
 	}
 	for i := range channels {
@@ -500,6 +507,8 @@ func ListChannels(params ListChannelsParams) (ListChannelsResult, error) {
 			HideHistory:     row.HideHistory != 0,
 			SlowModeSeconds: row.SlowModeSeconds,
 			RetentionDays:   row.RetentionDays.Int64,
+			AreaID:          nullableInt64Ptr(row.AreaID),
+			AreaPosition:    row.AreaPosition,
 		})
 	}
 	return ListChannelsResult{Channels: channels}, viewChannels(params.Ctx, params.Database.Queries, params.Principal, channels)
@@ -516,6 +525,10 @@ type CreateChannelParams struct {
 	Topic     string
 	// Anonymous makes the channel anonymous (#2949), for good.
 	Anonymous bool
+	// AreaID places the new channel in that household area (#3560, #5535).
+	AreaID *int64
+	// AreaPosition sets the channel's position within AreaID.
+	AreaPosition *int32
 }
 
 // CreateChannelResult is the new channel.
@@ -546,12 +559,22 @@ func CreateChannel(params CreateChannelParams) (Channel,
 	creator := sql.NullInt64{Int64: params.Principal.UserID, Valid: true}
 	var row db.ChatChannel
 	err = db.InTx(params.Ctx, params.Database.Db, func(q db.Querier) error {
-		var err error
+		serverID, err := q.GetChatServerID(params.Ctx)
+		if err != nil {
+			return err
+		}
+		areaID, areaPos, err := resolveChannelArea(params.Ctx, q, serverID, sql.NullInt64{}, 0, false, params.AreaID, false, params.AreaPosition)
+		if err != nil {
+			return err
+		}
 		var anonymous int64
 		if params.Anonymous {
 			anonymous = 1
 		}
-		row, err = q.CreateChatChannel(params.Ctx, db.CreateChatChannelParams{Name: name, Topic: topic, CreatedBy: creator, Anonymous: anonymous})
+		row, err = q.CreateChatChannel(params.Ctx, db.CreateChatChannelParams{
+			Name: name, Topic: topic, CreatedBy: creator, Anonymous: anonymous,
+			AreaID: areaID, AreaPosition: areaPos,
+		})
 		if err != nil {
 			return err
 		}
@@ -570,6 +593,9 @@ func CreateChannel(params CreateChannelParams) (Channel,
 			err
 	}
 	publish(params.EventBus, row.ID, []int64{params.Principal.UserID})
+	if row.AreaID.Valid {
+		publishAreasChanged(params.EventBus)
+	}
 	channel := channelFromRow(row, PermsAll, true)
 	err = viewChannel(params.Ctx, params.Database.Queries, params.Principal, &channel)
 	return channel, err
@@ -594,6 +620,11 @@ type UpdateChannelParams struct {
 	// HideHistory turns hiding earlier messages from new members on or off
 	// (#4426).
 	HideHistory *bool
+	// AreaID moves the channel into that household area (#3560, #5535); 0 or
+	// ClearArea moves it back to ungrouped.
+	AreaID       *int64
+	ClearArea    bool
+	AreaPosition *int32
 }
 
 // UpdateChannelResult is the channel as it now stands.
@@ -619,6 +650,9 @@ func UpdateChannel(params UpdateChannelParams) (UpdateChannelResult, error) {
 	}
 	queries := params.Database.Queries
 	current, perms, err := authorize(params.Ctx, queries, params.Principal, params.ChannelID, PermManageChannel)
+	if errors.Is(err, ErrDirectMessage) && (params.AreaID != nil || params.ClearArea || params.AreaPosition != nil) {
+		return UpdateChannelResult{}, ErrDirectChannelArea
+	}
 	if err != nil {
 		return UpdateChannelResult{}, err
 	}
@@ -644,9 +678,16 @@ func UpdateChannel(params UpdateChannelParams) (UpdateChannelResult, error) {
 	}
 	var row db.ChatChannel
 	err = db.InTx(params.Ctx, params.Database.Db, func(q db.Querier) error {
-		var err error
+		nextAreaID, nextAreaPos, err := resolveChannelArea(
+			params.Ctx, q, current.ServerID, current.AreaID, current.AreaPosition,
+			current.IsDefault != 0, params.AreaID, params.ClearArea, params.AreaPosition,
+		)
+		if err != nil {
+			return err
+		}
 		row, err = q.UpdateChatChannel(params.Ctx, db.UpdateChatChannelParams{
 			ID: params.ChannelID, Name: name, Topic: topic, SlowModeSeconds: slowMode,
+			AreaID: nextAreaID, AreaPosition: nextAreaPos,
 		})
 		if err != nil {
 			return err
@@ -668,6 +709,9 @@ func UpdateChannel(params UpdateChannelParams) (UpdateChannelResult, error) {
 		return UpdateChannelResult{}, err
 	}
 	publish(params.EventBus, row.ID, audience)
+	if row.AreaID != current.AreaID || row.AreaPosition != current.AreaPosition {
+		publishAreasChanged(params.EventBus)
+	}
 	if _, err := notifyChannel(params.Ctx, queries, params.EventBus, row.ID); err != nil {
 		return UpdateChannelResult{}, err
 	}
@@ -734,6 +778,9 @@ func DeleteChannel(params DeleteChannelParams) (int64,
 		}
 	}
 	publish(params.EventBus, params.ChannelID, audience)
+	if current.AreaID.Valid {
+		publishAreasChanged(params.EventBus)
+	}
 	return params.ChannelID, nil
 }
 
@@ -3903,7 +3950,17 @@ func channelFromRow(row db.ChatChannel, perms Perms, private bool) Channel {
 		HideHistory:     row.HideHistory != 0,
 		SlowModeSeconds: row.SlowModeSeconds,
 		RetentionDays:   row.RetentionDays.Int64,
+		AreaID:          nullableInt64Ptr(row.AreaID),
+		AreaPosition:    row.AreaPosition,
 	}
+}
+
+func nullableInt64Ptr(v sql.NullInt64) *int64 {
+	if !v.Valid {
+		return nil
+	}
+	n := v.Int64
+	return &n
 }
 
 // slowModeExempt is whether slow mode leaves a poster out (#4434): an admin,

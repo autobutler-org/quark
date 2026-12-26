@@ -11,6 +11,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/docreadutil"
 	"github.com/autobutler-org/quark/pkg/util/iosemutil"
+	"github.com/autobutler-org/quark/pkg/util/odputil"
 	"github.com/autobutler-org/quark/pkg/util/officezip"
 	"github.com/autobutler-org/quark/pkg/util/pptxutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -136,7 +137,7 @@ var previewsRouteOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /previews/part": {
 		Summary:     "Get an image from inside a document",
-		Description: "Streams one image a document preview's image block names. This is not a general zip browser: only a PNG, JPEG, GIF, WebP or BMP entry under the document's media folder (word/media/ for .docx and .docm, ppt/media/ for .pptx, .pptm and .ppsx, Pictures/ for .odt), named without any climbing, is served, and anything else is a 404. Needs read access on the document.",
+		Description: "Streams one image a document preview's image block names. This is not a general zip browser: only a PNG, JPEG, GIF, WebP or BMP entry under the document's media folder (word/media/ for .docx and .docm, ppt/media/ for .pptx, .pptm and .ppsx, Pictures/ for .odt and .odp), named without any climbing, is served, and anything else is a 404. Needs read access on the document.",
 		Tags:        []string{"previews"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "query", Required: true, Description: "Path to the document"},
@@ -174,7 +175,7 @@ var previewsRouteOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /previews/slides": {
 		Summary:     "Preview a presentation",
-		Description: "Converts a .pptx, .pptm or .ppsx presentation to .qslide JSON for the read-only presentation viewer: what \"Open as Quark slides\" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png, which GET /previews/part serves. Macros are never opened. The import's warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says is a 400. Needs read access on the presentation.",
+		Description: "Converts a .pptx, .pptm, .ppsx or .odp presentation to .qslide JSON for the read-only presentation viewer: what \"Open as Quark slides\" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png or part:Pictures/image1.png, which GET /previews/part serves. Macros are never opened. The import's warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says, or an encrypted presentation, is a 400. Needs read access on the presentation.",
 		Tags:        []string{"previews"},
 		Params: []serverutil.ParamSpec{
 			{Name: "filePath", In: "query", Required: true, Description: "Path to the presentation"},
@@ -515,6 +516,10 @@ func documentMediaDir(filePath string) (string, bool) {
 	if IsPptxPath(filePath) {
 		return "ppt/media/", true
 	}
+	if IsOdpPath(filePath) {
+		// Matched lowercased; ODF writes Pictures/.
+		return "pictures/", true
+	}
 	format, ok := docreadutil.FormatForName(filePath)
 	switch format {
 	case docreadutil.FormatDOCX, docreadutil.FormatDOCM:
@@ -579,19 +584,21 @@ type PreviewSlidesResult struct {
 	Warnings []pptxutil.ImportWarning
 }
 
-// PreviewSlides streams a PowerPoint file as the .qslide JSON the
-// presentation viewer draws (docs/architecture/read-only-documents.md,
-// presentations). It is an import that stores nothing: each picture is
-// named by its entry in the package, as [PackagePartPrefix] followed by the
-// entry, and the bytes stay in the file. The reader each picture comes with
-// is drained to io.Discard rather than dropped, because the import checks its
-// size limits against what is read: a deck shows the pictures "Open as Quark
-// slides" would bring in, and no others. Draining streams; nothing is held.
+// PreviewSlides streams a PowerPoint or OpenDocument presentation as the
+// .qslide JSON the presentation viewer draws
+// (docs/architecture/read-only-documents.md, presentations). It is an import
+// that stores nothing: each picture is named by its entry in the package, as
+// [PackagePartPrefix] followed by the entry, and the bytes stay in the file.
+// The reader each picture comes with is drained to io.Discard rather than
+// dropped, because the import checks its size limits against what is read: a
+// deck shows the pictures "Open as Quark slides" would bring in, and no
+// others. Draining streams; nothing is held.
 //
 // A failure before output begins is a [NotFoundError] or an
 // [UnsupportedError]; one after it leaves the JSON unfinished.
 func PreviewSlides(params PreviewSlidesParams) (PreviewSlidesResult, error) {
-	if !IsPptxPath(params.Source.FilePath) {
+	isPptx := IsPptxPath(params.Source.FilePath)
+	if !isPptx && !IsOdpPath(params.Source.FilePath) {
 		return PreviewSlidesResult{}, &UnsupportedError{
 			Err: fmt.Errorf("not a presentation Quark can show: %s", filepath.Base(params.Source.FilePath)),
 		}
@@ -603,27 +610,49 @@ func PreviewSlides(params PreviewSlidesParams) (PreviewSlidesResult, error) {
 	defer closer.Close()
 
 	base := path.Base(cleanRelPath(params.Source.FilePath))
-	result, err := pptxutil.ImportPptx(pptxutil.ImportPptxParams{
-		Source: source,
-		Size:   size,
-		// pptxutil takes no context, so the writer and the picture
-		// callback are where a deadline stops it.
-		Out: ctxWriter{ctx: params.Ctx, w: params.Out},
-		StoreMedia: func(part, _ string, r io.Reader) (string, error) {
-			if err := params.Ctx.Err(); err != nil {
-				return "", err
-			}
-			if _, err := io.Copy(io.Discard, r); err != nil {
-				return "", err
-			}
-			return PackagePartPrefix + part, nil
-		},
-		Title: strings.TrimSuffix(base, filepath.Ext(base)),
+	title := strings.TrimSuffix(base, filepath.Ext(base))
+	out := ctxWriter{ctx: params.Ctx, w: params.Out}
+	storeMedia := func(part, _ string, r io.Reader) (string, error) {
+		if err := params.Ctx.Err(); err != nil {
+			return "", err
+		}
+		if _, err := io.Copy(io.Discard, r); err != nil {
+			return "", err
+		}
+		return PackagePartPrefix + part, nil
+	}
+	if isPptx {
+		result, err := pptxutil.ImportPptx(pptxutil.ImportPptxParams{
+			Source: source,
+			Size:   size,
+			// pptxutil takes no context, so the writer and the picture
+			// callback are where a deadline stops it.
+			Out:        out,
+			StoreMedia: storeMedia,
+			Title:      title,
+		})
+		if err != nil {
+			return PreviewSlidesResult{}, importError(err)
+		}
+		return PreviewSlidesResult{Slides: result.Slides, Warnings: result.Warnings}, nil
+	}
+
+	result, err := odputil.ImportOdp(odputil.ImportOdpParams{
+		Ctx:        params.Ctx,
+		Source:     source,
+		Size:       size,
+		Out:        out,
+		StoreMedia: storeMedia,
+		Title:      title,
 	})
 	if err != nil {
 		return PreviewSlidesResult{}, importError(err)
 	}
-	return PreviewSlidesResult{Slides: result.Slides, Warnings: result.Warnings}, nil
+	warnings := make([]pptxutil.ImportWarning, 0, len(result.Warnings))
+	for _, w := range result.Warnings {
+		warnings = append(warnings, pptxutil.ImportWarning{Slide: w.Slide, Message: w.Message})
+	}
+	return PreviewSlidesResult{Slides: result.Slides, Warnings: warnings}, nil
 }
 
 // PreviewSheetParams says which workbook to preview and where its .qsheet

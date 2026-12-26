@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
@@ -38,8 +39,18 @@ type offsiteEngine struct {
 	bucket   *vfstest.MemVFS
 }
 
-func newOffsiteEngine(t *testing.T) offsiteEngine {
+// offsiteAfternoon is 14:00 in the time zone [offsiteBody] sets, outside the
+// overnight window; offsiteNight is 02:00 the next morning, inside it.
+var (
+	offsiteAfternoon = time.Date(2026, 11, 10, 20, 0, 0, 0, time.UTC)
+	offsiteNight     = time.Date(2026, 11, 11, 8, 0, 0, 0, time.UTC)
+)
+
+// newOffsiteEngine serves the routes with the clock stopped at now, so the
+// overnight schedule does not depend on when the test runs.
+func newOffsiteEngine(t *testing.T, now time.Time) offsiteEngine {
 	t.Helper()
+	clock := func() time.Time { return now }
 	// The machine key sealing the access keys goes in the data directory.
 	t.Setenv("HOME", t.TempDir())
 	database := dbtest.NewDB(t)
@@ -54,7 +65,7 @@ func newOffsiteEngine(t *testing.T) offsiteEngine {
 	}
 	// The queue queues copies and runs none.
 	queue := jobutil.NewQueue(jobutil.NewQueueParams{Database: database})
-	queue.Register(jobutil.RegisterParams{Kind: backup.Kind, Handler: backup.NewHandler(backup.NewHandlerParams{Database: database})})
+	queue.Register(jobutil.RegisterParams{Kind: backup.Kind, Handler: backup.NewHandler(backup.NewHandlerParams{Database: database, Now: clock})})
 	e := offsiteEngine{
 		database: database,
 		fake:     backup.NewFakeResticRunner(),
@@ -66,6 +77,7 @@ func newOffsiteEngine(t *testing.T) offsiteEngine {
 		testkit.WithRouter(storage.NewAdminRouter(storage.Deps{
 			Database: database,
 			JobQueue: queue,
+			Now:      clock,
 			Offsite: func(backup.OffsiteRepository) (backup.OffsiteRunner, vfs.VFS) {
 				return e.fake, e.bucket
 			},
@@ -100,7 +112,7 @@ func offsiteBody() map[string]string {
 // Setting up needs the admin's password again, saves nothing when refused,
 // and never answers with a key.
 func TestOffsite_SetUpOverHTTP(t *testing.T) {
-	e := newOffsiteEngine(t)
+	e := newOffsiteEngine(t, offsiteAfternoon)
 	if got := e.status(t); got.Configured || got.State != backup.OffsiteNotSetUp {
 		t.Fatalf("before = %+v, want not set up", got)
 	}
@@ -157,7 +169,7 @@ func TestOffsite_SetUpOverHTTP(t *testing.T) {
 // A copy starts by hand, a second is a 409, and the off-site backup cannot be
 // turned off under one; with none running it turns off, and then is a 404.
 func TestOffsite_CopyNowAndTurnOff(t *testing.T) {
-	e := newOffsiteEngine(t)
+	e := newOffsiteEngine(t, offsiteAfternoon)
 	start := func() *httptest.ResponseRecorder {
 		return testkit.DoJSON(e.Engine, http.MethodPost, "/api/v0/storage/offsite/backup", nil)
 	}
@@ -196,5 +208,22 @@ func TestOffsite_CopyNowAndTurnOff(t *testing.T) {
 	}
 	if w := turnOff(); w.Code != http.StatusNotFound {
 		t.Errorf("turn off twice = %d %s, want 404", w.Code, w.Body.String())
+	}
+}
+
+// Set up inside the overnight window, the schedule starts the first copy at
+// once, and a copy asked for by hand is a 409. The clock is the router's:
+// read from the machine, this failed the tests above between 01:00 and 06:00
+// in Chicago.
+func TestOffsite_SetUpInsideTheWindowStartsTheCopy(t *testing.T) {
+	e := newOffsiteEngine(t, offsiteNight)
+	if w := e.put(offsiteBody()); w.Code != http.StatusOK {
+		t.Fatalf("PUT = %d %s", w.Code, w.Body.String())
+	}
+	if got := e.status(t); got.State != backup.OffsiteCopying || got.JobID == "" {
+		t.Errorf("status = %+v, want the first copy started", got)
+	}
+	if w := testkit.DoJSON(e.Engine, http.MethodPost, "/api/v0/storage/offsite/backup", nil); w.Code != http.StatusConflict {
+		t.Errorf("copy now = %d %s, want 409", w.Code, w.Body.String())
 	}
 }

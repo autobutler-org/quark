@@ -7,9 +7,10 @@ import 'package:quark_icons/quark_icons.dart';
 /// [OpdsSetupRevealDialog].
 ///
 /// The three widgets lay out every kind the same way: [readingApps] is the
-/// OPDS book catalog (#4921) and [musicApps] is the OpenSubsonic music library
-/// (#5424). Every widget key starts with [keyPrefix], so the two cards can sit
-/// on one page without sharing a key.
+/// OPDS book catalog (#4921), [musicApps] is the OpenSubsonic music library
+/// (#5424), and [networkDrive] is the files opened as a network drive (#5442).
+/// Every widget key starts with [keyPrefix], so the cards can sit on one page
+/// without sharing a key.
 @immutable
 class DeviceAppCopy {
   /// Creates the copy for one kind of connected app.
@@ -69,6 +70,37 @@ class DeviceAppCopy {
     passwordNote: 'Shown once (dashes optional). Only opens your music.',
   );
 
+  /// Computers and phones that open the account's files as a network drive
+  /// (#5442).
+  static const DeviceAppCopy networkDrive = DeviceAppCopy(
+    keyPrefix: 'network_drive',
+    icon: QuarkIcons.devices,
+    title: 'Device passwords',
+    description:
+        'Each computer or phone that opens your files as a network drive '
+        'signs in with a password of its own, never your Quark password.',
+    emptyText:
+        'No device passwords yet. Add one for the computer or phone you '
+        'want to connect.',
+    addLabel: 'Add device password',
+    createIntro:
+        'Name the device, choose what it may do, and enter your current '
+        'Quark password to create a password just for that device.',
+    deviceHint: 'Living room Mac, Work laptop, My phone',
+    readyTitle: 'Device password ready',
+    setupTitle: 'Network drive addresses',
+    addressLabel: 'Server address',
+    qrSemanticLabel: 'Network drive server address QR code',
+    qrNote:
+        'Scans the server address only — never includes your '
+        'password.',
+    passwordLabel: 'Device password',
+    passwordNote:
+        'You can paste this with or without dashes. Shown once; you can '
+        'remove this device anytime. It only opens your files as a network '
+        'drive, never your chat or vault.',
+  );
+
   /// Start of every widget key, such as `opds_setup` or `music_apps`.
   final String keyPrefix;
 
@@ -115,6 +147,22 @@ class DeviceAppCopy {
   final String passwordNote;
 }
 
+/// One thing a new device password may be allowed to do, offered in
+/// [OpdsSetupCreateDialog] when a kind of connected app has more than one,
+/// such as a network drive that can change files or only view them (#5442).
+@immutable
+class DeviceAccessOption {
+  /// Creates a choice identified by [id] and shown as [label].
+  const DeviceAccessOption({required this.id, required this.label});
+
+  /// Stable identifier used in callbacks and widget keys, such as
+  /// `dav:read`.
+  final String id;
+
+  /// Plain-words name, such as "View only".
+  final String label;
+}
+
 /// One active reading-app device password shown in [OpdsSetupSectionCard].
 @immutable
 class OpdsDeviceItem {
@@ -125,7 +173,12 @@ class OpdsDeviceItem {
     required this.prefix,
     required this.createdLabel,
     required this.lastUsedLabel,
+    this.accessLabel,
   });
+
+  /// What this password may do, such as "View only", shown first in the
+  /// row's details; null when its kind of app has only one level of access.
+  final String? accessLabel;
 
   /// Stable identifier used in callbacks and widget keys.
   final String id;
