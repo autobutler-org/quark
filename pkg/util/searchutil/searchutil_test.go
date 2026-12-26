@@ -156,6 +156,52 @@ func TestIndexFile(t *testing.T) {
 
 // --- UpsertContent / Search / DeleteContent ---
 
+// searchCorpus is the files indexed for the content search tests. The last two
+// are for ranking: one says "keyword" four times in a few words, the other once
+// among many.
+var searchCorpus = []struct{ serial, relPath, text string }{
+	{"sda1", "notes/hello.txt", "The quick brown fox jumps"},
+	{"sda1", "a.txt", "golang programming language"},
+	{"sda1", "b.txt", "python programming language"},
+	{"sda1", "c.txt", "unrelated document"},
+	{"sdb1", "notes.txt", "the servers were running fast"},
+	{"sdc1", "dense.txt", "keyword keyword keyword keyword report"},
+	{"sdc1", "sparse.txt", "keyword " + strings.Repeat("garden river mountain lantern harbor ", 10)},
+}
+
+// searchCases are a query each and the files it finds, best ranked first
+// where order is part of the expectation.
+var searchCases = []struct {
+	query   string
+	want    []string
+	ordered bool
+}{
+	{query: "quick", want: []string{"notes/hello.txt"}},
+	{query: "zzznomatch", want: []string{}},
+	{query: "programming", want: []string{"a.txt", "b.txt"}},
+	// Stemming: "run" finds "running".
+	{query: "run", want: []string{"notes.txt"}},
+	// Plain text is one phrase: in order, side by side.
+	{query: "brown fox", want: []string{"notes/hello.txt"}},
+	{query: "language programming", want: []string{}},
+	{query: `"programming language"`, want: []string{"a.txt", "b.txt"}},
+	{query: "golang OR python", want: []string{"a.txt", "b.txt"}},
+	{query: "programming NOT python", want: []string{"a.txt"}},
+	{query: "fox AND jumps", want: []string{"notes/hello.txt"}},
+	{query: "keyword", want: []string{"dense.txt", "sparse.txt"}, ordered: true},
+	{query: "", want: []string{}},
+}
+
+// indexCorpus writes searchCorpus into sqlDB's content index.
+func indexCorpus(t *testing.T, sqlDB *sql.DB) {
+	t.Helper()
+	for _, f := range searchCorpus {
+		if err := UpsertContent(context.Background(), sqlDB, f.serial, f.relPath, f.text); err != nil {
+			t.Fatalf("UpsertContent %s: %v", f.relPath, err)
+		}
+	}
+}
+
 func TestSearch_CorpusCases(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
@@ -187,6 +233,11 @@ func TestSearch_CorpusCases(t *testing.T) {
 				t.Errorf("stemmed snippet = %q, want substring running", results[0].Snippet)
 			}
 		})
+	}
+
+	results, err := Search(ctx, db, "running", 10)
+	if err != nil || len(results) != 1 || !strings.Contains(results[0].Snippet, "<b>running</b>") {
+		t.Errorf("Search(running) = %+v, %v; want one hit with the match in bold", results, err)
 	}
 }
 

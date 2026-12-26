@@ -292,6 +292,20 @@ func TestMovePath_RewritesAndRekeys(t *testing.T) {
 	if k := rows(t, fresh.Db)[usbSerial+":new/1.flac"].AlbumKey; k != moved.AlbumKey {
 		t.Errorf("moved key %q, fresh scan key %q; want them equal", moved.AlbumKey, k)
 	}
+
+	// Full-text search still finds an accented track after its folder moves.
+	seed(t, database.Db, track{path: "shared/cafe/1.flac", title: "Café Song", artist: "Dee", album: "Cafés", genre: "Pop"})
+	if _, err := music.MovePath(music.MovePathParams{
+		Ctx: context.Background(), DB: database.Db, Serial: usbSerial, OldPath: "shared", NewPath: "moved",
+	}); err != nil {
+		t.Fatalf("MovePath(shared->moved): %v", err)
+	}
+	hits, err := music.Search(music.SearchParams{
+		Ctx: context.Background(), DB: database.Db, Access: adminAccess(t), Query: "cafe",
+	})
+	if err != nil || len(hits.Results) != 1 || hits.Results[0].Track.Title != "Café Song" {
+		t.Errorf("Search(cafe) after MovePath = %+v, %v; want [Café Song]", hits.Results, err)
+	}
 }
 
 // TestDeletePathAndDropDevice drops a folder's rows, then a device's.
