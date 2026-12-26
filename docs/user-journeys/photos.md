@@ -1091,12 +1091,20 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 - Two phones given the same phone name share a folder, and every photo from both is kept.
 - Closing the app or losing the connection in the middle of a file leaves it for the next run, which carries on
   from where the Quark has it. The line then says "Phone backup will carry on when your Quark is back in reach".
+- On an iPhone with Optimize Storage on, originals that are only in iCloud come after everything already on the
+  phone, newest first. The line says "Getting 12 photos from iCloud" and counts down. At most two are downloaded at a
+  time, and each temporary copy is deleted once it is sent or has failed.
+- **Wi-Fi only** holds for those downloads too. Leaving Wi-Fi cancels one in the middle, and the line says "Phone
+  backup is waiting for Wi-Fi".
+- When the phone would be left with less than 512 MB free, the downloads stop and the line says "Backed up just now ·
+  12 waiting on iCloud until this phone has more space". A later run carries on once there is room.
+- An original iCloud does not hand over is listed on the Phone backup screen (JN-PH-038) as "It couldn't be
+  downloaded from iCloud", with **Retry**. After three failures in a row the rest wait for the next run.
 - With Quark left open, that next run starts by itself once the Quark is back in reach, at home or over remote
   access. A run waiting for Wi-Fi starts within about 30 seconds of the phone joining one. A run that finished is not
   repeated when the connection changes.
 - Opened away from home, the run waits until the app has settled on the remote address, 15 seconds at most, instead of
   failing against the home one.
-- On iOS, a photo whose original is only in iCloud is skipped and counted: "12 waiting on iCloud".
 - Nothing is deleted, on the phone or the Quark. Removing phone copies is JN-PH-040, and only on request.
 
 **Notes:**
@@ -1109,6 +1117,8 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 - With the chosen drive unplugged or not enabled, nothing is uploaded and the line says "Phone backup is waiting
   for its storage device".
 - Tapping the line opens the Phone backup screen (JN-PH-038).
+- Originals only in iCloud are downloaded while Quark is open or in the long background run, never in a short wake
+  (JN-PH-036). Opening Quark again while they download sends new photos first, then goes back to them.
 
 ### JN-PH-033: Play the moving part of a photo
 
@@ -2684,6 +2694,7 @@ turned on in Settings (JN-ST-040), with some photos or videos on the phone not b
   speaks only for them. With no access at all it says so and lists nothing.
 - With backup off the screen still lists what is not on the Quark, says backup is off, and **Back up now** is
   disabled. The Photos banner shows only while backup is on.
+- When the phone is too full to get more from iCloud, a note above the list says so.
 - "Waiting on iCloud" is known once a run this session has found the original only in iCloud; until then such an
   item reads "Waiting".
 - Albums are not touched.

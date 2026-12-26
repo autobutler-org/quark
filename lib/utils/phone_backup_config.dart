@@ -62,6 +62,21 @@ abstract final class PhoneBackupConfig {
   /// an upload session open on the Quark, which allows 32 per account.
   static const int maxHandOffs = 4;
 
+  /// How many originals are fetched from iCloud at once (#5570). Each is a
+  /// temporary copy on the phone until the Quark has it.
+  static const int maxICloudDownloads = 2;
+
+  /// How many downloads in a row may fail before a run leaves the rest in
+  /// iCloud for the next one: iCloud is out of reach, not the photo.
+  static const int maxConsecutiveDownloadFailures = 3;
+
+  /// The free space a download from iCloud must leave on the phone.
+  static const int iCloudMinFreeBytes = 512 * 1024 * 1024;
+
+  /// How often a download from iCloud checks that the run still wants it and
+  /// that the phone is still on Wi-Fi with Wi-Fi only on.
+  static const Duration iCloudCheckEvery = Duration(seconds: 1);
+
   /// How long backup may be on without finishing a run before the Phone
   /// backup screen warns (#4166).
   static const Duration catchUpAfter = Duration(days: 7);
@@ -283,18 +298,26 @@ abstract final class PhoneBackupText {
       'Quark can only check the photos you allowed it to see. Others on '
       'this phone may not be on your Quark.';
 
+  /// Shown above the list when the phone is too full to get more originals
+  /// from iCloud (#5570).
+  static const String lowOnSpace =
+      'This phone is low on space, so Quark stopped getting photos from '
+      'iCloud. Free up some space to carry on.';
+
   /// The note above the list: why it may be incomplete, unverified, or will
   /// not move, null when there is nothing to say.
   static String? pendingNote({
     required PhoneBackupAccess? access,
     required bool enabled,
     bool unverified = false,
+    bool isLowOnSpace = false,
   }) {
     if (access == PhoneBackupAccess.denied) return noAccess;
     final notes = [
       if (!enabled) off,
       if (access == PhoneBackupAccess.limited) pendingLimited,
       if (unverified) unverifiedOffline,
+      if (isLowOnSpace) lowOnSpace,
     ];
     return notes.isEmpty ? null : notes.join(' ');
   }
@@ -325,6 +348,11 @@ abstract final class PhoneBackupText {
       case PhoneBackupPhase.idle:
         return null;
       case PhoneBackupPhase.running:
+        final getting = status.gettingFromICloud;
+        if (getting > 0) {
+          return 'Getting ${count(getting)} '
+              '${getting == 1 ? 'photo' : 'photos'} from iCloud';
+        }
         return status.total == 0
             ? 'Checking the photos on this phone'
             : 'Backing up ${count(status.backedUp)} of ${count(status.total)}';
@@ -342,7 +370,8 @@ abstract final class PhoneBackupText {
               ? "${count(status.failed)} couldn't be backed up"
               : 'Backed up ${ago(status.finishedAt, now: now)}',
           if (status.waitingOnICloud > 0)
-            '${count(status.waitingOnICloud)} waiting on iCloud',
+            '${count(status.waitingOnICloud)} waiting on iCloud'
+                '${status.isLowOnSpace ? ' until this phone has more space' : ''}',
         ];
         return parts.join(' · ');
     }

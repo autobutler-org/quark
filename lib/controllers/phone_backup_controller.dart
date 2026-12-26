@@ -77,6 +77,11 @@ typedef PhoneBackupMobileDataAsker = Future<bool?> Function();
 /// the phone's background uploader. Every platform and service call is a constructor parameter,
 /// so a test passes fakes.
 ///
+/// Originals that are only in iCloud come last (#5570). Unless it is a short
+/// background wake, a run downloads them a few at a time once everything
+/// already on the phone is sent, uploads each, and deletes the temporary
+/// copy. It leaves the rest for later when the phone runs low on space.
+///
 /// It also answers the Phone backup screen (#4166) from the ledger: when a
 /// run last finished, the newest capture date the Quark holds, what could
 /// not be backed up, and whether the phone has gone a week without
@@ -116,6 +121,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         PhoneBackupLibrary.list,
     Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) openAsset =
         PhoneBackupLibrary.open,
+    Future<PhoneBackupDownload> Function(
+          PhoneBackupAsset asset, {
+          required Future<void> canceled,
+        })
+        downloadAsset =
+        PhoneBackupLibrary.download,
     Future<Uint8List?> Function(String assetId) thumbnail =
         PhoneBackupLibrary.thumbnail,
     Future<bool> Function() isOnWifi = phoneIsOnWifi,
@@ -150,6 +161,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     int chunkSizeBytes = UploadConfig.chunkSizeBytes,
     Duration chunkRetryBackoff = UploadConfig.chunkRetryBackoff,
     int handOffMinBytes = PhoneBackupConfig.handOffMinBytes,
+    Duration iCloudCheckEvery = PhoneBackupConfig.iCloudCheckEvery,
   }) : _client = client ?? ResumableUploadService.instance,
        _knownHashesStatus =
            knownHashesStatus ??
@@ -162,6 +174,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _chooseAllowedPhotos = chooseAllowedPhotos,
        _listAssets = listAssets,
        _openAsset = openAsset,
+       _downloadAsset = downloadAsset,
        _thumbnail = thumbnail,
        _isOnWifi = isOnWifi,
        _isCharging = isCharging,
@@ -185,7 +198,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
        _now = now,
        _chunkSizeBytes = chunkSizeBytes,
        _chunkRetryBackoff = chunkRetryBackoff,
-       _handOffMinBytes = handOffMinBytes;
+       _handOffMinBytes = handOffMinBytes,
+       _iCloudCheckEvery = iCloudCheckEvery;
 
   /// The app's one controller, which `main` starts.
   static final PhoneBackupController instance = PhoneBackupController();
@@ -228,6 +242,11 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final Future<void> Function() _chooseAllowedPhotos;
   final Future<List<PhoneBackupAsset>> Function() _listAssets;
   final Future<PhoneBackupOpened> Function(PhoneBackupAsset asset) _openAsset;
+  final Future<PhoneBackupDownload> Function(
+    PhoneBackupAsset asset, {
+    required Future<void> canceled,
+  })
+  _downloadAsset;
   final Future<Uint8List?> Function(String assetId) _thumbnail;
   final Future<bool> Function() _isOnWifi;
   final Future<bool> Function() _isCharging;
@@ -262,6 +281,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   final int _chunkSizeBytes;
   final Duration _chunkRetryBackoff;
   final int _handOffMinBytes;
+  final Duration _iCloudCheckEvery;
 
   PhoneBackupSettings _settings = const PhoneBackupSettings();
   PhoneBackupAccess? _photoAccess;
@@ -280,6 +300,14 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// The run going now, which a second caller waits on rather than starting
   /// another.
   Future<void>? _current;
+
+  /// Whether the run going now has reached the originals only in iCloud.
+  bool _isGettingFromICloud = false;
+
+  /// Set when a run was asked for while [_isGettingFromICloud]. Those
+  /// downloads can take hours, so they give way to another run, which starts
+  /// with whatever is new on the phone.
+  bool _runAgain = false;
 
   /// The connection as [_onConnectionChanged] last saw it.
   ConnectionMode? _lastMode;
@@ -529,6 +557,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           backedUp: backedUp,
           failed: failures.length,
           waitingOnICloud: _status.waitingOnICloud,
+          isLowOnSpace: _status.isLowOnSpace,
           finishedAt: _status.finishedAt ?? ledger.lastFinishedAt,
         );
       }
@@ -1027,11 +1056,27 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     int? maxFiles,
     Set<String>? only,
     bool fromWake = false,
-  }) => _current ??= _runOnce(
-    maxFiles,
-    only,
-    fromWake: fromWake,
-  ).whenComplete(_onRunEnded);
+  }) {
+    if (_isGettingFromICloud) _runAgain = true;
+    return _current ??= _runUntilSettled(
+      maxFiles,
+      only,
+      fromWake: fromWake,
+    ).whenComplete(_onRunEnded);
+  }
+
+  Future<void> _runUntilSettled(
+    int? maxFiles,
+    Set<String>? only, {
+    required bool fromWake,
+  }) async {
+    await _runOnce(maxFiles, only, fromWake: fromWake);
+    while (_runAgain && !_stopRequested && !_disposed) {
+      _runAgain = false;
+      await _runOnce(null, null, fromWake: fromWake);
+    }
+    _runAgain = false;
+  }
 
   Future<void> _runOnce(
     int? maxFiles,
@@ -1091,6 +1136,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       backedUp: _status.backedUp,
       failed: failed ?? _status.failed,
       waitingOnICloud: _status.waitingOnICloud,
+      isLowOnSpace: _status.isLowOnSpace,
       finishedAt: finishedAt ?? _ledger?.lastFinishedAt,
     );
     _notify();
@@ -1109,6 +1155,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       backedUp: _status.backedUp + backedUp,
       failed: _status.failed + failed,
       waitingOnICloud: math.max(0, _status.waitingOnICloud + waitingOnICloud),
+      gettingFromICloud: run.gettingFromICloud,
+      isLowOnSpace: run.isLowOnSpace,
     );
     _notify();
   }
@@ -1181,6 +1229,8 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       ledger: ledger,
       sessions: sessions..pruneStale(now: _now()),
       partial: partial,
+      // A short wake downloads nothing, so it has nothing new to say.
+      isLowOnSpace: maxFiles != null && _status.isLowOnSpace,
     );
 
     final handedOff = await _collectHandOffs(run);
@@ -1236,6 +1286,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           if (_isBackedUp(run.ledger, asset)) asset,
       ].length,
       waitingOnICloud: partial ? previousWaitingOnICloud : 0,
+      isLowOnSpace: run.isLowOnSpace,
     );
     _notify();
 
@@ -1258,6 +1309,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (!_shouldStop(run)) await _settle(run, batch);
     if (!_shouldStop(run)) await _backfillDates(run, assets);
+    if (!_shouldStop(run) && maxFiles == null) await _getFromICloud(run);
     if (!_isCurrentAccount(account.key)) return;
     final stoppedPhase = run.leftWifi
         ? PhoneBackupPhase.waitingForWifi
@@ -1304,6 +1356,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     PhoneBackupFailureReason reason, {
     String name = '',
   }) async {
+    run.failed.add(asset.id);
     _progress(run, failed: 1);
     await run.ledger.recordFailure(
       PhoneBackupFailure(
@@ -1488,6 +1541,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     switch (opened) {
       case PhoneBackupInICloud():
         _inICloud.add(asset.id);
+        run.inICloud.add(asset);
         if (!run.partial || !wasInICloud) {
           _progress(run, waitingOnICloud: 1);
         }
@@ -1498,44 +1552,149 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         return null;
       case PhoneBackupFiles():
         if (run.partial && wasInICloud) _progress(run, waitingOnICloud: -1);
-        final name = opened.files.firstOrNull?.name ?? '';
         try {
-          final files = <String, _HashedFile>{};
-          for (final file in opened.files) {
-            final existing = run.ledger.entry(asset.id, file.part);
-            if (existing != null &&
-                existing.modified == asset.modified &&
-                !existing.removedOnQuark) {
-              continue;
-            }
-            // The upload protocol has no chunk to send for an empty file.
-            if (file.source.size <= 0) {
-              await _fail(
-                run,
-                asset,
-                PhoneBackupFailureReason.empty,
-                name: name,
-              );
-              return null;
-            }
-            files[file.part] = (
-              size: file.source.size,
-              sha256: await file.hash(),
-            );
-          }
-          return _Hashed(asset, files);
-        } catch (e) {
-          debugPrint('[phone_backup_controller.dart] Cannot hash: $e');
-          await _fail(
-            run,
-            asset,
-            PhoneBackupFailureReason.unreadable,
-            name: name,
-          );
-          return null;
+          return await _hashFiles(run, asset, opened);
         } finally {
           await opened.release();
         }
+    }
+  }
+
+  /// Hashes those of the [opened] files of [asset] the ledger does not hold.
+  /// Null when one of them cannot be backed up, which is then recorded.
+  Future<_Hashed?> _hashFiles(
+    _Run run,
+    PhoneBackupAsset asset,
+    PhoneBackupFiles opened,
+  ) async {
+    final name = opened.files.firstOrNull?.name ?? '';
+    try {
+      final files = <String, _HashedFile>{};
+      for (final file in opened.files) {
+        final existing = run.ledger.entry(asset.id, file.part);
+        if (existing != null &&
+            existing.modified == asset.modified &&
+            !existing.removedOnQuark) {
+          continue;
+        }
+        // The upload protocol has no chunk to send for an empty file.
+        if (file.source.size <= 0) {
+          await _fail(run, asset, PhoneBackupFailureReason.empty, name: name);
+          return null;
+        }
+        files[file.part] = (size: file.source.size, sha256: await file.hash());
+      }
+      return _Hashed(asset, files);
+    } catch (e) {
+      debugPrint('[phone_backup_controller.dart] Cannot hash: $e');
+      await _fail(run, asset, PhoneBackupFailureReason.unreadable, name: name);
+      return null;
+    }
+  }
+
+  /// Backs up the originals [run] found only in iCloud (#5570), newest first,
+  /// [PhoneBackupConfig.maxICloudDownloads] at a time. Those that failed
+  /// before go last, so a few that never download cannot hold up the rest.
+  ///
+  /// Stops early, leaving the rest in iCloud, when the run stops, the phone is
+  /// low on space, iCloud keeps failing, or another run was asked for.
+  Future<void> _getFromICloud(_Run run) async {
+    if (run.inICloud.isEmpty) return;
+    final failedBefore = {
+      for (final failure in run.ledger.failures) failure.assetId,
+    };
+    List<PhoneBackupAsset> newestFirst(bool failed) => [
+      for (final asset in run.inICloud)
+        if (failedBefore.contains(asset.id) == failed) asset,
+    ]..sort((a, b) => b.created.compareTo(a.created));
+    final queue = [...newestFirst(false), ...newestFirst(true)];
+
+    var next = 0;
+    Future<void> worker() async {
+      while (next < queue.length &&
+          !_shouldStop(run) &&
+          !_runAgain &&
+          !run.isLowOnSpace &&
+          run.consecutiveDownloadFailures <
+              PhoneBackupConfig.maxConsecutiveDownloadFailures) {
+        await _backUpFromICloud(run, queue[next++]);
+      }
+    }
+
+    _isGettingFromICloud = true;
+    run.gettingFromICloud = queue.length;
+    _progress(run);
+    try {
+      await Future.wait([
+        for (var i = 0; i < PhoneBackupConfig.maxICloudDownloads; i++) worker(),
+      ]);
+    } finally {
+      _isGettingFromICloud = false;
+      run.gettingFromICloud = 0;
+      _progress(run);
+    }
+  }
+
+  /// Downloads [asset], uploads it if the Quark does not know it, and deletes
+  /// the temporary copy whatever happened. An asset neither backed up nor
+  /// failed is still waiting on iCloud.
+  Future<void> _backUpFromICloud(_Run run, PhoneBackupAsset asset) async {
+    final download = await _download(run, asset);
+    try {
+      if (!_isCurrentAccount(run.account.key)) return;
+      switch (download) {
+        case PhoneBackupDownloaded(:final files):
+          run.consecutiveDownloadFailures = 0;
+          final hashed = await _hashFiles(run, asset, files);
+          if (hashed != null && !_shouldStop(run)) {
+            await _settle(run, [
+              _Hashed(asset, hashed.files, downloaded: files),
+            ]);
+          }
+        case PhoneBackupDownloadFailed():
+          run.consecutiveDownloadFailures++;
+          await _fail(run, asset, PhoneBackupFailureReason.notDownloaded);
+        case PhoneBackupDownloadNoSpace():
+          run.isLowOnSpace = true;
+        case PhoneBackupDownloadCanceled():
+          break;
+      }
+    } finally {
+      if (download is PhoneBackupDownloaded) await download.files.release();
+    }
+    if (!_isCurrentAccount(run.account.key)) return;
+    run.gettingFromICloud--;
+    final isSettled =
+        run.failed.contains(asset.id) ||
+        _handedOff.contains(asset.id) ||
+        _isBackedUp(run.ledger, asset);
+    if (isSettled) _inICloud.remove(asset.id);
+    _progress(run, waitingOnICloud: isSettled ? -1 : 0);
+  }
+
+  /// Downloads [asset] from iCloud, canceling once the run stops or, with
+  /// Wi-Fi only on, the phone leaves Wi-Fi. That ends the run.
+  Future<PhoneBackupDownload> _download(
+    _Run run,
+    PhoneBackupAsset asset,
+  ) async {
+    final canceled = Completer<void>();
+    Future<void> check() async {
+      try {
+        await _ensureCanSend(run);
+      } on _Unreachable {
+        run.stopped = true;
+        if (!canceled.isCompleted) canceled.complete();
+      }
+    }
+
+    await check();
+    if (canceled.isCompleted) return const PhoneBackupDownloadCanceled();
+    final watch = Timer.periodic(_iCloudCheckEvery, (_) => unawaited(check()));
+    try {
+      return await _downloadAsset(asset, canceled: canceled.future);
+    } finally {
+      watch.cancel();
     }
   }
 
@@ -1605,7 +1764,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// asset as backed up, failed, or left for the next run.
   Future<void> _uploadAsset(_Run run, _Hashed hashed) async {
     final asset = hashed.asset;
-    final opened = await _openAsset(asset);
+    final opened = hashed.downloaded ?? await _openAsset(asset);
     if (opened is! PhoneBackupFiles) {
       await _fail(run, asset, PhoneBackupFailureReason.unreadable);
       return;
@@ -1722,7 +1881,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
         _sending.remove(asset.id);
         _notify();
       }
-      await opened.release();
+      if (hashed.downloaded == null) await opened.release();
     }
   }
 
@@ -2160,10 +2319,14 @@ typedef _HandOff = (PhoneBackupAsset, PhoneBackupFile);
 /// An asset and the hash of each of its files the ledger does not hold,
 /// keyed by part.
 class _Hashed {
-  const _Hashed(this.asset, this.files);
+  const _Hashed(this.asset, this.files, {this.downloaded});
 
   final PhoneBackupAsset asset;
   final Map<String, _HashedFile> files;
+
+  /// The files as downloaded from iCloud, which whoever downloaded them
+  /// releases. Null when the asset is on the phone and is opened to upload.
+  final PhoneBackupFiles? downloaded;
 }
 
 /// What one run works with, and how it is going.
@@ -2176,6 +2339,7 @@ class _Run {
     required this.ledger,
     required this.sessions,
     required this.partial,
+    required this.isLowOnSpace,
   });
 
   final PhoneBackupAccount account;
@@ -2196,6 +2360,22 @@ class _Run {
   /// already knew. A second copy of the same photo is recorded against it
   /// instead of being sent again.
   final Map<String, String> settled = {};
+
+  /// The assets this run found only in iCloud.
+  final List<PhoneBackupAsset> inICloud = [];
+
+  /// The assets this run could not back up.
+  final Set<String> failed = {};
+
+  /// How many of [inICloud] this run still has to get, 0 until it turns to
+  /// them.
+  int gettingFromICloud = 0;
+
+  /// How many downloads from iCloud in a row have failed.
+  int consecutiveDownloadFailures = 0;
+
+  /// Whether the phone is too full to download more from iCloud.
+  bool isLowOnSpace;
 
   /// The uploads in flight by hash, each done when its file has landed or
   /// failed.

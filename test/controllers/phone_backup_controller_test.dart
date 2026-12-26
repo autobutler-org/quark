@@ -47,6 +47,11 @@ void main() {
     Future<PhoneBackupOpened> Function(PhoneBackupAsset asset)? openAsset,
     Future<List<StorageDevice>> Function()? listDevices,
     Future<bool> Function()? isOnWifi,
+    Future<PhoneBackupDownload> Function(
+      PhoneBackupAsset asset, {
+      required Future<void> canceled,
+    })?
+    downloadAsset,
     Duration chunkRetryBackoff = Duration.zero,
     bool isAdmin = true,
     _Connection? connection,
@@ -73,6 +78,7 @@ void main() {
       chooseAllowedPhotos: () async => phone.pickerOpened++,
       listAssets: listAssets ?? phone.list,
       openAsset: openAsset ?? phone.open,
+      downloadAsset: downloadAsset ?? phone.download,
       isOnWifi: isOnWifi ?? () async => phone.onWifi,
       deviceModel: () async => phone.model,
       listDevices: listDevices ?? () async => quark.devices,
@@ -94,6 +100,7 @@ void main() {
       chunkSizeBytes: 4,
       chunkRetryBackoff: chunkRetryBackoff,
       handOffMinBytes: _bigFile,
+      iCloudCheckEvery: const Duration(milliseconds: 1),
     );
     if (autoDispose) addTearDown(controller.dispose);
     return controller;
@@ -490,7 +497,7 @@ void main() {
     expect(controller.status.backedUp, 1);
   });
 
-  test('an original only in iCloud is counted and skipped', () async {
+  test('an original still in iCloud after a run is counted', () async {
     phone.add('a');
     phone.add('b');
     phone.inICloud.add('b');
@@ -502,6 +509,305 @@ void main() {
     expect(controller.status.waitingOnICloud, 1);
     expect(controller.status.failed, 0);
     expect(controller.status.backedUp, 1);
+  });
+
+  group('originals only in iCloud (#5570)', () {
+    setUp(() => phone.iCloud = _ICloud.gives);
+
+    test(
+      'are downloaded, sent and deleted after what is on the phone',
+      () async {
+        phone.add('cloud', name: 'IMG_1.HEIC', created: DateTime(2026, 12, 1));
+        phone.add('local', name: 'IMG_2.HEIC');
+        phone.inICloud.add('cloud');
+        final controller = build();
+        final lines = <String?>[];
+        controller.addListener(
+          () => lines.add(PhoneBackupText.statusLine(controller.status)),
+        );
+
+        await controller.run();
+
+        expect(quark.landed.values, ['sha-local', 'sha-cloud']);
+        expect(phone.downloads, [
+          'cloud',
+        ], reason: 'one download to hash and send');
+        expect(phone.temporaryCopies, 0);
+        expect(phone.madeCopies, 1);
+        expect(lines, contains('Getting 1 photo from iCloud'));
+        expect(controller.status.phase, PhoneBackupPhase.finished);
+        expect(controller.status.gettingFromICloud, 0);
+        expect(controller.status.waitingOnICloud, 0);
+        expect(controller.status.backedUp, 2);
+        expect(controller.pending, isEmpty);
+        expect(ledger.lastRun!.waitingOnICloud, 0);
+      },
+    );
+
+    test('go a few at a time until none is waiting', () async {
+      for (var i = 0; i < 12; i++) {
+        phone.add('c$i');
+        phone.inICloud.add('c$i');
+      }
+      quark.chunkDelay = const Duration(milliseconds: 1);
+      final controller = build();
+
+      await controller.run();
+
+      expect(controller.status.waitingOnICloud, 0);
+      expect(controller.status.backedUp, 12);
+      expect(phone.mostCopies, PhoneBackupConfig.maxICloudDownloads);
+      expect(phone.temporaryCopies, 0);
+    });
+
+    test('the Quark already knows are not sent', () async {
+      phone.add('a');
+      phone.inICloud.add('a');
+      quark.known.add('sha-a');
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.created, isEmpty);
+      expect(controller.status.backedUp, 1);
+      expect(controller.status.waitingOnICloud, 0);
+      expect(phone.temporaryCopies, 0);
+    });
+
+    test('send a Live Photo as its still and its video', () async {
+      phone.add('a', name: 'IMG_1.HEIC', liveName: 'IMG_1.MOV');
+      phone.inICloud.add('a');
+      final controller = build();
+
+      await controller.run();
+
+      expect(quark.landed.values, ['sha-a', 'sha-a-live']);
+      expect(controller.pending, isEmpty);
+      expect(phone.temporaryCopies, 0);
+    });
+
+    test('that fail are listed with their reason and can be retried', () async {
+      phone.add('a');
+      phone.inICloud.add('a');
+      phone.iCloud = _ICloud.fails;
+      final controller = build();
+
+      await controller.run();
+
+      expect(
+        controller.failures.single.reason,
+        PhoneBackupFailureReason.notDownloaded,
+      );
+      expect(controller.pending!.single.state, PhoneBackupItemState.failed);
+      expect(controller.status.failed, 1);
+      expect(controller.status.waitingOnICloud, 0);
+      expect(phone.temporaryCopies, 0);
+
+      phone.iCloud = _ICloud.gives;
+      await controller.retry(['a']);
+
+      expect(controller.failures, isEmpty);
+      expect(controller.status.backedUp, 1);
+      expect(controller.status.waitingOnICloud, 0);
+      expect(quark.landed.values, ['sha-a']);
+    });
+
+    test(
+      'stop after a few failures and go behind the rest next time',
+      () async {
+        for (var i = 0; i < 9; i++) {
+          phone.add('c$i', created: DateTime(2026, 1, i + 1));
+          phone.inICloud.add('c$i');
+        }
+        phone.iCloud = _ICloud.fails;
+        final controller = build();
+
+        await controller.run();
+
+        final tried = phone.downloads.toSet();
+        expect(
+          tried.length,
+          inInclusiveRange(
+            PhoneBackupConfig.maxConsecutiveDownloadFailures,
+            PhoneBackupConfig.maxConsecutiveDownloadFailures +
+                PhoneBackupConfig.maxICloudDownloads -
+                1,
+          ),
+        );
+        expect(controller.status.waitingOnICloud, 9 - tried.length);
+
+        phone.downloads.clear();
+        phone.iCloud = _ICloud.gives;
+        await controller.run();
+
+        expect(phone.downloads.skip(9 - tried.length).toSet(), tried);
+        expect(controller.pending, isEmpty);
+      },
+    );
+
+    test('are not downloaded on mobile data with Wi-Fi only on', () async {
+      phone.add('a');
+      phone.inICloud.add('a');
+      var checks = 0;
+      final controller = build(isOnWifi: () async => checks++ == 0);
+
+      await controller.run();
+
+      expect(phone.downloads, isEmpty);
+      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+      expect(controller.status.waitingOnICloud, 1);
+      expect(controller.failures, isEmpty);
+    });
+
+    test('are downloaded on mobile data with Wi-Fi only off', () async {
+      settings = settings.copyWith(wifiOnly: false);
+      phone.add('a');
+      phone.inICloud.add('a');
+      phone.onWifi = false;
+      final controller = build();
+
+      await controller.run();
+
+      expect(controller.status.backedUp, 1);
+    });
+
+    test('leaving Wi-Fi cancels the download', () async {
+      phone.add('a');
+      phone.inICloud.add('a');
+      phone.iCloud = _ICloud.hangs;
+      phone.onDownload = () => phone.onWifi = false;
+      final controller = build();
+
+      await controller.run();
+
+      expect(phone.canceledDownloads, 1);
+      expect(controller.status.phase, PhoneBackupPhase.waitingForWifi);
+      expect(controller.status.waitingOnICloud, 1);
+      expect(controller.failures, isEmpty);
+      expect(phone.temporaryCopies, 0);
+    });
+
+    test('the phone taking back a long wake cancels the download', () async {
+      phone.add('a');
+      phone.inICloud.add('a');
+      phone.iCloud = _ICloud.hangs;
+      final background = _Background();
+      phone.onDownload = background.stop;
+      final controller = build(background: background)..listenForWakes();
+
+      expect(await background.wake(PhoneBackupWake.processing), isFalse);
+
+      expect(phone.canceledDownloads, 1);
+      expect(controller.status.phase, PhoneBackupPhase.interrupted);
+      expect(controller.status.waitingOnICloud, 1);
+    });
+
+    test('are left alone by a short wake', () async {
+      phone.add('a');
+      phone.inICloud.add('a');
+      final background = _Background();
+      final controller = build(background: background)..listenForWakes();
+
+      await background.wake(PhoneBackupWake.refresh);
+      expect(phone.downloads, isEmpty);
+
+      await background.wake(PhoneBackupWake.processing);
+      expect(phone.downloads, ['a']);
+      expect(controller.pending, isEmpty);
+    });
+
+    test('stop when the phone is low on space, and it says so', () async {
+      for (var i = 0; i < 6; i++) {
+        phone.add('c$i');
+        phone.inICloud.add('c$i');
+      }
+      phone.iCloud = _ICloud.noSpace;
+      final controller = build();
+
+      await controller.run();
+
+      expect(
+        phone.downloads.length,
+        lessThanOrEqualTo(PhoneBackupConfig.maxICloudDownloads),
+      );
+      expect(controller.status.isLowOnSpace, isTrue);
+      expect(controller.failures, isEmpty);
+      expect(
+        PhoneBackupText.statusLine(controller.status, now: now),
+        'Backed up just now · 6 waiting on iCloud until this phone has more '
+        'space',
+      );
+      expect(
+        PhoneBackupText.pendingNote(
+          access: PhoneBackupAccess.full,
+          enabled: true,
+          isLowOnSpace: controller.status.isLowOnSpace,
+        ),
+        PhoneBackupText.lowOnSpace,
+      );
+
+      phone.iCloud = _ICloud.gives;
+      await controller.run();
+
+      expect(controller.status.isLowOnSpace, isFalse);
+      expect(controller.status.waitingOnICloud, 0);
+    });
+
+    test('are deleted from the phone when the upload fails', () async {
+      phone.add('a');
+      phone.inICloud.add('a');
+      quark.mismatches = 2;
+      final controller = build();
+
+      await controller.run();
+
+      expect(
+        controller.failures.single.reason,
+        PhoneBackupFailureReason.mismatch,
+      );
+      expect(phone.madeCopies, 1);
+      expect(phone.temporaryCopies, 0);
+    });
+
+    test('are waiting again when the Quark goes out of reach', () async {
+      phone.add('a');
+      phone.inICloud.add('a');
+      quark.dropChunksFrom = 0;
+      final controller = build();
+
+      await controller.run();
+
+      expect(controller.status.phase, PhoneBackupPhase.interrupted);
+      expect(controller.status.waitingOnICloud, 1);
+      expect(
+        controller.pending!.single.state,
+        PhoneBackupItemState.waitingOnICloud,
+      );
+      expect(phone.temporaryCopies, 0);
+    });
+
+    test('give way to a photo taken while they download', () async {
+      for (var i = 0; i < 6; i++) {
+        phone.add('c$i');
+        phone.inICloud.add('c$i');
+      }
+      final controller = build();
+      phone.onDownload = () {
+        phone.onDownload = null;
+        phone.add('new');
+        unawaited(controller.run());
+      };
+
+      await controller.run();
+
+      final order = quark.landed.values.toList();
+      expect(
+        order.indexOf('sha-new'),
+        lessThanOrEqualTo(PhoneBackupConfig.maxICloudDownloads),
+      );
+      expect(controller.status.backedUp, 7);
+      expect(controller.status.waitingOnICloud, 0);
+    });
   });
 
   test('two copies of one photo are sent once', () async {
@@ -2843,10 +3149,26 @@ StorageDevice _device({required String serial, required String name}) =>
       serial: serial,
     );
 
+/// What iCloud does when asked for an original.
+enum _ICloud { keeps, gives, fails, hangs, noSpace }
+
 /// The phone: its photo library and what it allows.
 class _Phone {
   final Map<String, ({PhoneBackupAsset asset, List<_File> files})> _assets = {};
   final Set<String> inICloud = {};
+  _ICloud iCloud = _ICloud.keeps;
+
+  /// Every asset a download was asked for, in order.
+  final List<String> downloads = [];
+  int canceledDownloads = 0;
+
+  /// The temporary copies downloads made: in all, now, and at most at once.
+  int madeCopies = 0;
+  int temporaryCopies = 0;
+  int mostCopies = 0;
+
+  /// Called as each download starts.
+  void Function()? onDownload;
   PhoneBackupAccess access = PhoneBackupAccess.full;
   bool onWifi = true;
   bool charging = true;
@@ -2901,8 +3223,43 @@ class _Phone {
     return [for (final entry in _assets.values) entry.asset];
   }
 
-  Future<PhoneBackupOpened> open(PhoneBackupAsset asset) async {
-    if (inICloud.contains(asset.id)) return const PhoneBackupInICloud();
+  Future<PhoneBackupOpened> open(PhoneBackupAsset asset) async =>
+      inICloud.contains(asset.id)
+      ? const PhoneBackupInICloud()
+      : _files(asset, () async => released++);
+
+  Future<PhoneBackupDownload> download(
+    PhoneBackupAsset asset, {
+    required Future<void> canceled,
+  }) async {
+    downloads.add(asset.id);
+    onDownload?.call();
+    switch (iCloud) {
+      case _ICloud.keeps:
+        return const PhoneBackupDownloadCanceled();
+      case _ICloud.fails:
+        return const PhoneBackupDownloadFailed();
+      case _ICloud.noSpace:
+        return const PhoneBackupDownloadNoSpace();
+      case _ICloud.hangs:
+        await canceled;
+        canceledDownloads++;
+        return const PhoneBackupDownloadCanceled();
+      case _ICloud.gives:
+        madeCopies++;
+        temporaryCopies++;
+        mostCopies = mostCopies < temporaryCopies
+            ? temporaryCopies
+            : mostCopies;
+        final files = _files(asset, () async => temporaryCopies--);
+        return PhoneBackupDownloaded(files as PhoneBackupFiles);
+    }
+  }
+
+  PhoneBackupOpened _files(
+    PhoneBackupAsset asset,
+    Future<void> Function() release,
+  ) {
     final entry = _assets[asset.id];
     if (entry == null) return const PhoneBackupUnreadable();
     return PhoneBackupFiles([
@@ -2917,7 +3274,7 @@ class _Phone {
           },
           path: '/container/${file.name}',
         ),
-    ], release: () async => released++);
+    ], release: release);
   }
 }
 

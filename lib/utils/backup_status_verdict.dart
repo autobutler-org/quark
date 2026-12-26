@@ -222,7 +222,7 @@ BackupStatusVerdict photoBackupDeviceVerdict({
                 '${_areIs(waitingICloudCount)} only in iCloud'
           : '$name: ${_photos(waitingICloudCount)} '
                 '${_areIs(waitingICloudCount)} only in iCloud',
-      detail: 'Download them in Apple Photos to copy them to your Quark.',
+      detail: 'Keep Quark open on the phone to copy them from iCloud.',
       bannerText: isThisDevice
           ? '${_photos(safe)} safe · '
                 '${PhoneBackupText.count(waitingICloudCount)} in iCloud'
@@ -565,6 +565,8 @@ BackupNotYetReason backupStatusNotYetReasonOf(BackupStatusPhotoRecord record) {
       PhoneBackupFailureReason.refused => BackupNotYetReason.refused,
       PhoneBackupFailureReason.canceled => BackupNotYetReason.canceled,
       PhoneBackupFailureReason.expired => BackupNotYetReason.expired,
+      PhoneBackupFailureReason.notDownloaded =>
+        BackupNotYetReason.notDownloaded,
     };
   }
   if (record.removedOnQuark) return BackupNotYetReason.deletedOnQuark;

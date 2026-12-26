@@ -16,6 +16,7 @@
 		4B6E0C2D2F10A00100D0C164 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4B6E0C2C2F10A00100D0C164 /* PrivacyInfo.xcprivacy */; };
 		4B6E0C2F2F10A00100D0C164 /* VaultKeystoreChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B6E0C2E2F10A00100D0C164 /* VaultKeystoreChannel.swift */; };
 		4B6E0C312F10A00100D0C164 /* PhoneCalendarChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B6E0C302F10A00100D0C164 /* PhoneCalendarChannel.swift */; };
+		4B6E0C382F10A00100D0C164 /* PhoneICloudDownloads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B6E0C372F10A00100D0C164 /* PhoneICloudDownloads.swift */; };
 		4B6E0C342F10A00100D0C164 /* VaultAutofillReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B6E0C332F10A00100D0C164 /* VaultAutofillReader.swift */; };
 		4B6E0C362F10A00100D0C164 /* VaultAutofillReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B6E0C352F10A00100D0C164 /* VaultAutofillReaderTests.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
@@ -65,6 +66,7 @@
 		4B6E0C2C2F10A00100D0C164 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4B6E0C2E2F10A00100D0C164 /* VaultKeystoreChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultKeystoreChannel.swift; sourceTree = "<group>"; };
 		4B6E0C302F10A00100D0C164 /* PhoneCalendarChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCalendarChannel.swift; sourceTree = "<group>"; };
+		4B6E0C372F10A00100D0C164 /* PhoneICloudDownloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneICloudDownloads.swift; sourceTree = "<group>"; };
 		4B6E0C332F10A00100D0C164 /* VaultAutofillReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultAutofillReader.swift; sourceTree = "<group>"; };
 		4B6E0C352F10A00100D0C164 /* VaultAutofillReaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultAutofillReaderTests.swift; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
@@ -183,6 +185,7 @@
 				4B6E0C2A2F10A00100D0C164 /* PhoneBackupBackground.swift */,
 				4B6E0C2E2F10A00100D0C164 /* VaultKeystoreChannel.swift */,
 				4B6E0C302F10A00100D0C164 /* PhoneCalendarChannel.swift */,
+				4B6E0C372F10A00100D0C164 /* PhoneICloudDownloads.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -423,6 +426,7 @@
 				4B6E0C2B2F10A00100D0C164 /* PhoneBackupBackground.swift in Sources */,
 				4B6E0C2F2F10A00100D0C164 /* VaultKeystoreChannel.swift in Sources */,
 				4B6E0C312F10A00100D0C164 /* PhoneCalendarChannel.swift in Sources */,
+				4B6E0C382F10A00100D0C164 /* PhoneICloudDownloads.swift in Sources */,
 				4B6E0C342F10A00100D0C164 /* VaultAutofillReader.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

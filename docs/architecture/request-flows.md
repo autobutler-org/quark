@@ -87,6 +87,11 @@ background `URLSession` as one `PUT` of every byte the Quark lacks, so it keeps 
 app. The session accepts a self-signed certificate only when it matches the Quark's pin. Its answer waits on disk,
 and the next run writes the file to the ledger only when that answer carries the hash the phone read.
 
+An original that is only in iCloud is left until everything on the phone is sent (#5570). Then, except in a refresh
+wake, the run has `PhoneICloudDownloads.swift` stream two at a time into temporary files over the
+`org.autobutler.quark/phone_icloud` channel, sends each the same way, and deletes it. The channel can cancel a
+download, which leaving Wi-Fi with Wi-Fi only on does, and it refuses one that would leave less than 512 MiB free.
+
 `PhoneFreeUpController` is the only code that deletes from the phone, and only on request. It offers what the
 ledger holds unchanged, asks `POST /photos/known-hashes` again with every file's ledger hash just before
 deleting, and hands the phone only the assets whose every file the Quark confirmed. The phone's own prompt does

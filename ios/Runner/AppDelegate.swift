@@ -162,6 +162,8 @@ enum AppChannels {
         result(FlutterMethodNotImplemented)
       }
     }
+    // Originals only in iCloud, for phone backup (#5570).
+    PhoneICloudDownloads.shared.attach(messenger: messenger)
     // Whether the active display supports extended dynamic range for HDR photos (#4502).
     FlutterMethodChannel(
       name: "org.autobutler.quark/hdr_photo",

@@ -99,6 +99,9 @@ enum BackupNotYetReason {
 
   /// The upload session kept expiring before finishing.
   expired,
+
+  /// iCloud did not hand over the original.
+  notDownloaded,
 }
 
 /// Progress snapshot emitted while checking a large library in bounded hash

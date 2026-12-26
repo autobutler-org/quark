@@ -28,6 +28,14 @@ abstract final class PhoneBackupLibrary {
   static Future<PhoneBackupOpened> open(PhoneBackupAsset asset) =>
       platform.openPhoneBackupAsset(asset);
 
+  /// Downloads [asset]'s original files from iCloud into temporary copies,
+  /// which releasing them deletes (#5570). Nothing is left behind when it
+  /// fails or once [canceled] completes. Only an iPhone has any to download.
+  static Future<PhoneBackupDownload> download(
+    PhoneBackupAsset asset, {
+    required Future<void> canceled,
+  }) => platform.downloadPhoneBackupAsset(asset, canceled: canceled);
+
   /// Removes [ids] from the library through the phone's own prompt, into
   /// its recently deleted items or trash so they can still be recovered.
   /// The only call that deletes anything from the phone (#4168).
