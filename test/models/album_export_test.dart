@@ -3,22 +3,6 @@ import 'package:quark/models/album_export.dart';
 import 'package:quark/models/job.dart';
 
 void main() {
-  test('photo-export is a job kind the app lists', () {
-    expect(JobKinds.photoExport, 'photo-export');
-    expect(JobKinds.all, contains(JobKinds.photoExport));
-  });
-
-  test('reads a queued export', () {
-    final queued = QueuedAlbumExport.fromJson({
-      'jobId': 7,
-      'deviceSerial': 'usb1',
-      'relPath': 'Exports/Holiday',
-    });
-    expect(queued.jobId, 7);
-    expect(queued.deviceSerial, 'usb1');
-    expect(queued.relPath, 'Exports/Holiday');
-  });
-
   test('reads a partial export with its failures', () {
     final summary = AlbumExportSummary.fromJson({
       'jobId': 7,

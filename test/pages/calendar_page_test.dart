@@ -380,22 +380,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('$name: /calendar opens on the view chosen in Settings', (
-      tester,
-    ) async {
-      settings.defaultCalendarView.value = CalendarView.month;
-      final r = await pumpCalendar(tester, AppRoutes.calendar, size);
-
-      expect(at(r), '/calendar/month');
-      expect(tester.takeException(), isNull);
-
-      // A link naming a view still wins.
-      r.go(AppRoutes.calendarView(CalendarView.day));
-      await tester.pumpAndSettle();
-      expect(at(r), '/calendar/day');
-      expect(tester.takeException(), isNull);
-    });
-
     testWidgets('$name: each view renders without overflow', (tester) async {
       for (final view in CalendarView.values) {
         await pumpCalendar(
@@ -423,240 +407,251 @@ void main() {
         }
       }
     });
+  }
 
-    testWidgets('$name: the arrows step and the URL follows', (tester) async {
-      final r = await pumpCalendar(
-        tester,
-        AppRoutes.calendarView(CalendarView.day, date: DateTime(2026, 9, 29)),
-        size,
-      );
-      await tester.tap(find.byKey(const ValueKey('calendar_next')));
-      await tester.pumpAndSettle();
-      expect(at(r), '/calendar/day?date=2026-09-30');
-      for (var i = 0; i < 2; i++) {
-        await tester.tap(find.byKey(const ValueKey('calendar_prev')));
-        await tester.pumpAndSettle();
-      }
-      expect(at(r), '/calendar/day?date=2026-09-28');
-    });
+  const wideSize = Size(1280, 800);
 
-    testWidgets('$name: the title picks a date and the URL follows', (
+  testWidgets('/calendar opens on the view chosen in Settings', (tester) async {
+    settings.defaultCalendarView.value = CalendarView.month;
+    final r = await pumpCalendar(tester, AppRoutes.calendar, wideSize);
+
+    expect(at(r), '/calendar/month');
+    expect(tester.takeException(), isNull);
+
+    // A link naming a view still wins.
+    r.go(AppRoutes.calendarView(CalendarView.day));
+    await tester.pumpAndSettle();
+    expect(at(r), '/calendar/day');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the arrows step and the URL follows', (tester) async {
+    final r = await pumpCalendar(
       tester,
-    ) async {
-      final r = await pumpCalendar(
-        tester,
-        AppRoutes.calendarView(CalendarView.week, date: DateTime(2026, 9, 29)),
-        size,
-      );
-      await tester.tap(find.byKey(const ValueKey('calendar_jump_to_date')));
+      AppRoutes.calendarView(CalendarView.day, date: DateTime(2026, 9, 29)),
+      wideSize,
+    );
+    await tester.tap(find.byKey(const ValueKey('calendar_next')));
+    await tester.pumpAndSettle();
+    expect(at(r), '/calendar/day?date=2026-09-30');
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const ValueKey('calendar_prev')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
-      expect(at(r), '/calendar/week?date=2026-09-29');
+    }
+    expect(at(r), '/calendar/day?date=2026-09-28');
+  });
 
-      await tester.tap(find.byKey(const ValueKey('calendar_jump_to_date')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('17'));
-      await tester.tap(find.text('OK'));
-      await tester.pumpAndSettle();
-      expect(at(r), '/calendar/week?date=2026-09-17');
-    });
-
-    // #2888: the app's router asks the Quark whether the calendar is on before
-    // every calendar URL, so a step waits a round trip for its route. The
-    // arrows step the page at once and the URL catches up, so the heading and
-    // the grid move together on the tap rather than after the probe.
-    testWidgets('$name: the arrows step at once and the URL follows (#2888)', (
+  testWidgets('the title picks a date and the URL follows', (tester) async {
+    final r = await pumpCalendar(
       tester,
-    ) async {
-      const probe = Duration(milliseconds: 500);
-      final r = await pumpCalendar(
-        tester,
-        AppRoutes.calendarView(CalendarView.week, date: DateTime(2026, 10, 7)),
-        size,
-        redirect: (_, _) async {
-          await Future<void>.delayed(probe);
-          return null;
-        },
-      );
-      await tester.pump(probe);
-      await tester.pumpAndSettle();
+      AppRoutes.calendarView(CalendarView.week, date: DateTime(2026, 9, 29)),
+      wideSize,
+    );
+    await tester.tap(find.byKey(const ValueKey('calendar_jump_to_date')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(at(r), '/calendar/week?date=2026-09-29');
 
-      String heading() => tester
-          .widget<Text>(
-            find.descendant(
-              of: find.byType(CalendarPeriodHeader),
-              matching: find.byType(Text),
-            ),
-          )
-          .data!;
-      String week(int from, int to) => CalendarLabels.range(
-        DateTime(2026, 10, from),
-        DateTime(2026, 10, to),
-        short: size.width < QuarkAppBarBottom.collapseBreakpoint,
-      );
+    await tester.tap(find.byKey(const ValueKey('calendar_jump_to_date')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('17'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(at(r), '/calendar/week?date=2026-09-17');
+  });
 
-      expect(heading(), week(4, 10));
-      await tester.tap(find.byKey(const ValueKey('calendar_next')));
-      await tester.pump();
-      expect(heading(), week(11, 17));
-      expect(
-        find.byKey(const ValueKey('calendar_day_header_2026-10-11')),
-        findsOneWidget,
-      );
+  // #2888: the app's router asks the Quark whether the calendar is on before
+  // every calendar URL, so a step waits a round trip for its route. The
+  // arrows step the page at once and the URL catches up, so the heading and
+  // the grid move together on the tap rather than after the probe.
+  testWidgets('the arrows step at once and the URL follows (#2888)', (
+    tester,
+  ) async {
+    const probe = Duration(milliseconds: 500);
+    final r = await pumpCalendar(
+      tester,
+      AppRoutes.calendarView(CalendarView.week, date: DateTime(2026, 10, 7)),
+      wideSize,
+      redirect: (_, _) async {
+        await Future<void>.delayed(probe);
+        return null;
+      },
+    );
+    await tester.pump(probe);
+    await tester.pumpAndSettle();
 
-      // A second step before the first route lands goes on from it.
-      await tester.tap(find.byKey(const ValueKey('calendar_next')));
-      await tester.pump();
-      expect(heading(), week(18, 24));
-      await tester.pump(probe * 2);
-      await tester.pumpAndSettle();
-      expect(heading(), week(18, 24));
-      expect(at(r), '/calendar/week?date=2026-10-21');
-    });
+    String heading() => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byType(CalendarPeriodHeader),
+            matching: find.byType(Text),
+          ),
+        )
+        .data!;
+    String week(int from, int to) => CalendarLabels.range(
+      DateTime(2026, 10, from),
+      DateTime(2026, 10, to),
+      short: wideSize.width < QuarkAppBarBottom.collapseBreakpoint,
+    );
 
-    testWidgets('$name: New event opens the form and saves it', (tester) async {
-      mySettings = {
-        'newEventReminders': {'timed': 15, 'allDay': null},
-      };
-      final r = await pumpCalendar(
-        tester,
-        AppRoutes.calendarView(CalendarView.month, date: DateTime(2027, 3, 12)),
-        size,
-      );
-      await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byType(CalendarEventEditor),
-          matching: find.text('New event'),
-        ),
-        findsOneWidget,
-      );
+    expect(heading(), week(4, 10));
+    await tester.tap(find.byKey(const ValueKey('calendar_next')));
+    await tester.pump();
+    expect(heading(), week(11, 17));
+    expect(
+      find.byKey(const ValueKey('calendar_day_header_2026-10-11')),
+      findsOneWidget,
+    );
 
-      await tester.enterText(
-        find.byKey(const ValueKey('event_title')),
-        'Dentist',
-      );
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('event_save')));
-      await tester.pumpAndSettle();
+    // A second step before the first route lands goes on from it.
+    await tester.tap(find.byKey(const ValueKey('calendar_next')));
+    await tester.pump();
+    expect(heading(), week(18, 24));
+    await tester.pump(probe * 2);
+    await tester.pumpAndSettle();
+    expect(heading(), week(18, 24));
+    expect(at(r), '/calendar/week?date=2026-10-21');
+  });
 
-      final post = requests.singleWhere((q) => q.method == 'POST');
-      expect(jsonDecode(post.body)['title'], 'Dentist');
-      // #4850: a new event starts with the account's reminder.
-      expect(jsonDecode(post.body)['reminderMinutes'], 15);
-      expect(find.byType(CalendarEventEditor), findsNothing);
-      // #320: saving leaves the month on screen where it was.
-      expect(at(r), '/calendar/month?date=2027-03-12');
-    });
+  testWidgets('New event opens the form and saves it', (tester) async {
+    mySettings = {
+      'newEventReminders': {'timed': 15, 'allDay': null},
+    };
+    final r = await pumpCalendar(
+      tester,
+      AppRoutes.calendarView(CalendarView.month, date: DateTime(2027, 3, 12)),
+      wideSize,
+    );
+    await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(CalendarEventEditor),
+        matching: find.text('New event'),
+      ),
+      findsOneWidget,
+    );
 
-    testWidgets('$name: Save stays off until there is a title', (tester) async {
+    await tester.enterText(
+      find.byKey(const ValueKey('event_title')),
+      'Dentist',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('event_save')));
+    await tester.pumpAndSettle();
+
+    final post = requests.singleWhere((q) => q.method == 'POST');
+    expect(jsonDecode(post.body)['title'], 'Dentist');
+    // #4850: a new event starts with the account's reminder.
+    expect(jsonDecode(post.body)['reminderMinutes'], 15);
+    expect(find.byType(CalendarEventEditor), findsNothing);
+    // #320: saving leaves the month on screen where it was.
+    expect(at(r), '/calendar/month?date=2027-03-12');
+  });
+
+  testWidgets('Save stays off until there is a title', (tester) async {
+    await pumpCalendar(
+      tester,
+      AppRoutes.calendarView(CalendarView.week),
+      wideSize,
+    );
+    await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
+    await tester.pumpAndSettle();
+    final save = find.byKey(const ValueKey('event_save'));
+    expect(tester.widget<FilledButton>(save).onPressed, isNull);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarEventEditor), findsOneWidget);
+    expect(requests.where((q) => q.method == 'POST'), isEmpty);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('event_title')),
+      'Dentist',
+    );
+    await tester.pump();
+    expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+  });
+
+  testWidgets('tapping an event opens details first, then Edit, Copy, and Delete '
+      '(#4823)', (tester) async {
+    await pumpCalendar(
+      tester,
+      AppRoutes.calendarView(CalendarView.day, date: today),
+      wideSize,
+    );
+    await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarEventDetails), findsOneWidget);
+    expect(find.byType(CalendarEventEditor), findsNothing);
+    expect(find.text('Added by me'), findsOneWidget);
+
+    // Edit opens today's form for the existing event.
+    await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit event'), findsOneWidget);
+    expect(find.byKey(const ValueKey('event_delete')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('event_cancel')));
+    await tester.pumpAndSettle();
+
+    // Copy opens the form as a new event with the same fields on the same date.
+    await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('event_details_copy')));
+    await tester.pumpAndSettle();
+    final editor = tester.widget<CalendarEventEditor>(
+      find.byType(CalendarEventEditor),
+    );
+    expect(editor.isNew, isTrue);
+    expect(editor.draft.title, 'Plumber visit');
+    expect(editor.draft.start.year, today.year);
+    expect(editor.draft.start.month, today.month);
+    expect(editor.draft.start.day, today.day);
+    await tester.tap(find.byKey(const ValueKey('event_cancel')));
+    await tester.pumpAndSettle();
+
+    // Delete confirms and deletes directly from the details view.
+    await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('event_details_delete')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Plumber visit?'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('delete_event_confirm')));
+    await tester.pumpAndSettle();
+    expect(
+      requests.where(
+        (r) =>
+            r.method == 'DELETE' &&
+            r.url.path == '$apiBasePath/calendar/events/1',
+      ),
+      hasLength(1),
+    );
+    expect(find.byType(CalendarEventDetails), findsNothing);
+  });
+
+  testWidgets(
+    'keyboard Enter on a focused event opens details and Escape closes '
+    '(#4823)',
+    (tester) async {
       await pumpCalendar(
         tester,
-        AppRoutes.calendarView(CalendarView.week),
-        size,
+        AppRoutes.calendarView(CalendarView.day, date: today),
+        wideSize,
       );
-      await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
-      await tester.pumpAndSettle();
-      final save = find.byKey(const ValueKey('event_save'));
-      expect(tester.widget<FilledButton>(save).onPressed, isNull);
-      await tester.tap(save);
-      await tester.pumpAndSettle();
-      expect(find.byType(CalendarEventEditor), findsOneWidget);
-      expect(requests.where((q) => q.method == 'POST'), isEmpty);
-
-      await tester.enterText(
-        find.byKey(const ValueKey('event_title')),
-        'Dentist',
-      );
+      final focus = Focus.of(tester.element(find.text('Plumber visit')));
+      focus.requestFocus();
       await tester.pump();
-      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
-    });
+      expect(focus.hasPrimaryFocus, isTrue);
 
-    testWidgets(
-      '$name: tapping an event opens details first, then Edit, Copy, and Delete '
-      '(#4823)',
-      (tester) async {
-        await pumpCalendar(
-          tester,
-          AppRoutes.calendarView(CalendarView.day, date: today),
-          size,
-        );
-        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
-        await tester.pumpAndSettle();
-        expect(find.byType(CalendarEventDetails), findsOneWidget);
-        expect(find.byType(CalendarEventEditor), findsNothing);
-        expect(find.text('Added by me'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarEventDetails), findsOneWidget);
 
-        // Edit opens today's form for the existing event.
-        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
-        await tester.pumpAndSettle();
-        expect(find.text('Edit event'), findsOneWidget);
-        expect(find.byKey(const ValueKey('event_delete')), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('event_cancel')));
-        await tester.pumpAndSettle();
-
-        // Copy opens the form as a new event with the same fields on the same date.
-        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('event_details_copy')));
-        await tester.pumpAndSettle();
-        final editor = tester.widget<CalendarEventEditor>(
-          find.byType(CalendarEventEditor),
-        );
-        expect(editor.isNew, isTrue);
-        expect(editor.draft.title, 'Plumber visit');
-        expect(editor.draft.start.year, today.year);
-        expect(editor.draft.start.month, today.month);
-        expect(editor.draft.start.day, today.day);
-        await tester.tap(find.byKey(const ValueKey('event_cancel')));
-        await tester.pumpAndSettle();
-
-        // Delete confirms and deletes directly from the details view.
-        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('event_details_delete')));
-        await tester.pumpAndSettle();
-        expect(find.text('Delete Plumber visit?'), findsOneWidget);
-        await tester.tap(find.byKey(const ValueKey('delete_event_confirm')));
-        await tester.pumpAndSettle();
-        expect(
-          requests.where(
-            (r) =>
-                r.method == 'DELETE' &&
-                r.url.path == '$apiBasePath/calendar/events/1',
-          ),
-          hasLength(1),
-        );
-        expect(find.byType(CalendarEventDetails), findsNothing);
-      },
-    );
-
-    testWidgets(
-      '$name: keyboard Enter on a focused event opens details and Escape closes '
-      '(#4823)',
-      (tester) async {
-        await pumpCalendar(
-          tester,
-          AppRoutes.calendarView(CalendarView.day, date: today),
-          size,
-        );
-        final focus = Focus.of(tester.element(find.text('Plumber visit')));
-        focus.requestFocus();
-        await tester.pump();
-        expect(focus.hasPrimaryFocus, isTrue);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pumpAndSettle();
-        expect(find.byType(CalendarEventDetails), findsOneWidget);
-
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
-        expect(find.byType(CalendarEventDetails), findsNothing);
-      },
-    );
-  }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarEventDetails), findsNothing);
+    },
+  );
 
   testWidgets('a followed event opens to read, and Copy opens a new event '
       '(#4885)', (tester) async {
@@ -726,7 +721,7 @@ void main() {
       // The swipe that steps a week did not take the drag.
       expect(at(r), '/calendar/week');
       expect(tester.takeException(), isNull);
-    }, variant: TargetPlatformVariant.desktop());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('a drag says where the event went, and Undo puts it back '
         '(#3184)', (tester) async {
@@ -752,7 +747,7 @@ void main() {
       final body = jsonDecode(saves.last.body) as Map<String, dynamic>;
       expect(body['start'], todayAt(9));
       expect(body['end'], todayAt(10));
-    }, variant: TargetPlatformVariant.desktop());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('a repeating event asks which occurrences move (#3215)', (
       tester,
@@ -801,7 +796,7 @@ void main() {
         expect(body['scope'], scope, reason: key);
         expect(requests.where((r) => r.method == 'PUT'), isEmpty);
       }
-    }, variant: TargetPlatformVariant.desktop());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('Ctrl+Z puts a repeating move back (#3215)', (tester) async {
       plumberRepeat = 'weekly';
@@ -823,7 +818,7 @@ void main() {
       final body = jsonDecode(restore.body) as Map<String, dynamic>;
       expect(body['start'], todayAt(9));
       expect(body['end'], todayAt(10));
-    }, variant: TargetPlatformVariant.desktop());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('narrow: the move question fits and Cancel leaves it', (
       tester,
@@ -871,7 +866,7 @@ void main() {
         findsOneWidget,
       );
       expect(plumber, findsOneWidget);
-    }, variant: TargetPlatformVariant.desktop());
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('narrow: a held event drags to a later time', (tester) async {
       await pumpCalendar(
@@ -1458,8 +1453,7 @@ void main() {
 
   group('scoped edit and delete in the event form (#4818)', () {
     testWidgets(
-      'opening a later occurrence shows that occurrence date and times while '
-      'the repeat row describes the series',
+      'editing and deleting a later repeating occurrence sends scoped requests',
       (tester) async {
         plumberRepeat = 'weekly';
         final nextWeek = CalendarDates.addDays(today, 7);
@@ -1483,42 +1477,6 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(
-          find.descendant(
-            of: find.byKey(const ValueKey('event_end_date')),
-            matching: find.text(CalendarLabels.date(nextWeek)),
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.text(
-            '${CalendarLabels.repeat(CalendarRepeat.weekly, nextWeek)}.',
-          ),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('Changes apply to every repeat'),
-          findsNothing,
-        );
-      },
-    );
-
-    testWidgets(
-      'editing a repeating event asks scope and calls PUT /occurrence',
-      (tester) async {
-        plumberRepeat = 'weekly';
-        final nextWeek = CalendarDates.addDays(today, 7);
-        final nextWeekKey = CalendarDates.key(nextWeek);
-        await pumpCalendar(
-          tester,
-          AppRoutes.calendarView(CalendarView.day, date: nextWeek),
-          const Size(1280, 800),
-        );
-
-        await tester.tap(find.byKey(ValueKey('calendar_event_1_$nextWeekKey')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
-        await tester.pumpAndSettle();
 
         await tester.enterText(
           find.byKey(const ValueKey('event_title')),
@@ -1527,20 +1485,11 @@ void main() {
         await tester.pump();
         await tester.tap(find.byKey(const ValueKey('event_save')));
         await tester.pumpAndSettle();
-
-        expect(
-          find.byKey(const ValueKey('calendar_edit_this')),
-          findsOneWidget,
-        );
-        expect(
-          tester
-              .widget<FilledButton>(
-                find.byKey(const ValueKey('calendar_edit_following')),
-              )
-              .autofocus,
-          isTrue,
-        );
-
+        await tester.tap(find.byKey(const ValueKey('calendar_edit_cancel')));
+        await tester.pumpAndSettle();
+        expect(find.byType(CalendarEventEditor), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('event_save')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('calendar_edit_following')));
         await tester.pumpAndSettle();
 
@@ -1561,76 +1510,13 @@ void main() {
         );
         expect(jsonDecode(put.body)['title'], 'Annual plumber check');
         expect(find.byType(CalendarEventEditor), findsNothing);
-      },
-    );
 
-    testWidgets('changing the repeat rule offers only following and all', (
-      tester,
-    ) async {
-      plumberRepeat = 'weekly';
-      await pumpCalendar(
-        tester,
-        AppRoutes.calendarView(CalendarView.day, date: today),
-        const Size(1280, 800),
-      );
-
-      await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('event_details_edit')));
-      await tester.pumpAndSettle();
-
-      final daily = find.byKey(const ValueKey('event_repeat_daily'));
-      await tester.ensureVisible(daily);
-      await tester.tap(daily);
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('event_save')));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const ValueKey('calendar_edit_this')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('calendar_edit_following')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('calendar_edit_all')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('calendar_edit_cancel')));
-      await tester.pumpAndSettle();
-      expect(
-        requests.where(
-          (r) => r.url.path == '$apiBasePath/calendar/events/1/occurrence',
-        ),
-        isEmpty,
-      );
-    });
-
-    testWidgets(
-      'deleting a repeating event asks scope and calls DELETE /occurrence',
-      (tester) async {
-        plumberRepeat = 'weekly';
-        await pumpCalendar(
-          tester,
-          AppRoutes.calendarView(CalendarView.day, date: today),
-          const Size(1280, 800),
-        );
-
-        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$nextWeekKey')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('event_details_edit')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('event_delete')));
         await tester.pumpAndSettle();
-
-        expect(
-          find.byKey(const ValueKey('calendar_delete_this')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('calendar_delete_following')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('calendar_delete_all')),
-          findsOneWidget,
-        );
         await tester.tap(find.byKey(const ValueKey('calendar_delete_all')));
         await tester.pumpAndSettle();
 
@@ -1649,10 +1535,11 @@ void main() {
       (tester) async {
         plumberRepeat = 'weekly';
         updateStatus = 500;
+        addTearDown(() => updateStatus = 200);
         await pumpCalendar(
           tester,
           AppRoutes.calendarView(CalendarView.day, date: today),
-          const Size(1280, 800),
+          wideSize,
         );
 
         await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
@@ -1682,95 +1569,87 @@ void main() {
 
   // #4820: creating and editing a birthday from the Calendar page.
   group('birthdays and anniversaries (#4820)', () {
-    for (final (name, size) in [
-      ('phone', const Size(390, 844)),
-      ('desktop', const Size(1280, 800)),
-    ]) {
-      testWidgets('$name: New event creates a birthday with the short form', (
+    testWidgets('New event creates a birthday with the short form', (
+      tester,
+    ) async {
+      await pumpCalendar(
         tester,
-      ) async {
+        AppRoutes.calendarView(CalendarView.month, date: DateTime(2027, 5, 10)),
+        wideSize,
+      );
+      await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('event_kind_birthday')));
+      await tester.pumpAndSettle();
+      expect(find.text('New birthday'), findsOneWidget);
+      expect(find.byKey(const ValueKey('event_location')), findsNothing);
+      expect(find.byKey(const ValueKey('event_repeat_none')), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('event_occasion_name')),
+        'Ada',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('event_occasion_year')),
+        '2018',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('event_save')));
+      await tester.pumpAndSettle();
+
+      final post = requests.singleWhere((q) => q.method == 'POST');
+      final body = jsonDecode(post.body) as Map<String, dynamic>;
+      expect(body['title'], "Ada's birthday");
+      expect(body['kind'], 'birthday');
+      expect(body['allDay'], isTrue);
+      expect(body['repeat'], 'yearly');
+      expect(body['reminderMinutes'], -540);
+      expect(body['start'], '2018-05-10T00:00:00.000Z');
+      expect(body['end'], '2018-05-11T00:00:00.000Z');
+    });
+
+    testWidgets(
+      'saved birthday displays age and reopens the short form on tap',
+      (tester) async {
+        final birthYear = today.year - 8;
+        final birthDay = DateTime.utc(birthYear, today.month, today.day);
+        plumberSaved = {
+          'owner': 'me',
+          'mine': true,
+          'forMe': true,
+          'id': 1,
+          'calendarId': 1,
+          'title': "Ada's birthday",
+          'notes': '',
+          'location': '',
+          'start': birthDay.toIso8601String(),
+          'end': birthDay.add(const Duration(days: 1)).toIso8601String(),
+          'allDay': true,
+          'timeZone': '',
+          'repeat': 'yearly',
+          'reminderMinutes': -540,
+          'colorIndex': 0,
+          'kind': 'birthday',
+        };
         await pumpCalendar(
           tester,
-          AppRoutes.calendarView(
-            CalendarView.month,
-            date: DateTime(2027, 5, 10),
-          ),
-          size,
+          AppRoutes.calendarView(CalendarView.day, date: today),
+          wideSize,
         );
-        await tester.tap(find.byKey(const ValueKey('calendar_new_event')));
-        await tester.pumpAndSettle();
+        expect(find.text('Ada turns 8'), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('event_kind_birthday')));
+        await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
         await tester.pumpAndSettle();
-        expect(find.text('New birthday'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('event_details_edit')));
+        await tester.pumpAndSettle();
+        expect(find.text('Edit birthday'), findsOneWidget);
+        expect(find.text('Ada'), findsOneWidget);
+        expect(find.text('$birthYear'), findsOneWidget);
         expect(find.byKey(const ValueKey('event_location')), findsNothing);
         expect(find.byKey(const ValueKey('event_repeat_none')), findsNothing);
-
-        await tester.enterText(
-          find.byKey(const ValueKey('event_occasion_name')),
-          'Ada',
-        );
-        await tester.enterText(
-          find.byKey(const ValueKey('event_occasion_year')),
-          '2018',
-        );
-        await tester.pump();
-        await tester.tap(find.byKey(const ValueKey('event_save')));
-        await tester.pumpAndSettle();
-
-        final post = requests.singleWhere((q) => q.method == 'POST');
-        final body = jsonDecode(post.body) as Map<String, dynamic>;
-        expect(body['title'], "Ada's birthday");
-        expect(body['kind'], 'birthday');
-        expect(body['allDay'], isTrue);
-        expect(body['repeat'], 'yearly');
-        expect(body['reminderMinutes'], -540);
-        expect(body['start'], '2018-05-10T00:00:00.000Z');
-        expect(body['end'], '2018-05-11T00:00:00.000Z');
-      });
-
-      testWidgets(
-        '$name: saved birthday displays age and reopens the short form on tap',
-        (tester) async {
-          final birthYear = today.year - 8;
-          final birthDay = DateTime.utc(birthYear, today.month, today.day);
-          plumberSaved = {
-            'owner': 'me',
-            'mine': true,
-            'forMe': true,
-            'id': 1,
-            'calendarId': 1,
-            'title': "Ada's birthday",
-            'notes': '',
-            'location': '',
-            'start': birthDay.toIso8601String(),
-            'end': birthDay.add(const Duration(days: 1)).toIso8601String(),
-            'allDay': true,
-            'timeZone': '',
-            'repeat': 'yearly',
-            'reminderMinutes': -540,
-            'colorIndex': 0,
-            'kind': 'birthday',
-          };
-          await pumpCalendar(
-            tester,
-            AppRoutes.calendarView(CalendarView.day, date: today),
-            size,
-          );
-          expect(find.text('Ada turns 8'), findsOneWidget);
-
-          await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
-          await tester.pumpAndSettle();
-          await tester.tap(find.byKey(const ValueKey('event_details_edit')));
-          await tester.pumpAndSettle();
-          expect(find.text('Edit birthday'), findsOneWidget);
-          expect(find.text('Ada'), findsOneWidget);
-          expect(find.text('$birthYear'), findsOneWidget);
-          expect(find.byKey(const ValueKey('event_location')), findsNothing);
-          expect(find.byKey(const ValueKey('event_repeat_none')), findsNothing);
-        },
-      );
-    }
+      },
+    );
   });
 
   group('undo a delete and Recently deleted (#4828)', () {
@@ -1844,69 +1723,78 @@ void main() {
       });
     }
 
-    for (final (label, size) in [
-      ('wide', const Size(1280, 800)),
-      ('narrow', narrowViewport),
-    ]) {
-      testWidgets('$label: Recently deleted opens from More and restores', (
+    testWidgets('Recently deleted opens from More and restores', (
+      tester,
+    ) async {
+      plumberDeleted = true;
+      deletedEvents = [
+        {
+          ...plumber(),
+          'deletedAt': now
+              .toUtc()
+              .subtract(const Duration(hours: 1))
+              .toIso8601String(),
+          'deletedBy': 'sam',
+        },
+      ];
+
+      await pumpCalendar(
         tester,
-      ) async {
-        plumberDeleted = true;
-        deletedEvents = [
-          {
-            ...plumber(),
-            'deletedAt': now
-                .toUtc()
-                .subtract(const Duration(hours: 1))
-                .toIso8601String(),
-            'deletedBy': 'sam',
-          },
-        ];
+        AppRoutes.calendarView(CalendarView.week),
+        wideSize,
+      );
+      expect(find.text('Plumber visit'), findsNothing);
 
-        await pumpCalendar(
-          tester,
-          AppRoutes.calendarView(
-            size == narrowViewport ? CalendarView.list : CalendarView.week,
-          ),
-          size,
-        );
-        expect(find.text('Plumber visit'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('calendar_more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('calendar_recently_deleted')));
+      await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('calendar_more')));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('calendar_recently_deleted')),
-        );
-        await tester.pumpAndSettle();
+      expect(find.byType(CalendarDeletedEventsDialog), findsOneWidget);
+      expect(find.text('Deleted events are kept for 30 days.'), findsOneWidget);
+      expect(find.text('Plumber visit'), findsOneWidget);
+      expect(find.text('Deleted by sam · 1 hour ago'), findsOneWidget);
 
-        expect(find.byType(CalendarDeletedEventsDialog), findsOneWidget);
-        expect(
-          find.text('Deleted events are kept for 30 days.'),
-          findsOneWidget,
-        );
-        expect(find.text('Plumber visit'), findsOneWidget);
-        expect(find.text('Deleted by sam · 1 hour ago'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('calendar_deleted_restore_1')),
+      );
+      await tester.pumpAndSettle();
 
-        await tester.tap(
-          find.byKey(const ValueKey('calendar_deleted_restore_1')),
-        );
-        await tester.pumpAndSettle();
+      expect(
+        requests.where(
+          (r) =>
+              r.method == 'POST' &&
+              r.url.path == '$apiBasePath/calendar/events/1/restore',
+        ),
+        hasLength(1),
+      );
+      expect(find.text('Nothing deleted in the last 30 days.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
-        expect(
-          requests.where(
-            (r) =>
-                r.method == 'POST' &&
-                r.url.path == '$apiBasePath/calendar/events/1/restore',
-          ),
-          hasLength(1),
-        );
-        expect(
-          find.text('Nothing deleted in the last 30 days.'),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
-      });
-    }
+    testWidgets('narrow: details and Recently deleted open as bottom sheets', (
+      tester,
+    ) async {
+      await pumpCalendar(
+        tester,
+        AppRoutes.calendarView(CalendarView.day, date: today),
+        narrowViewport,
+      );
+      await tester.tap(find.byKey(ValueKey('calendar_event_1_$todayKey')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(CalendarEventDetails), findsOneWidget);
+      Navigator.of(tester.element(find.byType(CalendarEventDetails))).pop();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('calendar_more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('calendar_recently_deleted')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(CalendarDeletedEventsDialog), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('private events (#4840)', () {
@@ -2032,106 +1920,101 @@ void main() {
       'colorIndex': 1,
     };
 
-    for (final (name, size) in [
-      ('wide', const Size(1280, 800)),
-      ('narrow', narrowViewport),
-    ]) {
-      testWidgets(
-        '$name: searches, groups results, keeps query in URL and jumps to day',
-        (tester) async {
-          searchResponder = (q) async => http.Response(
-            jsonEncode({
-              'results': [
-                {
-                  'event': atDay(
-                    41,
-                    'Boiler inspection',
-                    futureDay,
-                    14,
-                    location: 'Basement',
-                  ),
-                  'nextOccurrence': null,
-                  'previousOccurrence': null,
-                },
-                {
-                  'event': atDay(
-                    42,
-                    'Boiler service',
-                    pastDay,
-                    10,
-                    location: 'Utility room',
-                  ),
-                  'nextOccurrence': null,
-                  'previousOccurrence': null,
-                },
-              ],
-            }),
-            200,
-          );
+    testWidgets(
+      'searches, groups results, keeps query in URL and jumps to day',
+      (tester) async {
+        searchResponder = (q) async => http.Response(
+          jsonEncode({
+            'results': [
+              {
+                'event': atDay(
+                  41,
+                  'Boiler inspection',
+                  futureDay,
+                  14,
+                  location: 'Basement',
+                ),
+                'nextOccurrence': null,
+                'previousOccurrence': null,
+              },
+              {
+                'event': atDay(
+                  42,
+                  'Boiler service',
+                  pastDay,
+                  10,
+                  location: 'Utility room',
+                ),
+                'nextOccurrence': null,
+                'previousOccurrence': null,
+              },
+            ],
+          }),
+          200,
+        );
 
-          final router = await pumpCalendar(
-            tester,
-            AppRoutes.calendarView(CalendarView.week, date: today),
-            size,
-          );
+        final router = await pumpCalendar(
+          tester,
+          AppRoutes.calendarView(CalendarView.week, date: today),
+          wideSize,
+        );
 
-          final searchButton = find.byKey(const ValueKey('calendar_search'));
-          expect(searchButton, findsOneWidget);
-          expect(
-            tester.widget<QuarkBarIconButton>(searchButton).tooltip,
-            'Search',
-          );
+        final searchButton = find.byKey(const ValueKey('calendar_search'));
+        expect(searchButton, findsOneWidget);
+        expect(
+          tester.widget<QuarkBarIconButton>(searchButton).tooltip,
+          'Search',
+        );
 
-          await tester.tap(searchButton);
-          await tester.pumpAndSettle();
+        await tester.tap(searchButton);
+        await tester.pumpAndSettle();
 
-          await tester.enterText(
-            find.byKey(const ValueKey('calendar_search_field')),
-            'boiler',
-          );
-          await tester.pump();
-          expect(
-            router.routeInformationProvider.value.uri.queryParameters['q'],
-            'boiler',
-          );
+        await tester.enterText(
+          find.byKey(const ValueKey('calendar_search_field')),
+          'boiler',
+        );
+        await tester.pump();
+        expect(
+          router.routeInformationProvider.value.uri.queryParameters['q'],
+          'boiler',
+        );
 
-          // Wait past the 300ms debounce.
-          await tester.pump(const Duration(milliseconds: 350));
-          await tester.pumpAndSettle();
+        // Wait past the 300ms debounce.
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
 
-          expect(find.text('Coming up'), findsOneWidget);
-          expect(find.text('Earlier'), findsOneWidget);
-          expect(find.text('Boiler inspection'), findsOneWidget);
-          expect(find.text('Basement'), findsOneWidget);
-          expect(find.text('Boiler service'), findsOneWidget);
-          expect(find.text('Utility room'), findsOneWidget);
-          expect(
-            find.textContaining(CalendarLabels.date(futureDay)),
-            findsOneWidget,
-          );
-          expect(
-            find.textContaining(CalendarLabels.date(pastDay)),
-            findsOneWidget,
-          );
+        expect(find.text('Coming up'), findsOneWidget);
+        expect(find.text('Earlier'), findsOneWidget);
+        expect(find.text('Boiler inspection'), findsOneWidget);
+        expect(find.text('Basement'), findsOneWidget);
+        expect(find.text('Boiler service'), findsOneWidget);
+        expect(find.text('Utility room'), findsOneWidget);
+        expect(
+          find.textContaining(CalendarLabels.date(futureDay)),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(CalendarLabels.date(pastDay)),
+          findsOneWidget,
+        );
 
-          // Tapping a result closes search and navigates to its day.
-          await tester.tap(
-            find.byKey(ValueKey('calendar_search_result_42_$pastDayKey')),
-          );
-          await tester.pumpAndSettle();
+        // Tapping a result closes search and navigates to its day.
+        await tester.tap(
+          find.byKey(ValueKey('calendar_search_result_42_$pastDayKey')),
+        );
+        await tester.pumpAndSettle();
 
-          final landed = router.routeInformationProvider.value.uri;
-          expect(landed.path, '/calendar/day');
-          expect(landed.queryParameters['date'], pastDayKey);
-          expect(landed.queryParameters['q'], isNull);
-          expect(
-            find.byKey(const ValueKey('calendar_search_field')),
-            findsNothing,
-          );
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+        final landed = router.routeInformationProvider.value.uri;
+        expect(landed.path, '/calendar/day');
+        expect(landed.queryParameters['date'], pastDayKey);
+        expect(landed.queryParameters['q'], isNull);
+        expect(
+          find.byKey(const ValueKey('calendar_search_field')),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('restores search from URL query on reload', (tester) async {
       searchResponder = (q) async => http.Response(

@@ -1,10 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/file_node.dart';
 import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu.dart';
 import 'package:quark/widgets/file_browser/file_browser_view/file_menu_button.dart';
 import 'package:quark_icons/quark_icons.dart';
+
+class _FakeBuildContext extends Fake implements BuildContext {}
 
 FileNode _folder(String path, {String serial = ''}) => FileNode(
   name: '${path.split('/').last}/',
@@ -16,41 +18,15 @@ FileNode _folder(String path, {String serial = ''}) => FileNode(
   dirPath: path,
 );
 
-/// Opens [item]'s menu and returns the entries it offers.
-Future<List<String>> _menuFor(
-  WidgetTester tester,
-  FileNode item, {
-  bool isAdmin = false,
-}) async {
-  await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: FileMenuButton(
-          menu: FileMenu(
-            item: item,
-            menuActions: FileBrowserView.defaultMenuActions,
-            extractingPaths: const {},
-            inArchive: false,
-            isSearchMode: false,
-            isAdmin: isAdmin,
-            onDispatchMenuAction: (_, _, _) {},
-          ),
-        ),
-      ),
-    ),
-  );
-  await tester.tap(find.byIcon(QuarkIcons.more_vert));
-  await tester.pumpAndSettle();
-  return tester
-      .widgetList<Text>(
-        find.descendant(
-          of: find.byType(PopupMenuItem<int>),
-          matching: find.byType(Text),
-        ),
-      )
-      .map((t) => t.data!)
-      .toList();
-}
+FileMenu _menuFor(FileNode item, {bool isAdmin = false}) => FileMenu(
+  item: item,
+  menuActions: FileBrowserView.defaultMenuActions,
+  extractingPaths: const {},
+  inArchive: false,
+  isSearchMode: false,
+  isAdmin: isAdmin,
+  onDispatchMenuAction: (_, _, _) {},
+);
 
 /// A member may not move or delete a home or group folder itself (#2016), so
 /// the menu does not offer to; the Quark refuses it either way. Nobody is
@@ -151,11 +127,37 @@ void main() {
       ];
 
   for (final (name, path, serial, isAdmin, expected) in cases) {
-    testWidgets(name, (tester) async {
-      expect(
-        await _menuFor(tester, _folder(path, serial: serial), isAdmin: isAdmin),
-        expected,
-      );
+    test(name, () {
+      final entries = _menuFor(
+        _folder(path, serial: serial),
+        isAdmin: isAdmin,
+      ).entries(_FakeBuildContext());
+      expect(entries.map((e) => e.label).toList(), expected);
     });
   }
+
+  testWidgets('FileMenuButton opens FileMenu entries in a popup menu', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FileMenuButton(menu: _menuFor(_folder('users/bob/Documents'))),
+        ),
+      ),
+    );
+    await tester.tap(find.byIcon(QuarkIcons.more_vert));
+    await tester.pumpAndSettle();
+
+    final labels = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byType(PopupMenuItem<int>),
+            matching: find.byType(Text),
+          ),
+        )
+        .map((t) => t.data!)
+        .toList();
+    expect(labels, fullMenu);
+  });
 }

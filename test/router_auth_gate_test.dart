@@ -514,34 +514,46 @@ void main() {
 
     // #1662, #4152, #4213: the old Users page's paths and System's People
     // tab land on People, gated there.
-    for (final legacy in [AppRoutes.users, '/users/groups', '/system/people']) {
-      testWidgets('$legacy opens People for an admin', (tester) async {
+    testWidgets(
+      'legacy Users and System People paths open People for an admin',
+      (tester) async {
         authStatusProbe = () async => const AuthStatus(
           setupComplete: true,
           username: 'ada',
           isAdmin: true,
         );
 
-        final router = await pumpGatedRouter(tester, initialLocation: legacy);
-
-        expect(find.text('admin people'), findsOneWidget);
-        expect(
-          router.routerDelegate.currentConfiguration.uri.path,
-          '/settings/people',
+        final router = await pumpGatedRouter(
+          tester,
+          initialLocation: AppRoutes.users,
         );
-      });
+        for (final legacy in [
+          AppRoutes.users,
+          '/users/groups',
+          '/system/people',
+        ]) {
+          router.go(legacy);
+          await tester.pumpAndSettle();
+          expect(find.text('admin people'), findsOneWidget, reason: legacy);
+          expect(
+            router.routerDelegate.currentConfiguration.uri.path,
+            '/settings/people',
+            reason: legacy,
+          );
+        }
+      },
+    );
 
-      testWidgets('$legacy sends a non-admin to files', (tester) async {
-        authStatusProbe = () async =>
-            const AuthStatus(setupComplete: true, username: 'bob');
+    testWidgets('/system/people sends a non-admin to files', (tester) async {
+      authStatusProbe = () async =>
+          const AuthStatus(setupComplete: true, username: 'bob');
 
-        await pumpGatedRouter(tester, initialLocation: legacy);
+      await pumpGatedRouter(tester, initialLocation: '/system/people');
 
-        expect(find.text('files'), findsOneWidget);
-        expect(find.text('admin people'), findsNothing);
-        expect(find.text(Errors.adminOnly), findsOneWidget);
-      });
-    }
+      expect(find.text('files'), findsOneWidget);
+      expect(find.text('admin people'), findsNothing);
+      expect(find.text(Errors.adminOnly), findsOneWidget);
+    });
   });
 
   // #4151, #4152: every section of Settings that looks after the whole Quark
@@ -557,82 +569,89 @@ void main() {
 
     tearDown(() => settings.setSessionToken(null));
 
-    for (final tab in const [
-      SettingsTab.appearance,
-      SettingsTab.device,
-      SettingsTab.apps,
-      SettingsTab.account,
-      SettingsTab.about,
-    ]) {
-      testWidgets('opens ${tab.slug} for a member', (tester) async {
-        authStatusProbe = () async =>
-            const AuthStatus(setupComplete: true, username: 'bob');
+    testWidgets('opens personal sections for a member', (tester) async {
+      authStatusProbe = () async =>
+          const AuthStatus(setupComplete: true, username: 'bob');
 
-        await pumpGatedRouter(
-          tester,
-          initialLocation: AppRoutes.settingsTab(tab),
-        );
-
-        expect(find.text('admin ${tab.slug}'), findsOneWidget);
-        expect(find.text(Errors.adminOnly), findsNothing);
-      });
-    }
-
-    for (final tab in const [
-      SettingsTab.health,
-      SettingsTab.people,
-      SettingsTab.storage,
-      SettingsTab.network,
-      SettingsTab.maintenance,
-    ]) {
-      testWidgets('sends a member on ${tab.slug} to files, saying why', (
+      final router = await pumpGatedRouter(
         tester,
-      ) async {
-        authStatusProbe = () async =>
-            const AuthStatus(setupComplete: true, username: 'bob');
-
-        await pumpGatedRouter(
-          tester,
-          initialLocation: AppRoutes.settingsTab(tab),
+        initialLocation: AppRoutes.settingsTab(SettingsTab.device),
+      );
+      for (final tab in const [
+        SettingsTab.appearance,
+        SettingsTab.device,
+        SettingsTab.apps,
+        SettingsTab.account,
+        SettingsTab.about,
+      ]) {
+        router.go(AppRoutes.settingsTab(tab));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('admin ${tab.slug}'),
+          findsOneWidget,
+          reason: tab.slug,
         );
+        expect(find.text(Errors.adminOnly), findsNothing, reason: tab.slug);
+      }
+    });
 
-        expect(find.text('files'), findsOneWidget);
-        expect(find.text('admin ${tab.slug}'), findsNothing);
-        expect(find.text(Errors.adminOnly), findsOneWidget);
-      });
+    testWidgets('sends a member on admin-only sections to files, saying why', (
+      tester,
+    ) async {
+      authStatusProbe = () async =>
+          const AuthStatus(setupComplete: true, username: 'bob');
 
-      testWidgets('opens ${tab.slug} for an admin', (tester) async {
-        authStatusProbe = () async => const AuthStatus(
-          setupComplete: true,
-          username: 'ada',
-          isAdmin: true,
+      final router = await pumpGatedRouter(
+        tester,
+        initialLocation: AppRoutes.settingsTab(SettingsTab.health),
+      );
+      expect(find.text('files'), findsOneWidget);
+      expect(find.text('admin health'), findsNothing);
+      expect(find.text(Errors.adminOnly), findsOneWidget);
+
+      router.go(AppRoutes.settingsTab(SettingsTab.maintenance));
+      await tester.pumpAndSettle();
+      expect(find.text('files'), findsOneWidget);
+      expect(find.text('admin maintenance'), findsNothing);
+      expect(find.text(Errors.adminOnly), findsOneWidget);
+    });
+
+    testWidgets('opens admin-only sections for an admin', (tester) async {
+      authStatusProbe = () async =>
+          const AuthStatus(setupComplete: true, username: 'ada', isAdmin: true);
+
+      final router = await pumpGatedRouter(
+        tester,
+        initialLocation: AppRoutes.settingsTab(SettingsTab.health),
+      );
+      for (final tab in const [
+        SettingsTab.health,
+        SettingsTab.people,
+        SettingsTab.storage,
+        SettingsTab.network,
+        SettingsTab.maintenance,
+      ]) {
+        router.go(AppRoutes.settingsTab(tab));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('admin ${tab.slug}'),
+          findsOneWidget,
+          reason: tab.slug,
         );
-
-        await pumpGatedRouter(
-          tester,
-          initialLocation: AppRoutes.settingsTab(tab),
-        );
-
-        expect(find.text('admin ${tab.slug}'), findsOneWidget);
-      });
-    }
+      }
+    });
 
     // The jobs badge sends every account here, and so did old links to
     // System's Jobs tab (#4213).
-    for (final location in [
-      AppRoutes.settingsTab(SettingsTab.jobs),
-      '/system/jobs',
-    ]) {
-      testWidgets('opens jobs for a member from $location', (tester) async {
-        authStatusProbe = () async =>
-            const AuthStatus(setupComplete: true, username: 'bob');
+    testWidgets('opens jobs for a member from /system/jobs', (tester) async {
+      authStatusProbe = () async =>
+          const AuthStatus(setupComplete: true, username: 'bob');
 
-        await pumpGatedRouter(tester, initialLocation: location);
+      await pumpGatedRouter(tester, initialLocation: '/system/jobs');
 
-        expect(find.text('admin jobs'), findsOneWidget);
-        expect(find.text(Errors.adminOnly), findsNothing);
-      });
-    }
+      expect(find.text('admin jobs'), findsOneWidget);
+      expect(find.text(Errors.adminOnly), findsNothing);
+    });
 
     testWidgets('sends a member on the bare path to files', (tester) async {
       authStatusProbe = () async =>

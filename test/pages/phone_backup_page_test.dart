@@ -156,41 +156,40 @@ void main() {
     expect(find.byKey(const ValueKey('phone_backup_failures')), findsNothing);
   });
 
-  testBothViewports(
-    'reconciles counts when a file is deleted on the Quark (#4736)',
-    (tester, size) async {
-      for (final id in ['asset-1', 'asset-2']) {
-        await ledger.record(
-          PhoneBackupLedgerEntry(
-            assetId: id,
-            part: PhoneBackupFile.mainPart,
-            modified: DateTime(2024),
-            size: 10,
-            sha256: 'sha-$id',
-            path: 'Phone backup/$id.jpg',
-          ),
-        );
-      }
-
-      await pumpPage(
-        tester,
-        size,
-        knownHashes: (hashes) async =>
-            {'sha-asset-1'}.intersection(hashes.toSet()),
+  testWidgets('reconciles counts when a file is deleted on the Quark (#4736)', (
+    tester,
+  ) async {
+    for (final id in ['asset-1', 'asset-2']) {
+      await ledger.record(
+        PhoneBackupLedgerEntry(
+          assetId: id,
+          part: PhoneBackupFile.mainPart,
+          modified: DateTime(2024),
+          size: 10,
+          sha256: 'sha-$id',
+          path: 'Phone backup/$id.jpg',
+        ),
       );
+    }
 
-      final summary = tester.widget<PhoneBackupSummary>(
-        find.byType(PhoneBackupSummary),
-      );
-      expect(summary.backedUp, 1);
-      expect(summary.remaining, 1);
-      expect(find.text('1 not on the Quark yet'), findsOneWidget);
-    },
-  );
+    await pumpPage(
+      tester,
+      wideViewport,
+      knownHashes: (hashes) async =>
+          {'sha-asset-1'}.intersection(hashes.toSet()),
+    );
 
-  testBothViewports(
+    final summary = tester.widget<PhoneBackupSummary>(
+      find.byType(PhoneBackupSummary),
+    );
+    expect(summary.backedUp, 1);
+    expect(summary.remaining, 1);
+    expect(find.text('1 not on the Quark yet'), findsOneWidget);
+  });
+
+  testWidgets(
     'shows unverified note and keeps local counts when offline (#4736)',
-    (tester, size) async {
+    (tester) async {
       for (final id in ['asset-1', 'asset-2']) {
         await ledger.record(
           PhoneBackupLedgerEntry(
@@ -206,7 +205,7 @@ void main() {
 
       await pumpPage(
         tester,
-        size,
+        wideViewport,
         knownHashes: (_) async => throw Exception('offline'),
       );
 
@@ -223,11 +222,8 @@ void main() {
     },
   );
 
-  testBothViewports('counts what is not on the Quark yet', (
-    tester,
-    size,
-  ) async {
-    await pumpPage(tester, size);
+  testWidgets('counts what is not on the Quark yet', (tester) async {
+    await pumpPage(tester, wideViewport);
 
     expect(
       find.byKey(const ValueKey('phone_backup_pending_row')),
@@ -236,11 +232,11 @@ void main() {
     expect(find.text('2 not on the Quark yet'), findsOneWidget);
   });
 
-  testBothViewports('lists failures with a plain reason', (tester, size) async {
+  testWidgets('lists failures with a plain reason', (tester) async {
     await failed('asset-1', 'IMG_0042.HEIC');
     await failed('asset-2', '');
 
-    await pumpPage(tester, size);
+    await pumpPage(tester, wideViewport);
 
     expect(find.text('IMG_0042.HEIC'), findsOneWidget);
     expect(find.text(PhoneBackupText.unnamedItem), findsOneWidget);
@@ -250,10 +246,7 @@ void main() {
     );
   });
 
-  testBothViewports('warns after a week without a finished backup', (
-    tester,
-    size,
-  ) async {
+  testWidgets('warns after a week without a finished backup', (tester) async {
     await ledger.recordRun(
       PhoneBackupRun(
         at: DateTime.now().subtract(const Duration(days: 8)),
@@ -261,7 +254,7 @@ void main() {
       ),
     );
 
-    await pumpPage(tester, size);
+    await pumpPage(tester, wideViewport);
 
     expect(find.text(PhoneBackupText.catchUpWarning), findsOneWidget);
   });

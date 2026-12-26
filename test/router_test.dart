@@ -18,6 +18,32 @@ import 'support/secure_storage.dart';
 import 'support/tap_target_guidelines.dart' show setViewport;
 
 void main() {
+  Future<GoRouter> pumpRoutes(
+    WidgetTester tester,
+    String initialLocation,
+    List<RouteBase> routes, {
+    GoRouterRedirect? redirect,
+    Listenable? refreshListenable,
+    int redirectLimit = 5,
+    bool settle = true,
+  }) async {
+    final r = GoRouter(
+      initialLocation: initialLocation,
+      redirect: redirect,
+      refreshListenable: refreshListenable,
+      redirectLimit: redirectLimit,
+      routes: routes,
+    );
+    addTearDown(r.dispose);
+    await tester.pumpWidget(MaterialApp.router(routerConfig: r));
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+    }
+    return r;
+  }
+
   group('AppRoutes.encodeFilePath', () {
     test('leaves an ordinary path untouched', () {
       expect(
@@ -164,28 +190,23 @@ void main() {
   group('/files/:path delivers the real path to FileBrowserPage', () {
     Future<String?> pathSeenFor(WidgetTester tester, String location) async {
       String? seen;
-      final router = GoRouter(
-        initialLocation: '/files',
-        routes: [
-          GoRoute(
-            path: AppRoutes.files,
-            builder: (_, _) => const Scaffold(body: Text('root')),
-            routes: [
-              GoRoute(
-                path: ':path(.*)',
-                builder: (_, state) {
-                  // Mirrors the real builder: go_router already decodes.
-                  seen = state.pathParameters['path'];
-                  return Scaffold(body: Text('leaf:$seen'));
-                },
-              ),
-            ],
-          ),
-        ],
-      );
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-      await tester.pumpAndSettle();
-      router.go(location);
+      final r = await pumpRoutes(tester, '/files', [
+        GoRoute(
+          path: AppRoutes.files,
+          builder: (_, _) => const Scaffold(body: Text('root')),
+          routes: [
+            GoRoute(
+              path: ':path(.*)',
+              builder: (_, state) {
+                // Mirrors the real builder: go_router already decodes.
+                seen = state.pathParameters['path'];
+                return Scaffold(body: Text('leaf:$seen'));
+              },
+            ),
+          ],
+        ),
+      ]);
+      r.go(location);
       await tester.pumpAndSettle();
       return seen;
     }
@@ -246,31 +267,26 @@ void main() {
         path: 'odd%20name/sub',
       );
       TrashLocation? seen;
-      final router = GoRouter(
-        initialLocation: AppRoutes.trash,
-        routes: [
-          GoRoute(
-            path: AppRoutes.trash,
-            builder: (_, _) => const Scaffold(body: Text('root')),
-            routes: [
-              GoRoute(
-                path: ':path(.*)',
-                builder: (_, state) {
-                  // Mirrors the real builder.
-                  seen = AppRoutes.parseTrashFolder(
-                    state.pathParameters['path'] ?? '',
-                    state.uri.queryParameters['serial'] ?? '',
-                  );
-                  return const Scaffold(body: Text('folder'));
-                },
-              ),
-            ],
-          ),
-        ],
-      );
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-      await tester.pumpAndSettle();
-      router.go(AppRoutes.trashFolder(location));
+      final r = await pumpRoutes(tester, AppRoutes.trash, [
+        GoRoute(
+          path: AppRoutes.trash,
+          builder: (_, _) => const Scaffold(body: Text('root')),
+          routes: [
+            GoRoute(
+              path: ':path(.*)',
+              builder: (_, state) {
+                // Mirrors the real builder.
+                seen = AppRoutes.parseTrashFolder(
+                  state.pathParameters['path'] ?? '',
+                  state.uri.queryParameters['serial'] ?? '',
+                );
+                return const Scaffold(body: Text('folder'));
+              },
+            ),
+          ],
+        ),
+      ]);
+      r.go(AppRoutes.trashFolder(location));
       await tester.pumpAndSettle();
 
       expect(seen, location);
@@ -326,34 +342,30 @@ void main() {
 
     /// The real redirect and the real refresh listenable, over stub pages so
     /// the test doesn't mount the whole app.
-    Future<GoRouter> pumpGatedRouter(WidgetTester tester) async {
-      final router = GoRouter(
-        initialLocation: AppRoutes.files,
-        redirect: authRedirect,
-        refreshListenable: routerRefreshListenable,
-        routes: [
-          GoRoute(
-            path: AppRoutes.files,
-            builder: (_, _) => const Scaffold(body: Text('files')),
-          ),
-          GoRoute(
-            path: AppRoutes.settings,
-            builder: (_, _) => const Scaffold(body: Text('settings')),
-          ),
-          GoRoute(
-            path: AppRoutes.login,
-            builder: (_, _) => const Scaffold(body: Text('login')),
-          ),
-          GoRoute(
-            path: AppRoutes.terms,
-            builder: (_, _) => const Scaffold(body: Text('terms')),
-          ),
-        ],
-      );
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-      await tester.pumpAndSettle();
-      return router;
-    }
+    Future<GoRouter> pumpGatedRouter(WidgetTester tester) => pumpRoutes(
+      tester,
+      AppRoutes.files,
+      [
+        GoRoute(
+          path: AppRoutes.files,
+          builder: (_, _) => const Scaffold(body: Text('files')),
+        ),
+        GoRoute(
+          path: AppRoutes.settings,
+          builder: (_, _) => const Scaffold(body: Text('settings')),
+        ),
+        GoRoute(
+          path: AppRoutes.login,
+          builder: (_, _) => const Scaffold(body: Text('login')),
+        ),
+        GoRoute(
+          path: AppRoutes.terms,
+          builder: (_, _) => const Scaffold(body: Text('terms')),
+        ),
+      ],
+      redirect: authRedirect,
+      refreshListenable: routerRefreshListenable,
+    );
 
     // #1639: with no Quark configured, every route redirects to login.
     testWidgets('no host configured sends the user to login', (tester) async {
@@ -512,18 +524,13 @@ void main() {
     Future<GoRouter> pumpRealRoutes(
       WidgetTester tester,
       String initialLocation,
-    ) async {
-      final testRouter = GoRouter(
-        initialLocation: initialLocation,
-        redirect: authRedirect,
-        refreshListenable: routerRefreshListenable,
-        routes: router.configuration.routes,
-      );
-      addTearDown(testRouter.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: testRouter));
-      await tester.pumpAndSettle();
-      return testRouter;
-    }
+    ) => pumpRoutes(
+      tester,
+      initialLocation,
+      router.configuration.routes,
+      redirect: authRedirect,
+      refreshListenable: routerRefreshListenable,
+    );
 
     String location(GoRouter r) =>
         r.routeInformationProvider.value.uri.toString();
@@ -543,11 +550,10 @@ void main() {
     ) async {
       setViewport(tester, const Size(1200, 2400));
 
-      final r = GoRouter(
-        initialLocation: AppRoutes.login,
-        redirect: authRedirect,
-        refreshListenable: routerRefreshListenable,
-        routes: [
+      final r = await pumpRoutes(
+        tester,
+        AppRoutes.login,
+        [
           GoRoute(
             path: AppRoutes.login,
             builder: (context, _) => LoginPage(
@@ -562,10 +568,9 @@ void main() {
             ),
           ),
         ],
+        redirect: authRedirect,
+        refreshListenable: routerRefreshListenable,
       );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
 
       await tester.enterText(find.byType(TextField).first, 'ada');
       await tester.tap(find.text('Forgot password?'));
@@ -597,11 +602,10 @@ void main() {
 
     testWidgets('browser Back from Settings returns to Files', (tester) async {
       await settings.setSessionToken('a-token');
-      final r = GoRouter(
-        initialLocation: AppRoutes.files,
-        redirect: authRedirect,
-        refreshListenable: routerRefreshListenable,
-        routes: [
+      final r = await pumpRoutes(
+        tester,
+        AppRoutes.files,
+        [
           GoRoute(
             path: AppRoutes.files,
             builder: (_, _) => const Scaffold(body: Text('files')),
@@ -611,10 +615,9 @@ void main() {
             builder: (_, _) => const Scaffold(body: Text('settings')),
           ),
         ],
+        redirect: authRedirect,
+        refreshListenable: routerRefreshListenable,
       );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
 
       r.go(AppRoutes.settings);
       await tester.pumpAndSettle();
@@ -630,9 +633,10 @@ void main() {
     testWidgets('browser Back from a Settings tab returns to the last tab', (
       tester,
     ) async {
-      final r = GoRouter(
-        initialLocation: AppRoutes.settings,
-        routes: tabbedRoutes(
+      final r = await pumpRoutes(
+        tester,
+        AppRoutes.settings,
+        tabbedRoutes(
           path: AppRoutes.settings,
           tabs: SettingsTab.values,
           builder: (tab, onTabSelected) => Scaffold(
@@ -643,9 +647,6 @@ void main() {
           ),
         ),
       );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
 
       await tester.tap(find.text('settings appearance'));
       await tester.pumpAndSettle();
@@ -718,14 +719,12 @@ void main() {
       }
     });
 
-    Future<GoRouter> pumpApp(WidgetTester tester, String location) async {
+    Future<GoRouter> pumpApp(WidgetTester tester, String location) {
       Widget page(String name) => Text(name, textDirection: TextDirection.ltr);
-      final r = GoRouter(
-        initialLocation: location,
-        // One redirect and no more: an old link that took two hops, through
-        // another old path, would hit the limit and fail.
-        redirectLimit: 1,
-        routes: [
+      return pumpRoutes(
+        tester,
+        location,
+        [
           ...adminAliases,
           GoRoute(
             path: AppRoutes.settings,
@@ -737,11 +736,10 @@ void main() {
                 page('settings ${state.pathParameters['tab']}'),
           ),
         ],
+        // One redirect and no more: an old link that took two hops, through
+        // another old path, would hit the limit and fail.
+        redirectLimit: 1,
       );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
-      return r;
     }
 
     const quarkTabs = [
@@ -753,46 +751,49 @@ void main() {
       'jobs',
     ];
 
-    for (final (old, now) in [
-      ('/users', '/settings/people'),
-      ('/users/accounts', '/settings/people'),
-      ('/users/groups?x=1', '/settings/people?x=1'),
-      ('/settings/updates', '/settings/maintenance'),
-      ('/settings/features?x=1', '/settings/maintenance?x=1'),
-      ('/health', '/settings/health'),
-      ('/devices', '/settings/storage'),
-      ('/jobs', '/settings/jobs'),
-      for (final page in ['/admin', '/system']) ...[
-        (page, '/settings/health'),
-        ('$page?x=1', '/settings/health?x=1'),
-        for (final tab in quarkTabs) ('$page/$tab', '/settings/$tab'),
-        ('$page/people?x=1', '/settings/people?x=1'),
-        // A tab that is gone opens where the old page did.
-        ('$page/gone', '/settings/health'),
-      ],
-    ]) {
-      testWidgets('$old lands on $now', (tester) async {
-        final r = await pumpApp(tester, old);
+    testWidgets('legacy paths redirect to Settings sections with query kept', (
+      tester,
+    ) async {
+      final cases = <(String, String)>[
+        ('/health?serial=abc', '/settings/health?serial=abc'),
+        ('/devices?serial=abc', '/settings/storage?serial=abc'),
+        ('/jobs?serial=abc', '/settings/jobs?serial=abc'),
+        ('/users', '/settings/people'),
+        ('/users/accounts', '/settings/people'),
+        ('/users/groups?x=1', '/settings/people?x=1'),
+        ('/settings/updates', '/settings/maintenance'),
+        ('/settings/features?x=1', '/settings/maintenance?x=1'),
+        ('/health', '/settings/health'),
+        ('/devices', '/settings/storage'),
+        ('/jobs', '/settings/jobs'),
+        for (final page in ['/admin', '/system']) ...[
+          (page, '/settings/health'),
+          ('$page?x=1', '/settings/health?x=1'),
+          for (final tab in quarkTabs) ('$page/$tab', '/settings/$tab'),
+          ('$page/people?x=1', '/settings/people?x=1'),
+          // A tab that is gone opens where the old page did.
+          ('$page/gone', '/settings/health'),
+        ],
+      ];
 
-        expect(r.routerDelegate.currentConfiguration.uri.toString(), now);
+      final r = await pumpApp(tester, cases.first.$1);
+      for (final (old, now) in cases) {
+        r.go(old);
+        await tester.pumpAndSettle();
+        expect(
+          r.routerDelegate.currentConfiguration.uri.toString(),
+          now,
+          reason: old,
+        );
         expect(
           find.text('settings ${Uri.parse(now).pathSegments.last}'),
           findsOneWidget,
+          reason: old,
         );
-      });
-    }
+      }
 
-    for (final tab in SettingsTab.values) {
-      testWidgets('/settings/${tab.slug} opens in Settings', (tester) async {
-        await pumpApp(tester, AppRoutes.settingsTab(tab));
-
-        expect(find.text('settings ${tab.slug}'), findsOneWidget);
-      });
-    }
-
-    testWidgets('the bare path stays put, for the list', (tester) async {
-      final r = await pumpApp(tester, AppRoutes.settings);
-
+      r.go(AppRoutes.settings);
+      await tester.pumpAndSettle();
       expect(r.routerDelegate.currentConfiguration.uri.toString(), '/settings');
       expect(find.text('settings list'), findsOneWidget);
     });
@@ -804,22 +805,17 @@ void main() {
       WidgetTester tester,
       String location, {
       SettingsTab Function(BuildContext context)? initialTab,
-    }) async {
-      final r = GoRouter(
-        initialLocation: location,
-        routes: tabbedRoutes(
-          path: AppRoutes.settings,
-          tabs: SettingsTab.values,
-          initialTab: initialTab,
-          builder: (tab, onTabSelected) =>
-              _TabbedPage(tab: tab, onTabSelected: onTabSelected),
-        ),
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
-      return r;
-    }
+    }) => pumpRoutes(
+      tester,
+      location,
+      tabbedRoutes(
+        path: AppRoutes.settings,
+        tabs: SettingsTab.values,
+        initialTab: initialTab,
+        builder: (tab, onTabSelected) =>
+            _TabbedPage(tab: tab, onTabSelected: onTabSelected),
+      ),
+    );
 
     String at(GoRouter r) =>
         r.routerDelegate.currentConfiguration.uri.toString();
@@ -917,23 +913,17 @@ void main() {
       final chosen = AppSettings.instance.defaultCalendarView;
       chosen.value = CalendarView.week;
       addTearDown(() => chosen.value = null);
-      final r = GoRouter(
-        initialLocation: AppRoutes.calendar,
-        routes: [
-          // The app's own redirect, under a stand-in for the page.
-          ...router.configuration.routes.whereType<GoRoute>().where(
-            (route) => route.path == AppRoutes.calendar,
-          ),
-          GoRoute(
-            path: '${AppRoutes.calendar}/:view',
-            builder: (_, state) =>
-                Text('calendar ${state.pathParameters['view']}'),
-          ),
-        ],
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
+      final r = await pumpRoutes(tester, AppRoutes.calendar, [
+        // The app's own redirect, under a stand-in for the page.
+        ...router.configuration.routes.whereType<GoRoute>().where(
+          (route) => route.path == AppRoutes.calendar,
+        ),
+        GoRoute(
+          path: '${AppRoutes.calendar}/:view',
+          builder: (_, state) =>
+              Text('calendar ${state.pathParameters['view']}'),
+        ),
+      ]);
       expect(at(r), '/calendar/week');
 
       chosen.value = CalendarView.month;
@@ -975,78 +965,17 @@ void main() {
       ) async {
         setViewport(tester, size);
         AppSettings.instance.defaultCalendarView.value = null;
-        final r = GoRouter(
-          initialLocation: AppRoutes.calendar,
-          routes: [
-            ...router.configuration.routes.whereType<GoRoute>().where(
-              (route) => route.path == AppRoutes.calendar,
-            ),
-            GoRoute(
-              path: '${AppRoutes.calendar}/:view',
-              builder: (_, state) =>
-                  Text('calendar ${state.pathParameters['view']}'),
-            ),
-          ],
-        );
-        addTearDown(r.dispose);
-        await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-        await tester.pumpAndSettle();
-        expect(at(r), '/calendar/$view');
-      });
-    }
-  });
-
-  // #2351: Health, Devices and Jobs became tabs of the System page, then
-  // Quark admin (#4213), and are sections of Settings now (#5166).
-  group('the pages Settings took in', () {
-    Future<GoRouter> pumpLegacy(WidgetTester tester, String location) async {
-      const legacy = {
-        AppRoutes.admin,
-        AppRoutes.health,
-        AppRoutes.devices,
-        AppRoutes.jobs,
-      };
-      final r = GoRouter(
-        initialLocation: location,
-        routes: [
-          // The app's own redirects, under a stand-in for the page.
+        final r = await pumpRoutes(tester, AppRoutes.calendar, [
           ...router.configuration.routes.whereType<GoRoute>().where(
-            (route) => legacy.contains(route.path),
+            (route) => route.path == AppRoutes.calendar,
           ),
           GoRoute(
-            path: '${AppRoutes.settings}/:tab',
-            builder: (_, state) => Text('admin ${state.pathParameters['tab']}'),
+            path: '${AppRoutes.calendar}/:view',
+            builder: (_, state) =>
+                Text('calendar ${state.pathParameters['view']}'),
           ),
-        ],
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
-      return r;
-    }
-
-    String at(GoRouter r) =>
-        r.routerDelegate.currentConfiguration.uri.toString();
-
-    testWidgets('/admin opens Health', (tester) async {
-      final r = await pumpLegacy(tester, AppRoutes.admin);
-
-      expect(at(r), '/settings/health');
-      expect(find.text('admin health'), findsOneWidget);
-    });
-
-    for (final (old, tab) in [
-      ('/health', SettingsTab.health),
-      ('/devices', SettingsTab.storage),
-      ('/jobs', SettingsTab.jobs),
-    ]) {
-      testWidgets('$old redirects to its tab with the query kept', (
-        tester,
-      ) async {
-        final r = await pumpLegacy(tester, '$old?serial=abc');
-
-        expect(at(r), '${AppRoutes.settingsTab(tab)}?serial=abc');
-        expect(find.text('admin ${tab.slug}'), findsOneWidget);
+        ]);
+        expect(at(r), '/calendar/$view');
       });
     }
   });
@@ -1088,10 +1017,8 @@ void main() {
 
     /// The app's music route paths, each building a stand-in naming its
     /// parameters.
-    Future<GoRouter> pumpMusic(WidgetTester tester, String location) async {
-      final r = GoRouter(
-        initialLocation: location,
-        routes: [
+    Future<GoRouter> pumpMusic(WidgetTester tester, String location) =>
+        pumpRoutes(tester, location, [
           for (final path in details)
             GoRoute(
               path: path,
@@ -1106,13 +1033,7 @@ void main() {
             builder: (tab, _) =>
                 Text('music ${tab.slug}', textDirection: TextDirection.ltr),
           ),
-        ],
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
-      return r;
-    }
+        ]);
 
     String at(GoRouter r) =>
         r.routerDelegate.currentConfiguration.uri.toString();
@@ -1208,10 +1129,8 @@ void main() {
       );
     });
 
-    Future<GoRouter> pumpBooks(WidgetTester tester, String location) async {
-      final r = GoRouter(
-        initialLocation: location,
-        routes: [
+    Future<GoRouter> pumpBooks(WidgetTester tester, String location) =>
+        pumpRoutes(tester, location, [
           ...tabbedRoutes(
             path: AppRoutes.books,
             tabs: BooksTab.values,
@@ -1232,13 +1151,7 @@ void main() {
               textDirection: TextDirection.ltr,
             ),
           ),
-        ],
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
-      return r;
-    }
+        ]);
 
     testWidgets('/books opens the Library', (tester) async {
       final r = await pumpBooks(tester, AppRoutes.books);
@@ -1331,10 +1244,8 @@ void main() {
 
     /// The app's own section routes and redirects, under stand-ins for the
     /// page.
-    Future<GoRouter> pumpSettings(WidgetTester tester, String location) async {
-      final r = GoRouter(
-        initialLocation: location,
-        routes: [
+    Future<GoRouter> pumpSettings(WidgetTester tester, String location) =>
+        pumpRoutes(tester, location, [
           for (final route in settingsRoutes)
             if (route.path == AppRoutes.settings)
               GoRoute(
@@ -1355,13 +1266,7 @@ void main() {
               )
             else
               route,
-        ],
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
-      return r;
-    }
+        ]);
 
     String at(GoRouter r) =>
         r.routerDelegate.currentConfiguration.uri.toString();
@@ -1374,14 +1279,22 @@ void main() {
       expect(find.text('settings list'), findsOneWidget);
     });
 
-    for (final tab in SettingsTab.values) {
-      testWidgets('/settings/${tab.slug} opens that section', (tester) async {
-        final r = await pumpSettings(tester, AppRoutes.settingsTab(tab));
-
-        expect(at(r), '/settings/${tab.slug}');
-        expect(find.text('settings ${tab.slug}'), findsOneWidget);
-      });
-    }
+    testWidgets('every Settings tab opens its section', (tester) async {
+      final r = await pumpSettings(
+        tester,
+        AppRoutes.settingsTab(SettingsTab.values.first),
+      );
+      for (final tab in SettingsTab.values) {
+        r.go(AppRoutes.settingsTab(tab));
+        await tester.pumpAndSettle();
+        expect(at(r), '/settings/${tab.slug}', reason: tab.slug);
+        expect(
+          find.text('settings ${tab.slug}'),
+          findsOneWidget,
+          reason: tab.slug,
+        );
+      }
+    });
 
     testWidgets('an unknown section lands on the list with the query kept', (
       tester,
@@ -1435,11 +1348,10 @@ void main() {
       final chat = router.configuration.routes.whereType<GoRoute>().firstWhere(
         (route) => route.path == AppRoutes.chat,
       );
-      final r = GoRouter(
-        initialLocation: location,
-        redirect: authRedirect,
-        refreshListenable: routerRefreshListenable,
-        routes: [
+      final r = await pumpRoutes(
+        tester,
+        location,
+        [
           ...adminAliases,
           GoRoute(
             path: '${AppRoutes.settings}/:tab',
@@ -1493,10 +1405,9 @@ void main() {
             builder: (_, _) => const Text('login'),
           ),
         ],
+        redirect: authRedirect,
+        refreshListenable: routerRefreshListenable,
       );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
       return r;
     }
 
@@ -1666,9 +1577,10 @@ void main() {
       final login = router.configuration.routes.whereType<GoRoute>().firstWhere(
         (route) => route.path == AppRoutes.login,
       );
-      final r = GoRouter(
-        initialLocation: '/login?from=${Uri.encodeComponent('/chat/12')}',
-        routes: [
+      final r = await pumpRoutes(
+        tester,
+        '/login?from=${Uri.encodeComponent('/chat/12')}',
+        [
           login,
           GoRoute(
             path: '${AppRoutes.chat}/:channelId',
@@ -1676,10 +1588,8 @@ void main() {
                 Text('chat ${state.pathParameters['channelId']}'),
           ),
         ],
+        settle: false,
       );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pump();
 
       tester.widget<LoginPage>(find.byType(LoginPage)).onLoginSuccess();
       await tester.pumpAndSettle();
@@ -1690,21 +1600,15 @@ void main() {
       tester,
     ) async {
       final chat = FakeChat();
-      final r = GoRouter(
-        initialLocation: '/chat/999',
-        routes: [
-          GoRoute(
-            path: '${AppRoutes.chat}/:channelId',
-            builder: (_, state) => ChatPage(
-              channelId: state.pathParameters['channelId']!,
-              controller: chat.controller,
-            ),
+      final r = await pumpRoutes(tester, '/chat/999', [
+        GoRoute(
+          path: '${AppRoutes.chat}/:channelId',
+          builder: (_, state) => ChatPage(
+            channelId: state.pathParameters['channelId']!,
+            controller: chat.controller,
           ),
-        ],
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
+        ),
+      ]);
 
       expect(at(r), '/chat/999');
       expect(find.byKey(const ValueKey('chat_channel_not_found')), findsOne);
@@ -2009,11 +1913,10 @@ void main() {
       authStatusProbe = () async => const AuthStatus(setupComplete: true);
 
       const link = '/view/photos/beach%201.jpg';
-      final r = GoRouter(
-        initialLocation: link,
-        redirect: authRedirect,
-        refreshListenable: routerRefreshListenable,
-        routes: [
+      final r = await pumpRoutes(
+        tester,
+        link,
+        [
           GoRoute(
             path: '${AppRoutes.viewFile}/:path(.*)',
             builder: (_, state) => Text('view ${state.pathParameters['path']}'),
@@ -2027,10 +1930,9 @@ void main() {
             builder: (_, _) => const Text('login'),
           ),
         ],
+        redirect: authRedirect,
+        refreshListenable: routerRefreshListenable,
       );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
       String at() => r.routerDelegate.currentConfiguration.uri.toString();
       expect(at(), '/login?from=${Uri.encodeComponent(link)}');
 
@@ -2081,23 +1983,16 @@ void main() {
         serial: 's1',
         slide: 2,
       );
-      final r = GoRouter(
-        initialLocation: link,
-        routes: [
-          slidePresentRoute(
-            builder: (filePath, serial, startIndex, _) =>
-                Text('present $filePath $serial $startIndex'),
-          ),
-          GoRoute(
-            path: '${AppRoutes.slides}/:path(.*)',
-            builder: (_, state) =>
-                Text('editor ${state.pathParameters['path']}'),
-          ),
-        ],
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
+      final r = await pumpRoutes(tester, link, [
+        slidePresentRoute(
+          builder: (filePath, serial, startIndex, _) =>
+              Text('present $filePath $serial $startIndex'),
+        ),
+        GoRoute(
+          path: '${AppRoutes.slides}/:path(.*)',
+          builder: (_, state) => Text('editor ${state.pathParameters['path']}'),
+        ),
+      ]);
       expect(find.text('present talks/present.qslide s1 1'), findsOneWidget);
 
       r.go(AppRoutes.slideFile('talks/present.qslide'));
@@ -2108,22 +2003,16 @@ void main() {
     testWidgets('an editor link opens the presentation at its slide (#2900)', (
       tester,
     ) async {
-      final r = GoRouter(
-        initialLocation: AppRoutes.slideFile(
-          'talks/edit.qslide',
-          serial: 's1',
-          slide: 3,
-        ),
-        routes: [
+      final r = await pumpRoutes(
+        tester,
+        AppRoutes.slideFile('talks/edit.qslide', serial: 's1', slide: 3),
+        [
           slideEditorRoute(
             builder: (filePath, serial, startIndex) =>
                 Text('editor $filePath $serial $startIndex'),
           ),
         ],
       );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
       expect(find.text('editor talks/edit.qslide s1 2'), findsOneWidget);
 
       r.go(AppRoutes.slideFile('talks/edit.qslide'));
@@ -2150,11 +2039,10 @@ void main() {
       authStatusProbe = () async => const AuthStatus(setupComplete: true);
 
       final link = AppRoutes.slideFile('talks/q 1.qslide', serial: 's1');
-      final r = GoRouter(
-        initialLocation: link,
-        redirect: authRedirect,
-        refreshListenable: routerRefreshListenable,
-        routes: [
+      final r = await pumpRoutes(
+        tester,
+        link,
+        [
           GoRoute(
             path: '${AppRoutes.slides}/:path(.*)',
             builder: (_, state) => Text(
@@ -2171,10 +2059,9 @@ void main() {
             builder: (_, _) => const Text('login'),
           ),
         ],
+        redirect: authRedirect,
+        refreshListenable: routerRefreshListenable,
       );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
       String at() => r.routerDelegate.currentConfiguration.uri.toString();
       expect(at(), '/login?from=${Uri.encodeComponent(link)}');
 
@@ -2409,35 +2296,30 @@ void main() {
     Future<GoRouter> pumpPrivacyRouter(
       WidgetTester tester,
       String initialLocation,
-    ) async {
-      final r = GoRouter(
-        initialLocation: initialLocation,
-        redirect: authRedirect,
-        refreshListenable: routerRefreshListenable,
-        routes: [
-          GoRoute(
-            path: AppRoutes.login,
-            builder: (_, _) => const Scaffold(body: Text('login')),
-          ),
-          GoRoute(
-            path: AppRoutes.terms,
-            builder: (_, _) => const Scaffold(body: Text('terms')),
-          ),
-          GoRoute(
-            path: AppRoutes.privacy,
-            builder: (_, state) => Scaffold(
-              body: Text(
-                'privacy:${state.uri.queryParameters[AppRoutes.privacySectionParam] ?? 'all'}',
-              ),
+    ) => pumpRoutes(
+      tester,
+      initialLocation,
+      [
+        GoRoute(
+          path: AppRoutes.login,
+          builder: (_, _) => const Scaffold(body: Text('login')),
+        ),
+        GoRoute(
+          path: AppRoutes.terms,
+          builder: (_, _) => const Scaffold(body: Text('terms')),
+        ),
+        GoRoute(
+          path: AppRoutes.privacy,
+          builder: (_, state) => Scaffold(
+            body: Text(
+              'privacy:${state.uri.queryParameters[AppRoutes.privacySectionParam] ?? 'all'}',
             ),
           ),
-        ],
-      );
-      addTearDown(r.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: r));
-      await tester.pumpAndSettle();
-      return r;
-    }
+        ),
+      ],
+      redirect: authRedirect,
+      refreshListenable: routerRefreshListenable,
+    );
 
     testWidgets('reachable with no host configured', (tester) async {
       await pumpPrivacyRouter(tester, AppRoutes.privacy);
