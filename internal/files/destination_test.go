@@ -117,7 +117,7 @@ func TestWriteMultipartToDeviceLandsInRootDir(t *testing.T) {
 	if got := readDeviceFile(t, filesDir, "docs/2024/notes.txt"); got != "nested file" {
 		t.Errorf("notes.txt holds %q", got)
 	}
-	want := files.UploadedFile{Path: "docs/2024/notes.txt", Created: true, SourceName: "notes.txt"}
+	want := files.UploadedFile{Path: "docs/2024/notes.txt", Created: true, SourceName: "notes.txt", SHA256: sumOf([]byte("nested file"))}
 	if len(result.Written) != 1 || result.Written[0] != want {
 		t.Errorf("wrote %+v, want [%+v]", result.Written, want)
 	}
@@ -165,14 +165,14 @@ func TestWriteMultipartToDeviceReportsWhatItWrote(t *testing.T) {
 	}
 
 	renamed := upload(false)
-	if want := (files.UploadedFile{Path: "docs/file_(1).txt", Created: true, SourceName: "file.txt"}); len(renamed) != 1 || renamed[0] != want {
+	if want := (files.UploadedFile{Path: "docs/file_(1).txt", Created: true, SourceName: "file.txt", SHA256: sumOf([]byte("new"))}); len(renamed) != 1 || renamed[0] != want {
 		t.Errorf("keepBoth wrote %+v, want [%+v]", renamed, want)
 	}
 	if got := readDeviceFile(t, filesDir, "docs/file.txt"); got != "old" {
 		t.Errorf("keepBoth replaced the original, which now reads %q", got)
 	}
 	replaced := upload(true)
-	if want := (files.UploadedFile{Path: "docs/file.txt", Created: false, SourceName: "file.txt"}); len(replaced) != 1 || replaced[0] != want {
+	if want := (files.UploadedFile{Path: "docs/file.txt", Created: false, SourceName: "file.txt", SHA256: sumOf([]byte("new"))}); len(replaced) != 1 || replaced[0] != want {
 		t.Errorf("overwrite wrote %+v, want [%+v]", replaced, want)
 	}
 	if got := readDeviceFile(t, filesDir, "docs/file.txt"); got != "new" {

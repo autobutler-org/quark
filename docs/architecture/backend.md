@@ -144,6 +144,7 @@ sequenceDiagram
 | Job queue              | `jobutil` + `transcodeutil`     | enqueued job rows    | runs video transcodes per lane, publishes `job_*` events  |
 | Sync worker            | `pkg/backup`                    | file events          | keeps snapshots on a backup device in sync                |
 | File index             | `indexutil.FileIndex`           | VFS walk + events    | `file_index` table of files across managed devices       |
+| File hashes            | `files.HashFiles`               | startup + 1 min after a change | `file_hashes` rows for files no upload hashed (#5577) |
 | Content indexer        | `internal/server/content_indexer.go` | upload / move / delete | FTS5 rows for text documents; backfill at startup  |
 | USB monitor            | `server.usbDeviceMonitor`       | every 5 s            | auto-mounts new drives                                    |
 | Session purge          | `authutil`                      | startup + 24 h       | deletes expired sessions                                  |

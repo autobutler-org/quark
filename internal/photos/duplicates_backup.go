@@ -124,16 +124,16 @@ func StorePhotoHashes(params StorePhotoHashesParams) (string,
 	return content, nil
 }
 
-// StoreContentHashParams names a photo or video and its verified SHA-256
-// content hash.
+// StoreContentHashParams names a file and its verified SHA-256 content hash.
 type StoreContentHashParams struct {
 	Ctx     context.Context
 	Queries db.Querier
 	// FS, when set, checks whether RelPath belongs to embedded document media,
-	// which stays out of the photo library index.
+	// which stays out of the photo library index, and reads the size and
+	// modified time stored with the hash. Without it only a photo's or video's
+	// hash is stored.
 	FS vfs.VFS
-	// Serial and RelPath name the photo or video, spelled any way a request
-	// spells it.
+	// Serial and RelPath name the file, spelled any way a request spells it.
 	Serial  string
 	RelPath string
 	// ContentHash is the SHA-256 content hash in 64 lowercase hex characters.
@@ -144,10 +144,23 @@ type StoreContentHashParams struct {
 	Replaced bool
 }
 
-// StoreContentHash records a photo's or video's verified SHA-256 content hash
-// in photo_hashes without re-reading the file (#4736), keeping any perceptual
-// hash and metadata already stored unless Replaced is set. Non-media files,
-// trashed files, backups, document media, and invalid hashes are ignored.
+// InPhotoIndex reports whether the hash of relPath is kept in photo_hashes: it
+// is a photo or video, and not one a document owns. Every other file's is kept
+// in file_hashes (#5577).
+func InPhotoIndex(ctx context.Context, fsys vfs.VFS, relPath string) bool {
+	switch storageutil.DetermineFileTypeFromPath(relPath) {
+	case storageutil.FileTypeImage, storageutil.FileTypeVideo:
+		return fsys == nil || !IsDocumentMedia(ctx, fsys, relPath)
+	}
+	return false
+}
+
+// StoreContentHash records a file's verified SHA-256 content hash without
+// re-reading the file. A photo's or video's goes in photo_hashes (#4736),
+// keeping any perceptual hash and metadata already stored unless Replaced is
+// set. Any other file's goes in file_hashes with the size and modified time FS
+// reports (#5577), where the photo library never looks. Trashed files,
+// backups, and invalid hashes are ignored.
 func StoreContentHash(params StoreContentHashParams) error {
 	if params.Queries == nil || !isSHA256Hex(params.ContentHash) {
 		return nil
@@ -156,12 +169,8 @@ func StoreContentHash(params StoreContentHashParams) error {
 	if relPath == "" || storageutil.IsTrashPath(relPath) || storageutil.IsBackupPath(relPath) {
 		return nil
 	}
-	ft := storageutil.DetermineFileTypeFromPath(relPath)
-	if ft != storageutil.FileTypeImage && ft != storageutil.FileTypeVideo {
-		return nil
-	}
-	if params.FS != nil && IsDocumentMedia(params.Ctx, params.FS, relPath) {
-		return nil
+	if !InPhotoIndex(params.Ctx, params.FS, relPath) {
+		return storeFileHash(params, relPath)
 	}
 	var fileSize sql.NullInt64
 	var fileMtime sql.NullTime
@@ -189,6 +198,29 @@ func StoreContentHash(params StoreContentHashParams) error {
 		return fmt.Errorf("store content hash: %w", err)
 	}
 	bumpPhotoHashEpochQuietly(params.Ctx, params.Queries)
+	return nil
+}
+
+// storeFileHash records the hash of a file the photo library does not index.
+// An empty file is not worth recognizing, and one that cannot be read back is
+// left for the background pass.
+func storeFileHash(params StoreContentHashParams, relPath string) error {
+	if params.FS == nil {
+		return nil
+	}
+	info, err := params.FS.Stat(params.Ctx, relPath)
+	if err != nil || info.IsDir || info.Size == 0 {
+		return nil
+	}
+	if err := params.Queries.UpsertFileHash(params.Ctx, db.UpsertFileHashParams{
+		DeviceSerial: params.Serial,
+		RelPath:      relPath,
+		ContentHash:  params.ContentHash,
+		FileSize:     info.Size,
+		ModTime:      info.ModTime.UnixNano(),
+	}); err != nil {
+		return fmt.Errorf("store file hash: %w", err)
+	}
 	return nil
 }
 

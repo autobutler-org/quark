@@ -81,7 +81,7 @@ func FinishDelete(params FinishDeleteParams) error {
 		return nil
 	}
 
-	// Drop backup upload provenance and photo hashes synchronously before
+	// Drop backup upload provenance and content hashes synchronously before
 	// returning so known-hashes and backup-devices immediately reflect the
 	// delete without a stale-read window (#3701).
 	syncCtx := context.Background()
@@ -101,6 +101,12 @@ func FinishDelete(params FinishDeleteParams) error {
 			RelPath:      key,
 		}); err != nil {
 			log.Printf("quark: delete cleanup: remove photo hashes for %q (serial=%q): %v", p, serial, err)
+		}
+		if err := database.Queries.DeleteFileHashesUnder(syncCtx, db.DeleteFileHashesUnderParams{
+			DeviceSerial: serial,
+			RelPath:      key,
+		}); err != nil {
+			log.Printf("quark: delete cleanup: remove file hashes for %q (serial=%q): %v", p, serial, err)
 		}
 	}
 	if _, err := database.Queries.BumpPhotoHashEpoch(syncCtx); err != nil {
