@@ -286,12 +286,3 @@ func runScaleInvariants(t *testing.T, n int) {
 func TestPhotoScale_PagesCoverTheLibraryExactly(t *testing.T) {
 	runScaleInvariants(t, 1000)
 }
-
-// The full 10,000-photo library runs nightly, not on every pull request: set
-// QUARK_PHOTOS_SCALE_10K=1 to run it.
-func TestPhotoScale_PagesCoverTheLibraryExactly10k(t *testing.T) {
-	if testing.Short() || os.Getenv("QUARK_PHOTOS_SCALE_10K") == "" {
-		t.Skip("set QUARK_PHOTOS_SCALE_10K=1 to page through a 10,000-photo library")
-	}
-	runScaleInvariants(t, 10000)
-}

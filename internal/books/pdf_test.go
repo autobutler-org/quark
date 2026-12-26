@@ -125,7 +125,7 @@ func TestPDFPrevLoop(t *testing.T) {
 func TestPDFFixture(t *testing.T) {
 	data, err := os.ReadFile("../../datalinks/example/data/files/books/001-part.pdf")
 	if err != nil {
-		t.Skip("fixture missing:", err)
+		t.Fatal("fixture missing:", err)
 	}
 	info, err := readPDF(t, data)
 	if err != nil {

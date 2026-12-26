@@ -293,6 +293,9 @@ func TestDecodeRaw_FromNamespace(t *testing.T) {
 // same error, and the same index reason.
 func TestDecodeRaw_NoPreviewNoTool(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	if IsRawConverterAvailable() {
+		t.Fatal("IsRawConverterAvailable() = true with empty PATH, want false")
+	}
 	path := filepath.Join(t.TempDir(), "photo.cr2")
 	if err := os.WriteFile(path, []byte("not a RAW file, and no preview in it"), 0o600); err != nil {
 		t.Fatal(err)

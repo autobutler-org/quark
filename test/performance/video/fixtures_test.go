@@ -223,10 +223,10 @@ func TestSparseMP4Supports10sTrimWithMonotonicProgress(t *testing.T) {
 	}
 }
 
-func TestCountingVFSCountsReads(t *testing.T) {
-	// Ensure CountingVFS satisfies optional VFS interfaces used by video/thumbnail routes.
-	var _ vfs.VFS = (*CountingVFS)(nil)
-	var _ vfs.HostPather = (*CountingVFS)(nil)
-	var _ vfs.FileMover = (*CountingVFS)(nil)
-	var _ vfs.TimeSetter = (*CountingVFS)(nil)
-}
+// Ensure CountingVFS satisfies optional VFS interfaces used by video/thumbnail routes.
+var (
+	_ vfs.VFS        = (*CountingVFS)(nil)
+	_ vfs.HostPather = (*CountingVFS)(nil)
+	_ vfs.FileMover  = (*CountingVFS)(nil)
+	_ vfs.TimeSetter = (*CountingVFS)(nil)
+)

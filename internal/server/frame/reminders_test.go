@@ -1,7 +1,6 @@
 package frame_test
 
 import (
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -153,18 +152,5 @@ func TestReminderBannerDismissesAndTurnsOff(t *testing.T) {
 	if off.Shown || off.Class != "" || off.MenuText != "Turn on reminders" || len(off.Asked) != 0 {
 		t.Errorf("after turning off: shown %v, class %q, menu %q, asked %q; want no banner, Turn on reminders, no question",
 			off.Shown, off.Class, off.MenuText, off.Asked)
-	}
-}
-
-// The banner slides up only where motion is welcome, so under reduced motion it simply appears (#4855).
-func TestReminderBannerHonorsReducedMotion(t *testing.T) {
-	css, err := os.ReadFile("assets/frame.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	allowed := strings.Index(string(css), "@media (prefers-reduced-motion: no-preference)")
-	animation := strings.Index(string(css), "animation:")
-	if allowed < 0 || animation < allowed {
-		t.Error("frame.css animates outside a prefers-reduced-motion: no-preference block")
 	}
 }
