@@ -2,8 +2,8 @@
 
 <!-- cspell:ignore crdownload opdownload inotify UPower venv pycache CACHEDIR pyvenv rebuildable -->
 
-**Status: Proposed** (#5573, part of #5562). This pull request adds the design only and changes no app code. The three
-[open questions](#open-questions) need the owner's answers before any ticket under [Tickets](#tickets) starts.
+**Status: Accepted, not built** (#5573, part of #5562). The owner answered the three
+[questions](#what-the-owner-decided) on 2026-12-26. The work is in the tickets under [Tickets](#tickets).
 
 ## The problem
 
@@ -103,7 +103,7 @@ the Quark. It is one append-only file per Quark and account, like phone backup's
 
 ### A changed file
 
-This is the recommended answer to [question 1](#open-questions). The app opens an upload session with `overwrite` and
+The app opens an upload session with `overwrite` and
 the SHA-256 of the copy it sent last. Three things have to hold, and the Quark enforces them, not the app:
 
 1. **The copy on the Quark is still the one this computer sent.** If someone edited it on the Quark, the session is
@@ -165,7 +165,7 @@ many there are. When the limit is reached the app scans every 15 minutes instead
 | Situation | What happens |
 | --- | --- |
 | At home | Runs |
-| Away, over remote access, on ordinary Wi-Fi | Runs. This is [question 3](#open-questions). |
+| Away, over remote access, on ordinary Wi-Fi | Runs |
 | On a phone's hotspot or another metered connection | Waits, and says "Waiting for a network that isn't metered". **Back up now** goes ahead after asking. |
 | Quark out of reach | Waits and carries on where it stopped |
 | On battery below 20%, or in the system's power-saving mode | Waits |
@@ -193,12 +193,12 @@ is already resolved through other plugins, and using it directly makes it a list
 ## In the other apps
 
 Everything on the Quark feeds the apps that read files. Without a rule, memes from Downloads join the family photo
-timeline, and every PDF invoice shows up in Books. This is [question 2](#open-questions).
+timeline, and every PDF invoice shows up in Books. So backed-up files show only in Files and search.
 
 - **Photos** can already leave folders out, per account (**Folders in Photos**, JN-PH-041). When backup is turned on, the
   app adds `Computer backup` to that list. The person sees the entry and can remove it. An account that uses **Only these
   folders** needs no entry.
-- **Books and Music** have no such setting. They need a small new ticket that leaves `Computer backup` out. Videos only
+- **Books and Music** have no such setting. #5586 leaves `Computer backup` out of both. Videos only
   shows folders named Movies and TV, so most backups never reach it.
 - **Files and search** show everything, as they should.
 
@@ -224,7 +224,7 @@ Neither app exists yet (#3243, #3983), so this is what #5580 has to handle and n
 
 ## Tickets
 
-The order does not change. These are the corrections each ticket needs once this is agreed.
+The order does not change. Each ticket has been corrected to match this document.
 
 | Ticket | What this design adds or changes |
 | --- | --- |
@@ -235,7 +235,7 @@ The order does not change. These are the corrections each ticket needs once this
 | #5578 Window closed | No change |
 | #5579 Status | "Deleted on Quark", the skipped counts, and the listed files |
 | #5580 macOS and Windows | Cloud-only files are skipped, and the "Choose this folder again" state |
-| New | Leave `Computer backup` out of Books and Music, if question 2 is answered that way |
+| #5586 Books and Music | New. Leaves `Computer backup` out of both. |
 
 ## Deliberately not covered
 
@@ -244,16 +244,14 @@ The order does not change. These are the corrections each ticket needs once this
 - **Backing up a whole computer**, its apps or its settings.
 - **Custom skip rules** per folder.
 
-## Open questions
+## What the owner decided
 
-These change what the person gets, so they are the owner's. The rest of this document stands unless the owner says
-otherwise.
+On 2026-12-26:
 
-1. **When a backed-up file changes, what should the Quark keep?** Recommended: the newest copy in its place, with older
-   ones in version history for 90 days. The alternative keeps every changed copy as its own numbered file: nothing ages
-   out, but the folder fills with `report_(1)`, `report_(2)`.
-2. **Should backed-up files show in Photos, Books and Music?** Recommended: no, only in Files and search, and
-   for Photos the person can turn it on. The alternative shows them everywhere, like any other file.
-3. **Should backup run away from home?** Recommended: yes, over remote access on ordinary Wi-Fi, and never by itself on
-   a phone's hotspot. This differs from phones, which may use mobile data once the person agrees, because a download
-   folder can be tens of gigabytes. The alternative is at home only.
+1. **When a backed-up file changes**, the newest copy takes its place and older ones go to version history. Keeping
+   every copy as its own numbered file was turned down.
+2. **Backed-up files show only in Files and search**, not in Photos, Books or Music. A person can turn Photos back on for
+   them.
+3. **Backup runs away from home** over remote access on ordinary Wi-Fi, and never by itself on a hotspot or other metered
+   network. This differs from phones, which may use mobile data once the person agrees, because a download folder can be
+   tens of gigabytes.
