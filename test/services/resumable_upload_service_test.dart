@@ -1,9 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/api_base_path.dart';
+import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/resumable_upload_service.dart';
 import 'package:quark/services/upload_chunk_source.dart';
+import 'package:quark/utils/error_text.dart';
 
 /// How a chunk response becomes something the upload manager can act on
 /// (#1629).
@@ -142,6 +148,65 @@ void main() {
     final (outcome, _) = await put(http.Response('gateway timeout', 504));
 
     expect((outcome as ChunkRejected).message, 'gateway timeout');
+  });
+
+  group('replacing a copy sent before (#5576)', () {
+    final requests = <Map<String, dynamic>>[];
+
+    void answer(int status, String body) {
+      resetSharedHttpClient();
+      sharedHttpClientFactory = () => MockClient((request) async {
+        requests.add(jsonDecode(request.body) as Map<String, dynamic>);
+        return http.Response(body, status);
+      });
+    }
+
+    setUp(requests.clear);
+    tearDown(() {
+      resetSharedHttpClient();
+      sharedHttpClientFactory = buildLocalTrustHttpClient;
+    });
+
+    Future<UploadSession> open({String? baseSha256}) => service.createSession(
+      rootDir: 'users/bob/Computer backup/laptop',
+      fileName: 'tax.pdf',
+      totalSize: 3,
+      conflict: UploadConflictChoice.replace,
+      sha256: 'new',
+      baseSha256: baseSha256,
+    );
+
+    test('names the copy it replaces', () async {
+      answer(200, '{"sessionId":"abc","offset":0}');
+      expect((await open(baseSha256: 'old')).sessionId, 'abc');
+      expect(requests.single, containsPair('baseSha256', 'old'));
+      expect(requests.single, containsPair('overwrite', true));
+    });
+
+    test('an ordinary upload names none', () async {
+      answer(200, '{"sessionId":"abc","offset":0}');
+      await open();
+      expect(requests.single, isNot(contains('baseSha256')));
+    });
+
+    test('a copy changed on the Quark is a 412', () async {
+      answer(412, '{"error":"the file was changed or removed"}');
+      await expectLater(
+        open(baseSha256: 'old'),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 412),
+        ),
+      );
+    });
+
+    test('a copy changed before the last chunk is a 412 rejection', () async {
+      final (outcome, _) = await put(
+        http.Response('{"error":"the file was changed or removed"}', 412),
+        start: 16,
+        end: 20,
+      );
+      expect((outcome as ChunkRejected).statusCode, 412);
+    });
   });
 
   group('session models', () {

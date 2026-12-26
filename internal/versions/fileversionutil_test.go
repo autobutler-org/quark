@@ -2,7 +2,9 @@ package versions
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -612,5 +614,45 @@ func TestWatch_KeepsHistoryInTheTrashAndDropsItAfter(t *testing.T) {
 	}
 	if len(f.list(t, "dir/kept.qslide")) != 1 {
 		t.Error("a sweep removed the history of a file that still exists")
+	}
+}
+
+func TestKeepReplaced_KeepsAnyFileEveryTimeOrRefuses(t *testing.T) {
+	f := newFixture(t)
+	sum := func(content string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(content))) }
+	keep := func(store *Store, base string) error {
+		release, err := store.KeepReplaced(KeepReplacedParams{Ctx: f.ctx, FS: f.fs, Path: "a/tax.pdf", AuthorID: 7, SHA256: base})
+		if err == nil {
+			release()
+		} else if release != nil {
+			t.Errorf("KeepReplaced = %v and a release, want no release", err)
+		}
+		return err
+	}
+
+	// Two within AutoSnapshotInterval, of a type no editor saves.
+	for _, content := range []string{"one", "two"} {
+		f.write(t, "a/tax.pdf", content)
+		f.now = f.now.Add(time.Second)
+		if err := keep(f.store, sum(content)); err != nil {
+			t.Fatalf("KeepReplaced(%s) = %v", content, err)
+		}
+	}
+	if got := f.list(t, "a/tax.pdf"); len(got) != 2 || got[0].AuthorID != 7 {
+		t.Fatalf("versions = %+v, want both copies by 7", got)
+	}
+
+	f.write(t, "a/tax.pdf", "edited")
+	if err := keep(f.store, sum("two")); !errors.Is(err, vfs.ErrPreconditionFailed) {
+		t.Errorf("over a changed file = %v, want ErrPreconditionFailed", err)
+	}
+	if err := os.Remove(filepath.Join(f.filesDir, "a", "tax.pdf")); err != nil {
+		t.Fatal(err)
+	}
+	if err := keep(f.store, sum("edited")); !errors.Is(err, vfs.ErrPreconditionFailed) {
+		t.Errorf("over a removed file = %v, want ErrPreconditionFailed", err)
+	}
+	if got := f.list(t, "a/tax.pdf"); len(got) != 2 {
+		t.Errorf("versions = %+v, want nothing kept by a refusal", got)
 	}
 }

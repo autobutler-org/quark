@@ -447,14 +447,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /files/upload-session": {
 		Summary:         "Open a resumable upload session",
-		Description:     "Reserve a session for one file; the bytes follow as chunks on PUT. Needs write access on the directory the file lands in. The session belongs to the caller: it is not found for anyone else. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. An optional sha256, 64 lowercase hex characters, makes the last chunk verify the file before it lands. With it, a name taken by a file with the same bytes (with keepBoth, any of its numbered names) answers existing with that file's path and opens no session: there is nothing to send. Every file name is cleaned first: : * ? \" < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, sessions sharing a group id land under one number: the first reserves the lowest number free for every name in groupNames, and the reservation lasts as long as a session would.",
+		Description:     "Reserve a session for one file; the bytes follow as chunks on PUT. Needs write access on the directory the file lands in. The session belongs to the caller: it is not found for anyone else. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. An optional sha256, 64 lowercase hex characters, makes the last chunk verify the file before it lands. With it, a name taken by a file with the same bytes (with keepBoth, any of its numbered names) answers existing with that file's path and opens no session: there is nothing to send. With overwrite, an optional baseSha256, 64 hex characters, names the copy the upload replaces, for a backup sending a changed file: a file that no longer holds that content, or no longer exists, is a 412 and opens no session, unless it already holds sha256, which answers existing. The replaced copy is kept in the file's version history whatever its type. Where the Quark keeps no versions, on a drive named by serial or when that copy is over 256 MiB, nothing is replaced or compared: the session is opened as keepBoth, and the file lands under a free numbered name. Every file name is cleaned first: : * ? \" < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, sessions sharing a group id land under one number: the first reserves the lowest number free for every name in groupNames, and the reservation lasts as long as a session would.",
 		Tags:            []string{"files"},
 		Request:         createUploadSessionRequest{},
 		RequestRequired: true,
 		RequestDesc:     "File the session will carry",
 		ResponseDesc:    "OK",
 		Response:        createUploadSessionResponse{},
-		Errors:          []int{400, 403, 404, 409, 429, 500},
+		Errors:          []int{400, 403, 404, 409, 412, 429, 500},
 	},
 	"DELETE /files/upload-session/{sessionId}": {
 		Summary:     "Abandon a resumable upload session",
@@ -479,7 +479,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"PUT /files/upload-session/{sessionId}": {
 		Summary:     "Send one chunk of a resumable upload",
-		Description: "Append the chunk named by Content-Range; the last one commits the file, and the caller owns it if it is new. A commit that replaces a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. A session opened by someone else is not found. A 409 carrying X-Upload-Offset is a chunk out of step; one without it is a name already in use. A session opened with a sha256 hashes the staged file on the last chunk: a match completes and returns the hash, and a mismatch is a 422 that ends the session and writes nothing. A name taken by a file with the same bytes completes as existing, with that file's path, and writes nothing. A photo or video's client-rendered thumbnail goes to PUT /thumbnails/{filePath} once the last chunk answers with where the file landed.",
+		Description: "Append the chunk named by Content-Range; the last one commits the file, and the caller owns it if it is new. A commit that replaces a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. A session opened with a baseSha256 does so for any file, however recent the last version, and replaces nothing otherwise: a file that changed or went away since is a 412 that ends the session, and a version that could not be kept is a 500 that leaves it open, so the last chunk can be sent again. A session opened by someone else is not found. A 409 carrying X-Upload-Offset is a chunk out of step; one without it is a name already in use. A session opened with a sha256 hashes the staged file on the last chunk: a match completes and returns the hash, and a mismatch is a 422 that ends the session and writes nothing. A name taken by a file with the same bytes completes as existing, with that file's path, and writes nothing. A photo or video's client-rendered thumbnail goes to PUT /thumbnails/{filePath} once the last chunk answers with where the file landed.",
 		Tags:        []string{"files"},
 		Params: []serverutil.ParamSpec{
 			{Name: "sessionId", In: "path", Required: true, Description: "Upload session id"},
@@ -487,7 +487,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 		},
 		ResponseDesc: "OK",
 		Response:     uploadChunkResponse{},
-		Errors:       []int{400, 404, 409, 422},
+		Errors:       []int{400, 404, 409, 412, 422, 500},
 	},
 	"GET /files/upload-sessions": {
 		Summary:      "List the caller's resumable uploads",
@@ -616,6 +616,11 @@ type createUploadSessionRequest struct {
 	// SHA256 is optional: the file's SHA-256 as 64 lowercase hex characters.
 	// When set, the upload completes only if the staged bytes hash to it.
 	SHA256 string `json:"sha256"`
+	// BaseSHA256 is optional, and needs overwrite: the SHA-256, 64 hex
+	// characters, of the copy this upload replaces. That copy is kept as a
+	// version first, or both copies stay where the Quark keeps no versions
+	// (#5576).
+	BaseSHA256 string `json:"baseSha256,omitempty"`
 	// Group is an optional client-made id shared by the sessions of files
 	// that belong together, which land under one number (#4212).
 	Group string `json:"group,omitempty"`
@@ -928,6 +933,21 @@ func (r *router) beforeSaveFrom(c *gin.Context, serial, baseSHA256 string) Befor
 	})
 }
 
+// keepReplaced is the hook the commit of a session opened with a baseSha256
+// runs before it replaces the copy that names: its content becomes a version,
+// or the commit is refused (#5576).
+func (r *router) keepReplaced(c *gin.Context) KeepReplacedFunc {
+	return func(p, baseSHA256 string) (func(), error) {
+		fsys, err := FilesVFS(r.deps.VFSRegistry, "")
+		if err != nil {
+			return nil, err
+		}
+		return r.deps.FileVersions.KeepReplaced(versions.KeepReplacedParams{
+			Ctx: c.Request.Context(), FS: fsys, Path: p, AuthorID: apiutil.OptionalCallerID(c), SHA256: baseSHA256,
+		})
+	}
+}
+
 // Resumable chunked uploads (#1629). A large file no longer rides on one
 // request that a dropped connection costs in full: the client opens a session,
 // PUTs the bytes a chunk at a time, and after an interruption asks what landed
@@ -942,6 +962,9 @@ const sessionIDParam = "sessionId"
 func uploadSessionError(_ *gin.Context, err error) *serverutil.Response {
 	if errors.Is(err, ErrChecksumMismatch) {
 		return serverutil.NewResponse().WithStatusCode(http.StatusUnprocessableEntity).WithError(checksumMismatchError{})
+	}
+	if errors.Is(err, vfs.ErrPreconditionFailed) {
+		return serverutil.NewResponse().WithStatusCode(http.StatusPreconditionFailed).WithError(errBaseChanged)
 	}
 	return serverutil.ErrorResponse(err)
 }

@@ -1022,6 +1022,7 @@ type UploadSession struct {
 	ExpiresAt       time.Time
 	LastProgressAt  time.Time
 	FinishedSeq     int64
+	BaseSha256      string
 }
 
 type User struct {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/files"
+	"github.com/autobutler-org/quark/internal/versions"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -276,4 +277,62 @@ func TestDBSessionStore_ListReportsCommittingAndFinishedOrder(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+// The base a session names (#5576) is in its row, so the instance that takes
+// the last chunk keeps the old copy, or refuses, whoever opened the session.
+func TestDBSessionStore_BaseIsHonoredByAnotherInstance(t *testing.T) {
+	storeA, storeB, dest, root, _ := newSharedDBStores(t)
+	fsys, err := vfs.FilesFS(dest.Registry, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := versions.NewStore(versions.NewStoreParams{})
+	keep := func(p, base string) (func(), error) {
+		return history.KeepReplaced(versions.KeepReplacedParams{Ctx: context.Background(), FS: fsys, Path: p, SHA256: base, AuthorID: 7})
+	}
+	full := filepath.Join(root, "tax.pdf")
+	replace := func(t *testing.T, base, content, meanwhile string, hook files.KeepReplacedFunc) error {
+		t.Helper()
+		if err := os.WriteFile(full, []byte(base), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		created, err := storeA.CreateSession(files.CreateSessionParams{
+			Destination: dest, FileName: "tax.pdf", TotalSize: int64(len(content)), UserID: 7,
+			Overwrite: true, BaseSHA256: sha256Hex([]byte(base)),
+		})
+		if err != nil {
+			t.Fatalf("CreateSession on A: %v", err)
+		}
+		if meanwhile != "" {
+			if err := os.WriteFile(full, []byte(meanwhile), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err = storeB.WriteChunk(files.WriteChunkParams{
+			Ctx: context.Background(), Destination: dest, SessionID: created.SessionID, UserID: 7,
+			Range: files.ContentRange{Start: 0, End: int64(len(content)) - 1, Total: int64(len(content))},
+			Body:  bytes.NewReader([]byte(content)), KeepReplaced: hook,
+		})
+		return err
+	}
+
+	if err := replace(t, "one", "two!", "", keep); err != nil {
+		t.Fatalf("last chunk on B: %v", err)
+	}
+	expectContent(t, full, "two!")
+	if got := savedVersions(t, full); len(got) != 1 || got[0] != "one" {
+		t.Fatalf("versions = %q, want the replaced copy", got)
+	}
+
+	if err := replace(t, "three", "four", "edited", keep); !errors.Is(err, vfs.ErrPreconditionFailed) {
+		t.Fatalf("last chunk over a changed file = %v, want ErrPreconditionFailed", err)
+	}
+	expectContent(t, full, "edited")
+
+	// Nothing to keep the old copy with: nothing is replaced.
+	if err := replace(t, "five", "six", "", nil); !errors.Is(err, versions.ErrNotKept) {
+		t.Fatalf("last chunk without a version hook = %v, want ErrNotKept", err)
+	}
+	expectContent(t, full, "five")
 }

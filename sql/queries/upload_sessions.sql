@@ -43,12 +43,12 @@ WHERE state IN ('uploading', 'committing');
 INSERT INTO upload_sessions (
     id, user_id, serial, root_dir, file_name, staged_name,
     total_size, committed_offset, overwrite, keep_both, min_number, sha256,
-    state, error_text, created_at, updated_at, expires_at, last_progress_at
+    base_sha256, state, error_text, created_at, updated_at, expires_at, last_progress_at
 ) VALUES (
     sqlc.arg(id), sqlc.arg(user_id), sqlc.arg(serial), sqlc.arg(root_dir),
     sqlc.arg(file_name), sqlc.arg(staged_name), sqlc.arg(total_size),
     sqlc.arg(committed_offset), sqlc.arg(overwrite), sqlc.arg(keep_both),
-    sqlc.arg(min_number), sqlc.arg(sha256), 'uploading', '',
+    sqlc.arg(min_number), sqlc.arg(sha256), sqlc.arg(base_sha256), 'uploading', '',
     sqlc.arg(created_at), sqlc.arg(updated_at), sqlc.arg(expires_at),
     sqlc.arg(last_progress_at)
 );
@@ -59,7 +59,7 @@ INSERT INTO upload_sessions (
 SELECT
     id, user_id, serial, root_dir, file_name, staged_name,
     total_size, committed_offset, overwrite, keep_both, min_number, sha256,
-    state, error_text, created_at, updated_at, expires_at, last_progress_at
+    base_sha256, state, error_text, created_at, updated_at, expires_at, last_progress_at
 FROM upload_sessions
 WHERE
     id = sqlc.arg(id)
