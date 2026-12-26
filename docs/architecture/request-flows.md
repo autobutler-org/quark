@@ -87,6 +87,12 @@ background `URLSession` as one `PUT` of every byte the Quark lacks, so it keeps 
 app. The session accepts a self-signed certificate only when it matches the Quark's pin. Its answer waits on disk,
 and the next run writes the file to the ledger only when that answer carries the hash the phone read.
 
+While Quark is open, ordinary photos of 512 KiB or more go to that `URLSession` too (#5568), so they finish after the
+person leaves the app. It holds at most 12 files, four of them 32 MiB or more, counted across runs: each is an open
+session on the Quark and a copy on the phone. The run sends the rest itself, and at the end waits while its photos
+keep landing. A photo whose bytes are already on their way is never sent a second time. Live Photos, background wakes
+and remote access keep sending ordinary photos through the app.
+
 A long background run, Android's or an iPhone's `BGProcessingTask` but not its short refresh, first calls
 `ConnectionController.connectForRun` (#5566, #5567): the home address, then remote access over a tailnet node of its
 own, unless remote access is paused on the phone. `endRun` stops that node on every way out, including the phone

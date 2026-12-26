@@ -460,6 +460,7 @@ class _Background implements PhoneBackupBackground {
     required int offset,
     required int total,
     required bool wifiOnly,
+    required int minFreeBytes,
     required Map<String, dynamic> tag,
   }) async => false;
 

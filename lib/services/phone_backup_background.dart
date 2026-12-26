@@ -45,7 +45,7 @@ class PhoneBackupHandOffResult {
 /// The phone's background work, as phone backup uses it: the triggers that
 /// wake a run while the app is closed (iOS #4164, Android #4165), the
 /// notification a long Android run shows, and on iOS the uploader that keeps
-/// sending a large file after the app is suspended.
+/// sending files after the app is suspended.
 ///
 /// Everywhere but iOS and Android [isAvailable] is false and nothing wakes.
 abstract class PhoneBackupBackground {
@@ -88,7 +88,8 @@ abstract class PhoneBackupBackground {
   /// it was not taken and the app has to send the file itself.
   ///
   /// [id] names the file in [takeHandOffs], and [tag] comes back with it.
-  /// [wifiOnly] keeps the upload off mobile data.
+  /// [wifiOnly] keeps the upload off mobile data. A file that would leave the
+  /// phone less than [minFreeBytes] free is not taken.
   Future<bool> handOff({
     required String id,
     required String sessionId,
@@ -96,6 +97,7 @@ abstract class PhoneBackupBackground {
     required int offset,
     required int total,
     required bool wifiOnly,
+    required int minFreeBytes,
     required Map<String, dynamic> tag,
   });
 
@@ -183,6 +185,7 @@ class PhoneBackupBackgroundChannel implements PhoneBackupBackground {
     required int offset,
     required int total,
     required bool wifiOnly,
+    required int minFreeBytes,
     required Map<String, dynamic> tag,
   }) async {
     if (!canHandOff) return false;
@@ -202,6 +205,7 @@ class PhoneBackupBackgroundChannel implements PhoneBackupBackground {
           'path': path,
           'offset': offset,
           'wifiOnly': wifiOnly,
+          'minFreeBytes': minFreeBytes,
           // The uploader accepts a certificate that fails verification only
           // when it is the one this Quark is pinned to.
           'pin': AppSettings.instance.pinnedCertificateFor(
