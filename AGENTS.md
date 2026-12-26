@@ -192,7 +192,7 @@ the same thing.
 #### CI-first for agents
 
 An agent leans on GitHub Actions for the full gate rather than running it locally. The
-`check`, `test`, `build` and CodeQL workflows (`check-*`, `security-backend`, `test-backend`, `test-postgres`,
+`check`, `test`, `build` and CodeQL workflows (`check-*`, `security-backend`, `test-backend`,
 `test-frontend`, `api-chaos`, `power-cut`, `build-*`) run on the PR, and a red job is the agent's to fix.
 
 - **Run the cheap checks CI keeps failing on**, each of which finishes in seconds: `gofmt` and `dart format` on
@@ -260,14 +260,14 @@ them. A runner node is 4 vCPUs and 16 GiB.
 
 Give a job the smallest size its peak memory fits in, with headroom. Too little CPU only slows a job down, but
 going over the memory limit kills it. Nothing runs on small, because a job that light goes to
-`ubuntu-latest`. govulncheck, the backend cross-compile, the CI image builds, and the PostgreSQL, chaos and
+`ubuntu-latest`. govulncheck, the backend cross-compile, the CI image builds, and the multi-instance, chaos and
 power-cut tests are medium. Everything that runs Flutter, Gradle, golangci-lint, the Docker release, or the
 performance suites stays large. Flutter and Dart size their worker pools from the node's CPU count rather
 than the limit, and performance numbers are only comparable on the same size. A new job starts large and
 moves down once a run shows its peak.
 
 The x64 and arm pools are the same size, so jobs are split between them. The Flutter checks and tests,
-and the PostgreSQL, chaos and power-cut tests run on arm. The backend checks, tests and builds, and the web
+and the chaos and power-cut tests run on arm. The backend checks, tests and builds, and the web
 build stay on x64, along with three groups that have to:
 Android, whose SDK the image carries only for amd64; the performance suites, whose numbers are only
 comparable on one architecture; and the releases. The Linux build and the image builds run once per

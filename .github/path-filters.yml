@@ -30,20 +30,6 @@ backend: &backend
   - scripts/coverage-excluded-packages.txt
   # test/chaos/powercut builds its image from these.
   - test/chaos/powercut/**
-# test.yml's test-postgres: the database layer and a first run of the server, on
-# PostgreSQL. It builds and drives the server, so it reads what the backend jobs read.
-postgres:
-  - *ci
-  - "**/*.go"
-  - go.mod
-  - go.sum
-  - sqlc.yaml
-  - sql/**
-  # Migrations and the embedded web directory are read by //go:embed.
-  - internal/**
-  # External lensfun XML lens database read beside the binary (#4510).
-  - data/lensfun/**
-  - scripts/fetch-raw-samples.bash
 # performance.yml: the server under load, and the harness that loads it.
 performance:
   - *backend
