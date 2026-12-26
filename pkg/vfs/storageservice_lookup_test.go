@@ -23,6 +23,7 @@ func (c *countingDetector) DetectDevices() ([]storageutil.Device, error) {
 // MkdirAll, and Move each resolve the managed device once rather than looking
 // it up twice (#4602).
 func TestStorageServiceVFS_SingleDeviceLookup(t *testing.T) {
+	t.Parallel()
 	mount := newDeviceMount(t)
 	writeOnDisk(t, mount.filesDir, "dir/hello.txt", "hello")
 	detector := &countingDetector{devicesDetector: newDevicesDetector(mount.device("USB-1"))}

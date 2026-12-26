@@ -196,6 +196,7 @@ func filePaths(target conformanceTarget, entries []vfs.FileInfo) []string {
 }
 
 func TestVFSConformance_Recursive(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			entries, err := target.fs.List(context.Background(), target.root, &vfs.ListFilter{Recursive: true})
@@ -214,6 +215,7 @@ func TestVFSConformance_Recursive(t *testing.T) {
 // The other half of the contract: Recursive:false must NOT descend, or callers
 // that page through a tree level by level would see duplicates.
 func TestVFSConformance_NonRecursiveStaysAtOneLevel(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			entries, err := target.fs.List(context.Background(), target.root, &vfs.ListFilter{Recursive: false})
@@ -232,6 +234,7 @@ func TestVFSConformance_NonRecursiveStaysAtOneLevel(t *testing.T) {
 // A recursive walk over a large library must be bounded by MaxResults rather
 // than materializing everything and truncating afterwards.
 func TestVFSConformance_MaxResultsBoundsRecursiveWalk(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			const maxResults = 2
@@ -253,6 +256,7 @@ func TestVFSConformance_MaxResultsBoundsRecursiveWalk(t *testing.T) {
 }
 
 func TestVFSConformance_MimePrefixFiltersRecursively(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			if !target.supportsMimePrefix {
@@ -275,6 +279,7 @@ func TestVFSConformance_MimePrefixFiltersRecursively(t *testing.T) {
 }
 
 func TestVFSConformance_AfterPathSkipsEarlierEntries(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			if !target.supportsAfterPath {
@@ -310,6 +315,7 @@ func TestVFSConformance_AfterPathSkipsEarlierEntries(t *testing.T) {
 // offset, so no caller has to type-assert the reader or buffer a stream to get
 // random access (#2640).
 func TestVFSConformance_OpenSeeksAndReadsAt(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			f, err := target.fs.Open(context.Background(), target.root+"sub/deep.txt")
@@ -353,6 +359,7 @@ func TestVFSConformance_OpenSeeksAndReadsAt(t *testing.T) {
 // with no leading or trailing slash — accessutil.Canonical's form. An input
 // with a leading slash names the same file.
 func TestVFSConformance_PathForm(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()

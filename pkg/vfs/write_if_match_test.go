@@ -24,6 +24,7 @@ func contentHash(content string) string {
 // IfMatch replaces only the content it names. A refusal comes before the
 // reader is read and creates neither the file nor its folder.
 func TestVFSConformance_WriteIfMatch(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -74,6 +75,7 @@ func (r *swapReader) Read(p []byte) (int, error) {
 // A file replaced or removed while the new content streams in is refused at
 // the commit.
 func TestVFSConformance_WriteIfMatchChecksAgainAtCommit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, swap := range map[string]func(vfs.VFS) error{
 		"write":     func(v vfs.VFS) error { return v.Write(ctx, "top.txt", strings.NewReader("theirs"), vfs.WriteOptions{}) },
@@ -108,6 +110,7 @@ func TestVFSConformance_WriteIfMatchChecksAgainAtCommit(t *testing.T) {
 
 // Of the writes racing from one copy exactly one lands.
 func TestVFSConformance_WriteIfMatchOneRacerWins(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -139,6 +142,7 @@ func TestVFSConformance_WriteIfMatchOneRacerWins(t *testing.T) {
 // A finished file moved in honors IfMatch too, and a refusal leaves it where
 // it was staged.
 func TestVFSConformance_MoveFileInIfMatch(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		mover, ok := target.fs.(vfs.FileMover)
 		if !ok {

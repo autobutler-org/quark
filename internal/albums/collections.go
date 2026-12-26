@@ -1195,6 +1195,8 @@ type WatchParams struct {
 	// Delay gathers a burst of events, a phone backing up hundreds of
 	// photos, into one run. Zero is DefaultDelay.
 	Delay time.Duration
+	// OnReady, when non-nil, is called once subscriptions are registered.
+	OnReady func()
 }
 
 // DefaultDelay is how long Watch waits after a file event before it fills
@@ -1227,6 +1229,9 @@ func Watch(params WatchParams) {
 			default:
 			}
 		})
+	}
+	if params.OnReady != nil {
+		params.OnReady()
 	}
 	timer := time.NewTimer(delay)
 	defer timer.Stop()

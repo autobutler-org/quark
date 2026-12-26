@@ -117,6 +117,7 @@ func docx(t testing.TB) []byte {
 }
 
 func TestOpenListsAndReadsParts(t *testing.T) {
+	t.Parallel()
 	pkg := mustOpen(t, docx(t), officezip.Limits{})
 	if got := pkg.Names(); len(got) != 5 || got[2] != "word/document.xml" {
 		t.Fatalf("Names() = %v", got)
@@ -134,6 +135,7 @@ func TestOpenListsAndReadsParts(t *testing.T) {
 }
 
 func TestPartMissing(t *testing.T) {
+	t.Parallel()
 	pkg := mustOpen(t, docx(t), officezip.Limits{})
 	if _, err := pkg.Part("word/styles.xml"); !errors.Is(err, officezip.ErrMissingPart) {
 		t.Fatalf("Part(missing) err = %v, want ErrMissingPart", err)
@@ -144,6 +146,7 @@ func TestPartMissing(t *testing.T) {
 }
 
 func TestOpenRefusesWhatIsNotAPackage(t *testing.T) {
+	t.Parallel()
 	cases := map[string][]byte{
 		"empty":       {},
 		"not a zip":   []byte("this is plain text, not an office document"),
@@ -166,6 +169,7 @@ func TestOpenRefusesWhatIsNotAPackage(t *testing.T) {
 }
 
 func TestOpenRefusesTooManyEntries(t *testing.T) {
+	t.Parallel()
 	data := buildZip(t, entry{"a", ""}, entry{"b", ""}, entry{"c", ""}, entry{"d", ""})
 	if _, err := open(t, data, officezip.Limits{MaxEntries: 3}); !errors.Is(err, officezip.ErrTooLarge) {
 		t.Fatalf("Open err = %v, want ErrTooLarge", err)
@@ -174,6 +178,7 @@ func TestOpenRefusesTooManyEntries(t *testing.T) {
 }
 
 func TestOpenRefusesALargeDirectory(t *testing.T) {
+	t.Parallel()
 	data := buildZip(t, entry{strings.Repeat("n", 1000), ""}, entry{strings.Repeat("m", 1000), ""})
 	if _, err := open(t, data, officezip.Limits{MaxDirectoryBytes: 1024}); !errors.Is(err, officezip.ErrTooLarge) {
 		t.Fatalf("Open err = %v, want ErrTooLarge", err)
@@ -248,6 +253,7 @@ func TestPartDeclaringOneGiBFailsWithoutAllocating(t *testing.T) {
 }
 
 func TestPartThatOutgrowsItsDeclarationFails(t *testing.T) {
+	t.Parallel()
 	// The entry declares one byte and inflates to four; the read stops at
 	// the declaration rather than trusting the stream.
 	pkg := mustOpen(t, declaringZip(t, "word/document.xml", 1), officezip.Limits{})
@@ -257,6 +263,7 @@ func TestPartThatOutgrowsItsDeclarationFails(t *testing.T) {
 }
 
 func TestPartLimitedTightensOneRead(t *testing.T) {
+	t.Parallel()
 	body := strings.Repeat("z", 300)
 	data := buildZip(t, entry{"big.bin", body}, entry{"small.bin", "ok"})
 
@@ -298,6 +305,7 @@ func readPartLimited(pkg *officezip.Package, name string, limit int64) (string, 
 }
 
 func TestPartCapsAndBudget(t *testing.T) {
+	t.Parallel()
 	big := strings.Repeat("z", 600<<10)
 	data := buildZip(t, entry{"a.bin", big}, entry{"b.bin", big}, entry{"exact.bin", strings.Repeat("e", 1<<20)})
 
@@ -352,6 +360,7 @@ func TestPartCapsAndBudget(t *testing.T) {
 }
 
 func TestXMLStreamsTokens(t *testing.T) {
+	t.Parallel()
 	pkg := mustOpen(t, docx(t), officezip.Limits{})
 	dec, err := pkg.XML("word/document.xml")
 	if err != nil {
@@ -389,6 +398,7 @@ func TestXMLStreamsTokens(t *testing.T) {
 }
 
 func TestXMLRefusesMalformedXML(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"unclosed":   "<a><b></a>",
 		"bad entity": "<a>&nope;</a>",
@@ -445,6 +455,7 @@ func TestXMLNestingBombFailsWithoutAllocating(t *testing.T) {
 }
 
 func TestXMLElementLimit(t *testing.T) {
+	t.Parallel()
 	body := "<r>" + strings.Repeat("<c/>", 2000) + "</r>"
 	data := buildZip(t, entry{"content.xml", body})
 
@@ -487,6 +498,7 @@ func TestXMLElementLimit(t *testing.T) {
 }
 
 func TestXMLPartPastItsCap(t *testing.T) {
+	t.Parallel()
 	body := "<r>" + strings.Repeat("<c>text</c>", 10_000) + "</r>"
 	pkg := mustOpen(t, buildZip(t, entry{"content.xml", body}), officezip.Limits{MaxPartBytes: 1024})
 	if _, err := pkg.XML("content.xml"); !errors.Is(err, officezip.ErrTooLarge) {
@@ -495,6 +507,7 @@ func TestXMLPartPastItsCap(t *testing.T) {
 }
 
 func TestRelationships(t *testing.T) {
+	t.Parallel()
 	pkg := mustOpen(t, docx(t), officezip.Limits{})
 
 	root, err := pkg.Relationships("")
@@ -534,6 +547,7 @@ func TestRelationships(t *testing.T) {
 }
 
 func TestRelationshipsMalformed(t *testing.T) {
+	t.Parallel()
 	pkg := mustOpen(t, buildZip(t, entry{"_rels/.rels", "<Relationships><Relationship"}), officezip.Limits{})
 	if _, err := pkg.Relationships(""); !errors.Is(err, officezip.ErrMalformed) {
 		t.Fatalf("err = %v, want ErrMalformed", err)
@@ -541,6 +555,7 @@ func TestRelationshipsMalformed(t *testing.T) {
 }
 
 func TestManifest(t *testing.T) {
+	t.Parallel()
 	pkg := mustOpen(t, buildZip(t,
 		entry{"mimetype", "application/vnd.oasis.opendocument.text"},
 		entry{"META-INF/manifest.xml", odtManifest},
@@ -606,6 +621,7 @@ func FuzzOpen(f *testing.F) {
 }
 
 func TestPartDeclaringAnImpossibleRatioIsRefused(t *testing.T) {
+	t.Parallel()
 	// Four bytes deflated cannot unpack to 1 MiB; no honest entry declares
 	// that, so the part is refused before it is read.
 	pkg := mustOpen(t, declaringZip(t, "word/document.xml", 1<<20), officezip.Limits{})

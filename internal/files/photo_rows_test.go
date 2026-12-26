@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,11 +17,51 @@ import (
 	"github.com/autobutler-org/quark/internal/db/dbtest"
 	"github.com/autobutler-org/quark/internal/favorites"
 	"github.com/autobutler-org/quark/internal/photos"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
 	"github.com/autobutler-org/quark/pkg/vfs/vfstest"
 )
+
+func resetPhotoRows(t *testing.T, sqlDB *sql.DB) {
+	t.Helper()
+	if _, err := sqlDB.Exec(`
+		DELETE FROM photo_favorites;
+		DELETE FROM photo_album_exclusions;
+		DELETE FROM photo_album_items;
+		DELETE FROM photo_albums;
+		DELETE FROM photo_hashes;
+		DELETE FROM photo_rotations;
+		DELETE FROM photo_edits;
+		DELETE FROM photo_key_frames;
+		DELETE FROM photo_backup_uploads;
+		DELETE FROM photo_backup_devices;
+		DELETE FROM photo_imports;
+		DELETE FROM photo_captions;
+		DELETE FROM photo_tag_items;
+		DELETE FROM photo_tags;`); err != nil {
+		t.Fatalf("reset photo rows: %v", err)
+	}
+}
+
+func writeDiskFiles(t *testing.T, filesDir string, paths ...string) {
+	t.Helper()
+	for _, p := range paths {
+		testkit.WriteFile(t, filesDir, p, []byte("x"))
+	}
+}
+
+func deleteFilesAndWait(t *testing.T, params DeleteFilesParams) {
+	t.Helper()
+	var bg sync.WaitGroup
+	params.Background = &bg
+	t.Cleanup(bg.Wait)
+	if err := DeleteFiles(params); err != nil {
+		t.Fatalf("DeleteFiles: %v", err)
+	}
+	bg.Wait()
+}
 
 // photoOwner creates an account to own favorites and albums.
 func photoOwner(t *testing.T, q db.Querier, username string) int64 {
@@ -70,175 +110,540 @@ func favorite(t *testing.T, q db.Querier, userID int64, serial, relPath string) 
 	}
 }
 
-// TestMoveFileCarriesFavoritesAndAlbumItems moves a file and a folder and
-// checks that favorites and album membership follow, including a destination
-// that already had rows and a sibling folder sharing the moved folder's prefix.
-func TestMoveFileCarriesFavoritesAndAlbumItems(t *testing.T) {
+// TestMoveFile_CarriesPhotoRows shares one DB across move scenarios verifying
+// that favorites, album items, hashes, rotations, locations, key frames, backup
+// records, import records, collection exclusions, and corrected dates follow
+// moved files and folders.
+func TestMoveFile_CarriesPhotoRows(t *testing.T) {
 	ctx := context.Background()
-	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
-	for _, p := range []string{"a.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"} {
-		if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
-		t.Fatal(err)
-	}
 	database := dbtest.NewDB(t)
 	q := database.Queries
-	owner := photoOwner(t, q, "founder")
-
-	for _, p := range []string{"a.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"} {
-		favorite(t, q, owner, "", p)
-	}
-	// A stale row already sitting at a destination must not block the move.
-	favorite(t, q, owner, "", "2024/trip/b.jpg")
-	// Moves are keyed by path, so another account's favorite follows too.
+	founder := photoOwner(t, q, "founder")
 	other := photoOwner(t, q, "other")
-	favorite(t, q, other, "", "trip/sub/c.jpg")
-	user, err := q.CreateAlbum(ctx, db.CreateAlbumParams{Name: "Trips", UserID: owner})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{"trip/b.jpg", "2024/trip/b.jpg"} {
-		if _, err := q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: user.ID, RelPath: p}); err != nil {
+	alice := photoOwner(t, q, "alice")
+	ann := photoOwner(t, q, "ann")
+
+	t.Run("favorites and album items", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+		for _, p := range []string{"a.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"} {
+			if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		registry := vfs.NewRegistry()
+		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
 			t.Fatal(err)
 		}
-	}
+		for _, p := range []string{"a.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"} {
+			favorite(t, q, founder, "", p)
+		}
+		// A stale row already sitting at a destination must not block the move.
+		favorite(t, q, founder, "", "2024/trip/b.jpg")
+		// Moves are keyed by path, so another account's favorite follows too.
+		favorite(t, q, other, "", "trip/sub/c.jpg")
+		user, err := q.CreateAlbum(ctx, db.CreateAlbumParams{Name: "Trips", UserID: founder})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{"trip/b.jpg", "2024/trip/b.jpg"} {
+			if _, err := q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: user.ID, RelPath: p}); err != nil {
+				t.Fatal(err)
+			}
+		}
 
-	move := func(oldPath, newPath string) {
-		t.Helper()
+		for _, m := range [][2]string{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
+			if err := MoveFile(MoveFileParams{
+				Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+				OldFilePath: m[0], NewFilePath: m[1],
+			}); err != nil {
+				t.Fatalf("MoveFile(%q, %q): %v", m[0], m[1], err)
+			}
+		}
+
+		want := []string{"|2024/trip/b.jpg", "|2024/trip/sub/c.jpg", "|renamed.jpg", "|trips/d.jpg"}
+		if got := favoriteKeys(t, q, founder); !reflect.DeepEqual(got, want) {
+			t.Errorf("favorites = %v, want %v", got, want)
+		}
+		if got, want := favoriteKeys(t, q, other), []string{"|2024/trip/sub/c.jpg"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("other account's favorites = %v, want %v", got, want)
+		}
+		fav, err := favorites.EnsureFavoritesAlbum(ctx, q, founder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := albumKeys(t, q, fav.ID); !reflect.DeepEqual(got, want) {
+			t.Errorf("Favorites album = %v, want %v", got, want)
+		}
+		if got, want := albumKeys(t, q, user.ID), []string{"|2024/trip/b.jpg"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("user album = %v, want %v", got, want)
+		}
+	})
+
+	// MoveFavorites and MoveAlbumItems skip a row whose destination is taken
+	// by reading the table they are updating, which is only well defined while
+	// moved paths and destinations do not overlap.
+	t.Run("into its own subtree leaves photo rows alone", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const serial = "USB-2957"
+		mountPoint := t.TempDir()
+		paths := []string{"trip/b.jpg", "trip/inner/b.jpg"}
+		writeDiskFiles(t, filepath.Join(mountPoint, "quark", "data", "files"), paths...)
+		for _, p := range paths {
+			favorite(t, q, founder, serial, p)
+		}
+
 		if err := MoveFile(MoveFileParams{
-			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
-			OldFilePath: oldPath, NewFilePath: newPath,
-		}); err != nil {
-			t.Fatalf("MoveFile(%q, %q): %v", oldPath, newPath, err)
+			Ctx: ctx, Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
+			OldFilePath: "trip", NewFilePath: "trip/inner", OldDeviceSerial: serial, NewDeviceSerial: serial,
+		}); err == nil {
+			t.Fatal("MoveFile(trip, trip/inner) succeeded, want the rename refused")
 		}
-	}
-	move("a.jpg", "renamed.jpg")
-	move("/trip", "2024/trip") // the file routes accept a leading slash
+		want := []string{serial + "|trip/b.jpg", serial + "|trip/inner/b.jpg"}
+		if got := favoriteKeys(t, q, founder); !reflect.DeepEqual(got, want) {
+			t.Errorf("favorites = %v, want %v", got, want)
+		}
+	})
 
-	want := []string{"|2024/trip/b.jpg", "|2024/trip/sub/c.jpg", "|renamed.jpg", "|trips/d.jpg"}
-	if got := favoriteKeys(t, q, owner); !reflect.DeepEqual(got, want) {
-		t.Errorf("favorites = %v, want %v", got, want)
-	}
-	if got, want := favoriteKeys(t, q, other), []string{"|2024/trip/sub/c.jpg"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("other account's favorites = %v, want %v", got, want)
-	}
-	fav, err := favorites.EnsureFavoritesAlbum(ctx, q, owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := albumKeys(t, q, fav.ID); !reflect.DeepEqual(got, want) {
-		t.Errorf("Favorites album = %v, want %v", got, want)
-	}
-	if got, want := albumKeys(t, q, user.ID), []string{"|2024/trip/b.jpg"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("user album = %v, want %v", got, want)
-	}
+	// A moved photo's hashes follow it to the new path so neither duplicates
+	// (#1666) nor backup status (#3701) sees the old path or loses the hash.
+	t.Run("photo hashes", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+		for _, p := range []string{"a.jpg", "trip/b.jpg", "trips/c.jpg"} {
+			if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			hashPhoto(t, q, "", p)
+		}
+		registry := vfs.NewRegistry()
+		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, m := range [][2]string{{"a.jpg", "renamed.jpg"}, {"trip", "2024/trip"}} {
+			if err := MoveFile(MoveFileParams{
+				Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+				OldFilePath: m[0], NewFilePath: m[1],
+			}); err != nil {
+				t.Fatalf("MoveFile(%q, %q): %v", m[0], m[1], err)
+			}
+		}
+
+		if got, want := hashKeys(t, q), []string{"|2024/trip/b.jpg", "|renamed.jpg", "|trips/c.jpg"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("hashes = %v, want %v", got, want)
+		}
+	})
+
+	// Rotation, location edit, and Live Photo key photo follow the file (#4284, #4175, #4159).
+	t.Run("photo rotation and location", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const usb = "USB-4284"
+		internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+		drive := vfstest.NewMemVFS(vfs.FilesNamespace(usb))
+		registry := vfs.NewRegistry()
+		for serial, fsys := range map[string]vfs.VFS{"": internal, usb: drive} {
+			if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, p := range []string{"a.jpg", "b.jpg", "replaced.jpg", "trip/c.jpg", "trip/sub/d.jpg", "trips/e.jpg", "far.jpg"} {
+			if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rotateAndKey(t, q, alice, "", "a.jpg", 1)
+		rotateAndKey(t, q, alice, "", "replaced.jpg", 3)
+		rotateAndKey(t, q, alice, "", "trip/c.jpg", 2)
+		rotateAndKey(t, q, alice, "", "trip/sub/d.jpg", 3)
+		rotateAndKey(t, q, alice, "", "trips/e.jpg", 1)
+		rotateAndKey(t, q, alice, "", "far.jpg", 2)
+		relocate(t, q, "", "a.jpg", false)
+		relocate(t, q, "", "replaced.jpg", false)
+		relocate(t, q, "", "trip/sub/d.jpg", true)
+		relocate(t, q, "", "trips/e.jpg", true)
+		relocate(t, q, "", "far.jpg", false)
+
+		for _, m := range []struct{ oldSerial, oldPath, newSerial, newPath string }{
+			{"", "a.jpg", "", "renamed.jpg"},
+			{"", "b.jpg", "", "replaced.jpg"}, // b has no rotation; replaced.jpg's goes with its old content
+			{"", "/trip", "", "2024/trip"},
+			{"", "far.jpg", usb, "moved/far.jpg"},
+		} {
+			if err := MoveFile(MoveFileParams{
+				Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+				OldDeviceSerial: m.oldSerial, OldFilePath: m.oldPath, NewDeviceSerial: m.newSerial, NewFilePath: m.newPath,
+			}); err != nil {
+				t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
+			}
+		}
+
+		for _, c := range []struct{ serial, path, want string }{
+			{"", "renamed.jpg", "48.5,2.25"},
+			{"", "a.jpg", ""},
+			{"", "replaced.jpg", ""},
+			{"", "2024/trip/sub/d.jpg", "removed"},
+			{"", "trip/sub/d.jpg", ""},
+			{"", "trips/e.jpg", "removed"},
+			{usb, "moved/far.jpg", "48.5,2.25"},
+			{"", "far.jpg", ""},
+		} {
+			if got := locationOf(t, q, c.serial, c.path); got != c.want {
+				t.Errorf("location of %q|%q = %q, want %q", c.serial, c.path, got, c.want)
+			}
+		}
+		for _, c := range []struct {
+			serial, path string
+			want         int64
+		}{
+			{"", "renamed.jpg", 1},
+			{"", "a.jpg", 0},
+			{"", "replaced.jpg", 0},
+			{"", "2024/trip/c.jpg", 2},
+			{"", "2024/trip/sub/d.jpg", 3},
+			{"", "trip/c.jpg", 0},
+			{"", "trip/sub/d.jpg", 0},
+			{"", "trips/e.jpg", 1},
+			{usb, "moved/far.jpg", 2},
+			{"", "far.jpg", 0},
+		} {
+			if got := rotationOf(t, q, c.serial, c.path); got != c.want {
+				t.Errorf("rotation of %q|%q = %d, want %d", c.serial, c.path, got, c.want)
+			}
+			if got := keyFrameOffset(t, q, alice, c.serial, c.path); got != c.want*100 {
+				t.Errorf("key photo of %q|%q = %d, want %d", c.serial, c.path, got, c.want*100)
+			}
+		}
+	})
+
+	// Backup records follow moved photos (#3569).
+	t.Run("backup records", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+		registry := vfs.NewRegistry()
+		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, internal); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{"a.jpg", "trip/c.jpg"} {
+			if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		device := backupDevice(t, q, ann, "", "a.jpg", "trip/c.jpg")
+
+		for _, m := range []struct{ oldPath, newPath string }{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
+			if err := MoveFile(MoveFileParams{
+				Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+				OldFilePath: m.oldPath, NewFilePath: m.newPath,
+			}); err != nil {
+				t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
+			}
+		}
+		if got := backupCount(t, q, device); got != 2 {
+			t.Fatalf("records after the moves = %d, want 2", got)
+		}
+		for _, p := range []string{"renamed.jpg", "2024/trip"} {
+			if err := q.DeletePhotoBackupUploadsUnder(ctx, db.DeletePhotoBackupUploadsUnderParams{RelPath: p}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := backupCount(t, q, device); got != 0 {
+			t.Errorf("records left at the old paths = %d, want 0", got)
+		}
+	})
+
+	// Import records stay in an account's To-Do after moves (#978).
+	t.Run("import records", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+		registry := vfs.NewRegistry()
+		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, internal); err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range []string{"a.jpg", "trip/c.jpg"} {
+			if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := q.AddPhotoImport(ctx, db.AddPhotoImportParams{UserID: ann, RelPath: p}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, m := range []struct{ oldPath, newPath string }{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
+			if err := MoveFile(MoveFileParams{
+				Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+				OldFilePath: m.oldPath, NewFilePath: m.newPath,
+			}); err != nil {
+				t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
+			}
+		}
+		rows, err := q.ListPhotoImportsSince(ctx, db.ListPhotoImportsSinceParams{UserID: ann})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, row := range rows {
+			got = append(got, row.RelPath)
+		}
+		slices.Sort(got)
+		if want := []string{"2024/trip/c.jpg", "renamed.jpg"}; !slices.Equal(got, want) {
+			t.Errorf("imports after the moves = %v, want %v", got, want)
+		}
+	})
+
+	// Collection exclusions follow moved photos (#3570).
+	t.Run("collection exclusions", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+		for _, p := range []string{"a.jpg", "trip/b.jpg", "trips/d.jpg"} {
+			if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		registry := vfs.NewRegistry()
+		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
+			t.Fatal(err)
+		}
+		collection := newCollection(t, q, founder, "", "a.jpg", "trip/b.jpg", "trips/d.jpg")
+
+		for _, move := range [][2]string{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
+			if err := MoveFile(MoveFileParams{
+				Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+				OldFilePath: move[0], NewFilePath: move[1],
+			}); err != nil {
+				t.Fatalf("MoveFile(%q, %q): %v", move[0], move[1], err)
+			}
+		}
+
+		want := []string{"|2024/trip/b.jpg", "|renamed.jpg", "|trips/d.jpg"}
+		if got := exclusionKeys(t, q, collection); !reflect.DeepEqual(got, want) {
+			t.Errorf("exclusions = %v, want %v", got, want)
+		}
+	})
+
+	// Corrected capture dates follow moves and drop on delete (#4174).
+	t.Run("corrected dates move and delete", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const usb = "USB-4174"
+		internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+		drive := vfstest.NewMemVFS(vfs.FilesNamespace(usb))
+		registry := vfs.NewRegistry()
+		for serial, fsys := range map[string]vfs.VFS{"": internal, usb: drive} {
+			if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, p := range []string{"a.jpg", "trip/c.jpg", "trips/e.jpg", "far.jpg", "gone.jpg"} {
+			if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := q.SetPhotoDateEdit(ctx, db.SetPhotoDateEditParams{
+				RelPath: p, TakenAt: sql.NullTime{Time: time.Date(1994, 7, 1, 0, 0, 0, 0, time.UTC), Valid: true},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, m := range []struct{ oldSerial, oldPath, newSerial, newPath string }{
+			{"", "a.jpg", "", "renamed.jpg"},
+			{"", "/trip", "", "2024/trip"},
+			{"", "far.jpg", usb, "moved/far.jpg"},
+		} {
+			if err := MoveFile(MoveFileParams{
+				Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
+				OldDeviceSerial: m.oldSerial, OldFilePath: m.oldPath, NewDeviceSerial: m.newSerial, NewFilePath: m.newPath,
+			}); err != nil {
+				t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
+			}
+		}
+		if got, want := correctedDates(t, q), []string{
+			"USB-4174|moved/far.jpg", "|2024/trip/c.jpg", "|gone.jpg", "|renamed.jpg", "|trips/e.jpg",
+		}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("after the moves = %v, want %v", got, want)
+		}
+
+		// The mem VFS keeps no trash, so the delete runs on a drive on disk.
+		const disk = "DISK-4174"
+		mountPoint := t.TempDir()
+		paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg"}
+		writeDiskFiles(t, filepath.Join(mountPoint, "quark", "data", "files"), paths...)
+		for _, p := range paths {
+			if err := q.SetPhotoDateEdit(ctx, db.SetPhotoDateEditParams{
+				DeviceSerial: disk, RelPath: p, TakenAt: sql.NullTime{Time: time.Date(1994, 7, 1, 0, 0, 0, 0, time.UTC), Valid: true},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		deleteFilesAndWait(t, DeleteFilesParams{
+			Registry: usbRegistry(t, mountPoint, disk), EventBus: eventbus.New(), Database: database,
+			RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: disk,
+		})
+		want := []string{"DISK-4174|keep.jpg", "USB-4174|moved/far.jpg", "|2024/trip/c.jpg", "|gone.jpg", "|renamed.jpg", "|trips/e.jpg"}
+		if got := correctedDates(t, q); !reflect.DeepEqual(got, want) {
+			t.Errorf("after the delete = %v, want %v", got, want)
+		}
+	})
 }
 
-// TestMoveFileIntoItsOwnSubtreeLeavesPhotoRowsAlone: MoveFavorites and
-// MoveAlbumItems skip a row whose destination is taken by reading the table
-// they are updating, which is only well defined while the moved paths and
-// their destinations do not overlap. They overlap when a folder moves into
-// itself, and a device refuses that rename before any row is touched.
-func TestMoveFileIntoItsOwnSubtreeLeavesPhotoRowsAlone(t *testing.T) {
-	const serial = "USB-2957"
-	mountPoint := t.TempDir()
-	paths := []string{"trip/b.jpg", "trip/inner/b.jpg"}
-	for _, p := range paths {
-		full := filepath.Join(mountPoint, "quark", "data", "files", p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	owner := photoOwner(t, q, "founder")
-	for _, p := range paths {
-		favorite(t, q, owner, serial, p)
-	}
-
-	if err := MoveFile(MoveFileParams{
-		Ctx: context.Background(), Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
-		OldFilePath: "trip", NewFilePath: "trip/inner", OldDeviceSerial: serial, NewDeviceSerial: serial,
-	}); err == nil {
-		t.Fatal("MoveFile(trip, trip/inner) succeeded, want the rename refused")
-	}
-	want := []string{serial + "|trip/b.jpg", serial + "|trip/inner/b.jpg"}
-	if got := favoriteKeys(t, q, owner); !reflect.DeepEqual(got, want) {
-		t.Errorf("favorites = %v, want %v", got, want)
-	}
-}
-
-// TestDeleteFilesForgetsFavoritesAndAlbumItems deletes a file and a folder and
-// waits for the background cleanup to drop their favorites and album rows,
-// leaving a prefix-sharing sibling and another device's same path alone.
-func TestDeleteFilesForgetsFavoritesAndAlbumItems(t *testing.T) {
-	const serial = "USB-992"
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	for _, p := range []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"} {
-		full := filepath.Join(filesDir, p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	owner := photoOwner(t, q, "founder")
+// TestDeleteFiles_DropsPhotoRows shares one DB across delete scenarios
+// verifying that background cleanup removes favorites, album items, hashes,
+// rotations, locations, key frames, backup records, and collection exclusions.
+func TestDeleteFiles_DropsPhotoRows(t *testing.T) {
 	ctx := context.Background()
+	database := dbtest.NewDB(t)
+	q := database.Queries
+	founder := photoOwner(t, q, "founder")
+	alice := photoOwner(t, q, "alice")
+	ann := photoOwner(t, q, "ann")
 
-	for _, p := range []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"} {
-		favorite(t, q, owner, serial, p)
-	}
-	favorite(t, q, owner, "", "gone.jpg") // same path, other device
-	user, err := q.CreateAlbum(ctx, db.CreateAlbumParams{Name: "Trips", UserID: owner})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: user.ID, DeviceSerial: serial, RelPath: "trip/sub/c.jpg"}); err != nil {
-		t.Fatal(err)
-	}
+	t.Run("favorites and album items", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const serial = "USB-992"
+		mountPoint := t.TempDir()
+		paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"}
+		writeDiskFiles(t, filepath.Join(mountPoint, "quark", "data", "files"), paths...)
+		for _, p := range paths {
+			favorite(t, q, founder, serial, p)
+		}
+		favorite(t, q, founder, "", "gone.jpg") // same path, other device
+		user, err := q.CreateAlbum(ctx, db.CreateAlbumParams{Name: "Trips", UserID: founder})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := q.AddPhotoToAlbum(ctx, db.AddPhotoToAlbumParams{AlbumID: user.ID, DeviceSerial: serial, RelPath: "trip/sub/c.jpg"}); err != nil {
+			t.Fatal(err)
+		}
 
-	if err := DeleteFiles(DeleteFilesParams{
-		Registry:  usbRegistry(t, mountPoint, serial),
-		EventBus:  eventbus.New(),
-		Database:  database,
-		RootDir:   "/",
-		FilePaths: []string{"gone.jpg", "trip"},
-		Serial:    serial,
-	}); err != nil {
-		t.Fatalf("DeleteFiles: %v", err)
-	}
+		deleteFilesAndWait(t, DeleteFilesParams{
+			Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
+			RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: serial,
+		})
 
-	want := []string{"USB-992|keep.jpg", "USB-992|trips/d.jpg", "|gone.jpg"}
-	sort.Strings(want)
-	deadline := time.Now().Add(5 * time.Second)
-	for !reflect.DeepEqual(favoriteKeys(t, q, owner), want) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := favoriteKeys(t, q, owner); !reflect.DeepEqual(got, want) {
-		t.Fatalf("favorites = %v, want %v", got, want)
-	}
-	// Album cleanup runs just before the favorites cleanup, so it is done too.
-	fav, err := favorites.EnsureFavoritesAlbum(ctx, q, owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := albumKeys(t, q, fav.ID); !reflect.DeepEqual(got, want) {
-		t.Errorf("Favorites album = %v, want %v", got, want)
-	}
-	if got := albumKeys(t, q, user.ID); len(got) != 0 {
-		t.Errorf("user album = %v, want empty", got)
-	}
+		want := []string{"USB-992|keep.jpg", "USB-992|trips/d.jpg", "|gone.jpg"}
+		sort.Strings(want)
+		if got := favoriteKeys(t, q, founder); !reflect.DeepEqual(got, want) {
+			t.Fatalf("favorites = %v, want %v", got, want)
+		}
+		fav, err := favorites.EnsureFavoritesAlbum(ctx, q, founder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := albumKeys(t, q, fav.ID); !reflect.DeepEqual(got, want) {
+			t.Errorf("Favorites album = %v, want %v", got, want)
+		}
+		if got := albumKeys(t, q, user.ID); len(got) != 0 {
+			t.Errorf("user album = %v, want empty", got)
+		}
+	})
+
+	t.Run("photo hashes", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const serial = "USB-1666"
+		mountPoint := t.TempDir()
+		paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trips/d.jpg"}
+		writeDiskFiles(t, filepath.Join(mountPoint, "quark", "data", "files"), paths...)
+		for _, p := range paths {
+			hashPhoto(t, q, serial, p)
+		}
+		hashPhoto(t, q, "", "gone.jpg")
+
+		deleteFilesAndWait(t, DeleteFilesParams{
+			Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
+			RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: serial,
+		})
+
+		want := []string{"USB-1666|keep.jpg", "USB-1666|trips/d.jpg", "|gone.jpg"}
+		sort.Strings(want)
+		if got := hashKeys(t, q); !reflect.DeepEqual(got, want) {
+			t.Errorf("hashes = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("photo rotation and location", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const serial = "USB-4284"
+		mountPoint := t.TempDir()
+		paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"}
+		writeDiskFiles(t, filepath.Join(mountPoint, "quark", "data", "files"), paths...)
+		for _, p := range paths {
+			rotateAndKey(t, q, alice, serial, p, 1)
+			relocate(t, q, serial, p, false)
+		}
+		rotateAndKey(t, q, alice, "", "gone.jpg", 2) // same path, other device
+		relocate(t, q, "", "gone.jpg", true)
+
+		deleteFilesAndWait(t, DeleteFilesParams{
+			Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
+			RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: serial,
+		})
+
+		rotations := []int64{
+			rotationOf(t, q, serial, "keep.jpg"),
+			rotationOf(t, q, serial, "trips/d.jpg"),
+			rotationOf(t, q, "", "gone.jpg"),
+			rotationOf(t, q, serial, "gone.jpg"),
+			rotationOf(t, q, serial, "trip/b.jpg"),
+			rotationOf(t, q, serial, "trip/sub/c.jpg"),
+		}
+		if want := []int64{1, 1, 2, 0, 0, 0}; !reflect.DeepEqual(rotations, want) {
+			t.Errorf("rotations (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %v, want %v", rotations, want)
+		}
+		locations := []string{
+			locationOf(t, q, serial, "keep.jpg"),
+			locationOf(t, q, serial, "trips/d.jpg"),
+			locationOf(t, q, "", "gone.jpg"),
+			locationOf(t, q, serial, "gone.jpg"),
+			locationOf(t, q, serial, "trip/b.jpg"),
+			locationOf(t, q, serial, "trip/sub/c.jpg"),
+		}
+		if want := []string{"48.5,2.25", "48.5,2.25", "removed", "", "", ""}; !reflect.DeepEqual(locations, want) {
+			t.Errorf("location edits (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %q, want %q", locations, want)
+		}
+		keys := []int64{
+			keyFrameOffset(t, q, alice, serial, "keep.jpg"),
+			keyFrameOffset(t, q, alice, serial, "trips/d.jpg"),
+			keyFrameOffset(t, q, alice, "", "gone.jpg"),
+			keyFrameOffset(t, q, alice, serial, "gone.jpg"),
+			keyFrameOffset(t, q, alice, serial, "trip/b.jpg"),
+			keyFrameOffset(t, q, alice, serial, "trip/sub/c.jpg"),
+		}
+		if want := []int64{100, 100, 200, 0, 0, 0}; !reflect.DeepEqual(keys, want) {
+			t.Errorf("key photos (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %v, want %v", keys, want)
+		}
+	})
+
+	t.Run("backup records", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const serial = "USB-3569"
+		mountPoint := t.TempDir()
+		paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trips/d.jpg"}
+		writeDiskFiles(t, filepath.Join(mountPoint, "quark", "data", "files"), paths...)
+		device := backupDevice(t, q, ann, serial, paths...)
+
+		deleteFilesAndWait(t, DeleteFilesParams{
+			Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
+			RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: serial,
+		})
+
+		if got := backupCount(t, q, device); got != 2 {
+			t.Errorf("records after deleting gone.jpg and trip = %d, want 2 (keep.jpg, trips/d.jpg)", got)
+		}
+	})
+
+	t.Run("collection exclusions", func(t *testing.T) {
+		resetPhotoRows(t, database.Db)
+		const serial = "USB-3570"
+		mountPoint := t.TempDir()
+		writeDiskFiles(t, filepath.Join(mountPoint, "quark", "data", "files"), "gone.jpg", "trip/b.jpg", "trips/d.jpg")
+		collection := newCollection(t, q, founder, serial, "gone.jpg", "trip/b.jpg", "trips/d.jpg")
+
+		deleteFilesAndWait(t, DeleteFilesParams{
+			Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
+			RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: serial,
+		})
+
+		if want := []string{serial + "|trips/d.jpg"}; !reflect.DeepEqual(exclusionKeys(t, q, collection), want) {
+			t.Errorf("exclusions = %v, want %v", exclusionKeys(t, q, collection), want)
+		}
+	})
 }
 
 // hashKeys lists every stored photo hash as "serial|path", sorted.
@@ -267,84 +672,19 @@ func hashPhoto(t *testing.T, q db.Querier, serial, relPath string) {
 	}
 }
 
-// TestMoveFileMovesPhotoHashes: a moved photo's hashes follow it to the new
-// path so neither duplicates (#1666) nor backup status (#3701) sees the old
-// path or loses the moved photo's content hash.
-func TestMoveFileMovesPhotoHashes(t *testing.T) {
-	ctx := context.Background()
-	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
-	for _, p := range []string{"a.jpg", "trip/b.jpg", "trips/c.jpg"} {
-		if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
+// correctedDates lists the stored date corrections as "serial|path", sorted.
+func correctedDates(t *testing.T, q db.Querier) []string {
+	t.Helper()
+	rows, err := q.ListPhotoDateEdits(context.Background())
+	if err != nil {
 		t.Fatal(err)
 	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	for _, p := range []string{"a.jpg", "trip/b.jpg", "trips/c.jpg"} {
-		hashPhoto(t, q, "", p)
+	keys := []string{}
+	for _, r := range rows {
+		keys = append(keys, r.DeviceSerial+"|"+r.RelPath)
 	}
-
-	for _, m := range [][2]string{{"a.jpg", "renamed.jpg"}, {"trip", "2024/trip"}} {
-		if err := MoveFile(MoveFileParams{
-			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
-			OldFilePath: m[0], NewFilePath: m[1],
-		}); err != nil {
-			t.Fatalf("MoveFile(%q, %q): %v", m[0], m[1], err)
-		}
-	}
-
-	if got, want := hashKeys(t, q), []string{"|2024/trip/b.jpg", "|renamed.jpg", "|trips/c.jpg"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("hashes = %v, want %v", got, want)
-	}
-}
-
-// TestDeleteFilesDropsPhotoHashes: a deleted photo, or a photo in a deleted
-// folder, loses its hashes; its neighbors keep theirs (#1666).
-func TestDeleteFilesDropsPhotoHashes(t *testing.T) {
-	const serial = "USB-1666"
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trips/d.jpg"}
-	for _, p := range paths {
-		full := filepath.Join(filesDir, p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	for _, p := range paths {
-		hashPhoto(t, q, serial, p)
-	}
-	hashPhoto(t, q, "", "gone.jpg") // same path, other device
-
-	if err := DeleteFiles(DeleteFilesParams{
-		Registry:  usbRegistry(t, mountPoint, serial),
-		EventBus:  eventbus.New(),
-		Database:  database,
-		RootDir:   "/",
-		FilePaths: []string{"gone.jpg", "trip"},
-		Serial:    serial,
-	}); err != nil {
-		t.Fatalf("DeleteFiles: %v", err)
-	}
-
-	want := []string{"USB-1666|keep.jpg", "USB-1666|trips/d.jpg", "|gone.jpg"}
-	sort.Strings(want)
-	deadline := time.Now().Add(5 * time.Second)
-	for !reflect.DeepEqual(hashKeys(t, q), want) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := hashKeys(t, q); !reflect.DeepEqual(got, want) {
-		t.Errorf("hashes = %v, want %v", got, want)
-	}
+	sort.Strings(keys)
+	return keys
 }
 
 // usbRegistry registers the namespace of a USB drive mounted at mountPoint,
@@ -442,191 +782,6 @@ func rotateAndKey(t *testing.T, q db.Querier, user int64, serial, relPath string
 	}
 }
 
-// TestMoveFileCarriesPhotoRotationAndLocation: a rotated photo stays rotated at its new
-// path, whether it is renamed, moved inside a folder, or moved to another
-// device (#4284). A rotation already stored at a replaced destination is the
-// old file's and goes; a prefix-sharing sibling keeps its own. A Live Photo's
-// key photo follows the same way (#4159).
-func TestMoveFileCarriesPhotoRotationAndLocation(t *testing.T) {
-	const usb = "USB-4284"
-	ctx := context.Background()
-	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace(usb))
-	registry := vfs.NewRegistry()
-	for serial, fsys := range map[string]vfs.VFS{"": internal, usb: drive} {
-		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, p := range []string{"a.jpg", "b.jpg", "replaced.jpg", "trip/c.jpg", "trip/sub/d.jpg", "trips/e.jpg", "far.jpg"} {
-		if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	user := photoOwner(t, q, "alice")
-	rotateAndKey(t, q, user, "", "a.jpg", 1)
-	rotateAndKey(t, q, user, "", "replaced.jpg", 3)
-	rotateAndKey(t, q, user, "", "trip/c.jpg", 2)
-	rotateAndKey(t, q, user, "", "trip/sub/d.jpg", 3)
-	rotateAndKey(t, q, user, "", "trips/e.jpg", 1)
-	rotateAndKey(t, q, user, "", "far.jpg", 2)
-	// Location edits follow the same rules (#4175).
-	relocate(t, q, "", "a.jpg", false)
-	relocate(t, q, "", "replaced.jpg", false)
-	relocate(t, q, "", "trip/sub/d.jpg", true)
-	relocate(t, q, "", "trips/e.jpg", true)
-	relocate(t, q, "", "far.jpg", false)
-
-	for _, m := range []struct{ oldSerial, oldPath, newSerial, newPath string }{
-		{"", "a.jpg", "", "renamed.jpg"},
-		{"", "b.jpg", "", "replaced.jpg"}, // b has no rotation; replaced.jpg's goes with its old content
-		{"", "/trip", "", "2024/trip"},
-		{"", "far.jpg", usb, "moved/far.jpg"},
-	} {
-		if err := MoveFile(MoveFileParams{
-			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
-			OldDeviceSerial: m.oldSerial, OldFilePath: m.oldPath, NewDeviceSerial: m.newSerial, NewFilePath: m.newPath,
-		}); err != nil {
-			t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
-		}
-	}
-
-	for _, c := range []struct{ serial, path, want string }{
-		{"", "renamed.jpg", "48.5,2.25"},
-		{"", "a.jpg", ""},
-		{"", "replaced.jpg", ""},
-		{"", "2024/trip/sub/d.jpg", "removed"},
-		{"", "trip/sub/d.jpg", ""},
-		{"", "trips/e.jpg", "removed"},
-		{usb, "moved/far.jpg", "48.5,2.25"},
-		{"", "far.jpg", ""},
-	} {
-		if got := locationOf(t, q, c.serial, c.path); got != c.want {
-			t.Errorf("location of %q|%q = %q, want %q", c.serial, c.path, got, c.want)
-		}
-	}
-
-	for _, c := range []struct {
-		serial, path string
-		want         int64
-	}{
-		{"", "renamed.jpg", 1},
-		{"", "a.jpg", 0},
-		{"", "replaced.jpg", 0},
-		{"", "2024/trip/c.jpg", 2},
-		{"", "2024/trip/sub/d.jpg", 3},
-		{"", "trip/c.jpg", 0},
-		{"", "trip/sub/d.jpg", 0},
-		{"", "trips/e.jpg", 1},
-		{usb, "moved/far.jpg", 2},
-		{"", "far.jpg", 0},
-	} {
-		if got := rotationOf(t, q, c.serial, c.path); got != c.want {
-			t.Errorf("rotation of %q|%q = %d, want %d", c.serial, c.path, got, c.want)
-		}
-		if got := keyFrameOffset(t, q, user, c.serial, c.path); got != c.want*100 {
-			t.Errorf("key photo of %q|%q = %d, want %d", c.serial, c.path, got, c.want*100)
-		}
-	}
-}
-
-// TestDeleteFilesForgetsPhotoRotationAndLocation: a deleted photo, or a photo in a
-// deleted folder, loses its saved rotation; a prefix-sharing sibling and the
-// same path on another device keep theirs. A Live Photo's key photo goes the
-// same way (#4159).
-func TestDeleteFilesForgetsPhotoRotationAndLocation(t *testing.T) {
-	const serial = "USB-4284"
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trip/sub/c.jpg", "trips/d.jpg"}
-	for _, p := range paths {
-		full := filepath.Join(filesDir, p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	user := photoOwner(t, q, "alice")
-	for _, p := range paths {
-		rotateAndKey(t, q, user, serial, p, 1)
-	}
-	rotateAndKey(t, q, user, "", "gone.jpg", 2) // same path, other device
-	for _, p := range paths {
-		relocate(t, q, serial, p, false)
-	}
-	relocate(t, q, "", "gone.jpg", true)
-
-	if err := DeleteFiles(DeleteFilesParams{
-		Registry:  usbRegistry(t, mountPoint, serial),
-		EventBus:  eventbus.New(),
-		Database:  database,
-		RootDir:   "/",
-		FilePaths: []string{"gone.jpg", "trip"},
-		Serial:    serial,
-	}); err != nil {
-		t.Fatalf("DeleteFiles: %v", err)
-	}
-
-	rotations := func() []int64 {
-		return []int64{
-			rotationOf(t, q, serial, "keep.jpg"),
-			rotationOf(t, q, serial, "trips/d.jpg"),
-			rotationOf(t, q, "", "gone.jpg"),
-			rotationOf(t, q, serial, "gone.jpg"),
-			rotationOf(t, q, serial, "trip/b.jpg"),
-			rotationOf(t, q, serial, "trip/sub/c.jpg"),
-		}
-	}
-	want := []int64{1, 1, 2, 0, 0, 0}
-	deadline := time.Now().Add(5 * time.Second)
-	for !reflect.DeepEqual(rotations(), want) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := rotations(); !reflect.DeepEqual(got, want) {
-		t.Errorf("rotations (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %v, want %v", got, want)
-	}
-	locations := func() []string {
-		return []string{
-			locationOf(t, q, serial, "keep.jpg"),
-			locationOf(t, q, serial, "trips/d.jpg"),
-			locationOf(t, q, "", "gone.jpg"),
-			locationOf(t, q, serial, "gone.jpg"),
-			locationOf(t, q, serial, "trip/b.jpg"),
-			locationOf(t, q, serial, "trip/sub/c.jpg"),
-		}
-	}
-	wantLocations := []string{"48.5,2.25", "48.5,2.25", "removed", "", "", ""}
-	for !reflect.DeepEqual(locations(), wantLocations) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := locations(); !reflect.DeepEqual(got, wantLocations) {
-		t.Errorf("location edits (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %q, want %q", got, wantLocations)
-	}
-	keys := func() []int64 {
-		return []int64{
-			keyFrameOffset(t, q, user, serial, "keep.jpg"),
-			keyFrameOffset(t, q, user, serial, "trips/d.jpg"),
-			keyFrameOffset(t, q, user, "", "gone.jpg"),
-			keyFrameOffset(t, q, user, serial, "gone.jpg"),
-			keyFrameOffset(t, q, user, serial, "trip/b.jpg"),
-			keyFrameOffset(t, q, user, serial, "trip/sub/c.jpg"),
-		}
-	}
-	wantKeys := []int64{100, 100, 200, 0, 0, 0}
-	for !reflect.DeepEqual(keys(), wantKeys) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := keys(); !reflect.DeepEqual(got, wantKeys) {
-		t.Errorf("key photos (keep, trips/d, other device's gone, gone, trip/b, trip/sub/c) = %v, want %v", got, wantKeys)
-	}
-}
-
 // backupDevice registers a device for the account and records that it copied
 // the photos at paths on the device with serial.
 func backupDevice(t *testing.T, q db.Querier, userID int64, serial string, paths ...string) int64 {
@@ -654,131 +809,6 @@ func backupCount(t *testing.T, q db.Querier, deviceID int64) int64 {
 		t.Fatalf("CountPhotoBackupUploads: %v", err)
 	}
 	return count
-}
-
-// TestMoveFileCarriesBackupRecords: a photo a phone copied is still on the
-// Quark after it is renamed or its folder is moved, so its backup record
-// follows it to the new path (#3569).
-func TestMoveFileCarriesBackupRecords(t *testing.T) {
-	ctx := context.Background()
-	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, internal); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{"a.jpg", "trip/c.jpg"} {
-		if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	device := backupDevice(t, q, photoOwner(t, q, "ann"), "", "a.jpg", "trip/c.jpg")
-
-	for _, m := range []struct{ oldPath, newPath string }{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
-		if err := MoveFile(MoveFileParams{
-			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
-			OldFilePath: m.oldPath, NewFilePath: m.newPath,
-		}); err != nil {
-			t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
-		}
-	}
-	if got := backupCount(t, q, device); got != 2 {
-		t.Fatalf("records after the moves = %d, want 2", got)
-	}
-	// The records are at the new paths: dropping each new path drops one.
-	for _, p := range []string{"renamed.jpg", "2024/trip"} {
-		if err := q.DeletePhotoBackupUploadsUnder(ctx, db.DeletePhotoBackupUploadsUnderParams{RelPath: p}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := backupCount(t, q, device); got != 0 {
-		t.Errorf("records left at the old paths = %d, want 0", got)
-	}
-}
-
-// TestMoveFileCarriesImportRecords: a photo waiting in an account's To-Do
-// (#978) stays there after it is renamed or its folder is moved.
-func TestMoveFileCarriesImportRecords(t *testing.T) {
-	ctx := context.Background()
-	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, internal); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{"a.jpg", "trip/c.jpg"} {
-		if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	owner := photoOwner(t, q, "ann")
-	for _, p := range []string{"a.jpg", "trip/c.jpg"} {
-		if err := q.AddPhotoImport(ctx, db.AddPhotoImportParams{UserID: owner, RelPath: p}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, m := range []struct{ oldPath, newPath string }{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
-		if err := MoveFile(MoveFileParams{
-			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
-			OldFilePath: m.oldPath, NewFilePath: m.newPath,
-		}); err != nil {
-			t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
-		}
-	}
-	rows, err := q.ListPhotoImportsSince(ctx, db.ListPhotoImportsSinceParams{UserID: owner})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, row := range rows {
-		got = append(got, row.RelPath)
-	}
-	slices.Sort(got)
-	if want := []string{"2024/trip/c.jpg", "renamed.jpg"}; !slices.Equal(got, want) {
-		t.Errorf("imports after the moves = %v, want %v", got, want)
-	}
-}
-
-// TestDeleteFilesForgetsBackupRecords: a deleted photo is no longer safely on
-// the Quark, so it stops counting toward what its device copied (#3569).
-func TestDeleteFilesForgetsBackupRecords(t *testing.T) {
-	const serial = "USB-3569"
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	paths := []string{"keep.jpg", "gone.jpg", "trip/b.jpg", "trips/d.jpg"}
-	for _, p := range paths {
-		full := filepath.Join(filesDir, p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	device := backupDevice(t, q, photoOwner(t, q, "ann"), serial, paths...)
-
-	if err := DeleteFiles(DeleteFilesParams{
-		Registry:  usbRegistry(t, mountPoint, serial),
-		EventBus:  eventbus.New(),
-		Database:  database,
-		RootDir:   "/",
-		FilePaths: []string{"gone.jpg", "trip"},
-		Serial:    serial,
-	}); err != nil {
-		t.Fatalf("DeleteFiles: %v", err)
-	}
-
-	deadline := time.Now().Add(5 * time.Second)
-	for backupCount(t, q, device) != 2 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := backupCount(t, q, device); got != 2 {
-		t.Errorf("records after deleting gone.jpg and trip = %d, want 2 (keep.jpg, trips/d.jpg)", got)
-	}
 }
 
 // exclusionKeys lists a collection's exclusions as "serial|path", sorted.
@@ -813,166 +843,4 @@ func newCollection(t *testing.T, q db.Querier, userID int64, serial string, excl
 		}
 	}
 	return album.ID
-}
-
-// TestMoveFileCarriesCollectionExclusions: a photo taken out of a collection
-// stays out when it, or its folder, is moved or renamed (#3570).
-func TestMoveFileCarriesCollectionExclusions(t *testing.T) {
-	ctx := context.Background()
-	fsys := vfstest.NewMemVFS(vfs.FilesNamespace(""))
-	for _, p := range []string{"a.jpg", "trip/b.jpg", "trips/d.jpg"} {
-		if err := fsys.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	registry := vfs.NewRegistry()
-	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, fsys); err != nil {
-		t.Fatal(err)
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	collection := newCollection(t, q, photoOwner(t, q, "founder"), "", "a.jpg", "trip/b.jpg", "trips/d.jpg")
-
-	for _, move := range [][2]string{{"a.jpg", "renamed.jpg"}, {"/trip", "2024/trip"}} {
-		if err := MoveFile(MoveFileParams{
-			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
-			OldFilePath: move[0], NewFilePath: move[1],
-		}); err != nil {
-			t.Fatalf("MoveFile(%q, %q): %v", move[0], move[1], err)
-		}
-	}
-
-	want := []string{"|2024/trip/b.jpg", "|renamed.jpg", "|trips/d.jpg"}
-	if got := exclusionKeys(t, q, collection); !reflect.DeepEqual(got, want) {
-		t.Errorf("exclusions = %v, want %v", got, want)
-	}
-}
-
-// TestDeleteFilesForgetsCollectionExclusions: deleting a file or folder drops
-// its exclusions, and leaves a prefix-sharing sibling's alone.
-func TestDeleteFilesForgetsCollectionExclusions(t *testing.T) {
-	const serial = "USB-3570"
-	mountPoint := t.TempDir()
-	for _, p := range []string{"gone.jpg", "trip/b.jpg", "trips/d.jpg"} {
-		full := filepath.Join(mountPoint, "quark", "data", "files", p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	collection := newCollection(t, q, photoOwner(t, q, "founder"), serial, "gone.jpg", "trip/b.jpg", "trips/d.jpg")
-
-	if err := DeleteFiles(DeleteFilesParams{
-		Registry: usbRegistry(t, mountPoint, serial), EventBus: eventbus.New(), Database: database,
-		RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: serial,
-	}); err != nil {
-		t.Fatalf("DeleteFiles: %v", err)
-	}
-
-	want := []string{serial + "|trips/d.jpg"}
-	deadline := time.Now().Add(5 * time.Second)
-	for !reflect.DeepEqual(exclusionKeys(t, q, collection), want) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := exclusionKeys(t, q, collection); !reflect.DeepEqual(got, want) {
-		t.Errorf("exclusions = %v, want %v", got, want)
-	}
-}
-
-// correctedDates lists the stored date corrections as "serial|path", sorted.
-func correctedDates(t *testing.T, q db.Querier) []string {
-	t.Helper()
-	rows, err := q.ListPhotoDateEdits(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	keys := []string{}
-	for _, r := range rows {
-		keys = append(keys, r.DeviceSerial+"|"+r.RelPath)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-// TestMoveAndDeleteCarryCorrectedDates: a photo's corrected capture date
-// follows it through a rename, a folder move and a move to another device,
-// and goes when the photo or its folder is deleted (#4174).
-func TestMoveAndDeleteCarryCorrectedDates(t *testing.T) {
-	const usb = "USB-4174"
-	ctx := context.Background()
-	internal := vfstest.NewMemVFS(vfs.FilesNamespace(""))
-	drive := vfstest.NewMemVFS(vfs.FilesNamespace(usb))
-	registry := vfs.NewRegistry()
-	for serial, fsys := range map[string]vfs.VFS{"": internal, usb: drive} {
-		if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace(serial)}, fsys); err != nil {
-			t.Fatal(err)
-		}
-	}
-	paths := []string{"a.jpg", "trip/c.jpg", "trips/e.jpg", "far.jpg", "gone.jpg"}
-	database := dbtest.NewDB(t)
-	q := database.Queries
-	for _, p := range paths {
-		if err := internal.Write(ctx, p, strings.NewReader("x"), vfs.WriteOptions{}); err != nil {
-			t.Fatal(err)
-		}
-		if err := q.SetPhotoDateEdit(ctx, db.SetPhotoDateEditParams{
-			RelPath: p, TakenAt: sql.NullTime{Time: time.Date(1994, 7, 1, 0, 0, 0, 0, time.UTC), Valid: true},
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, m := range []struct{ oldSerial, oldPath, newSerial, newPath string }{
-		{"", "a.jpg", "", "renamed.jpg"},
-		{"", "/trip", "", "2024/trip"},
-		{"", "far.jpg", usb, "moved/far.jpg"},
-	} {
-		if err := MoveFile(MoveFileParams{
-			Ctx: ctx, Registry: registry, EventBus: eventbus.New(), Database: database,
-			OldDeviceSerial: m.oldSerial, OldFilePath: m.oldPath, NewDeviceSerial: m.newSerial, NewFilePath: m.newPath,
-		}); err != nil {
-			t.Fatalf("MoveFile(%q, %q): %v", m.oldPath, m.newPath, err)
-		}
-	}
-	if got, want := correctedDates(t, q), []string{
-		"USB-4174|moved/far.jpg", "|2024/trip/c.jpg", "|gone.jpg", "|renamed.jpg", "|trips/e.jpg",
-	}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("after the moves = %v, want %v", got, want)
-	}
-
-	// The mem VFS keeps no trash, so the delete runs on a drive on disk.
-	const disk = "DISK-4174"
-	mountPoint := t.TempDir()
-	filesDir := filepath.Join(mountPoint, "quark", "data", "files")
-	for _, p := range []string{"keep.jpg", "gone.jpg", "trip/b.jpg"} {
-		full := filepath.Join(filesDir, p)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := q.SetPhotoDateEdit(ctx, db.SetPhotoDateEditParams{
-			DeviceSerial: disk, RelPath: p, TakenAt: sql.NullTime{Time: time.Date(1994, 7, 1, 0, 0, 0, 0, time.UTC), Valid: true},
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := DeleteFiles(DeleteFilesParams{
-		Registry: usbRegistry(t, mountPoint, disk), EventBus: eventbus.New(), Database: database,
-		RootDir: "/", FilePaths: []string{"gone.jpg", "trip"}, Serial: disk,
-	}); err != nil {
-		t.Fatalf("DeleteFiles: %v", err)
-	}
-	want := []string{"DISK-4174|keep.jpg", "USB-4174|moved/far.jpg", "|2024/trip/c.jpg", "|gone.jpg", "|renamed.jpg", "|trips/e.jpg"}
-	deadline := time.Now().Add(5 * time.Second)
-	for !reflect.DeepEqual(correctedDates(t, q), want) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := correctedDates(t, q); !reflect.DeepEqual(got, want) {
-		t.Errorf("after the delete = %v, want %v", got, want)
-	}
 }

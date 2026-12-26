@@ -216,6 +216,7 @@ func TestProxy_HTTPSUpstreamNegotiatesPostQuantumTLS(t *testing.T) {
 }
 
 func TestParseUpstream(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in     string
 		scheme string
@@ -542,6 +543,7 @@ func TestProxy_BoundsResponseHeaderWaitNotBody(t *testing.T) {
 }
 
 func TestPrepareStateDir_EnforcesOwnerOnlyPermissions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	stateDir := filepath.Join(root, "tsnet", "state")
 	subDir := filepath.Join(stateDir, "certs")

@@ -153,6 +153,7 @@ func equalRuns(t *testing.T, got, want []Run) {
 // testdata/odt/sample.odt was written by LibreOffice from an HTML page, with
 // soffice --headless --infilter="HTML (StarWriter)" --convert-to odt:writer8.
 func TestOdtWrittenByLibreOffice(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/odt/sample.odt")
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +217,7 @@ func TestOdtWrittenByLibreOffice(t *testing.T) {
 }
 
 func TestOdtHeadings(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{
 		styles: `<style:style style:name="Title" style:family="paragraph"/>` +
 			`<style:style style:name="Heading_20_2" style:display-name="Heading 2" style:family="paragraph" style:default-outline-level="2"/>` +
@@ -243,6 +245,7 @@ func TestOdtHeadings(t *testing.T) {
 }
 
 func TestOdtRunFormatting(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{
 		styles: `<style:default-style style:family="paragraph"><style:text-properties fo:font-style="italic"/></style:default-style>` +
 			`<style:style style:name="Strong" style:family="text"><style:text-properties fo:font-weight="700"/></style:style>` +
@@ -298,6 +301,7 @@ func contentOf(t *testing.T, d odtDoc) string {
 }
 
 func TestOdtWhiteSpace(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{body: odtPara("", "\n   lead  and\n\ttrail <text:s/>x<text:s text:c=\"3\"/>y<text:tab/>z<text:line-break/> next") +
 		odtPara("", `<text:s text:c="99999999"/>`)}
 	s, _ := readOdtStream(t, d, Limits{})
@@ -321,6 +325,7 @@ const odtListStyles = `<text:list-style style:name="Num">` +
 	`<text:list-style style:name="Bare"><text:list-level-style-number text:level="1" style:num-format=""/></text:list-style>`
 
 func TestOdtLists(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{
 		styles: odtListStyles + `<style:style style:name="Listed" style:family="paragraph" style:list-style-name="Let"/>`,
 		body: `<text:list text:style-name="Num" xml:id="L1">` +
@@ -364,6 +369,7 @@ func TestOdtLists(t *testing.T) {
 }
 
 func TestOdtNumberFormats(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		n      int
 		format string
@@ -386,6 +392,7 @@ func TestOdtNumberFormats(t *testing.T) {
 // out, including one that holds text, and a row of only covered cells
 // stays so the span still has that row.
 func TestOdtTableCellSpans(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{body: `<table:table>` +
 		`<table:table-row>` +
 		odtCell(`table:number-columns-spanned="2" table:number-rows-spanned="2"`, "Anchor") +
@@ -441,6 +448,7 @@ func TestOdtTableCellSpans(t *testing.T) {
 }
 
 func TestOdtTables(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{body: `<table:table><table:table-column table:number-columns-repeated="3"/>` +
 		`<table:table-header-rows><table:table-row>` + odtCell(`table:number-columns-spanned="2" table:number-rows-spanned="2"`, "big") +
 		`<table:covered-table-cell/>` + odtCell("", "c") + `</table:table-row></table:table-header-rows>` +
@@ -460,6 +468,7 @@ func TestOdtTables(t *testing.T) {
 }
 
 func TestOdtRepeatsAreBounded(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{body: `<table:table><table:table-row table:number-rows-repeated="1000000000">` +
 		odtCell(`table:number-columns-repeated="1000000000"`, "") + `</table:table-row></table:table>`}
 	s, result := readOdtStream(t, d, Limits{})
@@ -472,6 +481,7 @@ func TestOdtRepeatsAreBounded(t *testing.T) {
 }
 
 func TestOdtNestedTablesFlattenPastTheDepthLimit(t *testing.T) {
+	t.Parallel()
 	inner := odtPara("", "deepest")
 	for range 5 {
 		inner = `<table:table><table:table-rows><table:table-row><table:table-cell>` + inner +
@@ -481,12 +491,51 @@ func TestOdtNestedTablesFlattenPastTheDepthLimit(t *testing.T) {
 	equalTexts(t, texts(s.blocks), "table[table[deepest]]")
 }
 
-func TestOdtTrackedChangesReadAsAccepted(t *testing.T) {
-	d := odtDoc{body: `<text:tracked-changes><text:changed-region text:id="c1"><text:deletion>` + odtPara("", "deleted") +
-		`</text:deletion></text:changed-region><text:changed-region text:id="c2"><text:insertion/></text:changed-region></text:tracked-changes>` +
-		odtPara("", `kept<text:change text:change-id="c1"/> <text:change-start text:change-id="c2"/>inserted<text:change-end text:change-id="c2"/>`)}
-	s, _ := readOdtStream(t, d, Limits{})
-	equalTexts(t, texts(s.blocks), "kept inserted")
+func TestOdtStructuralParsing(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		doc  odtDoc
+		want []string
+	}{
+		{
+			name: "tracked changes read as accepted",
+			doc: odtDoc{body: `<text:tracked-changes><text:changed-region text:id="c1"><text:deletion>` + odtPara("", "deleted") +
+				`</text:deletion></text:changed-region><text:changed-region text:id="c2"><text:insertion/></text:changed-region></text:tracked-changes>` +
+				odtPara("", `kept<text:change text:change-id="c1"/> <text:change-start text:change-id="c2"/>inserted<text:change-end text:change-id="c2"/>`)},
+			want: []string{"kept inserted"},
+		},
+		{
+			name: "fields sections and indexes",
+			doc: odtDoc{body: `<text:sequence-decls><text:sequence-decl text:name="Figure"/></text:sequence-decls>` +
+				`<text:table-of-content><text:table-of-content-source><text:index-title-template>Template</text:index-title-template></text:table-of-content-source>` +
+				`<text:index-body><text:index-title>` + odtPara("", "Contents") + `</text:index-title>` + odtPara("", "Intro 1") + `</text:index-body></text:table-of-content>` +
+				`<text:section text:name="Shown">` + odtPara("", `Page <text:page-number>3</text:page-number> by <text:author-name>Ann</text:author-name>`) + `</text:section>` +
+				`<text:section text:name="Hidden" text:display="none">` + odtPara("", "secret") + `</text:section>` +
+				odtPara("", `<text:ruby><text:ruby-base>漢</text:ruby-base><text:ruby-text>kan</text:ruby-text></text:ruby><text:script script:language="js">evil()</text:script>`+
+					`<text:hidden-text text:string-value="h"/><text:bookmark text:name="b"/><text:number>7.</text:number>`) +
+				`<office:forms/><text:soft-page-break/>`},
+			want: []string{"Contents", "Intro 1", "Page 3 by Ann", "漢"},
+		},
+		{
+			name: "page breaks",
+			doc: odtDoc{
+				automatic: `<style:style style:name="Before" style:family="paragraph"><style:paragraph-properties fo:break-before="page"/></style:style>` +
+					`<style:style style:name="After" style:family="paragraph"><style:paragraph-properties fo:break-after="page"/></style:style>`,
+				body: odtPara("", "one") + odtPara("Before", "two") + odtPara("After", "three") + odtPara("", "four") +
+					`<table:table><table:table-row>` + odtCell("", "") + `</table:table-row></table:table>` +
+					`<table:table><table:table-row><table:table-cell>` + odtPara("Before", "in a cell") + `</table:table-cell></table:table-row></table:table>`,
+			},
+			want: []string{"one", "pageBreak:", "two", "three", "pageBreak:", "four", "table[]", "table[in a cell]"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := readOdtStream(t, tc.doc, Limits{})
+			equalTexts(t, texts(s.blocks), tc.want...)
+		})
+	}
 }
 
 // note is a text:note.
@@ -496,6 +545,7 @@ func note(id, class, citation, body string) string {
 }
 
 func TestOdtNotesFollowTheBody(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{body: odtPara("", "First"+note("ftn1", "footnote", "1", odtPara("", "Note one"))+" and"+
 		note("edn1", "endnote", "i", odtPara("", " Note two")+odtPara("", "continued"))) +
 		`<table:table><table:table-row><table:table-cell>` + odtPara("", "cell"+note("ftn2", "footnote", "2", odtPara("", "In a cell"))) +
@@ -515,6 +565,7 @@ func TestOdtNotesFollowTheBody(t *testing.T) {
 }
 
 func TestOdtCitedNoteLandsUnderANotesHeading(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{body: odtPara("", "Claim"+note("ftn1", "footnote", "1", odtPara("", "Note text"))) +
 		odtPara("", "Loose"+`<text:note><text:note-citation>7</text:note-citation><text:note-body>`+odtPara("", "Orphan")+`</text:note-body></text:note>`)}
 	s, _ := readOdtStream(t, d, Limits{})
@@ -528,6 +579,7 @@ func TestOdtCitedNoteLandsUnderANotesHeading(t *testing.T) {
 }
 
 func TestOdtNotesAreCutByTheLimitToo(t *testing.T) {
+	t.Parallel()
 	var body strings.Builder
 	for i := range 20 {
 		id := string(rune('a' + i))
@@ -540,6 +592,7 @@ func TestOdtNotesAreCutByTheLimitToo(t *testing.T) {
 }
 
 func TestOdtImagesAndObjects(t *testing.T) {
+	t.Parallel()
 	img := func(href string) string { return `<draw:image xlink:href="` + href + `"/>` }
 	d := odtDoc{
 		manifest: `<manifest:file-entry manifest:full-path="Object 1/" manifest:media-type="application/vnd.oasis.opendocument.chart"/>` +
@@ -583,6 +636,7 @@ func TestOdtImagesAndObjects(t *testing.T) {
 }
 
 func TestOdtLinks(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{body: odtPara("", `<text:a xlink:href="https://example.com/a">web</text:a> `+
 		`<text:a xlink:href="mailto:a@example.com">mail</text:a> <text:a xlink:href="javascript:alert(1)">js</text:a> `+
 		`<text:a xlink:href="#Heading">inside</text:a> <text:a xlink:href="file:///etc/passwd">file</text:a>`)}
@@ -598,32 +652,8 @@ func TestOdtLinks(t *testing.T) {
 	}
 }
 
-func TestOdtFieldsSectionsAndIndexes(t *testing.T) {
-	d := odtDoc{body: `<text:sequence-decls><text:sequence-decl text:name="Figure"/></text:sequence-decls>` +
-		`<text:table-of-content><text:table-of-content-source><text:index-title-template>Template</text:index-title-template></text:table-of-content-source>` +
-		`<text:index-body><text:index-title>` + odtPara("", "Contents") + `</text:index-title>` + odtPara("", "Intro 1") + `</text:index-body></text:table-of-content>` +
-		`<text:section text:name="Shown">` + odtPara("", `Page <text:page-number>3</text:page-number> by <text:author-name>Ann</text:author-name>`) + `</text:section>` +
-		`<text:section text:name="Hidden" text:display="none">` + odtPara("", "secret") + `</text:section>` +
-		odtPara("", `<text:ruby><text:ruby-base>漢</text:ruby-base><text:ruby-text>kan</text:ruby-text></text:ruby><text:script script:language="js">evil()</text:script>`+
-			`<text:hidden-text text:string-value="h"/><text:bookmark text:name="b"/><text:number>7.</text:number>`) +
-		`<office:forms/><text:soft-page-break/>`}
-	s, _ := readOdtStream(t, d, Limits{})
-	equalTexts(t, texts(s.blocks), "Contents", "Intro 1", "Page 3 by Ann", "漢")
-}
-
-func TestOdtPageBreaks(t *testing.T) {
-	d := odtDoc{
-		automatic: `<style:style style:name="Before" style:family="paragraph"><style:paragraph-properties fo:break-before="page"/></style:style>` +
-			`<style:style style:name="After" style:family="paragraph"><style:paragraph-properties fo:break-after="page"/></style:style>`,
-		body: odtPara("", "one") + odtPara("Before", "two") + odtPara("After", "three") + odtPara("", "four") +
-			`<table:table><table:table-row>` + odtCell("", "") + `</table:table-row></table:table>` +
-			`<table:table><table:table-row><table:table-cell>` + odtPara("Before", "in a cell") + `</table:table-cell></table:table-row></table:table>`,
-	}
-	s, _ := readOdtStream(t, d, Limits{})
-	equalTexts(t, texts(s.blocks), "one", "pageBreak:", "two", "three", "pageBreak:", "four", "table[]", "table[in a cell]")
-}
-
 func TestOdtHeadersFootersAndCommentsAreNamed(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{
 		master: `<style:master-page style:name="Standard"><style:header>` + odtPara("", "head") + `</style:header><style:footer-left/></style:master-page>`,
 		body:   odtPara("", `text<office:annotation><dc:creator>Ann</dc:creator>`+odtPara("", "a comment")+`</office:annotation>`),
@@ -636,6 +666,7 @@ func TestOdtHeadersFootersAndCommentsAreNamed(t *testing.T) {
 }
 
 func TestOdtCommentTextStaysOutOfTheDocument(t *testing.T) {
+	t.Parallel()
 	comment := `<office:annotation><dc:creator>Ann</dc:creator><dc:date>2024-01-01</dc:date>` +
 		odtPara("", "secret remark") + `</office:annotation>`
 	d := odtDoc{body: odtPara("", "before "+comment+"after") +
@@ -658,6 +689,7 @@ func TestOdtCommentTextStaysOutOfTheDocument(t *testing.T) {
 }
 
 func TestOdtAlignmentAndCounts(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{
 		styles: `<style:style style:name="Centered" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>`,
 		automatic: `<style:style style:name="P1" style:family="paragraph" style:parent-style-name="Centered"><style:paragraph-properties fo:text-align="start"/></style:style>` +
@@ -679,6 +711,7 @@ func TestOdtAlignmentAndCounts(t *testing.T) {
 }
 
 func TestOdtStyleChainsEnd(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{
 		styles: `<style:style style:name="A" style:family="paragraph" style:parent-style-name="B"><style:text-properties fo:font-weight="bold"/></style:style>` +
 			`<style:style style:name="B" style:family="paragraph" style:parent-style-name="A"/>`,
@@ -692,6 +725,7 @@ func TestOdtStyleChainsEnd(t *testing.T) {
 }
 
 func TestOdtDelta(t *testing.T) {
+	t.Parallel()
 	d := odtDoc{body: `<text:h text:outline-level="2">Head</text:h>` + `<text:list>` + item(odtPara("", "item")) + `</text:list>`}
 	out, result, err := convertOdt(t, d.zip(t), OutputDelta, Limits{})
 	if err != nil {
@@ -703,6 +737,7 @@ func TestOdtDelta(t *testing.T) {
 }
 
 func TestOdtLimits(t *testing.T) {
+	t.Parallel()
 	many := strings.Repeat(textStyle("T", `fo:font-weight="bold"`), 30)
 	if _, _, err := convertOdt(t, odtDoc{body: odtPara("", "x"), automatic: many}.zip(t), OutputNDJSON, Limits{MaxDefinitions: 20}); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("too many styles: err = %v, want ErrTooLarge", err)
@@ -743,6 +778,7 @@ func TestOdtReadingStopsAtTheLimit(t *testing.T) {
 }
 
 func TestOdtMalformedDocuments(t *testing.T) {
+	t.Parallel()
 	good := odtDoc{body: odtPara("", "x"), styles: `<style:style style:name="S" style:family="paragraph"/>`}
 	replace := func(name, body string) []byte {
 		return rezipWith(t, good.zip(t), func(n string) bool { return n != name }, name, body)
@@ -772,6 +808,7 @@ func TestOdtMalformedDocuments(t *testing.T) {
 }
 
 func TestOdtWithoutManifestStylesOrMetaIsRead(t *testing.T) {
+	t.Parallel()
 	data := rezip(t, odtDoc{body: odtPara("", "bare")}.zip(t), func(n string) bool { return n == "content.xml" })
 	out, _, err := convertOdt(t, data, OutputNDJSON, Limits{})
 	if err != nil {
@@ -781,6 +818,7 @@ func TestOdtWithoutManifestStylesOrMetaIsRead(t *testing.T) {
 }
 
 func TestOdtAFailureMidwayLeavesNoEndLine(t *testing.T) {
+	t.Parallel()
 	data := rezipWith(t, odtDoc{body: odtPara("", "x")}.zip(t), func(n string) bool { return n != "content.xml" }, "content.xml",
 		`<office:document-content xmlns:office="urn:o" xmlns:text="urn:t"><office:body><office:text>`+
 			strings.Repeat(`<text:p>fine</text:p>`, 3)+`<text:p>broken</text:x>`)

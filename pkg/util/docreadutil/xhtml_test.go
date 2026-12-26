@@ -109,6 +109,7 @@ func body(markup string) string {
 }
 
 func TestXHTMLGolden(t *testing.T) {
+	t.Parallel()
 	fixtures, err := filepath.Glob("testdata/xhtml/*.xhtml")
 	if err != nil || len(fixtures) == 0 {
 		t.Fatalf("no fixtures: %v", err)
@@ -144,6 +145,7 @@ func TestXHTMLGolden(t *testing.T) {
 }
 
 func TestXHTMLNeverPassesMarkupThrough(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("testdata/xhtml/hostile.xhtml")
 	if err != nil {
 		t.Fatal(err)
@@ -172,24 +174,39 @@ func TestXHTMLNeverPassesMarkupThrough(t *testing.T) {
 	}
 }
 
-func TestXHTMLSelfClosingScriptDoesNotSwallowTheChapter(t *testing.T) {
-	s := chapterStream(t, `<html><head><script src="a.js"/><title/><style/></head><body><p>Still here.</p></body></html>`)
-	if got := texts(s.blocks); len(got) != 1 || got[0] != "Still here." {
-		t.Fatalf("blocks = %q", got)
+func TestXHTMLParseCases(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{
+			name: "self-closing script does not swallow chapter",
+			src:  `<html><head><script src="a.js"/><title/><style/></head><body><p>Still here.</p></body></html>`,
+			want: []string{"Still here."},
+		},
+		{
+			// EPUB 2 content is often not well-formed: unclosed paragraphs and
+			// list items, stray end tags, unknown entities, upper-case tags.
+			name: "reads leniently",
+			src:  `<HTML><BODY><P>One &mdash; two &bogus; three<P>Four</div></span><ul><li>a<li>b</ul><p>Five <i>open`,
+			want: []string{"One — two &bogus; three", "Four", "a", "b", "Five open"},
+		},
 	}
-}
-
-func TestXHTMLReadsLeniently(t *testing.T) {
-	// EPUB 2 content is often not well-formed: unclosed paragraphs and
-	// list items, stray end tags, unknown entities, upper-case tags.
-	s := chapterStream(t, `<HTML><BODY><P>One &mdash; two &bogus; three<P>Four</div></span><ul><li>a<li>b</ul><p>Five <i>open`)
-	want := []string{"One — two &bogus; three", "Four", "a", "b", "Five open"}
-	if got := texts(s.blocks); strings.Join(got, "|") != strings.Join(want, "|") {
-		t.Fatalf("blocks = %q, want %q", got, want)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := chapterStream(t, tc.src)
+			if got := texts(s.blocks); strings.Join(got, "|") != strings.Join(tc.want, "|") {
+				t.Fatalf("blocks = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
 func TestXHTMLCountsEveryBlock(t *testing.T) {
+	t.Parallel()
 	s := chapterStream(t, body(`<h1>Héllo</h1><p>Two words<br/>and more</p><table><tr><td>cell</td></tr></table>`))
 	if s.blocks[0].Characters != 5 || s.blocks[1].Characters != 17 || s.blocks[2].Rows[0].Cells[0].Blocks[0].Characters != 4 {
 		t.Fatalf("blocks = %+v", s.blocks)
@@ -200,6 +217,7 @@ func TestXHTMLCountsEveryBlock(t *testing.T) {
 }
 
 func TestXHTMLAnchorsTheBlockAnIDStarts(t *testing.T) {
+	t.Parallel()
 	s := chapterStream(t, body(`<section id="ch"><div id="wrap"><h1 id="t">T</h1></div><p>a <span id="mid">b</span></p></section><div id="trailing"></div>`))
 	if got := s.blocks[0].Anchors; strings.Join(got, ",") != "ch,wrap,t" {
 		t.Errorf("heading anchors = %q", got)
@@ -210,6 +228,7 @@ func TestXHTMLAnchorsTheBlockAnIDStarts(t *testing.T) {
 }
 
 func TestXHTMLBoundsAnchors(t *testing.T) {
+	t.Parallel()
 	var sb strings.Builder
 	for range 40 {
 		sb.WriteString(`<span id="a` + strings.Repeat("x", 10) + `"></span>`)
@@ -222,6 +241,7 @@ func TestXHTMLBoundsAnchors(t *testing.T) {
 }
 
 func TestXHTMLDepthIsBounded(t *testing.T) {
+	t.Parallel()
 	chapter := body(strings.Repeat("<div>", 100_000) + "deep" + strings.Repeat("</div>", 100_000))
 	out, result, err := convertXHTML(t, strings.NewReader(chapter), Limits{})
 	if err != nil {
@@ -233,6 +253,7 @@ func TestXHTMLDepthIsBounded(t *testing.T) {
 }
 
 func TestXHTMLHugeTokenTruncates(t *testing.T) {
+	t.Parallel()
 	chapter := body(`<p>before</p><p title="` + strings.Repeat("x", 2*maxTokenBytes) + `">after</p>`)
 	out, result, err := convertXHTML(t, strings.NewReader(chapter), Limits{})
 	if err != nil {
@@ -245,6 +266,7 @@ func TestXHTMLHugeTokenTruncates(t *testing.T) {
 }
 
 func TestXHTMLLongParagraphIsSplitAndKept(t *testing.T) {
+	t.Parallel()
 	text := strings.Repeat("whale ", 3*maxParagraphBytes/6)
 	s := chapterStream(t, body(`<blockquote><p class="x">`+text+`</p></blockquote>`))
 	if len(s.blocks) < 3 {
@@ -263,6 +285,7 @@ func TestXHTMLLongParagraphIsSplitAndKept(t *testing.T) {
 }
 
 func TestTextSplitterKeepsCharactersWhole(t *testing.T) {
+	t.Parallel()
 	// Text long enough to split, made of multi-byte characters and
 	// character references, must read back exactly.
 	unit := "é&amp;&#x2014;漢&mdash;"
@@ -275,6 +298,7 @@ func TestTextSplitterKeepsCharactersWhole(t *testing.T) {
 }
 
 func TestTextSplitterSplitsLongText(t *testing.T) {
+	t.Parallel()
 	src := newTextSplitter(strings.NewReader("<p>" + strings.Repeat("a", 3*splitTextAt) + "</p>"))
 	data, err := io.ReadAll(src)
 	if err != nil {
@@ -286,6 +310,7 @@ func TestTextSplitterSplitsLongText(t *testing.T) {
 }
 
 func TestXHTMLStylesheetsAreBounded(t *testing.T) {
+	t.Parallel()
 	book := newTestBook()
 	chapter := `<html><head>` + strings.Repeat(`<link rel="stylesheet" href="../styles/book.css"/>`, 40) +
 		`<link rel="stylesheet" href="../styles/huge.css"/></head><body><p>text</p></body></html>`
@@ -303,6 +328,7 @@ func TestXHTMLStylesheetsAreBounded(t *testing.T) {
 }
 
 func TestXHTMLStyleRulesAreBounded(t *testing.T) {
+	t.Parallel()
 	s := chapterStream(t, `<html><head><link rel="stylesheet" href="../styles/rules.css"/></head><body><p>text</p></body></html>`)
 	if s.blocks[0].Runs[0].Italic {
 		t.Errorf("a rule past the rule bound applied")
@@ -315,6 +341,7 @@ func TestXHTMLStyleRulesAreBounded(t *testing.T) {
 }
 
 func TestXHTMLStyleMatchingIsBounded(t *testing.T) {
+	t.Parallel()
 	// Rules that all match every element, many levels deep, spend the
 	// matching budget, and the chapter still reads.
 	css := strings.Repeat("div div div div div p { font-weight: bold }\n", maxStyleRules)
@@ -330,6 +357,7 @@ func TestXHTMLStyleMatchingIsBounded(t *testing.T) {
 }
 
 func TestParseSelector(t *testing.T) {
+	t.Parallel()
 	cases := map[string]bool{
 		"p": true, ".verse": true, "#id": true, "div.poem p.verse": true, "*": true, "*.x": true,
 		"a:link": false, "div > p": false, "p + p": false, "[lang]": false, "p::first-letter": false,
@@ -343,6 +371,7 @@ func TestParseSelector(t *testing.T) {
 }
 
 func TestXHTMLSpecificityOrdersRules(t *testing.T) {
+	t.Parallel()
 	s := chapterStream(t, `<html><head><style>#x { font-style: normal } p.c { font-style: italic } p { font-style: normal }</style></head>`+
 		`<body><p class="c">italic</p><p class="c" id="x">normal</p><p class="c" style="font-style: normal">inline</p></body></html>`)
 	if !s.blocks[0].Runs[0].Italic || s.blocks[1].Runs[0].Italic || s.blocks[2].Runs[0].Italic {
@@ -351,6 +380,7 @@ func TestXHTMLSpecificityOrdersRules(t *testing.T) {
 }
 
 func TestXHTMLContextEndsTheChapter(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var out strings.Builder
@@ -361,6 +391,7 @@ func TestXHTMLContextEndsTheChapter(t *testing.T) {
 }
 
 func TestXHTMLReadErrorLeavesNoEnd(t *testing.T) {
+	t.Parallel()
 	src := io.MultiReader(strings.NewReader(body(strings.Repeat("<p>text</p>", 1000))), errReader{})
 	out, _, err := convertXHTML(t, src, Limits{})
 	if !errors.Is(err, ErrMalformed) || strings.Contains(out, `"type":"end"`) {

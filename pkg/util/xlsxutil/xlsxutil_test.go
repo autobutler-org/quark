@@ -92,6 +92,7 @@ type qsheetDoc struct {
 }
 
 func TestConvertToQsheetCellTypes(t *testing.T) {
+	t.Parallel()
 	doc := convert(t, map[string]string{
 		"_rels/.rels":                rootRels,
 		"xl/workbook.xml":            workbookXML("Budget"),
@@ -120,6 +121,7 @@ func TestConvertToQsheetCellTypes(t *testing.T) {
 }
 
 func TestConvertToQsheetFillsGaps(t *testing.T) {
+	t.Parallel()
 	// Row 2 and column B hold nothing, and neither is stored. Both have to
 	// come back so the values below and to the right stay where they were.
 	doc := convert(t, map[string]string{
@@ -139,6 +141,7 @@ func TestConvertToQsheetFillsGaps(t *testing.T) {
 }
 
 func TestConvertToQsheetTrimsTrailingBlanks(t *testing.T) {
+	t.Parallel()
 	// Cells that carry formatting but no value are not data: the sheet is one
 	// row of one column, not five rows of four.
 	doc := convert(t, map[string]string{
@@ -154,6 +157,7 @@ func TestConvertToQsheetTrimsTrailingBlanks(t *testing.T) {
 }
 
 func TestConvertToQsheetMultipleSheets(t *testing.T) {
+	t.Parallel()
 	doc := convert(t, map[string]string{
 		"_rels/.rels":                rootRels,
 		"xl/workbook.xml":            workbookXML("First", "Second"),
@@ -172,6 +176,7 @@ func TestConvertToQsheetMultipleSheets(t *testing.T) {
 }
 
 func TestConvertToQsheetEmptySheetKeepsARow(t *testing.T) {
+	t.Parallel()
 	// The editor replaces a tab with no rows with a blank one, so an empty
 	// worksheet is written as the empty row that already means that.
 	doc := convert(t, map[string]string{
@@ -185,6 +190,7 @@ func TestConvertToQsheetEmptySheetKeepsARow(t *testing.T) {
 }
 
 func TestConvertToQsheetDates(t *testing.T) {
+	t.Parallel()
 	// numFmtId 14 is the builtin short date; 164 and up are the workbook's own
 	// codes. The last two are the regression: a color section and a quoted
 	// suffix are literal text, but both spell date letters ("Red", "days"), so
@@ -233,6 +239,7 @@ func TestConvertToQsheetDates(t *testing.T) {
 }
 
 func TestConvertToQsheet1904Dates(t *testing.T) {
+	t.Parallel()
 	doc := convert(t, map[string]string{
 		"_rels/.rels": rootRels,
 		"xl/workbook.xml": `<?xml version="1.0"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
@@ -246,6 +253,7 @@ func TestConvertToQsheet1904Dates(t *testing.T) {
 }
 
 func TestConvertToQsheetEscapesCellText(t *testing.T) {
+	t.Parallel()
 	doc := convert(t, map[string]string{
 		"_rels/.rels":                rootRels,
 		"xl/workbook.xml":            workbookXML("Quotes"),
@@ -258,6 +266,7 @@ func TestConvertToQsheetEscapesCellText(t *testing.T) {
 }
 
 func TestConvertToQsheetWideColumnReferences(t *testing.T) {
+	t.Parallel()
 	// AA is column 27: a reference past Z is base-26, not a single letter.
 	doc := convert(t, map[string]string{
 		"_rels/.rels":                rootRels,
@@ -276,6 +285,7 @@ func TestConvertToQsheetWideColumnReferences(t *testing.T) {
 }
 
 func TestConvertToQsheetSkipsNonWorksheetRelationships(t *testing.T) {
+	t.Parallel()
 	// A chartsheet has no rows to convert; the workbook's other sheets still do.
 	doc := convert(t, map[string]string{
 		"_rels/.rels":     rootRels,
@@ -294,6 +304,7 @@ func TestConvertToQsheetSkipsNonWorksheetRelationships(t *testing.T) {
 }
 
 func TestConvertToQsheetFallsBackToDefaultWorkbookPart(t *testing.T) {
+	t.Parallel()
 	// A package with no root relationships still converts: every writer puts
 	// the workbook where the fallback looks for it.
 	doc := convert(t, map[string]string{
@@ -306,6 +317,7 @@ func TestConvertToQsheetFallsBackToDefaultWorkbookPart(t *testing.T) {
 }
 
 func TestConvertToQsheetRejectsNonSpreadsheets(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		parts map[string]string
@@ -350,6 +362,7 @@ func TestConvertToQsheetRejectsNonSpreadsheets(t *testing.T) {
 }
 
 func TestConvertToQsheetRejectsEmptyInput(t *testing.T) {
+	t.Parallel()
 	_, err := ConvertToQsheet(ConvertToQsheetParams{Source: bytes.NewReader(nil), Size: 0, Out: &bytes.Buffer{}})
 	if !errors.Is(err, ErrNotSpreadsheet) {
 		t.Fatalf("err = %v, want ErrNotSpreadsheet", err)
@@ -357,6 +370,7 @@ func TestConvertToQsheetRejectsEmptyInput(t *testing.T) {
 }
 
 func TestConvertToQsheetRejectsOversizedWorkbooks(t *testing.T) {
+	t.Parallel()
 	names := make([]string, MaxSheets+1)
 	for i := range names {
 		names[i] = fmt.Sprintf("S%d", i)
@@ -378,6 +392,7 @@ func TestConvertToQsheetRejectsOversizedWorkbooks(t *testing.T) {
 }
 
 func TestConvertToQsheetRejectsOverlongSheets(t *testing.T) {
+	t.Parallel()
 	var rows strings.Builder
 	fmt.Fprintf(&rows, `<row r="%d"><c r="A%d"><v>1</v></c></row>`, MaxRows+1, MaxRows+1)
 
@@ -394,6 +409,7 @@ func TestConvertToQsheetRejectsOverlongSheets(t *testing.T) {
 }
 
 func TestConvertToQsheetRejectsAnOverExpandingPart(t *testing.T) {
+	t.Parallel()
 	// A zip stores a part compressed, so a small archive can carry a huge one.
 	// The shared-string table is the sharpest version of that: highly
 	// repetitive XML compresses to almost nothing, and every entry it declares
@@ -424,6 +440,7 @@ func TestConvertToQsheetRejectsAnOverExpandingPart(t *testing.T) {
 }
 
 func TestConvertToQsheetReportsWhatItWrote(t *testing.T) {
+	t.Parallel()
 	src, size := buildXlsx(t, map[string]string{
 		"_rels/.rels":                rootRels,
 		"xl/workbook.xml":            workbookXML("A", "B"),
@@ -443,6 +460,7 @@ func TestConvertToQsheetReportsWhatItWrote(t *testing.T) {
 }
 
 func TestConvertToQsheetRejectsASheetTargetThatClimbsOut(t *testing.T) {
+	t.Parallel()
 	// The worksheet is in the package. The relationship reaches it by climbing
 	// out and back in; that target is not a part, so the workbook has nothing
 	// to convert.
@@ -461,6 +479,7 @@ func TestConvertToQsheetRejectsASheetTargetThatClimbsOut(t *testing.T) {
 }
 
 func TestConvertToQsheetReadsASheetTargetThatStaysInside(t *testing.T) {
+	t.Parallel()
 	doc := convert(t, map[string]string{
 		"_rels/.rels":     rootRels,
 		"xl/workbook.xml": workbookXML("Kept"),
@@ -473,6 +492,7 @@ func TestConvertToQsheetReadsASheetTargetThatStaysInside(t *testing.T) {
 }
 
 func TestConvertToQsheetRejectsAnEntryThatClimbsOut(t *testing.T) {
+	t.Parallel()
 	src, size := buildXlsx(t, map[string]string{
 		"../evil.xml":                "nope",
 		"_rels/.rels":                rootRels,

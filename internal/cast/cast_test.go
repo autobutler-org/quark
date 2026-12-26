@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/autobutler-org/quark/internal/testkit"
 )
 
 // fakeTV is a DLNA media renderer on loopback that records what it is told.
@@ -181,26 +183,26 @@ func TestCastAdvancesPausesAndResumes(t *testing.T) {
 	tv := newFakeTV(t)
 	m := newTestManager(t, tv)
 	params := startParams(1, "a.jpg", "b.jpg", "c.jpg")
-	params.Interval = 100 * time.Millisecond
+	params.Interval = 20 * time.Millisecond
 	if _, err := m.Start(t.Context(), params); err != nil {
 		t.Fatal(err)
 	}
 	position := func() int { state, _ := m.State(1); return state.Position }
-	waitFor(t, func() bool { return position() != 0 })
+	testkit.Eventually(t, 5*time.Second, func() bool { return position() != 0 })
 	if _, err := m.Command(1, CommandPause); err != nil {
 		t.Fatal(err)
 	}
 	// A turn already under way when the pause came may still land.
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(25 * time.Millisecond)
 	paused := position()
-	time.Sleep(300 * time.Millisecond)
+	time.Sleep(60 * time.Millisecond)
 	if position() != paused {
 		t.Error("the cast moved while paused")
 	}
 	if state, err := m.Command(1, CommandResume); err != nil || !state.Playing {
 		t.Fatalf("resume = %+v, %v", state, err)
 	}
-	waitFor(t, func() bool { return position() != paused })
+	testkit.Eventually(t, 5*time.Second, func() bool { return position() != paused })
 }
 
 func TestCastEndsWhenTheTVStopsAnswering(t *testing.T) {
@@ -212,7 +214,7 @@ func TestCastEndsWhenTheTVStopsAnswering(t *testing.T) {
 		t.Fatal(err)
 	}
 	tv.setBroken()
-	waitFor(t, func() bool { _, ok := m.State(1); return !ok })
+	testkit.Eventually(t, 5*time.Second, func() bool { _, ok := m.State(1); return !ok })
 }
 
 func TestCastPassesOverPhotosItCannotRender(t *testing.T) {
@@ -318,17 +320,6 @@ func TestOnHostRefusesAnotherHost(t *testing.T) {
 	}
 	if _, err := onHost(base, "http://192.168.1.1/admin", "192.168.1.9"); err == nil {
 		t.Error("a control URL on another host was accepted")
-	}
-}
-
-func waitFor(t *testing.T, done func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !done() {
-		if time.Now().After(deadline) {
-			t.Fatal("timed out")
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }
 

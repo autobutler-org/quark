@@ -49,6 +49,7 @@ func listed(numID, ilvl, text string) string {
 }
 
 func TestHeadingsAndStyles(t *testing.T) {
+	t.Parallel()
 	s, _ := readStream(t, testDoc{styles: testStyles, title: "Q3 report", body: styled("Title", "Report") +
 		styled("Heading1", "One") + styled("Heading2", "Two") + styled("MyOutline", "Three") +
 		`<w:p><w:pPr><w:outlineLvl w:val="7"/></w:pPr><w:r><w:t>Deep</w:t></w:r></w:p>` +
@@ -86,6 +87,7 @@ func TestHeadingsAndStyles(t *testing.T) {
 }
 
 func TestRunFormatting(t *testing.T) {
+	t.Parallel()
 	body := `<w:p><w:pPr><w:jc w:val="both"/></w:pPr>` +
 		`<w:r><w:t xml:space="preserve">Revenue </w:t></w:r>` +
 		`<w:r><w:rPr><w:b/></w:rPr><w:t>ro</w:t></w:r><w:r><w:rPr><w:b w:val="1"/></w:rPr><w:t>se</w:t></w:r>` +
@@ -120,6 +122,7 @@ func TestRunFormatting(t *testing.T) {
 }
 
 func TestLists(t *testing.T) {
+	t.Parallel()
 	body := listed("1", "0", "one") + listed("1", "1", "one-a") + listed("1", "1", "one-b") +
 		listed("1", "2", "deep") + listed("1", "0", "two") + listed("1", "1", "two-a") +
 		listed("2", "0", "dot") + listed("2", "1", "circle") + styled("ListBullet", "styled") +
@@ -150,6 +153,7 @@ func TestLists(t *testing.T) {
 }
 
 func TestNumberFormats(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		n      int
 		format string
@@ -172,6 +176,7 @@ func cell(props, text string) string {
 }
 
 func TestTablesWithSpans(t *testing.T) {
+	t.Parallel()
 	body := `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>` +
 		`<w:tr>` + cell(`<w:gridSpan w:val="2"/>`, "Header") + cell("", "C") + `</w:tr>` +
 		`<w:tr>` + cell(`<w:vMerge w:val="restart"/>`, "Tall") + cell("", "B2") + cell("", "C2") + `</w:tr>` +
@@ -216,6 +221,7 @@ func nested(depth int, text string) string {
 }
 
 func TestNestedTablesFlattenPastTheDepthLimit(t *testing.T) {
+	t.Parallel()
 	s, _ := readStream(t, testDoc{body: nested(5, "inside")}, Limits{MaxTableDepth: 3})
 	depth := 0
 	blocks := s.blocks
@@ -229,6 +235,7 @@ func TestNestedTablesFlattenPastTheDepthLimit(t *testing.T) {
 }
 
 func TestTrackedChangesReadAsAccepted(t *testing.T) {
+	t.Parallel()
 	body := `<w:p><w:r><w:t xml:space="preserve">kept </w:t></w:r>` +
 		`<w:ins w:id="1" w:author="a"><w:r><w:t xml:space="preserve">inserted </w:t></w:r></w:ins>` +
 		`<w:del w:id="2" w:author="a"><w:r><w:delText>deleted </w:delText></w:r></w:del>` +
@@ -245,21 +252,54 @@ func TestTrackedChangesReadAsAccepted(t *testing.T) {
 	}
 }
 
-func TestFieldsShowOnlyTheirResult(t *testing.T) {
-	body := `<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r>` +
-		`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE \* MERGEFORMAT</w:instrText></w:r>` +
-		`<w:r><w:t>hidden instruction</w:t></w:r>` +
-		`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>NESTED</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>nested result in instruction</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>` +
-		`<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>` +
-		`<w:fldSimple w:instr="DDEAUTO c:\\windows\\system32\\cmd.exe"><w:r><w:t xml:space="preserve"> of 9</w:t></w:r></w:fldSimple>` +
-		`<w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>.</w:t></w:r></w:p>`
-	s, _ := readStream(t, testDoc{body: body}, Limits{})
-	if got := texts(s.blocks); !reflect.DeepEqual(got, []string{"Page 3 of 9."}) {
-		t.Fatalf("texts = %q", got)
+func TestDocxStructuralParsing(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		doc  testDoc
+		want []string
+	}{
+		{
+			name: "fields show only their result",
+			doc: testDoc{body: `<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r>` +
+				`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>PAGE \* MERGEFORMAT</w:instrText></w:r>` +
+				`<w:r><w:t>hidden instruction</w:t></w:r>` +
+				`<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>NESTED</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>nested result in instruction</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>` +
+				`<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>3</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>` +
+				`<w:fldSimple w:instr="DDEAUTO c:\\windows\\system32\\cmd.exe"><w:r><w:t xml:space="preserve"> of 9</w:t></w:r></w:fldSimple>` +
+				`<w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t>.</w:t></w:r></w:p>`},
+			want: []string{"Page 3 of 9."},
+		},
+		{
+			name: "page breaks",
+			doc: testDoc{body: `<w:p><w:r><w:t>one</w:t><w:br w:type="page"/><w:t>two</w:t></w:r></w:p>` +
+				`<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>three</w:t></w:r></w:p>` +
+				`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>a</w:t><w:br w:type="page"/><w:t>b</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`},
+			want: []string{"one", "pageBreak:", "two", "pageBreak:", "three", "table[ab]"},
+		},
+		{
+			name: "content controls and alternate content",
+			doc: testDoc{body: `<w:sdt><w:sdtPr><w:alias w:val="secret"/></w:sdtPr><w:sdtContent>` + para("in control") + `</w:sdtContent></w:sdt>` +
+				`<w:p><w:sdt><w:sdtContent><w:r><w:t>inline control</w:t></w:r></w:sdtContent></w:sdt>` +
+				`<w:smartTag><w:r><w:t xml:space="preserve"> tag</w:t></w:r></w:smartTag></w:p>` +
+				`<mc:AlternateContent><mc:Choice Requires="w14">` + para("choice") + `</mc:Choice><mc:Fallback>` + para("fallback") + `</mc:Fallback></mc:AlternateContent>` +
+				`<w:customXml>` + para("custom") + `</w:customXml><w:sectPr/>`},
+			want: []string{"in control", "inline control tag", "choice", "custom"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, _ := readStream(t, tc.doc, Limits{})
+			if got := texts(s.blocks); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("texts = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
 func TestHyperlinks(t *testing.T) {
+	t.Parallel()
 	rels := `<Relationship Id="rLink" Type="` + relNS + `/hyperlink" Target="https://example.com/a?b=1" TargetMode="External"/>` +
 		`<Relationship Id="rMail" Type="` + relNS + `/hyperlink" Target="mailto:a@example.com" TargetMode="External"/>` +
 		`<Relationship Id="rJS" Type="` + relNS + `/hyperlink" Target="javascript:alert(1)" TargetMode="External"/>` +
@@ -287,6 +327,7 @@ func drawing(blipAttr, alt string) string {
 }
 
 func TestImagesAndOmittedObjects(t *testing.T) {
+	t.Parallel()
 	rels := `<Relationship Id="rImg" Type="` + relNS + `/image" Target="media/image1.png"/>` +
 		`<Relationship Id="rGone" Type="` + relNS + `/image" Target="media/missing.png"/>` +
 		`<Relationship Id="rRemote" Type="` + relNS + `/image" Target="https://tracker.example/pixel.png" TargetMode="External"/>` +
@@ -334,6 +375,7 @@ func TestImagesAndOmittedObjects(t *testing.T) {
 }
 
 func TestNotesFollowTheBody(t *testing.T) {
+	t.Parallel()
 	footnotes := `<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>` +
 		`<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> First note.</w:t></w:r></w:p></w:footnote>` +
 		`<w:footnote w:id="2"><w:p><w:r><w:t>Never referred to.</w:t></w:r></w:p></w:footnote>` +
@@ -357,31 +399,8 @@ func TestNotesFollowTheBody(t *testing.T) {
 	}
 }
 
-func TestPageBreaks(t *testing.T) {
-	body := `<w:p><w:r><w:t>one</w:t><w:br w:type="page"/><w:t>two</w:t></w:r></w:p>` +
-		`<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>three</w:t></w:r></w:p>` +
-		`<w:tbl><w:tr><w:tc><w:p><w:r><w:t>a</w:t><w:br w:type="page"/><w:t>b</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`
-	s, _ := readStream(t, testDoc{body: body}, Limits{})
-	want := []string{"one", "pageBreak:", "two", "pageBreak:", "three", "table[ab]"}
-	if got := texts(s.blocks); !reflect.DeepEqual(got, want) {
-		t.Fatalf("texts = %q, want %q", got, want)
-	}
-}
-
-func TestContentControlsAndAlternateContent(t *testing.T) {
-	body := `<w:sdt><w:sdtPr><w:alias w:val="secret"/></w:sdtPr><w:sdtContent>` + para("in control") + `</w:sdtContent></w:sdt>` +
-		`<w:p><w:sdt><w:sdtContent><w:r><w:t>inline control</w:t></w:r></w:sdtContent></w:sdt>` +
-		`<w:smartTag><w:r><w:t xml:space="preserve"> tag</w:t></w:r></w:smartTag></w:p>` +
-		`<mc:AlternateContent><mc:Choice Requires="w14">` + para("choice") + `</mc:Choice><mc:Fallback>` + para("fallback") + `</mc:Fallback></mc:AlternateContent>` +
-		`<w:customXml>` + para("custom") + `</w:customXml><w:sectPr/>`
-	s, _ := readStream(t, testDoc{body: body}, Limits{})
-	want := []string{"in control", "inline control tag", "choice", "custom"}
-	if got := texts(s.blocks); !reflect.DeepEqual(got, want) {
-		t.Fatalf("texts = %q, want %q", got, want)
-	}
-}
-
 func TestCountsAndEmptyParagraphs(t *testing.T) {
+	t.Parallel()
 	body := para("Two words") + `<w:p/>` + para("three", " more words") + para("   ")
 	s, result := readStream(t, testDoc{body: body}, Limits{})
 	if len(s.blocks) != 4 {
@@ -396,6 +415,7 @@ func TestCountsAndEmptyParagraphs(t *testing.T) {
 }
 
 func TestHeadersFootersAndCommentsAreNamed(t *testing.T) {
+	t.Parallel()
 	rels := `<Relationship Id="rH" Type="` + relNS + `/header" Target="header1.xml"/>` +
 		`<Relationship Id="rF" Type="` + relNS + `/footer" Target="footer1.xml"/>` +
 		`<Relationship Id="rC" Type="` + relNS + `/comments" Target="comments.xml"/>`
@@ -407,6 +427,7 @@ func TestHeadersFootersAndCommentsAreNamed(t *testing.T) {
 }
 
 func TestDocmMacrosAreNeverOpened(t *testing.T) {
+	t.Parallel()
 	d := testDoc{body: para("macro document"), files: map[string]string{"word/vbaProject.bin": "\xd0\xcf\x11\xe0 not really OLE"},
 		rels: `<Relationship Id="rVba" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/>`}
 	data := d.zip(t)
@@ -422,6 +443,7 @@ func TestDocmMacrosAreNeverOpened(t *testing.T) {
 }
 
 func TestPackageWithoutRelationships(t *testing.T) {
+	t.Parallel()
 	// A package missing _rels/.rels still has its body where Word puts it.
 	d := testDoc{body: para("found")}
 	data := d.zip(t)
@@ -436,6 +458,7 @@ func TestPackageWithoutRelationships(t *testing.T) {
 }
 
 func TestFormatForName(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]Format{
 		"a.docx":     FormatDOCX,
 		"B.DOCM":     FormatDOCM,

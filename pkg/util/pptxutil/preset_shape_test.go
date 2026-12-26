@@ -9,6 +9,7 @@ import (
 
 // The presets a real deck drew as rectangles, as the file stored them.
 func TestImportDrawsKnownPresetsAsPathShapes(t *testing.T) {
+	t.Parallel()
 	geom := func(prst, guides string) string {
 		return `<p:sp><p:nvSpPr><p:cNvPr id="2" name="S"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>` +
 			`<p:spPr><a:xfrm><a:off x="1270000" y="635000"/><a:ext cx="2540000" cy="1905000"/></a:xfrm>` +
@@ -79,6 +80,7 @@ func TestImportDrawsKnownPresetsAsPathShapes(t *testing.T) {
 }
 
 func TestImportDrawsALayoutPresetAsAPath(t *testing.T) {
+	t.Parallel()
 	b := deck(``)
 	b["ppt/slideLayouts/slideLayout1.xml"] = `<p:sldLayout ` + ns + `><p:cSld><p:spTree>` +
 		`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr>` +
@@ -104,6 +106,7 @@ func TestImportDrawsALayoutPresetAsAPath(t *testing.T) {
 }
 
 func TestExportWritesAPathPresetBack(t *testing.T) {
+	t.Parallel()
 	deck := `{
 	  "schemaVersion": 1,
 	  "size": {"width": 1920, "height": 1080},

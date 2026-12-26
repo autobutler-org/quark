@@ -9,6 +9,7 @@ import (
 )
 
 func TestMediaDirsOf(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		path string
@@ -32,6 +33,7 @@ func TestMediaDirsOf(t *testing.T) {
 }
 
 func TestImageSources(t *testing.T) {
+	t.Parallel()
 	deck := `{"schemaVersion":1,"title":"Talk","slides":[
 		{"background":{"image":"background.png"},"elements":[
 			{"type":"image","source":"photo.png"},
@@ -50,6 +52,7 @@ func TestImageSources(t *testing.T) {
 }
 
 func TestMediaDir(t *testing.T) {
+	t.Parallel()
 	if got := pptxutil.MediaDir("", "Talk"); got != "Talk_media" {
 		t.Fatalf("MediaDir = %q, want Talk_media", got)
 	}

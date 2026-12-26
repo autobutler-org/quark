@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
 )
@@ -34,8 +35,21 @@ func TestManager_PostgresAdvisoryLockSerializesAcrossInstances(t *testing.T) {
 		unlockB()
 	}()
 
-	// Manager B must wait on PostgreSQL's advisory lock until Manager A unlocks.
-	time.Sleep(100 * time.Millisecond)
+	// Wait until Manager B is actively blocked on PostgreSQL's advisory lock.
+	lockPath := mgrA.Path("docs/report.qdoc")
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		var waiting int
+		// cspell:ignore locktype classid objid
+		if err := database.Db.QueryRow(`
+			SELECT COUNT(*) FROM pg_locks
+			WHERE locktype = 'advisory'
+			  AND NOT granted
+			  AND ((classid::bigint << 32) | (objid::bigint & 4294967295))
+			      = hashtextextended(current_schema() || ':sidecar:' || $1, 0)`, lockPath).Scan(&waiting); err != nil {
+			t.Fatalf("query pg_locks: %v", err)
+		}
+		return waiting == 1
+	})
 	if acquiredB.Load() {
 		unlockA()
 		t.Fatal("Manager B acquired lock while Manager A still held it")
