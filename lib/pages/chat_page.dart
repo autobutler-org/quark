@@ -43,6 +43,7 @@ import 'package:quark/widgets/chat/chat_channel_header.dart';
 import 'package:quark/widgets/chat/chat_channel_not_found.dart';
 import 'package:quark/widgets/chat/chat_create_sheet.dart';
 import 'package:quark/widgets/chat/chat_due_reminder_banner.dart';
+import 'package:quark/widgets/chat/chat_manage_areas_sheet.dart';
 import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_search_results.dart';
 import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
@@ -1062,11 +1063,40 @@ class _ChatPageState extends State<ChatPage>
             permissions: item.permissions,
             preview: item.preview,
             lastActivity: item.lastActivity,
+            areaId: item.areaId,
           )
         else
           item,
     ];
   }
+
+  bool _isChannelMuted(String id) {
+    final parsed = int.tryParse(id);
+    return parsed != null && _alerts.isMuted(parsed);
+  }
+
+  /// Sums unread and mention badges across non-muted channels in each area so
+  /// a collapsed area still signals new activity (#3560).
+  List<ChatChannelAreaItem> _areasForList(
+    List<ChatChannelAreaItem> areas,
+    List<ChatChannelItem> shownChannels,
+  ) => [
+    for (final area in areas)
+      ChatChannelAreaItem(
+        id: area.id,
+        name: area.name,
+        isCollapsed: area.isCollapsed,
+        unreadCount: shownChannels
+            .where((ch) => ch.areaId == area.id && !_isChannelMuted(ch.id))
+            .fold<int>(0, (sum, ch) => sum + ch.unreadCount),
+        mentionCount: shownChannels
+            .where((ch) => ch.areaId == area.id && !_isChannelMuted(ch.id))
+            .fold<int>(0, (sum, ch) => sum + ch.mentionCount),
+      ),
+  ];
+
+  Future<void> _manageAreas() =>
+      showChatManageAreasSheet(context, controller: _controller);
 
   String? _saveError(String action) {
     final error = _controller.saveError;
@@ -1079,10 +1109,16 @@ class _ChatPageState extends State<ChatPage>
     // after showDialog returns, and once it's gone nothing listens.
     final isPrivate = ValueNotifier(true);
     final anonymous = ValueNotifier(false);
+    final selectedAreaId = ValueNotifier<String?>(null);
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => ListenableBuilder(
-        listenable: Listenable.merge([_controller, isPrivate, anonymous]),
+        listenable: Listenable.merge([
+          _controller,
+          isPrivate,
+          anonymous,
+          selectedAreaId,
+        ]),
         builder: (dialogContext, _) => QuarkChannelDialog(
           title: 'New channel',
           submitLabel: 'Create',
@@ -1094,12 +1130,18 @@ class _ChatPageState extends State<ChatPage>
           onPrivacyChanged: (value) => isPrivate.value = value,
           isAnonymous: anonymous.value,
           onAnonymousChanged: (value) => anonymous.value = value,
+          areas: _controller.areaItems,
+          selectedAreaId: selectedAreaId.value,
+          onAreaChanged: _controller.areaItems.isEmpty
+              ? null
+              : (value) => selectedAreaId.value = value,
           onSubmit: (name, topic) async {
             final channel = await _controller.createChannel(
               name,
               topic,
               isPrivate: isPrivate.value,
               anonymous: anonymous.value,
+              areaId: int.tryParse(selectedAreaId.value ?? ''),
             );
             if (channel == null || !dialogContext.mounted) return;
             Navigator.of(dialogContext).pop();
@@ -1272,13 +1314,20 @@ class _ChatPageState extends State<ChatPage>
     final channel = _controller.selectedChannel;
     if (channel == null) return;
     _controller.clearSaveError();
+    final canPickArea = !channel.isDefault && !channel.isDirect;
     // Not disposed, for the same reason as in _createChannel.
     final slowMode = ValueNotifier(channel.slowModeSeconds);
     final showHistory = ValueNotifier(!channel.hideHistory);
+    final selectedAreaId = ValueNotifier<String?>(channel.areaId?.toString());
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => ListenableBuilder(
-        listenable: Listenable.merge([_controller, slowMode, showHistory]),
+        listenable: Listenable.merge([
+          _controller,
+          slowMode,
+          showHistory,
+          selectedAreaId,
+        ]),
         builder: (dialogContext, _) => QuarkChannelDialog(
           title: 'Edit #${channel.name}',
           submitLabel: 'Save',
@@ -1292,10 +1341,17 @@ class _ChatPageState extends State<ChatPage>
           onSlowModeChanged: (value) => slowMode.value = value,
           showHistory: showHistory.value,
           onShowHistoryChanged: (value) => showHistory.value = value,
+          areas: _controller.areaItems,
+          selectedAreaId: selectedAreaId.value,
+          onAreaChanged: canPickArea && _controller.areaItems.isNotEmpty
+              ? (value) => selectedAreaId.value = value
+              : null,
           onSubmit: (name, topic) async {
             // Only a change is sent, so saving the name never undoes a slow
             // mode or a history setting someone else set meanwhile.
             final hide = !showHistory.value;
+            final nextAreaId = int.tryParse(selectedAreaId.value ?? '');
+            final areaChanged = canPickArea && nextAreaId != channel.areaId;
             final saved = await _controller.updateChannel(
               name,
               topic,
@@ -1303,6 +1359,8 @@ class _ChatPageState extends State<ChatPage>
                   ? null
                   : slowMode.value,
               hideHistory: hide == channel.hideHistory ? null : hide,
+              areaId: areaChanged ? nextAreaId : null,
+              clearArea: areaChanged && nextAreaId == null,
             );
             if (saved && dialogContext.mounted) {
               Navigator.of(dialogContext).pop();
@@ -1617,6 +1675,7 @@ class _ChatPageState extends State<ChatPage>
         final openId = _windowFocused && channel != null
             ? '${channel.id}'
             : null;
+        final shownChannels = _channelsWithoutOwnBadge(c.channelItems, openId);
         // A reply being edited is in the side conversation's composer.
         final editing = c.isEditingInBranch ? null : c.editingMessageId;
         final editingWaiting = c.isEditingOutboxInBranch
@@ -1770,10 +1829,11 @@ class _ChatPageState extends State<ChatPage>
                         channelList: QuarkChannelList(
                           householdEmoji: _emoji.emoji,
                           serverName: serverName,
-                          channels: _channelsWithoutOwnBadge(
-                            c.channelItems,
-                            openId,
-                          ),
+                          channels: shownChannels,
+                          areas: _areasForList(c.areaItems, shownChannels),
+                          canManageAreas: c.canManageAreas,
+                          onToggleAreaCollapsed: c.toggleAreaCollapsed,
+                          onManageAreas: c.canManageAreas ? _manageAreas : null,
                           directMessages: _channelsWithoutOwnBadge(
                             c.directMessageItems,
                             openId,

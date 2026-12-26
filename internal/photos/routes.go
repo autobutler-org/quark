@@ -494,7 +494,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /photos/locations": {
 		Summary:     "List where photos were taken",
-		Description: "Returns every photo the caller can read that has a GPS position in its EXIF data, for the Locations view's map, newest first. Positions come only from each photo's own EXIF, read by the library index; a photo with no position, or a 0,0 one, is never placed. total counts the caller's photos, located those placed, unlocated the rest, and pending those among the rest whose EXIF the index has not read yet. A photo the caller cannot read, has archived or put in the private collection, or keeps in a folder that does not feed Photos is neither placed nor counted.",
+		Description: "Returns every photo the caller can read that has a GPS position in its EXIF data, for the Locations view's map, newest first. Positions come only from each photo's own EXIF, read by the library index; a photo with no position, or a 0,0 one, is never placed. total counts the caller's photos, located those placed, unlocated the rest, and pending those among the rest whose EXIF the index has not read yet. A photo the caller cannot read, has archived or put in the private collection, or keeps in a folder that does not feed Photos is neither placed nor counted. When the caller's photo map is off (GET /settings/photo-map) points is empty and every count is 0, as GET /photos/trips has no trips then.",
 		Tags:        []string{"photos"},
 		Params: []serverutil.ParamSpec{
 			{Name: "serial", In: "query", Description: "Restrict to one device"},

@@ -58,6 +58,11 @@ abstract final class LocalAlerts {
   /// [LocalAlert.at] is only when it was made.
   static Future<void> showChat(LocalAlert alert) => localAlertsShowChat(alert);
 
+  /// Shows [alert] at once as a general bell notification (#5524), replacing
+  /// any notification with its id. Nothing is scheduled.
+  static Future<void> showNotification(LocalAlert alert) =>
+      localAlertsShowNotification(alert);
+
   /// Cancels the alert [id], if one is scheduled.
   static Future<void> cancel(int id) => localAlertsCancel(id);
 }

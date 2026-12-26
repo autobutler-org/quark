@@ -15,8 +15,8 @@ import 'package:quark/widgets/presentation_viewer/presentation_viewer_body.dart'
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The read-only presentation viewer at `/presentation/<path>` (#3268): a
-/// `.pptx`, `.pptm`, or `.ppsx` file drawn one slide at a time on
+/// The read-only presentation viewer at `/presentation/<path>` (#3268, #3274):
+/// a `.pptx`, `.pptm`, `.ppsx`, or `.odp` file drawn one slide at a time on
 /// `SlideCanvas.readOnly`, with previous/next navigation, a slide counter, a
 /// thumbnail strip on wide windows, toggleable speaker notes, and a
 /// dismissible notice when parts of the original file could not be shown.

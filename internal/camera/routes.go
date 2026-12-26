@@ -19,11 +19,30 @@ type Deps struct {
 	Storage       *storageutil.StorageService
 	VFSRegistry   vfs.Registry
 	MultiInstance bool
+	// SharedHost is a Quark that manages no drives of the machine it runs on
+	// (#5458), so it has no camera card to read.
+	SharedHost bool
 }
 
 // ErrMultiInstanceCameraCard is returned when camera card inspection or import
 // is requested in multi-instance mode (#2969).
 var ErrMultiInstanceCameraCard = errors.New("camera card import is unavailable in multi-instance mode")
+
+// ErrSharedHostCameraCard is returned for the same requests on a shared host
+// (#5458).
+var ErrSharedHostCameraCard = errors.New("this Quark shares its machine with other services and does not read camera cards")
+
+// unavailable is why no camera card can be read here, or nil.
+func (d Deps) unavailable() error {
+	switch {
+	case d.MultiInstance:
+		return ErrMultiInstanceCameraCard
+	case d.SharedHost:
+		return ErrSharedHostCameraCard
+	default:
+		return nil
+	}
+}
 
 // NewAdminRouter returns the camera card routes. Mount it behind
 // middleware.RequireAdmin: an import reads a drive plugged into the Quark.
@@ -88,8 +107,8 @@ type startImportResponse struct {
 
 // getOffer scans a card and says what to offer for it.
 func (r *router) getOffer(c *gin.Context) *serverutil.Response {
-	if r.deps.MultiInstance {
-		return serverutil.Conflict(ErrMultiInstanceCameraCard)
+	if err := r.deps.unavailable(); err != nil {
+		return serverutil.Conflict(err)
 	}
 	serial := c.Query("deviceSerial")
 	if serial == "" {
@@ -109,8 +128,8 @@ func (r *router) getOffer(c *gin.Context) *serverutil.Response {
 
 // startImport queues the import of a card.
 func (r *router) startImport(c *gin.Context) *serverutil.Response {
-	if r.deps.MultiInstance {
-		return serverutil.Conflict(ErrMultiInstanceCameraCard)
+	if err := r.deps.unavailable(); err != nil {
+		return serverutil.Conflict(err)
 	}
 	var req startImportRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

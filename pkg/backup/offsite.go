@@ -119,17 +119,19 @@ type OffsiteParams struct {
 	DataDir string
 	// Open reaches the bucket; nil is [OpenOffsiteRepository].
 	Open OffsiteOpener
-	// Now is when to judge ages and windows from; zero is time.Now().
-	Now time.Time
+	// Now is the clock ages and windows are judged from and every recorded
+	// time is read from; nil is time.Now. Tests set a fixed one, so the
+	// overnight window never depends on when they run.
+	Now func() time.Time
 	// UserID is the admin asking, recorded on a job they start. 0 is none.
 	UserID int64
 }
 
 func (p OffsiteParams) now() time.Time {
-	if p.Now.IsZero() {
+	if p.Now == nil {
 		return time.Now()
 	}
-	return p.Now
+	return p.Now()
 }
 
 func (p OffsiteParams) dataDir() string {

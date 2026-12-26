@@ -30,6 +30,7 @@ import 'package:quark/models/chat_search_entry.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/chat_channels_service.dart';
+import 'package:quark/services/chat_collapsed_areas_store.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/chat_key_service.dart';
@@ -55,9 +56,33 @@ typedef ListChatChannelsFn = Future<List<ChatChannel>> Function();
 /// Lists one channel's members.
 typedef ListChatMembersFn = Future<List<ChatMember>> Function(int channelId);
 
-/// Creates a channel with a name and a topic, anonymous or not (#2949).
+/// Creates a channel with a name and a topic, anonymous or not (#2949), and an
+/// optional household area (#3560).
 typedef CreateChatChannelFn =
-    Future<ChatChannel> Function(String name, String topic, {bool anonymous});
+    Future<ChatChannel> Function(
+      String name,
+      String topic, {
+      bool anonymous,
+      int? areaId,
+    });
+
+/// Lists the household's chat channel areas (#3560).
+typedef ListChatAreasFn =
+    Future<({List<ChatChannelArea> areas, bool canManage})> Function();
+
+/// Creates a household chat channel area (#3560).
+typedef CreateChatAreaFn = Future<ChatChannelArea> Function(String name);
+
+/// Renames a household chat channel area (#3560).
+typedef RenameChatAreaFn =
+    Future<ChatChannelArea> Function(int areaId, String name);
+
+/// Reorders the household's chat channel areas (#3560).
+typedef ReorderChatAreasFn =
+    Future<List<ChatChannelArea>> Function(List<int> areaIds);
+
+/// Deletes a household chat channel area (#3560).
+typedef DeleteChatAreaFn = Future<void> Function(int areaId);
 
 /// Renames the alias an account goes by in an anonymous channel, returning
 /// the members as they now stand.
@@ -76,7 +101,7 @@ typedef ListChatPresenceFn = Future<Set<int>> Function();
 typedef OpenChatDirectMessageFn =
     Future<ChatChannel> Function(List<int> userIds, {int? fromChannelId});
 
-/// Renames a channel and sets its topic.
+/// Renames a channel and sets its topic, settings, or household area (#3560).
 typedef UpdateChatChannelFn =
     Future<ChatChannel> Function(
       int channelId, {
@@ -84,6 +109,9 @@ typedef UpdateChatChannelFn =
       required String topic,
       int? slowModeSeconds,
       bool? hideHistory,
+      int? areaId,
+      bool clearArea,
+      int? areaPosition,
     });
 
 /// Sets how many days a channel keeps its messages, 0 for forever (#4361),
@@ -283,6 +311,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     UpdateChatChannelFn updateChannel = ChatChannelsService.updateChannel,
     Future<void> Function(int channelId) deleteChannel =
         ChatChannelsService.deleteChannel,
+    ListChatAreasFn? listAreas,
+    CreateChatAreaFn createArea = ChatMessagesService.createArea,
+    RenameChatAreaFn renameArea = ChatMessagesService.renameArea,
+    ReorderChatAreasFn reorderAreas = ChatMessagesService.reorderAreas,
+    DeleteChatAreaFn deleteArea = ChatMessagesService.deleteArea,
+    ChatCollapsedAreasStore? collapsedAreasStore,
     RemoveChatMemberFn removeMember = ChatChannelsService.removeMember,
     SetChatMemberFn setMember = ChatChannelsService.setMember,
     SetChatAliasFn setAlias = ChatChannelsService.setAlias,
@@ -348,6 +382,18 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _openDirectMessage = openDirectMessage,
        _updateChannel = updateChannel,
        _deleteChannel = deleteChannel,
+       _listAreas =
+           listAreas ??
+           (identical(listChannels, ChatChannelsService.listChannels)
+               ? ChatMessagesService.fetchAreas
+               : () async =>
+                     (areas: const <ChatChannelArea>[], canManage: false)),
+       _createArea = createArea,
+       _renameArea = renameArea,
+       _reorderAreas = reorderAreas,
+       _deleteArea = deleteArea,
+       _collapsedAreasStore =
+           collapsedAreasStore ?? ChatCollapsedAreasStore.instance,
        _removeMember = removeMember,
        _setMember = setMember,
        _setAlias = setAlias,
@@ -456,6 +502,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// The most characters the Quark takes in a label (#5386).
   static const maxLabelLength = 32;
+
+  /// The most characters the Quark takes in a household area's name (#3560).
+  static const maxAreaNameLength = 48;
 
   /// The URL segment that means the default channel, as `/chat` redirects to.
   static const defaultChannelSlug = 'general';
@@ -578,6 +627,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   final OpenChatDirectMessageFn _openDirectMessage;
   final UpdateChatChannelFn _updateChannel;
   final Future<void> Function(int channelId) _deleteChannel;
+  final ListChatAreasFn _listAreas;
+  final CreateChatAreaFn _createArea;
+  final RenameChatAreaFn _renameArea;
+  final ReorderChatAreasFn _reorderAreas;
+  final DeleteChatAreaFn _deleteArea;
+  final ChatCollapsedAreasStore _collapsedAreasStore;
   final RemoveChatMemberFn _removeMember;
   final SetChatMemberFn _setMember;
   final SetChatAliasFn _setAlias;
@@ -640,6 +695,8 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   String? _requested = defaultChannelSlug;
   List<ChatChannel> _channels = const [];
+  List<ChatChannelArea> _areas = const [];
+  bool _canManageAreasFromServer = false;
   bool _isLoadingChannels = false;
   Object? _channelsError;
   ChatChannel? _selected;
@@ -690,6 +747,64 @@ class ChatController extends ChangeNotifier with SafeNotifier {
 
   /// The channels, `general` first.
   List<ChatChannel> get channels => _channels;
+
+  /// The household's chat channel areas in display order (#3560).
+  List<ChatChannelArea> get areas => _areas;
+
+  /// Whether the signed-in account can create, rename, reorder and delete
+  /// household areas (#3560): an admin, or a holder of `manage_channel` on any
+  /// named channel.
+  bool get canManageAreas =>
+      _canManageAreasFromServer ||
+      _isAdmin() ||
+      _channels.any(
+        (c) =>
+            !c.isDirect && c.permissions.contains(ChatPermission.manageChannel),
+      );
+
+  String get _collapsedAreasHost {
+    final key = _deviceKey();
+    return key.isNotEmpty ? key : apiBaseUrl;
+  }
+
+  /// Whether household area [areaId] is collapsed for this reader on this Quark.
+  bool isAreaCollapsed(int areaId) {
+    final userId = _currentUserId() ?? 0;
+    if (userId <= 0) return false;
+    return _collapsedAreasStore
+        .readSync(_collapsedAreasHost, userId)
+        .contains(areaId);
+  }
+
+  /// Collapses or expands household area [areaId] locally for this reader (#3560).
+  Future<void> toggleAreaCollapsed(String areaId) async {
+    final parsed = int.tryParse(areaId);
+    final userId = _currentUserId() ?? 0;
+    if (parsed == null || parsed <= 0 || userId <= 0) return;
+    final host = _collapsedAreasHost;
+    final current = {..._collapsedAreasStore.readSync(host, userId)};
+    if (!current.remove(parsed)) {
+      current.add(parsed);
+    }
+    await _collapsedAreasStore.write(host, userId, current);
+    notifyListeners();
+  }
+
+  /// Household areas for `QuarkChannelList` (#3560): non-managers receive only
+  /// areas holding at least one channel visible to them.
+  List<ChatChannelAreaItem> get areaItems {
+    final manager = canManageAreas;
+    return [
+      for (final a in _areas)
+        if (manager ||
+            _channels.any((c) => c.isMember && !c.isDirect && c.areaId == a.id))
+          ChatChannelAreaItem(
+            id: '${a.id}',
+            name: a.name,
+            isCollapsed: isAreaCollapsed(a.id),
+          ),
+    ];
+  }
 
   /// Whether the channel list is loading.
   bool get isLoadingChannels => _isLoadingChannels;
@@ -1468,6 +1583,7 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           mentionCount: _unreadMentions.countOf(c.id),
           preview: _previewOf(c),
           lastActivity: _previews.lastActivityOf(c.id)?.toLocal(),
+          areaId: c.isDefault || c.areaId == null ? null : '${c.areaId}',
         ),
   ];
 
@@ -2045,9 +2161,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
             nameOf(id),
         ];
 
-  /// Forgets every draft. Tests use it so one case cannot leak into the next.
+  /// Forgets every draft and unloaded collapsed-area state between tests.
   @visibleForTesting
-  static void clearSessionDrafts() => _sessionDrafts.clear();
+  static void clearSessionDrafts() {
+    _sessionDrafts.clear();
+    ChatCollapsedAreasStore.clearMemoryFallback();
+  }
 
   /// Sends [text] to the open channel, showing it as pending at once. A
   /// failure keeps it in [outboundSends] with its own retry, so the composer
@@ -2978,11 +3097,12 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     String topic, {
     bool isPrivate = true,
     bool anonymous = false,
+    int? areaId,
   }) async {
     Object? openError;
     final created = await _save(() async {
       final channel = await _withFirstKey(
-        _createChannel(name, topic, anonymous: anonymous),
+        _createChannel(name, topic, anonymous: anonymous, areaId: areaId),
       );
       if (!isPrivate) {
         try {
@@ -3069,12 +3189,17 @@ class ChatController extends ChangeNotifier with SafeNotifier {
   /// Renames the open channel to [name] and sets its [topic].
   /// [slowModeSeconds], when given, sets its slow mode (#4434).
   /// [hideHistory], when given, sets whether new members see its earlier
-  /// messages (#4426). Whether it worked; otherwise [saveError] says why.
+  /// messages (#4426). [areaId] moves it into a household area, and
+  /// [clearArea] moves it back to ungrouped (#3560). Whether it worked;
+  /// otherwise [saveError] says why.
   Future<bool> updateChannel(
     String name,
     String topic, {
     int? slowModeSeconds,
     bool? hideHistory,
+    int? areaId,
+    bool clearArea = false,
+    int? areaPosition,
   }) async {
     final channel = _selected;
     if (channel == null) return false;
@@ -3085,12 +3210,72 @@ class ChatController extends ChangeNotifier with SafeNotifier {
         topic: topic,
         slowModeSeconds: slowModeSeconds,
         hideHistory: hideHistory,
+        areaId: areaId,
+        clearArea: clearArea,
+        areaPosition: areaPosition,
       );
       await _loadChannels();
       return true;
     });
     return updated ?? false;
   }
+
+  /// Creates household area [name] (#3560) and refreshes the area list.
+  Future<ChatChannelArea?> createArea(String name) => _save(() async {
+    final area = await _createArea(name);
+    await _loadAreas();
+    return area;
+  });
+
+  /// Renames household area [areaId] to [name] (#3560).
+  Future<bool> renameArea(int areaId, String name) async =>
+      await _save(() async {
+        await _renameArea(areaId, name);
+        await _loadAreas();
+        return true;
+      }) ??
+      false;
+
+  /// Reorders the household's areas to [areaIds] (#3560).
+  Future<bool> reorderAreas(List<int> areaIds) async =>
+      await _save(() async {
+        final reordered = await _reorderAreas(areaIds);
+        if (!isDisposed) {
+          _areas = reordered;
+        }
+        await _loadAreas();
+        return true;
+      }) ??
+      false;
+
+  /// Moves household area [areaId] by [delta] (`-1` for up, `+1` for down)
+  /// (#3560).
+  Future<bool> moveArea(int areaId, int delta) async {
+    final index = _areas.indexWhere((a) => a.id == areaId);
+    final target = index + delta;
+    if (index < 0 || target < 0 || target >= _areas.length) return false;
+    final ids = [for (final a in _areas) a.id];
+    final moved = ids.removeAt(index);
+    ids.insert(target, moved);
+    return reorderAreas(ids);
+  }
+
+  /// Deletes household area [areaId], leaving its channels ungrouped (#3560).
+  Future<bool> deleteArea(int areaId) async =>
+      await _save(() async {
+        await _deleteArea(areaId);
+        final userId = _currentUserId() ?? 0;
+        if (userId > 0) {
+          final host = _collapsedAreasHost;
+          final current = {..._collapsedAreasStore.readSync(host, userId)};
+          if (current.remove(areaId)) {
+            await _collapsedAreasStore.write(host, userId, current);
+          }
+        }
+        await _loadChannels();
+        return true;
+      }) ??
+      false;
 
   /// Sets how many [days] the open channel keeps its messages before the
   /// Quark deletes them for everyone, 0 for forever (#4361), and signs the
@@ -3597,9 +3782,16 @@ class ChatController extends ChangeNotifier with SafeNotifier {
     _isLoadingChannels = true;
     notifyListeners();
     try {
-      final channels = await (_isAdmin() ? _listAllChannels : _listChannels)();
+      final channelsFuture = (_isAdmin() ? _listAllChannels : _listChannels)();
+      final areasFuture = _fetchAreasSafely();
+      final channels = await channelsFuture;
+      final areasState = await areasFuture;
       if (isDisposed) return;
       _channels = channels;
+      if (areasState != null) {
+        _areas = areasState.areas;
+        _canManageAreasFromServer = areasState.canManage;
+      }
       _rememberChannels(channels);
       _unread.setChannels(channels);
       _previews.setChannels(channels);
@@ -3631,6 +3823,24 @@ class ChatController extends ChangeNotifier with SafeNotifier {
       _isLoadingChannels = false;
       notifyListeners();
     }
+  }
+
+  Future<({List<ChatChannelArea> areas, bool canManage})?>
+  _fetchAreasSafely() async {
+    try {
+      return await _listAreas();
+    } catch (e) {
+      debugPrint('chat: areas not loaded: $e');
+      return null;
+    }
+  }
+
+  Future<void> _loadAreas() async {
+    final loaded = await _fetchAreasSafely();
+    if (isDisposed || loaded == null) return;
+    _areas = loaded.areas;
+    _canManageAreasFromServer = loaded.canManage;
+    notifyListeners();
   }
 
   /// Fetches who is online. A failure keeps what was known: presence is a
@@ -3964,6 +4174,9 @@ class ChatController extends ChangeNotifier with SafeNotifier {
           _online = on ? {..._online, userId} : ({..._online}..remove(userId));
           notifyListeners();
         }
+        return;
+      case 'chat_areas_changed':
+        unawaited(_loadChannels());
         return;
       case 'chat_channel_changed':
         final data = event.data;

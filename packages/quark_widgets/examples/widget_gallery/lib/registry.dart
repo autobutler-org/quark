@@ -9010,7 +9010,28 @@ final List<GalleryEntry> registry = [
           height: 320,
           child: QuarkChannelList(
             serverName: 'As an admin',
-            channels: galleryChatChannels,
+            channels: [
+              ...galleryChatChannels,
+              const ChatChannelItem(
+                id: 'school',
+                name: 'school',
+                areaId: 'kids',
+                unreadCount: 2,
+              ),
+            ],
+            areas: const [
+              ChatChannelAreaItem(id: 'kids', name: 'Kids'),
+              ChatChannelAreaItem(
+                id: 'projects',
+                name: 'Projects',
+                isCollapsed: true,
+                unreadCount: 1,
+              ),
+            ],
+            canManageAreas: true,
+            onToggleAreaCollapsed: (id) =>
+                log('QuarkChannelList.onToggleAreaCollapsed($id)'),
+            onManageAreas: () => log('QuarkChannelList.onManageAreas()'),
             otherChannels: const [
               ChatChannelItem(id: 'payroll', name: 'payroll', isPrivate: true),
             ],
@@ -9068,12 +9089,38 @@ final List<GalleryEntry> registry = [
       initialTopic: 'Mockups and reviews',
       nameMaxLength: 64,
       topicMaxLength: 512,
+      areas: const [
+        ChatChannelAreaItem(id: '1', name: 'Home'),
+        ChatChannelAreaItem(id: '2', name: 'Projects'),
+      ],
+      selectedAreaId: '2',
+      onAreaChanged: (areaId) =>
+          log('QuarkChannelDialog.onAreaChanged($areaId)'),
       showHistory: false,
       onShowHistoryChanged: (show) =>
           log('QuarkChannelDialog.onShowHistoryChanged($show)'),
       onSubmit: (name, topic) =>
           log('QuarkChannelDialog.onSubmit($name, $topic)'),
       onCancel: () => log('QuarkChannelDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'QuarkManageAreasList',
+    group: 'Chat',
+    build: (context, log) => SizedBox(
+      width: 420,
+      child: QuarkManageAreasList(
+        areas: const [
+          ChatChannelAreaItem(id: '1', name: 'Home'),
+          ChatChannelAreaItem(id: '2', name: 'Kids'),
+          ChatChannelAreaItem(id: '3', name: 'Projects'),
+        ],
+        onCreate: () => log('QuarkManageAreasList.onCreate()'),
+        onRename: (a) => log('QuarkManageAreasList.onRename(${a.id})'),
+        onMoveUp: (id) => log('QuarkManageAreasList.onMoveUp($id)'),
+        onMoveDown: (id) => log('QuarkManageAreasList.onMoveDown($id)'),
+        onDelete: (a) => log('QuarkManageAreasList.onDelete(${a.id})'),
+      ),
     ),
   ),
   GalleryEntry(
@@ -10207,11 +10254,79 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'OpdsSetupSectionCard (network drive)',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: OpdsSetupSectionCard(
+        copy: DeviceAppCopy.networkDrive,
+        devices: const [
+          OpdsDeviceItem(
+            id: '1',
+            label: 'Living room Mac',
+            prefix: 'K7M9',
+            createdLabel: '2 days ago',
+            lastUsedLabel: 'Last used 5m ago',
+            accessLabel: 'Can view and change files',
+          ),
+          OpdsDeviceItem(
+            id: '2',
+            label: 'Work laptop',
+            prefix: 'R3WT',
+            createdLabel: '1 week ago',
+            lastUsedLabel: 'Never used',
+            accessLabel: 'View only',
+          ),
+        ],
+        onAddDevice: () => log('OpdsSetupSectionCard.onAddDevice'),
+        onRemoveDevice: (id) => log('OpdsSetupSectionCard.onRemoveDevice($id)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
     name: 'OpdsSetupCreateDialog',
     group: 'Settings',
     build: (context, log) => OpdsSetupCreateDialog(
       onSubmit: (label, _) => log('OpdsSetupCreateDialog.onSubmit($label)'),
       onCancel: () => log('OpdsSetupCreateDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'OpdsSetupCreateDialog (network drive)',
+    group: 'Settings',
+    build: (context, log) => OpdsSetupCreateDialog(
+      copy: DeviceAppCopy.networkDrive,
+      accessOptions: const [
+        DeviceAccessOption(
+          id: 'dav:read-write',
+          label: 'Can view and change files',
+        ),
+        DeviceAccessOption(id: 'dav:read', label: 'View only'),
+      ],
+      selectedAccess: 'dav:read-write',
+      onAccessChanged: (id) =>
+          log('OpdsSetupCreateDialog.onAccessChanged($id)'),
+      onSubmit: (label, _) => log('OpdsSetupCreateDialog.onSubmit($label)'),
+      onCancel: () => log('OpdsSetupCreateDialog.onCancel'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'NetworkDriveSwitchCard',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: NetworkDriveSwitchCard(
+        enabled: false,
+        onChanged: (on) => log('NetworkDriveSwitchCard.onChanged($on)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'NetworkDriveSwitchCard (member)',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: const NetworkDriveSwitchCard(enabled: true),
     ),
   ),
   GalleryEntry(
@@ -12184,6 +12299,34 @@ final List<GalleryEntry> registry = [
       onSkipBackup: () => log('InvitationOnboardingView.onSkipBackup'),
       onOpenPhotos: () => log('InvitationOnboardingView.onOpenPhotos'),
       onSignIn: () => log('InvitationOnboardingView.onSignIn'),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ActivityList',
+    group: 'Users',
+    build: (context, log) => ActivityList(
+      items: const [
+        ActivityItem(
+          id: 3,
+          icon: QuarkIcons.lock_outline,
+          text: 'Your password was changed.',
+          when: '5 minutes ago',
+        ),
+        ActivityItem(
+          id: 2,
+          icon: QuarkIcons.share_outlined,
+          text: 'Alex changed who can open your folder Home › Taxes.',
+          when: 'Yesterday',
+        ),
+        ActivityItem(
+          id: 1,
+          icon: QuarkIcons.person_outline,
+          text: 'Alex made you an admin.',
+          when: '3 days ago',
+        ),
+      ],
+      hasMore: true,
+      onShowOlder: () => log('ActivityList.onShowOlder'),
     ),
   ),
   GalleryEntry(

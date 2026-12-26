@@ -467,6 +467,89 @@ class ChatMessagesService with AuthenticatedService {
     );
   }
 
+  /// Lists the household's chat channel areas (#3560, #5536) in display order
+  /// and whether the signed-in account may manage areas.
+  ///
+  /// api: GET /api/v0/chat/areas
+  static Future<({List<ChatChannelArea> areas, bool canManage})>
+  fetchAreas() async {
+    final response = await instance.authenticatedGet(
+      apiBaseUri.resolve('/api/v0/chat/areas'),
+    );
+    if (response.statusCode == 404) {
+      return (areas: const <ChatChannelArea>[], canManage: false);
+    }
+    throwUnlessOk(response, 'list chat areas');
+    final body = _json(response);
+    return (
+      areas: [
+        for (final a in body['areas'] as List? ?? const [])
+          ChatChannelArea.fromJson(a as Map<String, dynamic>),
+      ],
+      canManage: body['canManage'] as bool? ?? false,
+    );
+  }
+
+  /// Creates a new household chat channel area (#3560, #5536) at the next
+  /// display position.
+  ///
+  /// api: POST /api/v0/chat/areas
+  static Future<ChatChannelArea> createArea(String name) async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.resolve('/api/v0/chat/areas'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'name': name}),
+    );
+    if (response.statusCode == 409) {
+      throw const ApiException(409, 'create a chat area');
+    }
+    throwUnlessOk(response, 'create a chat area');
+    return ChatChannelArea.fromJson(_json(response));
+  }
+
+  /// Renames household chat channel area [areaId] (#3560, #5536).
+  ///
+  /// api: PATCH /api/v0/chat/areas/{areaId}
+  static Future<ChatChannelArea> renameArea(int areaId, String name) async {
+    final response = await instance.authenticatedPatch(
+      apiBaseUri.resolve('/api/v0/chat/areas/$areaId'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'name': name}),
+    );
+    if (response.statusCode == 409) {
+      throw ApiException(409, 'rename chat area $areaId');
+    }
+    throwUnlessOk(response, 'rename chat area $areaId');
+    return ChatChannelArea.fromJson(_json(response));
+  }
+
+  /// Reorders the household's chat channel areas atomically (#3560, #5536).
+  ///
+  /// api: PUT /api/v0/chat/areas/order
+  static Future<List<ChatChannelArea>> reorderAreas(List<int> areaIds) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve('/api/v0/chat/areas/order'),
+      headers: const {'Content-Type': 'application/json'},
+      body: jsonEncode({'areaIds': areaIds}),
+    );
+    throwUnlessOk(response, 'reorder chat areas');
+    return [
+      for (final a in _json(response)['areas'] as List? ?? const [])
+        ChatChannelArea.fromJson(a as Map<String, dynamic>),
+    ];
+  }
+
+  /// Deletes household chat channel area [areaId], leaving its channels
+  /// ungrouped (#3560, #5536).
+  ///
+  /// api: DELETE /api/v0/chat/areas/{areaId}
+  static Future<void> deleteArea(int areaId) async {
+    final response = await instance.authenticatedDelete(
+      apiBaseUri.resolve('/api/v0/chat/areas/$areaId'),
+    );
+    throwUnlessOk(response, 'delete chat area $areaId');
+  }
+
   /// Deletes message [messageId] and returns its tombstone.
   ///
   /// api: DELETE /api/v0/chat/messages/{id}

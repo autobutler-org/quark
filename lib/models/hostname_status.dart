@@ -24,11 +24,13 @@ class HostnameStatus {
   static const String multiInstance = 'multi_instance';
 
   /// Whether this Quark can be renamed. False on a Quark that is not the
-  /// installed Linux service or is running in multi-instance mode.
+  /// installed Linux service, is running in multi-instance mode, or shares its
+  /// computer with other services.
   final bool available;
 
-  /// Why not, when [available] is false: `unsupported_os`, `not_service`, or
-  /// `multi_instance`.
+  /// Why not, when [available] is false: `unsupported_os`, `not_service`,
+  /// `multi_instance`, or `shared_host` (#5458), a Quark that is one service
+  /// among others on a computer it does not manage.
   final String? reason;
 
   /// Whether hostname changes are disabled specifically by multi-instance mode.

@@ -46,7 +46,7 @@ void main() {
     final controller = OpdsSetupController(
       list: () async => [_paperwhite, _kobo],
       getInfo: () async => _sampleInfo,
-      create: ({required label, required password}) async =>
+      create: ({required label, required password, required scope}) async =>
           throw UnimplementedError(),
       revoke: (_) async {},
     );
@@ -73,7 +73,7 @@ void main() {
       final controller = OpdsSetupController(
         list: () async => devices,
         getInfo: () async => _sampleInfo,
-        create: ({required label, required password}) async {
+        create: ({required label, required password, required scope}) async {
           expect(label, 'Kobo Clara');
           expect(password, 'my-quark-pw');
           devices = [_paperwhite, _kobo];
@@ -110,7 +110,7 @@ void main() {
     final controller = OpdsSetupController(
       list: () async => [_paperwhite],
       getInfo: () async => throw const ApiException(500),
-      create: ({required label, required password}) async =>
+      create: ({required label, required password, required scope}) async =>
           throw const MessageException(Errors.wrongPasswordToConfirm),
       revoke: (_) async => throw const ApiException(500),
       currentUsername: () => 'alice',
@@ -145,7 +145,7 @@ void main() {
     final controller = OpdsSetupController(
       list: () async => devices,
       getInfo: () async => _sampleInfo,
-      create: ({required label, required password}) async =>
+      create: ({required label, required password, required scope}) async =>
           throw UnimplementedError(),
       revoke: (id) async {
         revokedIds.add(id);
@@ -165,7 +165,7 @@ void main() {
       config: DeviceAppSetupConfig.musicApps,
       list: () async => throw const ApiException(500),
       getInfo: () async => throw const ApiException(500),
-      create: ({required label, required password}) async =>
+      create: ({required label, required password, required scope}) async =>
           throw const ApiException(500),
       revoke: (_) async => throw const ApiException(500),
       currentUsername: () => 'alice',
@@ -202,5 +202,88 @@ void main() {
       controller.error,
       Errors.message(const ApiException(500), 'remove that music app'),
     );
+  });
+
+  group('network drive', () {
+    final readOnly = OpdsDevicePassword(
+      id: 5,
+      label: 'Work laptop',
+      scope: 'dav:read',
+      prefix: 'R3WT',
+      createdAt: DateTime.utc(2026, 12, 1),
+    );
+    final readWrite = OpdsDevicePassword(
+      id: 6,
+      label: 'Living room Mac',
+      scope: 'dav:read-write',
+      prefix: 'K7M9',
+      createdAt: DateTime.utc(2026, 12, 2),
+    );
+
+    test('names what each password may do', () async {
+      final controller = OpdsSetupController(
+        config: DeviceAppSetupConfig.networkDrive,
+        list: () async => [readWrite, readOnly],
+        getInfo: () async => _sampleInfo,
+        create: ({required label, required password, required scope}) async =>
+            throw UnimplementedError(),
+        revoke: (_) async {},
+      );
+
+      await controller.load();
+
+      expect(controller.toDeviceItems().map((d) => d.accessLabel), [
+        'Can view and change files',
+        'View only',
+      ]);
+    });
+
+    test('creates with the access picked, and resets it after', () async {
+      final scopes = <String>[];
+      final controller = OpdsSetupController(
+        config: DeviceAppSetupConfig.networkDrive,
+        list: () async => [readOnly],
+        getInfo: () async => _sampleInfo,
+        create: ({required label, required password, required scope}) async {
+          scopes.add(scope);
+          return OpdsCreatedDevicePassword(device: readOnly, password: 'pw');
+        },
+        revoke: (_) async {},
+      );
+
+      expect(controller.access, 'dav:read-write');
+      controller.selectAccess('books:opds');
+      expect(controller.access, 'dav:read-write');
+      controller.selectAccess('dav:read');
+      expect(controller.access, 'dav:read');
+
+      expect(
+        await controller.createDevice(label: 'Work laptop', password: 'pw'),
+        isTrue,
+      );
+      expect(scopes, ['dav:read']);
+
+      controller.clearDialogState();
+      expect(controller.access, 'dav:read-write');
+    });
+
+    test('a reading app has one scope and no access label', () async {
+      final scopes = <String>[];
+      final controller = OpdsSetupController(
+        list: () async => [_paperwhite],
+        getInfo: () async => _sampleInfo,
+        create: ({required label, required password, required scope}) async {
+          scopes.add(scope);
+          return OpdsCreatedDevicePassword(device: _paperwhite, password: 'pw');
+        },
+        revoke: (_) async {},
+      );
+
+      await controller.load();
+      await controller.createDevice(label: 'Kindle', password: 'pw');
+
+      expect(scopes, ['books:opds']);
+      expect(controller.toDeviceItems().single.accessLabel, isNull);
+    });
   });
 }

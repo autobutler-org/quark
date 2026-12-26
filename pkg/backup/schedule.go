@@ -224,6 +224,15 @@ type StartDueBackupsParams struct {
 	// Storage names the drives in the job name and reads each target's
 	// health. Nil names them by serial and skips the health check.
 	Storage *storageutil.StorageService
+	// Now is the clock every schedule is judged from; nil is time.Now.
+	Now func() time.Time
+}
+
+func (p StartDueBackupsParams) now() time.Time {
+	if p.Now == nil {
+		return time.Now()
+	}
+	return p.Now()
 }
 
 // StartDueBackupsResult reports the backups that were queued.
@@ -256,7 +265,7 @@ func StartDueBackups(params StartDueBackupsParams) (StartDueBackupsResult, error
 	}
 	// The off-site copy has no drive to wait for: it starts when its own
 	// schedule says so ([offsiteDue]).
-	jobID, err := startOffsiteIfDue(OffsiteParams{Ctx: params.Ctx, Queries: params.Queries, Queue: params.Queue})
+	jobID, err := startOffsiteIfDue(OffsiteParams{Ctx: params.Ctx, Queries: params.Queries, Queue: params.Queue, Now: params.Now})
 	if err != nil {
 		log.Printf("off-site backup schedule: %v", err)
 	}
@@ -280,10 +289,11 @@ func startIfDue(params StartDueBackupsParams, serial string) (string, error) {
 		return "", nil
 	}
 	copies, err := DriveCopies(ctx, params.Queries, params.Registry, serial)
-	if err != nil || !isDue(plan, copies, time.Now()) {
+	now := params.now()
+	if err != nil || !isDue(plan, copies, now) {
 		return "", err
 	}
-	if time.Since(plan.LastStartedAt) < min(cadences[plan.Cadence], scheduleRetryAfter) {
+	if now.Sub(plan.LastStartedAt) < min(cadences[plan.Cadence], scheduleRetryAfter) {
 		return "", nil
 	}
 	if err := deviceutil.RefuseReplaceSoonTarget(deviceutil.BackupHealthParams{
@@ -323,7 +333,7 @@ func startIfDue(params StartDueBackupsParams, serial string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	plan.LastStartedAt = time.Now()
+	plan.LastStartedAt = now
 	if err := writeSchedule(ctx, params.Queries, serial, plan); err != nil {
 		log.Printf("backup schedule %q: %v", serial, err)
 	}

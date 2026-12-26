@@ -382,7 +382,7 @@ JN-FB-013).
 
 ### JN-FB-019: Open a generic/unsupported file (native open)
 
-**Preconditions:** A file of a type without a dedicated viewer (e.g. `.bin`, `.odp`, `.ods`, `.ppt`, or `.xls`) exists in Files.
+**Preconditions:** A file of a type without a dedicated viewer (e.g. `.bin`, `.ods`, `.ppt`, or `.xls`) exists in Files.
 
 **Steps:**
 
@@ -395,7 +395,7 @@ JN-FB-013).
 - **Download** saves the file to the device. **Open with…** hands it to the OS native handler.
 - If no handler is available, a clear error or fallback message is shown.
 
-**Notes:** A `.pdf` has its own viewer (JN-FB-045), an `.epub` opens in the book reader (JN-BK-015), and Word/ODT/RTF, PowerPoint (`.pptx`, `.pptm`, `.ppsx`), Excel (`.xlsx`, `.xlsm`), and Markdown files open in their read-only viewers (JN-FB-059).
+**Notes:** A `.pdf` has its own viewer (JN-FB-045), an `.epub` opens in the book reader (JN-BK-015), and Word/ODT/RTF, PowerPoint/ODP (`.pptx`, `.pptm`, `.ppsx`, `.odp`), Excel (`.xlsx`, `.xlsm`), and Markdown files open in their read-only viewers (JN-FB-059).
 
 ---
 
@@ -1024,8 +1024,8 @@ is signed in on a computer's web browser and on a phone.
 - A saved version of a PDF (JN-FB-046) shows its pages with none of the reader around it, and nothing to
   download.
 - A PDF inside an archive (JN-FB-020) still downloads; it has no viewer there.
-- `.odp`, `.ods`, legacy `.ppt`, and legacy `.xls` open in the generic viewer (JN-FB-019, JN-FB-059). Word, ODT,
-  and RTF documents (JN-FB-050, JN-DOC-007), PowerPoint presentations (JN-SL-043), and Excel workbooks (JN-SH-007)
+- `.ods`, legacy `.ppt`, and legacy `.xls` open in the generic viewer (JN-FB-019, JN-FB-059). Word, ODT,
+  and RTF documents (JN-FB-050, JN-DOC-007), PowerPoint and OpenDocument presentations (JN-SL-043), and Excel workbooks (JN-SH-007)
   each have a read-only viewer of their own, and an EPUB opens in the book reader (JN-BK-015).
 
 ---
@@ -1470,26 +1470,26 @@ the device, not on the Quark. The keys are `reader_settings` on the button, `rea
 
 ### JN-FB-059: Open read-only office and Markdown viewers and inspect document properties
 
-**Preconditions:** User is logged in with the Files app grant. Files holds a `.docx`/`.odt`/`.rtf` document, a `.pptx`/`.pptm`/`.ppsx` presentation, an `.xlsx`/`.xlsm` workbook, a `.md` Markdown file, an `.odp` or `.ods` file, and a non-office file (such as `.bin` or `.iso`).
+**Preconditions:** User is logged in with the Files app grant. Files holds a `.docx`/`.odt`/`.rtf` document, a `.pptx`/`.pptm`/`.ppsx`/`.odp` presentation, an `.xlsx`/`.xlsm` workbook, a `.md` Markdown file, an `.ods` or office template file, and a non-office file (such as `.bin` or `.iso`).
 
 **Steps:**
 
 1. Tap each file in Files (or navigate to its `/view/<path>` URL) to confirm which viewer opens.
 2. In `/document/<path>`, `/presentation/<path>`, `/workbook/<path>`, and `/markdown/<path>`, tap **Properties** (the info icon button) in the app bar.
-3. Open an `.odp` or `.ods` file on `/view/<path>` (`GenericFileViewerPage`) and read the details card below the action buttons.
+3. Open an `.ods` or office template file on `/view/<path>` (`GenericFileViewerPage`) and read the details card below the action buttons.
 4. Open a non-office file (such as `.bin` or `.iso`) on `/view/<path>`.
 
 **Expected result:**
 
 - Each file kind routes to its matching viewer:
   - `.docx`, `.docm`, `.odt`, and `.rtf` open at `/document/<path>` (`DocumentViewerPage`, JN-DOC-007).
-  - `.pptx`, `.pptm`, and `.ppsx` open at `/presentation/<path>` (`PresentationViewerPage`, JN-SL-043).
+  - `.pptx`, `.pptm`, `.ppsx`, and `.odp` open at `/presentation/<path>` (`PresentationViewerPage`, JN-SL-043).
   - `.xlsx` and `.xlsm` open at `/workbook/<path>` (`WorkbookViewerPage`, JN-SH-007).
   - `.md` and `.markdown` open at `/markdown/<path>` (`MarkdownViewerPage`, with **Source**/**Rendered**, **Edit**, and **Properties**).
-  - `.odp` (classified as a Presentation), `.ods`, office templates (`.dotx`, `.dotm`, `.potx`, `.xltx`, `.xltm`, `.ott`, `.otp`, `.ots`), legacy binary `.ppt`/`.xls`, and unclassified files stay on `/view/<path>` (`GenericFileViewerPage`).
+  - `.ods`, office templates (`.dotx`, `.dotm`, `.potx`, `.xltx`, `.xltm`, `.ott`, `.otp`, `.ots`), legacy binary `.ppt`/`.xls`, and unclassified files stay on `/view/<path>` (`GenericFileViewerPage`).
 - In `/document/<path>`, `/presentation/<path>`, and `/workbook/<path>`, **Properties** opens a bottom sheet backed by `GET /api/v0/previews/properties` that shows saved metadata (title, author, subject, created/modified dates, application, saved pages) and overlays the viewer's parsed counts (words/characters, slides, or sheets), labeled "Counts from this preview.", with loading, plain-error, and **Retry** states.
 - In `/markdown/<path>`, **Properties** opens the same sheet showing word and character counts computed locally from the Markdown already loaded, labeled "Counts from this preview.", without calling `/api/v0/previews/properties`.
-- On `GenericFileViewerPage`, office files supported by `GET /api/v0/previews/properties` (including `.odp` and `.ods`) display non-empty embedded metadata rows beneath **Download** and **Open with…**, labeled "Counts as last saved in <application>." (or "Counts as last saved."), with loading, error, and **Retry** states.
+- On `GenericFileViewerPage`, office files supported by `GET /api/v0/previews/properties` (such as `.ods` and office templates) display non-empty embedded metadata rows beneath **Download** and **Open with…**, labeled "Counts as last saved in <application>." (or "Counts as last saved."), with loading, error, and **Retry** states.
 - Non-office files on `GenericFileViewerPage` make no properties request and show only file details, **Download**, and **Open with…**.
 
 **Notes:**
@@ -1672,11 +1672,11 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 
 ### JN-FB-066: Mount Quark as a network drive
 
-**Preconditions:** Logged in (JN-AUTH-002) to an account granted the Files app. An admin has turned **Network drive** on in Settings, and the user has generated a one-time per-device password (read-write or read-only) for the device they are connecting. The device is on the home Wi-Fi (or connected via Quark remote access).
+**Preconditions:** Logged in (JN-AUTH-002) to an account granted the Files app. An admin has turned **Network drive** on in Settings › Apps, and the user has added a device password there (**Can view and change files** or **View only**) for the device they are connecting (JN-ST-054). The device is on the home Wi-Fi (or connected via Quark remote access).
 
 **Steps:**
 
-1. Note your Quark **username**, the one-time **device password**, and the **Server address** (`https://<quark>/dav/files/` for all accessible folders, `https://<quark>/dav/files/users/<username>/` for your personal folder only, or `https://<quark>/dav/drives/<serial>/` for an attached USB drive).
+1. Open Settings › Apps and scroll to **Connect a computer or phone** under **Network drive**. Note your Quark **username**, the one-time **device password**, and the **Server address** (`https://<quark>/dav/files/` for all accessible folders, `https://<quark>/dav/files/users/<username>/` for your personal folder only, or `https://<quark>/dav/drives/<serial>/` for an attached USB drive).
 2. **On a Mac (Finder):**
    1. Open **Finder**, click **Go** in the top menu bar, and choose **Connect to Server…** (or press **⌘K**).
    2. Paste the **Server address** and click **Connect**.
@@ -1693,7 +1693,7 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
    3. Paste the **Server address**, enter your Quark **username** and the **device password**, and tap **Save**.
    4. On first connection, tap **Trust** when prompted to accept your Quark's certificate.
 5. Browse folders, open a file, save a new or edited file, rename or move a file, and delete a file from the mounted drive.
-6. Revoke that device's password when the device is no longer needed.
+6. Remove that device's password in Settings › Apps when the device is no longer needed (JN-ST-054).
 
 **Expected result:**
 

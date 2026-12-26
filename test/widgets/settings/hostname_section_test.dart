@@ -100,26 +100,31 @@ void main() {
     );
   }
 
-  testWidgets("absent on a Quark that can't be renamed", (tester) async {
-    await pumpSection(
+  // shared_host (#5458) is a Quark beside other services on a computer it
+  // does not manage, as under the NixOS service module.
+  for (final reason in ['unsupported_os', 'shared_host']) {
+    testWidgets("absent on a Quark that can't be renamed ($reason)", (
       tester,
-      wideViewport,
-      getStatus: () async => const HostnameStatus(
-        available: false,
-        reason: 'unsupported_os',
-        hostname: 'quark',
-      ),
-    );
+    ) async {
+      await pumpSection(
+        tester,
+        wideViewport,
+        getStatus: () async =>
+            HostnameStatus(available: false, reason: reason, hostname: 'quark'),
+      );
 
-    expect(tester.takeException(), isNull);
-    expect(section, findsNothing);
-    expect(find.byType(HostnameField), findsNothing);
-    expect(find.text('Device name'), findsNothing);
-    expect(
-      tester.getSize(find.byType(HostnameSection, skipOffstage: false)).height,
-      0,
-    );
-  });
+      expect(tester.takeException(), isNull);
+      expect(section, findsNothing);
+      expect(find.byType(HostnameField), findsNothing);
+      expect(find.text('Device name'), findsNothing);
+      expect(
+        tester
+            .getSize(find.byType(HostnameSection, skipOffstage: false))
+            .height,
+        0,
+      );
+    });
+  }
 
   testWidgets("absent when the Quark can't be asked", (tester) async {
     await pumpSection(

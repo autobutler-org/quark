@@ -101,7 +101,12 @@ type Deps struct {
 	// MultiInstance disables single-host features (remote access, USB storage
 	// hardware management, SSH, hostname, host restart, Avahi queries) when
 	// multiple instances share one PostgreSQL database and files root (#2969).
-	MultiInstance         bool
+	MultiInstance bool
+	// SharedHost hides the settings of the machine Quark runs on (USB storage,
+	// SSH, the hostname, Bluetooth) when Quark is one service among others
+	// there, as under the NixOS services.quark module (#5458). Unlike
+	// MultiInstance it leaves casting, remote access and TLS alone.
+	SharedHost            bool
 	OTASystem             system.OTASystem
 	AutoUpdater           *system.AutoUpdater
 	BluetoothBus          system.BluetoothBus
@@ -196,6 +201,8 @@ type DepsOptions struct {
 	MultiInstance bool
 	// PushRelayURL overrides the default push wake relay URL ("off" disables).
 	PushRelayURL string
+	// SharedHost disables the host controls and USB drives alone (#5458).
+	SharedHost bool
 }
 
 // DefaultDeps builds the production server dependency bundle connected to the
@@ -211,6 +218,9 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	deps.PushRelayURL = push.ResolveRelayURL(opts.PushRelayURL)
 	if opts.MultiInstance {
 		deps.WithMultiInstance()
+	}
+	if opts.SharedHost {
+		deps.WithSharedHost()
 	}
 	database, err := db.ConnectToDatabase()
 	if err != nil {
@@ -232,7 +242,7 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 	}
 
 	detector := storageutil.NewDetector()
-	if opts.MultiInstance {
+	if !deps.managesDrives() {
 		detector = storageutil.NewSingleRootDetector()
 	}
 	svc := storageutil.NewStorageService(detector)
@@ -242,7 +252,7 @@ func DefaultDepsWithOptions(opts DepsOptions) (*Deps, error) {
 		ID:          vfs.FilesNamespace(""),
 		Description: "Primary vault file store (files)",
 	}, vfs.NewStorageServiceVFS(svc, vfs.FilesNamespace("")))
-	if !opts.MultiInstance {
+	if deps.managesDrives() {
 		syncDevices := func() {
 			_, err := vfs.SyncDeviceNamespaces(vfs.SyncDeviceNamespacesParams{Registry: registry, Storage: svc})
 			if err != nil {
@@ -323,11 +333,8 @@ func (d *Deps) ensureAutoUpdater() *system.AutoUpdater {
 // host state or regenerates self-signed TLS certificates (#2969). It returns d.
 func (d *Deps) WithMultiInstance() *Deps {
 	d.MultiInstance = true
-	d.SSHSystem = system.MultiInstanceSSHSystem()
-	d.HostnameSystem = system.MultiInstanceHostnameSystem()
-	d.BluetoothBus = system.UnavailableBluetoothBus(system.ReasonMultiInstance)
 	d.WebDAVAdvertiser = system.NoopWebDAVAdvertiser()
-	return d
+	return d.withoutHostControls(system.ReasonMultiInstance)
 }
 
 func servingTLSPort() int {
@@ -335,6 +342,32 @@ func servingTLSPort() int {
 		return 0
 	}
 	return serverutil.ServingPort()
+}
+
+// WithSharedHost configures d for a machine Quark does not manage (#5458):
+// SSH, the hostname and Bluetooth report shared_host and are never touched,
+// and no USB drive is probed, mounted or watched. It returns d.
+func (d *Deps) WithSharedHost() *Deps {
+	d.SharedHost = true
+	// MultiInstance turns the same controls off, and its reason is the one a
+	// client already explains.
+	if d.MultiInstance {
+		return d
+	}
+	return d.withoutHostControls(system.ReasonSharedHost)
+}
+
+func (d *Deps) withoutHostControls(reason system.Reason) *Deps {
+	d.SSHSystem = system.UnavailableSSHSystem(reason)
+	d.HostnameSystem = system.UnavailableHostnameSystem(reason)
+	d.BluetoothBus = system.UnavailableBluetoothBus(reason)
+	return d
+}
+
+// managesDrives reports whether d probes, mounts and watches the USB drives of
+// the machine it runs on.
+func (d *Deps) managesDrives() bool {
+	return !d.MultiInstance && !d.SharedHost
 }
 
 // WithChatPresence gives d a chat presence tracker (#4636) over its database

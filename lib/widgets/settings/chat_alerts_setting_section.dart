@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
+import 'package:quark/widgets/settings/instant_chat_alerts_setting_section.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// The Settings section for chat alerts (#2427): renders `ChatAlertsSetting`
@@ -50,17 +51,23 @@ class ChatAlertsSettingSectionState extends State<ChatAlertsSettingSection> {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _alerts,
-      builder: (context, _) => ChatAlertsSetting(
-        doNotDisturb: _alerts.doNotDisturb,
-        showPhoneAlerts: _alerts.isSupported,
-        onDoNotDisturbChanged: _alerts.hasLoaded && !_alerts.isSaving
-            ? _alerts.setDoNotDisturb
-            : null,
-        blocked: widget.showPermissionStatus && _alerts.isBlocked,
-        onAllow: widget.showPermissionStatus && !_alerts.isAllowed
-            ? _alerts.requestPermission
-            : null,
-        error: _alerts.error,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ChatAlertsSetting(
+            doNotDisturb: _alerts.doNotDisturb,
+            showPhoneAlerts: _alerts.isSupported,
+            onDoNotDisturbChanged: _alerts.hasLoaded && !_alerts.isSaving
+                ? _alerts.setDoNotDisturb
+                : null,
+            blocked: widget.showPermissionStatus && _alerts.isBlocked,
+            onAllow: widget.showPermissionStatus && !_alerts.isAllowed
+                ? _alerts.requestPermission
+                : null,
+            error: _alerts.error,
+          ),
+          const InstantChatAlertsSettingSection(),
+        ],
       ),
     );
   }

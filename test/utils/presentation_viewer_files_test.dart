@@ -2,13 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/presentation_viewer_files.dart';
 
-/// Which files the read-only presentation viewer claims (#3268).
+/// Which files the read-only presentation viewer claims (#3268, #3274).
 void main() {
-  test('the viewer opens OOXML PowerPoint presentations', () {
-    for (final name in ['talk.pptx', 'talk.pptm', 'show.ppsx', 'DECK.PPTX']) {
+  test('the viewer opens OOXML PowerPoint and OpenDocument presentations', () {
+    for (final name in [
+      'talk.pptx',
+      'talk.pptm',
+      'show.ppsx',
+      'DECK.PPTX',
+      'deck.odp',
+      'DECK.ODP',
+    ]) {
       expect(opensInPresentationViewer(name), isTrue, reason: name);
     }
-    for (final name in ['old.ppt', 'deck.qslide', 'deck.odp', 'pptx']) {
+    for (final name in ['old.ppt', 'deck.qslide', 'deck.otp', 'pptx', 'odp']) {
       expect(opensInPresentationViewer(name), isFalse, reason: name);
     }
   });
@@ -21,12 +28,6 @@ void main() {
         reason: extension,
       );
     }
-  });
-
-  test('.odp is a Presentation in file_kind but stays off the presentation '
-      'viewer until backend ODP preview lands (#3274, #3275)', () {
-    expect(fileKindForName('deck.odp'), FileKind.slideshow);
-    expect(opensInPresentationViewer('deck.odp'), isFalse);
   });
 
   test('legacy binary .ppt stays generic', () {

@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), attaching standing links to the household's own files and photo albums in a channel (#3565), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), and asking to be brought back to a message with a private on-device reminder (#5500).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), attaching standing links to the household's own files and photo albums in a channel (#3565), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), asking to be brought back to a message with a private on-device reminder (#5500), and organizing channels into collapsible household areas (#3560).
 
 ---
 
@@ -2158,7 +2158,33 @@ messages from `bob`. She has never opened `garden` on this device.
 
 ---
 
-### JN-CHAT-071: Attach standing household resources to a channel and open them with live permission checks
+### JN-CHAT-071: Organize channels into collapsible household areas
+
+**Preconditions:** Signed in as an admin or a member holding `manage_channel` on at least one channel (JN-CHAT-001), with channels `#school` and `#bills` created, and a second household member `carol` who is a reader in `#school` and holds no channel-management permission.
+
+**Steps:**
+
+1. In the channel list header, tap **Manage areas**, then tap **New area** and create `Home`, `Kids`, and `Projects`.
+2. In **Household areas**, move `Kids` above `Home`, rename `Kids` to `School & Kids`, and close the sheet.
+3. Open `#school`, choose **Edit name and topic**, set **Area** to `School & Kids`, and save; put `#bills` into `Home` the same way.
+4. Check `carol`'s channel list, tap the `School & Kids` header to collapse it while `#school` has unread messages, and reload or reopen Chat as `carol`.
+5. Back as the manager, open **Manage areas**, tap **Delete** on `Home`, read the confirmation, and confirm.
+
+**Expected result:**
+
+- In steps 1–2 the areas appear in the manager's sidebar in the chosen order (`School & Kids`, `Home`, `Projects`), including the empty `Projects` area so channels can be moved into it, while `general` always stays ungrouped at the top (`general` and direct messages never offer an **Area** field).
+- In step 3 `#school` moves under `School & Kids` and `#bills` moves under `Home`; `chat_areas_changed` updates connected sessions live without granting access to any private channel inside an area.
+- In step 4 `carol` sees `general` and `School & Kids` (with `#school`), and never sees `Home` (where she is in no channel), `Projects` (empty), or **Manage areas**. Collapsing `School & Kids` folds `#school` away for `carol` alone, keeps an unread/mention pill on the collapsed header for non-muted channels inside it, and remembers her collapsed state on this device for that Quark and account.
+- In step 5 the confirmation explains `Channels in this area are not deleted; they move back to the main list.` Confirming removes `Home` and returns `#bills` intact to the ungrouped list at the top.
+
+**Notes:**
+
+- Area names and channel-to-area grouping are server-visible metadata, like channel names today ([`docs/chat-security.md`](../chat-security.md)).
+- Keys: `chat_manage_areas`, `chat_area_header_<id>`, `chat_area_unread_<id>`, `chat_area_mention_<id>`, `chat_areas_create`, `chat_area_manage_row_<id>`, `chat_area_move_up_<id>`, `chat_area_move_down_<id>`, `chat_area_rename_<id>`, `chat_area_delete_<id>`, `delete_chat_area_confirm`, `channel_dialog_area`.
+
+---
+
+### JN-CHAT-072: Attach standing household resources to a channel and open them with live permission checks
 
 **Preconditions:** `ada` owns `family`, `carol` is a **Member** who shares the `/files` folder `Household` and the `.qsheet` spreadsheet `Household/Budget 2026.qsheet` with `ada`, and `dave` is a read-only **Viewer** in `family` who was not shared `ada`'s private document `users/ada/Taxes.qdoc`.
 

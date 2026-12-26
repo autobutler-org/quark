@@ -117,6 +117,7 @@ void main() {
       supportsAutofill: true,
       hasCalendar: true,
       hasChat: true,
+      hasFiles: true,
       hasPhotos: true,
       hasMusic: true,
       hasBooks: true,
@@ -143,6 +144,7 @@ void main() {
       findItem(adminGroups, 'apps').settings,
       isNot(contains('Chat nickname')),
     );
+    expect(findItem(adminGroups, 'apps').settings, contains('Network drive'));
     expect(findItem(adminGroups, 'apps').settings, contains('Online lyrics'));
     expect(findItem(adminGroups, 'apps').settings, contains('Quark opens on'));
     expect(findItem(adminGroups, 'apps').settings, contains('Pinned apps'));
@@ -165,6 +167,7 @@ void main() {
       supportsAutofill: false,
       hasCalendar: false,
       hasChat: false,
+      hasFiles: false,
       hasPhotos: false,
       hasMusic: false,
       hasBooks: false,
@@ -178,6 +181,10 @@ void main() {
     expect(
       findItem(memberWebGroups, 'apps').settings,
       isNot(contains('Shared library')),
+    );
+    expect(
+      findItem(memberWebGroups, 'apps').settings,
+      isNot(contains('Network drive')),
     );
     expect(
       findItem(memberWebGroups, 'notifications').settings,

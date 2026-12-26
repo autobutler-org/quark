@@ -46,6 +46,10 @@ class SshAccessController extends ChangeNotifier with SafeNotifier {
   /// User-facing copy for the last failure, or null. Always from [Errors].
   String? get error => _error;
 
+  /// Whether the section has anything to show. False on a shared host
+  /// (#5458), where SSH access belongs to the computer and not to the Quark.
+  bool get isOffered => !(_status?.isSharedHost ?? false);
+
   /// Why SSH access can't be managed, or null when it can (or the status is
   /// not known yet).
   String? get unavailableReason {

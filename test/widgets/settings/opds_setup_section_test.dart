@@ -40,7 +40,7 @@ void main() {
         ],
         tlsNote: 'Home cert note.',
       ),
-      create: ({required label, required password}) async {
+      create: ({required label, required password, required scope}) async {
         devices = [createdDevice];
         return OpdsCreatedDevicePassword(
           device: createdDevice,
@@ -170,7 +170,7 @@ void main() {
         ],
         tlsNote: 'Home cert note.',
       ),
-      create: ({required label, required password}) async {
+      create: ({required label, required password, required scope}) async {
         devices = [createdDevice];
         return OpdsCreatedDevicePassword(
           device: createdDevice,

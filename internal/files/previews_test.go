@@ -229,6 +229,8 @@ func TestGetPart_Refusals(t *testing.T) {
 	h.writeDocx(t, "shared/report.docx", pictureBody)
 	h.writeDocx(t, "other/secret.docx", pictureBody)
 	h.writePptx(t, "shared/talk.pptx")
+	h.writeOdp(t, "shared/talk.odp", false)
+	h.writeOdp(t, "other/secret.odp", false)
 	// Every part below is present, so a 404 is the allow-list refusing it.
 	h.writePackage(t, "shared/macros.pptm", map[string]string{
 		"ppt/vbaProject.bin":   "macros",
@@ -254,6 +256,14 @@ func TestGetPart_Refusals(t *testing.T) {
 		"pptx macros":          {"shared/macros.pptm", "ppt/vbaProject.bin", http.StatusNotFound},
 		"pptx root macros":     {"shared/macros.pptm", "vbaProject.bin", http.StatusNotFound},
 		"pptx traversal":       {"shared/macros.pptm", "ppt/media/../presentation.xml", http.StatusNotFound},
+		"odp no access":        {"other/secret.odp", "Pictures/slide1.png", http.StatusNotFound},
+		"odp content":          {"shared/talk.odp", "content.xml", http.StatusNotFound},
+		"odp manifest":         {"shared/talk.odp", "META-INF/manifest.xml", http.StatusNotFound},
+		"odp traversal":        {"shared/talk.odp", "Pictures/../content.xml", http.StatusNotFound},
+		"odp non-image":        {"shared/talk.odp", "Pictures/readme.txt", http.StatusNotFound},
+		"odp svg":              {"shared/talk.odp", "Pictures/icon.svg", http.StatusNotFound},
+		"odp absent image":     {"shared/talk.odp", "Pictures/missing.png", http.StatusNotFound},
+		"odp wrong media dir":  {"shared/talk.odp", "ppt/media/image1.png", http.StatusNotFound},
 	} {
 		w := h.get("part", map[string]string{"filePath": tc.filePath, "part": tc.part})
 		if w.Code != tc.want {

@@ -36,7 +36,16 @@ enum NotificationType {
 
   /// Other people commented on photos in an album this account owns or is a
   /// member of (#4182).
-  photoComments('photo_comments');
+  photoComments('photo_comments'),
+
+  /// Something was done to this account that it has not looked at yet in
+  /// Settings › Account: an admin changed its role or its sharing, or how it
+  /// signs in changed (#5448).
+  accountActivity('account_activity'),
+
+  /// Another admin changed who runs this Quark or shut an account out, and
+  /// this admin has not looked at the activity log since (#5448).
+  householdActivity('household_activity');
 
   const NotificationType(this.wire);
 
@@ -47,7 +56,8 @@ enum NotificationType {
   bool get adminOnly =>
       this != feedNewEntries &&
       this != calendarReminder &&
-      this != photoComments;
+      this != photoComments &&
+      this != accountActivity;
 
   /// All backup-related notification types managed by the single Backup alerts
   /// switch in Settings (#5469), preserving wire compatibility with the five
@@ -97,6 +107,10 @@ class AppNotification {
     this.albumId,
     this.albumName = '',
     this.commentCount = 0,
+    this.activityCount = 0,
+    this.activityAction = '',
+    this.activityActor = '',
+    this.activityTarget = '',
   });
 
   /// What kind of notification this is.
@@ -171,6 +185,21 @@ class AppNotification {
   /// themselves are never part of a notification.
   final int commentCount;
 
+  /// How many audit events a [NotificationType.accountActivity] or
+  /// [NotificationType.householdActivity] stands for.
+  final int activityCount;
+
+  /// What the newest of those events did, as the Quark names it.
+  final String activityAction;
+
+  /// The username of who did the newest of those events.
+  final String activityActor;
+
+  /// The username the newest event was done to. Only
+  /// [NotificationType.householdActivity] carries it: an account's own
+  /// activity is always about that account.
+  final String activityTarget;
+
   /// The notification in [json], or null when its type is one this app does
   /// not know or it has no link, so a newer Quark's entry is skipped rather
   /// than breaking the list.
@@ -216,6 +245,10 @@ class AppNotification {
       albumId: (json['albumId'] as num?)?.toInt(),
       albumName: json['albumName'] as String? ?? '',
       commentCount: (json['commentCount'] as num?)?.toInt() ?? 0,
+      activityCount: (json['activityCount'] as num?)?.toInt() ?? 0,
+      activityAction: json['activityAction'] as String? ?? '',
+      activityActor: json['activityActor'] as String? ?? '',
+      activityTarget: json['activityTarget'] as String? ?? '',
     );
   }
 }

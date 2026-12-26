@@ -61,4 +61,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls, ['enabled true']);
   });
+
+  // #5458: on a computer the Quark does not manage, SSH is not its to offer.
+  testWidgets('absent on a shared host', (tester) async {
+    final controller = SshAccessController(
+      getStatus: () async => const SshAccessStatus(
+        available: false,
+        reason: 'shared_host',
+        enabled: false,
+        keys: [],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: SshAccessSection(controller: controller)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('SSH access'), findsNothing);
+    expect(toggle, findsNothing);
+    expect(tester.getSize(find.byType(SshAccessSection)), Size.zero);
+  });
 }

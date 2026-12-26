@@ -133,7 +133,7 @@ func (r *sshRouter) Routes() []*serverutil.Route {
 type sshStatusResponse struct {
 	Available bool `json:"available"`
 	// Reason is why not, when available is false: unsupported_os,
-	// not_service, no_login_shell, or multi_instance.
+	// not_service, no_login_shell, multi_instance, or shared_host.
 	Reason  string `json:"reason,omitempty"`
 	Enabled bool   `json:"enabled"`
 	Keys    []Key  `json:"keys"`
@@ -178,6 +178,9 @@ const (
 	// ReasonMultiInstance means the server is running in multi-instance mode,
 	// where host-level controls are managed by infrastructure instead (#2969).
 	ReasonMultiInstance Reason = "multi_instance"
+	// ReasonSharedHost means Quark is one service among others on a machine it
+	// does not manage, such as under the NixOS services.quark module (#5458).
+	ReasonSharedHost Reason = "shared_host"
 )
 
 var (
@@ -219,11 +222,12 @@ func DefaultSSHSystem() SSHSystem {
 	}
 }
 
-// MultiInstanceSSHSystem disables SSH host management in multi-instance mode
-// without touching systemd or authorized_keys (#2969).
-func MultiInstanceSSHSystem() SSHSystem {
+// UnavailableSSHSystem disables SSH host management for reason, in
+// multi-instance mode (#2969) and on a shared host (#5458), without touching
+// systemd or authorized_keys.
+func UnavailableSSHSystem(reason Reason) SSHSystem {
 	return SSHSystem{
-		Unavailable: func() Reason { return ReasonMultiInstance },
+		Unavailable: func() Reason { return reason },
 	}
 }
 

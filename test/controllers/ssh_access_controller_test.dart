@@ -44,6 +44,20 @@ void main() {
     expect(controller.error, isNull);
   });
 
+  test('is not offered on a shared host', () async {
+    final controller = SshAccessController(
+      getStatus: () async => const SshAccessStatus(
+        available: false,
+        reason: 'shared_host',
+        enabled: false,
+        keys: [],
+      ),
+    );
+    expect(controller.isOffered, isTrue);
+    await controller.load();
+    expect(controller.isOffered, isFalse);
+  });
+
   test('a change reloads the status', () async {
     final calls = <String>[];
     var enabled = false;

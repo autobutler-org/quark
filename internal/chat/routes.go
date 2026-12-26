@@ -75,6 +75,57 @@ var routeOps = map[string]serverutil.OperationSpec{
 		ResponseStatus: 204,
 		Errors:         []int{401, 403, 404, 500},
 	},
+	"GET /chat/areas": {
+		Summary:     "List the household's chat channel areas",
+		Description: "Returns household areas (#3560, #5535) ordered by (position, id), plus canManage reporting whether the caller may create, rename, reorder and delete areas. An area is a visual grouping only and grants no channel access: callers who cannot manage areas receive only areas containing at least one channel visible to them, while area managers (admins and holders of manage_channel on any named channel) receive every area so newly created empty areas can be populated.",
+		Tags:        []string{"chat"},
+		Response:    ListAreasResult{},
+		Errors:      []int{401, 403, 500},
+	},
+	"POST /chat/areas": {
+		Summary:         "Create a household chat channel area",
+		Description:     "Creates a household area (#3560, #5535) at the next position on the chat server. Needs an admin or a holder of manage_channel on a named channel. The name is trimmed, has 1 to 48 characters and no line breaks or tabs, and is unique ignoring case. Publishes chat_areas_changed.",
+		Tags:            []string{"chat"},
+		Request:         createAreaBody{},
+		RequestRequired: true,
+		RequestDesc:     "The new area's name",
+		ResponseStatus:  201,
+		Response:        Area{},
+		Errors:          []int{400, 401, 403, 409, 429, 500},
+	},
+	"PATCH /chat/areas/{areaId}": {
+		Summary:     "Rename a household chat channel area",
+		Description: "Renames an existing household area (#3560, #5535). Needs an admin or a holder of manage_channel on a named channel. The name rules match POST /chat/areas. Publishes chat_areas_changed.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "areaId", In: "path", Type: "integer", Required: true, Description: "Area id"},
+		},
+		Request:         renameAreaBody{},
+		RequestRequired: true,
+		RequestDesc:     "The area's new name",
+		Response:        Area{},
+		Errors:          []int{400, 401, 403, 404, 409, 429, 500},
+	},
+	"PUT /chat/areas/order": {
+		Summary:         "Reorder the household's chat channel areas",
+		Description:     "Atomically assigns positions 0..N-1 to every household area on the chat server in the order given by areaIds (#3560, #5535). areaIds must list each existing area once. Needs an admin or a holder of manage_channel on a named channel. Publishes chat_areas_changed.",
+		Tags:            []string{"chat"},
+		Request:         reorderAreasBody{},
+		RequestRequired: true,
+		RequestDesc:     "Every area id in its new display order",
+		Response:        ListAreasResult{},
+		Errors:          []int{400, 401, 403, 429, 500},
+	},
+	"DELETE /chat/areas/{areaId}": {
+		Summary:     "Delete a household chat channel area",
+		Description: "Deletes a household area (#3560, #5535) without deleting any channel; channels in the area become ungrouped. Needs an admin or a holder of manage_channel on a named channel. Publishes chat_areas_changed.",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "areaId", In: "path", Type: "integer", Required: true, Description: "Area id"},
+		},
+		ResponseStatus: 204,
+		Errors:         []int{401, 403, 404, 429, 500},
+	},
 	"GET /chat/channels": {
 		Summary:     "List the caller's chat channels",
 		Description: "Returns the channels the caller is a member of, directly, through a group, or through everyone, general first and then by name, each with the caller's effective permissions there: the union of every row that reaches them, and unreadCount: the messages after the caller's read marker (PUT /chat/channels/{id}/read) that someone else wrote and nobody deleted, 0 on a channel the caller lacks read_messages on, and lastReadMessageId: the caller's read marker there, so a session that missed chat_read_marker_changed can restore it, 0 before the first read and without read_messages. branchUnreadCount counts the side-conversation replies the caller has not read in branches they wrote the root of or replied in, and otherBranchUnreadCount those in every other branch, both 0 without read_messages. lastMessageId and lastMessageAt name the newest message the caller can read there that is not a side-conversation reply and not deleted, for a preview the caller's device decrypts itself; the Quark sends no text. Both are absent with no such message and without read_messages. A channel on which that set is empty is left out. Admins get only their own channels too, unless they pass all=1: then the channels they are not in follow, in the same order, with an empty set.",
@@ -87,14 +138,14 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"POST /chat/channels": {
 		Summary:         "Create a chat channel",
-		Description:     "Creates a private channel and gives the caller every permission on it. Any signed-in account may. With anonymous set the channel is anonymous for good (#2949): its members see each other only by per-channel pseudonym and alias, and the result carries the caller's own pseudonym as selfId. The name is trimmed, has 1 to 64 characters and no line breaks or tabs, and is unique ignoring case; the topic has at most 512 characters. Publishes chat_channel_changed.",
+		Description:     "Creates a private channel and gives the caller every permission on it. Any signed-in account may. With anonymous set the channel is anonymous for good (#2949): its members see each other only by per-channel pseudonym and alias, and the result carries the caller's own pseudonym as selfId. areaId optionally places the channel in an existing household area (#3560). The name is trimmed, has 1 to 64 characters and no line breaks or tabs, and is unique ignoring case; the topic has at most 512 characters. Publishes chat_channel_changed, and chat_areas_changed when placed in an area.",
 		Tags:            []string{"chat"},
 		Request:         createChannelBody{},
 		RequestRequired: true,
-		RequestDesc:     "The name and an optional topic",
+		RequestDesc:     "The name, an optional topic, and an optional household area",
 		ResponseStatus:  201,
 		Response:        Channel{},
-		Errors:          []int{400, 401, 409, 500},
+		Errors:          []int{400, 401, 404, 409, 500},
 	},
 	"DELETE /chat/channels/{id}": {
 		Summary:     "Delete a chat channel",
@@ -107,15 +158,15 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Errors:         []int{400, 401, 403, 404, 500},
 	},
 	"PATCH /chat/channels/{id}": {
-		Summary:     "Rename a chat channel, change its topic, set its slow mode, or hide its history",
-		Description: "Changes a channel's name, topic, slow mode, whether its new members see earlier messages, or any of them; a field left out is unchanged. slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. With hideHistory on, a member who joins from then on is granted only key versions made after they joined, and served only messages sealed under them; everyone already in keeps the whole history. Turning it off makes those members pending for the earlier versions. Needs manage_channel, or an admin; a direct message is refused with 400. The name rules are create's. permissions in the answer is empty for an admin who isn't a member. Publishes chat_channel_changed, and chat_key_needed when members are owed versions.",
+		Summary:     "Rename a chat channel, change its topic, set its slow mode, hide its history, or move its area",
+		Description: "Changes a channel's name, topic, slow mode, whether its new members see earlier messages, its household area (#3560), or any of them; a field left out is unchanged. areaId moves a non-default channel into an area, and clearArea (or areaId null/0) moves it back to ungrouped; general and direct messages cannot be placed in an area (400). slowModeSeconds is how long each member waits between two posts there, 0 to 21600, and 0 turns it off; admins and holders of manage_channel or delete_messages are exempt. With hideHistory on, a member who joins from then on is granted only key versions made after they joined, and served only messages sealed under them; everyone already in keeps the whole history. Turning it off makes those members pending for the earlier versions. Needs manage_channel, or an admin; a direct message is refused with 400. The name rules are create's. permissions in the answer is empty for an admin who isn't a member. Publishes chat_channel_changed, chat_areas_changed when the channel's area changes, and chat_key_needed when members are owed versions.",
 		Tags:        []string{"chat"},
 		Params: []serverutil.ParamSpec{
 			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
 		},
 		Request:         updateChannelBody{},
 		RequestRequired: true,
-		RequestDesc:     "The new name, topic, slow mode, history setting, or any of them",
+		RequestDesc:     "The new name, topic, slow mode, history setting, household area, or any of them",
 		Response:        Channel{},
 		Errors:          []int{400, 401, 403, 404, 409, 500},
 	},
@@ -704,6 +755,11 @@ type router struct {
 
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("GET", "/chat/areas", r.listAreas),
+		serverutil.ApiRoute("POST", "/chat/areas", r.createArea),
+		serverutil.ApiRoute("PUT", "/chat/areas/order", r.reorderAreas),
+		serverutil.ApiRoute("PATCH", "/chat/areas/:areaId", r.renameArea),
+		serverutil.ApiRoute("DELETE", "/chat/areas/:areaId", r.deleteArea),
 		serverutil.ApiRoute("GET", "/chat/channels", r.listChannels),
 		serverutil.ApiRoute("POST", "/chat/channels", r.createChannel),
 		serverutil.ApiRoute("POST", "/chat/dms", r.openDirectMessage),
@@ -764,12 +820,29 @@ func (r *router) Routes() []*serverutil.Route {
 	}, routeOps)
 }
 
+// createAreaBody names a new household area (#3560).
+type createAreaBody struct {
+	Name string `json:"name"`
+}
+
+// renameAreaBody renames an existing household area (#3560).
+type renameAreaBody struct {
+	Name string `json:"name"`
+}
+
+// reorderAreasBody lists every household area id in its new display order (#3560).
+type reorderAreasBody struct {
+	AreaIDs []int64 `json:"areaIds"`
+}
+
 // createChannelBody names a new channel. Anonymous makes it an anonymous
 // channel (#2949), which it stays.
 type createChannelBody struct {
-	Name      string `json:"name"`
-	Topic     string `json:"topic"`
-	Anonymous bool   `json:"anonymous,omitempty"`
+	Name         string `json:"name"`
+	Topic        string `json:"topic"`
+	Anonymous    bool   `json:"anonymous,omitempty"`
+	AreaID       *int64 `json:"areaId,omitempty"`
+	AreaPosition *int32 `json:"areaPosition,omitempty" minimum:"0"`
 }
 
 // openDirectMessageBody names the other accounts in a direct message.
@@ -792,6 +865,11 @@ type updateChannelBody struct {
 	// messages sent from when they joined (#4426); false gives them the
 	// whole history again.
 	HideHistory *bool `json:"hideHistory,omitempty"`
+	// AreaID moves the channel into that household area (#3560); 0 or clearArea
+	// moves it back to ungrouped.
+	AreaID       *int64 `json:"areaId,omitempty"`
+	ClearArea    bool   `json:"clearArea,omitempty"`
+	AreaPosition *int32 `json:"areaPosition,omitempty" minimum:"0"`
 }
 
 // setRetentionBody sets how many days a channel keeps its messages (#4361).

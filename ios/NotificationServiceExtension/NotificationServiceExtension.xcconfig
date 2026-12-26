@@ -1,0 +1,3 @@
+// Keeps CFBundleShortVersionString and CFBundleVersion in sync with Runner via
+// Flutter's generated build settings, without pulling in Runner's CocoaPods.
+#include? "../Flutter/Generated.xcconfig"

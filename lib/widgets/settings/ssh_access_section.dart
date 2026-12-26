@@ -5,11 +5,13 @@ import 'package:quark/utils/quark_widget.dart';
 import 'package:quark/widgets/settings/ssh_key_dialog.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The admin's SSH access card on the settings page (#2131).
+/// The admin's SSH access section on the settings page (#2131).
 ///
 /// Owns an [SshAccessController] and maps it into the package
-/// [SshAccessPanel]. The dialogs are the app's part: a confirmation before SSH
-/// is turned on, and a prompt for public keys.
+/// [SshAccessPanel] under its own heading. The dialogs are the app's part: a
+/// confirmation before SSH is turned on, and a prompt for public keys. It
+/// takes no space on a Quark that shares its computer with other services
+/// (#5458).
 class SshAccessSection extends StatefulWidget {
   /// Creates the section, with the real service unless [controller] is given.
   const SshAccessSection({this.controller, super.key});
@@ -81,25 +83,29 @@ class _SshAccessSectionState extends State<SshAccessSection> {
       listenable: _controller,
       builder: (context, _) {
         final status = _controller.status;
-        return Card(
-          margin: EdgeInsets.zero,
-          child: SshAccessPanel(
-            isLoading: _controller.isLoading && status == null,
-            isWorking: _controller.isWorking,
-            error: _controller.error,
-            unavailableReason: _controller.unavailableReason,
-            enabled: status?.enabled ?? false,
-            keys: [
-              for (final key in status?.keys ?? const [])
-                SshKeyItem(
-                  fingerprint: key.fingerprint,
-                  type: key.type,
-                  comment: key.comment,
-                ),
-            ],
-            onEnabledChanged: _setEnabled,
-            onAddKey: _addKey,
-            onRemoveKey: _removeKey,
+        if (!_controller.isOffered) return const SizedBox.shrink();
+        return QuarkSection(
+          title: 'SSH access',
+          child: Card(
+            margin: EdgeInsets.zero,
+            child: SshAccessPanel(
+              isLoading: _controller.isLoading && status == null,
+              isWorking: _controller.isWorking,
+              error: _controller.error,
+              unavailableReason: _controller.unavailableReason,
+              enabled: status?.enabled ?? false,
+              keys: [
+                for (final key in status?.keys ?? const [])
+                  SshKeyItem(
+                    fingerprint: key.fingerprint,
+                    type: key.type,
+                    comment: key.comment,
+                  ),
+              ],
+              onEnabledChanged: _setEnabled,
+              onAddKey: _addKey,
+              onRemoveKey: _removeKey,
+            ),
           ),
         );
       },
