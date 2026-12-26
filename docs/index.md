@@ -56,6 +56,7 @@ Looking for setup instructions? Start with the [README](../README.md).
 - [Native password autofill](./architecture/native-autofill.md) — biometric vault unlock, shared encrypted cache, Android `AutofillService`, iOS AutoFill extension, trust boundaries, and remaining setup/testing
 - [Custom Domain for Remote Access](./custom-domain.md) — pointing a subdomain at your Quark's Tailscale MagicDNS name via CNAME
 - [Remote access without Autobutler's server](./design/remote-access-independence.md) — proposed: control-plane and relay dependencies, independent options, `#4274`/`#4469` relay decision and measurement plan, field migration, and follow-up tickets
+- [Opening a share link from outside the household](./design/public-share-links.md) — proposed: a relay that forwards encrypted bytes to the Quark, certificates and DNS, threat model, the public router, infrastructure, and build slices
 - [Privacy Policy & Security Disclosures](./privacy-policy.md) — data practices, OS permissions, household security, and optional external requests
 - [Mobile Setup](./mobile-setup.md) — running the app on a physical Android or iOS device
 
