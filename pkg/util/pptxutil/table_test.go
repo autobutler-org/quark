@@ -75,6 +75,7 @@ const mergedTableDeck = `{
 }`
 
 func TestExportWritesATableAsAGraphicFrame(t *testing.T) {
+	t.Parallel()
 	parts, result := export(t, mergedTableDeck, nil)
 	if result.Slides != 1 {
 		t.Fatalf("slides = %d", result.Slides)
@@ -110,6 +111,7 @@ func TestExportWritesATableAsAGraphicFrame(t *testing.T) {
 }
 
 func TestExportLeavesOutATableTheEditorWouldRefuse(t *testing.T) {
+	t.Parallel()
 	for name, table := range map[string]string{
 		"no rows":     `"columns": [100], "rows": [], "cells": []`,
 		"ragged":      `"columns": [100, 100], "rows": [100], "cells": [[{}]]`,
@@ -128,6 +130,7 @@ func TestExportLeavesOutATableTheEditorWouldRefuse(t *testing.T) {
 }
 
 func TestImportReadsBackATableTheExportWrote(t *testing.T) {
+	t.Parallel()
 	var exported bytes.Buffer
 	if _, err := pptxutil.ExportQslide(pptxutil.ExportQslideParams{
 		Source: strings.NewReader(tableRoundTripDeck), Out: &exported,
@@ -151,6 +154,7 @@ func TestImportReadsBackATableTheExportWrote(t *testing.T) {
 }
 
 func TestImportReadsBackMergesAndTheHeader(t *testing.T) {
+	t.Parallel()
 	var exported bytes.Buffer
 	if _, err := pptxutil.ExportQslide(pptxutil.ExportQslideParams{
 		Source: strings.NewReader(mergedTableDeck), Out: &exported,
@@ -199,6 +203,7 @@ func tableFrame(grid, rows string) string {
 }
 
 func TestImportReadsAPowerPointTable(t *testing.T) {
+	t.Parallel()
 	cell := func(text string) string {
 		return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US" sz="1800"/><a:t>` + text +
 			`</a:t></a:r></a:p></a:txBody><a:tcPr anchor="ctr"/></a:tc>`
@@ -235,6 +240,7 @@ func TestImportReadsAPowerPointTable(t *testing.T) {
 }
 
 func TestImportSkipsATablePastTheLimits(t *testing.T) {
+	t.Parallel()
 	grid := strings.Repeat(`<a:gridCol w="6350"/>`, 101)
 	b := deck(tableFrame(grid, `<a:tr h="6350"></a:tr>`))
 	doc, result := importPptx(t, b.zip(t), nil)

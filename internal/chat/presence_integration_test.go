@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/chat"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 )
 
 // presenceGrace is the harness tracker's grace period: long enough that a
 // reconnect right after a close lands inside it, short enough to wait out.
-const presenceGrace = 200 * time.Millisecond
+const presenceGrace = 40 * time.Millisecond
 
 // presenceHeard drains the bus and returns the chat_presence_changed events
 // it held, in order.
@@ -102,13 +103,11 @@ func TestChatPresence_SharedChatsOnly(t *testing.T) {
 		t.Errorf("carol sees %v online inside the grace period, want bob", ids)
 	}
 	// The event follows the tracker by a lookup, so wait for the event.
-	deadline := time.Now().Add(5 * time.Second)
-	for got = nil; len(got) == 0; got = h.presenceHeard() {
-		if time.Now().After(deadline) {
-			t.Fatal("bob never went offline")
-		}
-		time.Sleep(presenceGrace / 4)
-	}
+	got = nil
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		got = h.presenceHeard()
+		return len(got) > 0
+	})
 	if len(got) != 1 || got[0].UserID != bob || got[0].Online || !slices.Equal(got[0].Audience, []int64{carol}) {
 		t.Errorf("bob offline heard %+v, want one event to carol alone", got)
 	}

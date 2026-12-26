@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -92,17 +91,7 @@ func doRequest(engine *gin.Engine, method, path string, body io.Reader, contentT
 // the upload writer reads.
 func uploadFile(t *testing.T, engine *gin.Engine, uploadPath, filename, content string) *httptest.ResponseRecorder {
 	t.Helper()
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	fw, err := mw.CreateFormFile("files", filename)
-	if err != nil {
-		t.Fatalf("failed to create form file: %v", err)
-	}
-	if _, err := io.WriteString(fw, content); err != nil {
-		t.Fatalf("failed to write file content: %v", err)
-	}
-	mw.Close()
-	return doRequest(engine, http.MethodPost, uploadPath, &buf, mw.FormDataContentType())
+	return testkit.DoMultipart(t, engine, http.MethodPost, uploadPath, "files", filename, []byte(content), nil)
 }
 
 // listFiles returns parsed file nodes from GET /api/v1/files.
@@ -141,12 +130,49 @@ func contains(names []string, target string) bool {
 
 // --- Tests ---
 
-func TestListFiles_EmptyDir(t *testing.T) {
+func TestFiles_EmptyAndInvalidRequests(t *testing.T) {
 	engine, _ := newTestEngine(t)
 
-	files := listFiles(t, engine, "")
-	if len(files) != 0 {
-		t.Errorf("expected empty list, got %d items", len(files))
+	for _, tc := range []struct {
+		name        string
+		method      string
+		path        string
+		body        string
+		contentType string
+		wantStatus  int
+		wantEmpty   bool
+	}{
+		{"list empty dir", http.MethodGet, "/api/v1/files", "", "", http.StatusOK, true},
+		{"list missing subdir", http.MethodGet, "/api/v1/files?rootDir=ghosts", "", "", http.StatusNotFound, false},
+		{"download missing file", http.MethodGet, "/api/v1/files/download?filePath=ghost.txt", "", "", http.StatusNotFound, false},
+		{"delete without filePaths", http.MethodDelete, "/api/v1/files", "", "", http.StatusBadRequest, false},
+		{"delete parent directory", http.MethodDelete, "/api/v1/files?filePaths=..", "", "", http.StatusBadRequest, false},
+		{"delete escaping filePath", http.MethodDelete, "/api/v1/files?filePaths=../../etc/passwd", "", "", http.StatusBadRequest, false},
+		{"delete escaping from subdir", http.MethodDelete, "/api/v1/files?rootDir=photos&filePaths=../../etc/passwd", "", "", http.StatusBadRequest, false},
+		{"delete escaping rootDir", http.MethodDelete, "/api/v1/files?rootDir=../..&filePaths=etc/passwd", "", "", http.StatusBadRequest, false},
+		{"list escaping rootDir", http.MethodGet, "/api/v1/files?rootDir=../..", "", "application/json", http.StatusBadRequest, false},
+		{"move escaping oldFilePath", http.MethodPut, "/api/v1/files", `{"oldFilePath":"../../etc/passwd","newFilePath":"x"}`, "application/json", http.StatusBadRequest, false},
+		{"move escaping newFilePath", http.MethodPut, "/api/v1/files", `{"oldFilePath":"x","newFilePath":"../../x"}`, "application/json", http.StatusBadRequest, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var body io.Reader
+			if tc.body != "" {
+				body = strings.NewReader(tc.body)
+			}
+			w := doRequest(engine, tc.method, tc.path, body, tc.contentType)
+			if w.Code != tc.wantStatus {
+				t.Fatalf("%s %s %s: expected %d, got %d: %s", tc.method, tc.path, tc.body, tc.wantStatus, w.Code, w.Body.String())
+			}
+			if tc.wantEmpty {
+				var entries []map[string]any
+				if err := json.Unmarshal(w.Body.Bytes(), &entries); err != nil {
+					t.Fatalf("failed to unmarshal list response: %v", err)
+				}
+				if len(entries) != 0 {
+					t.Errorf("expected empty list, got %d items", len(entries))
+				}
+			}
+		})
 	}
 }
 
@@ -229,15 +255,6 @@ func TestListings_ReportModifiedAt(t *testing.T) {
 	}
 }
 
-func TestListFiles_NonExistentSubdirectoryReturnsNotFound(t *testing.T) {
-	engine, _ := newTestEngine(t)
-
-	w := doRequest(engine, http.MethodGet, "/api/v1/files?rootDir=ghosts", nil, "")
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("expected 404, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
 func TestDownloadFile(t *testing.T) {
 	engine, filesDir := newTestEngine(t)
 
@@ -253,15 +270,6 @@ func TestDownloadFile(t *testing.T) {
 	}
 	if w.Body.String() != content {
 		t.Errorf("expected body %q, got %q", content, w.Body.String())
-	}
-}
-
-func TestDownloadNonExistentFile(t *testing.T) {
-	engine, _ := newTestEngine(t)
-
-	w := doRequest(engine, http.MethodGet, "/api/v1/files/download?filePath=ghost.txt", nil, "")
-	if w.Code != http.StatusNotFound {
-		t.Errorf("expected 404, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -286,15 +294,6 @@ func TestDeleteFile(t *testing.T) {
 		if contains(names, name) {
 			t.Errorf("file %s still present after deletion", name)
 		}
-	}
-}
-
-func TestDeleteWithoutFilePaths(t *testing.T) {
-	engine, _ := newTestEngine(t)
-
-	w := doRequest(engine, http.MethodDelete, "/api/v1/files", nil, "")
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("expected 400, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -327,12 +326,7 @@ func TestMoveFile(t *testing.T) {
 func TestCreateFolder(t *testing.T) {
 	engine, _ := newTestEngine(t)
 
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	mw.WriteField("folderName", "myfolder")
-	mw.Close()
-
-	w := doRequest(engine, http.MethodPost, "/api/v1/files/folder//", &buf, mw.FormDataContentType())
+	w := testkit.DoMultipart(t, engine, http.MethodPost, "/api/v1/files/folder//", "", "", nil, map[string]string{"folderName": "myfolder"})
 	if w.Code != http.StatusOK {
 		t.Fatalf("create folder returned %d: %s", w.Code, w.Body.String())
 	}
@@ -403,24 +397,6 @@ func TestFileSize(t *testing.T) {
 	}
 }
 
-// A path that climbs out of the files directory is the caller's mistake, so
-// it is refused with 400 rather than the 500 it used to get (#2573).
-func TestDeleteEscapingPathIsBadRequest(t *testing.T) {
-	engine, _ := newTestEngine(t)
-
-	for _, query := range []string{
-		"filePaths=..",
-		"filePaths=../../etc/passwd",
-		"rootDir=photos&filePaths=../../etc/passwd",
-		"rootDir=../..&filePaths=etc/passwd",
-	} {
-		w := doRequest(engine, http.MethodDelete, "/api/v1/files?"+query, nil, "")
-		if w.Code != http.StatusBadRequest {
-			t.Errorf("%s: expected 400, got %d: %s", query, w.Code, w.Body.String())
-		}
-	}
-}
-
 // A batch over fileutil.MaxDeleteFiles is refused with 400 before any path
 // is checked or trashed (#2574).
 func TestDeleteOversizedBatchIsBadRequest(t *testing.T) {
@@ -441,22 +417,5 @@ func TestDeleteOversizedBatchIsBadRequest(t *testing.T) {
 	}
 	if !contains(fileNames(listFiles(t, engine, "")), "keep.txt") {
 		t.Error("a refused batch trashed keep.txt")
-	}
-}
-
-// Listing and moving refuse a path that climbs out of the files directory
-// with 400 too, the same defect as the delete in #2573.
-func TestEscapingPathIsBadRequestOnListAndMove(t *testing.T) {
-	engine, _ := newTestEngine(t)
-
-	for _, r := range []struct{ method, path, body string }{
-		{http.MethodGet, "/api/v1/files?rootDir=../..", ""},
-		{http.MethodPut, "/api/v1/files", `{"oldFilePath":"../../etc/passwd","newFilePath":"x"}`},
-		{http.MethodPut, "/api/v1/files", `{"oldFilePath":"x","newFilePath":"../../x"}`},
-	} {
-		w := doRequest(engine, r.method, r.path, strings.NewReader(r.body), "application/json")
-		if w.Code != http.StatusBadRequest {
-			t.Errorf("%s %s %s: expected 400, got %d: %s", r.method, r.path, r.body, w.Code, w.Body.String())
-		}
 	}
 }

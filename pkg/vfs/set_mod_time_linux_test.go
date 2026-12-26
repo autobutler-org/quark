@@ -20,6 +20,7 @@ import (
 // file, on the internal drive and on a USB device, and leaves its access time
 // alone (#3973).
 func TestSetModTimeKeepsAccessTime(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	localRoot := t.TempDir()
 	local, err := vfstest.NewLocalVFS(localRoot, "files")
@@ -80,6 +81,7 @@ func TestSetModTimeKeepsAccessTime(t *testing.T) {
 // TestSetModTimeRefusesTheTrash checks a storage-service namespace changes
 // nothing in the trash, as for every other change.
 func TestSetModTimeRefusesTheTrash(t *testing.T) {
+	t.Parallel()
 	internal := newDeviceMount(t)
 	svc := storageutil.NewStorageService(newDevicesDetector(internal.device("")))
 	fsys := vfs.NewDeviceStorageServiceVFS(svc, "")

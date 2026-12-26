@@ -10,6 +10,7 @@ import (
 )
 
 func TestByteReaderVariableLengthValues(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		in   []byte
 		want int
@@ -44,6 +45,7 @@ func TestByteReaderVariableLengthValues(t *testing.T) {
 }
 
 func TestDecodeCvt(t *testing.T) {
+	t.Parallel()
 	// Differences 0, +100, +200, -800, +30500, +1000: one byte, one byte, one
 	// byte, a negative pair, a word, a positive pair.
 	in := []byte{0, 6, 0, 100, 200, 242, 86, 238, 0x77, 0x24, 251, 48}
@@ -62,6 +64,7 @@ func TestDecodeCvt(t *testing.T) {
 
 // The submission's own example, section 5.3.1.
 func TestMagnitudeReader(t *testing.T) {
+	t.Parallel()
 	m := &magnitudeReader{b: []byte{0x90, 0x48, 0x84}}
 	// The example's last bit starts a value the next byte would finish.
 	want := []int{0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 1, 0, 0}
@@ -76,6 +79,7 @@ func TestMagnitudeReader(t *testing.T) {
 }
 
 func TestEncodePushes(t *testing.T) {
+	t.Parallel()
 	got := encodePushes([]int{1, 2, 300, -1, 5})
 	want := []byte{0xB1, 1, 2, 0xB9, 0x01, 0x2C, 0xFF, 0xFF, 0xB0, 5}
 	if !bytes.Equal(got, want) {
@@ -94,6 +98,7 @@ func TestEncodePushes(t *testing.T) {
 // Hop codes repeat the value two back: A X1 Hop3 X2 is A X1 A X2 A, and
 // Hop4 X2 X3 is A X2 A X3 A.
 func TestInstructionsExpandHopCodes(t *testing.T) {
+	t.Parallel()
 	s := &glyphStreams{
 		glyf:  &byteReader{b: []byte{10, 1}},
 		push:  &byteReader{b: []byte{1, 2, 251, 3, 252, 4, 5}},
@@ -143,6 +148,7 @@ var triangleTTF = []byte{
 }
 
 func TestGlyphs(t *testing.T) {
+	t.Parallel()
 	explicit := append([]byte{0x7F, 0xFF, 0, 1, 0xFF, 0xF6, 0xFF, 0xF6, 0, 110, 0, 90}, triangle[2:]...)
 	explicitTTF := append([]byte{0, 1, 0xFF, 0xF6, 0xFF, 0xF6, 0, 110, 0, 90}, triangleTTF[10:]...)
 	composite := []byte{
@@ -178,6 +184,7 @@ func TestGlyphs(t *testing.T) {
 }
 
 func TestBuildGlyfPadsAndLocates(t *testing.T) {
+	t.Parallel()
 	glyf, loca, err := buildGlyf(slices.Concat(triangle, []byte{0, 0}, triangle), nil, nil, 3, testLimit)
 	if err != nil {
 		t.Fatal(err)
@@ -198,6 +205,7 @@ func TestBuildGlyfPadsAndLocates(t *testing.T) {
 }
 
 func TestAppendPointsRepeatsFlags(t *testing.T) {
+	t.Parallel()
 	xs, ys := []int{1, 2, 3, 4, 5}, []int{0, 0, 0, 0, 0}
 	on := []bool{true, true, true, true, true}
 	got := appendPoints(nil, xs, ys, on)
@@ -220,6 +228,7 @@ func metricsTables() (head, maxp, hhea, hmtx []byte) {
 }
 
 func TestDecodeHdmx(t *testing.T) {
+	t.Parallel()
 	head, maxp, hhea, hmtx := metricsTables()
 	// At 10 ppem the predicted widths are 5, 6 and 6; the surprises 0, +1
 	// and -1 are the bits 0 100 101.
@@ -245,6 +254,7 @@ func TestDecodeHdmx(t *testing.T) {
 }
 
 func TestDecodeVdmx(t *testing.T) {
+	t.Parallel()
 	// One ratio, one group of two records. The multipliers predict
 	// yMax = ppem and yMin = -((ppem+1)/2); the records are (8, 9, -4) and
 	// (10, 10, -6), whose surprises are 0 +1 0 and +1 0 -1.
@@ -277,6 +287,7 @@ func TestDecodeVdmx(t *testing.T) {
 }
 
 func TestUnRunLength(t *testing.T) {
+	t.Parallel()
 	// Escape 0xEE: a literal, the escape itself, then five 7s.
 	got, err := unRunLength([]byte{0xEE, 1, 0xEE, 0, 0xEE, 5, 7, 2}, 100)
 	if err != nil {
@@ -294,6 +305,7 @@ func TestUnRunLength(t *testing.T) {
 }
 
 func TestBuildSfntRefusesABadDirectory(t *testing.T) {
+	t.Parallel()
 	for name, b1 := range map[string][]byte{
 		"empty":             nil,
 		"no tables":         {0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},

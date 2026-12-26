@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/chat"
+	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 )
 
@@ -152,11 +153,11 @@ func TestChatPolls_AnswerCloseTombstone(t *testing.T) {
 
 // TestChatPolls_ClosesByTime refuses an answer once closesAt has passed,
 // with nothing having run at that time. Posting a close time already in the
-// past is refused, so this posts one a moment ahead and waits it out.
+// past is refused, so this posts one ahead and backdates it in PostgreSQL.
 func TestChatPolls_ClosesByTime(t *testing.T) {
 	h := newHarness(t)
 	room := pollRoom(t, h)
-	closes := time.Now().Add(2 * time.Second).UTC().Truncate(time.Second)
+	closes := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
 	var poll chat.Message
 	h.expect(t, http.StatusCreated, http.MethodPost, room+"/messages", "bob",
 		pollBody('p', `{"closesAt":"`+closes.Format(time.RFC3339)+`","allowChange":true,"anonymous":false,"resultsAfterClose":false}`), &poll)
@@ -165,7 +166,9 @@ func TestChatPolls_ClosesByTime(t *testing.T) {
 	}
 	answer := pollPath(poll.ID, "/answer")
 	h.expect(t, http.StatusOK, http.MethodPut, answer, "carol", answerBody('c'), nil)
-	time.Sleep(time.Until(closes.Add(time.Second)))
+	if _, err := h.database.Db.Exec(`UPDATE chat_polls SET closes_at = NOW() - INTERVAL '1 second' WHERE message_id = $1`, poll.ID); err != nil {
+		t.Fatal(err)
+	}
 	h.expect(t, http.StatusConflict, http.MethodPut, answer, "carol", answerBody('d'), nil)
 }
 
@@ -396,7 +399,7 @@ func TestChatPolls_AnonymousHidesArrival(t *testing.T) {
 // tells the person who answered at once, with no answer attached (#3943).
 func TestChatPolls_AnonymousResultsAreBatched(t *testing.T) {
 	window := chat.AnonymousResultsWindow
-	chat.AnonymousResultsWindow = 400 * time.Millisecond
+	chat.AnonymousResultsWindow = 50 * time.Millisecond
 	t.Cleanup(func() { chat.AnonymousResultsWindow = window })
 
 	h := newHarness(t)
@@ -425,8 +428,13 @@ func TestChatPolls_AnonymousResultsAreBatched(t *testing.T) {
 		}
 	}
 
-	time.Sleep(time.Second)
-	heard, notes, _ = h.drainPollEvents()
+	heard, notes = nil, nil
+	testkit.Eventually(t, 5*time.Second, func() bool {
+		h1, n1, _ := h.drainPollEvents()
+		heard = append(heard, h1...)
+		notes = append(notes, n1...)
+		return len(notes) >= 1
+	})
 	if len(heard) != 0 || len(notes) != 1 || len(notes[0].Audience) != 1 || notes[0].Audience[0] != h.users["bob"] {
 		t.Fatalf("batched = %d answers and %+v, want one note to bob", len(heard), notes)
 	}

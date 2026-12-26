@@ -28,6 +28,7 @@ func readFile(t *testing.T, v vfs.VFS, p string) string {
 }
 
 func TestVFSConformance_CopyWithinNamespace(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -47,6 +48,7 @@ func TestVFSConformance_CopyWithinNamespace(t *testing.T) {
 
 // IfNoneMatch "*" refuses a taken destination and leaves it as it was.
 func TestVFSConformance_CopyIfNoneMatchRefusesTakenName(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -62,6 +64,7 @@ func TestVFSConformance_CopyIfNoneMatchRefusesTakenName(t *testing.T) {
 }
 
 func TestVFSConformance_CopyDirectoryIsErrIsDirectory(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			err := target.fs.Copy(context.Background(), target.root+"sub", target.root+"sub2", vfs.CopyOptions{})
@@ -73,6 +76,7 @@ func TestVFSConformance_CopyDirectoryIsErrIsDirectory(t *testing.T) {
 }
 
 func TestVFSConformance_CopyMissingSourceIsNotFound(t *testing.T) {
+	t.Parallel()
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {
 			err := target.fs.Copy(context.Background(), target.root+"nope.txt", target.root+"x.txt", vfs.CopyOptions{})
@@ -114,6 +118,7 @@ func (v failingVFS) Open(ctx context.Context, p string) (vfs.File, error) {
 // A copy that fails partway leaves nothing under the destination name: not a
 // truncated file, and not a temp file in the listing either (#2640).
 func TestVFSConformance_CopyBetweenNeverLeavesAPartialFile(t *testing.T) {
+	t.Parallel()
 	src := failingVFS{vfstest.NewMemVFS("src")}
 	if err := src.Write(context.Background(), "big.bin", strings.NewReader(strings.Repeat("x", 64)), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
@@ -144,6 +149,7 @@ func TestVFSConformance_CopyBetweenNeverLeavesAPartialFile(t *testing.T) {
 }
 
 func TestVFSConformance_CopyBetweenNamespaces(t *testing.T) {
+	t.Parallel()
 	src := vfstest.NewMemVFS("src")
 	if err := src.Write(context.Background(), "a/photo.jpg", strings.NewReader("jpeg bytes"), vfs.WriteOptions{}); err != nil {
 		t.Fatal(err)
@@ -168,6 +174,7 @@ func TestVFSConformance_CopyBetweenNamespaces(t *testing.T) {
 // The namespaces backed by a host directory resolve a path to it; the ones
 // that hold content in memory or a database have no host path to give.
 func TestVFSConformance_HostPath(t *testing.T) {
+	t.Parallel()
 	hosted := map[string]bool{"LocalVFS": true, "StorageServiceVFS": true, "StorageServiceVFS/device": true}
 	for _, target := range conformanceTargets(t) {
 		t.Run(target.name, func(t *testing.T) {

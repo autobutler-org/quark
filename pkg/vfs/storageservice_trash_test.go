@@ -32,6 +32,7 @@ func trasherOn(t *testing.T, registry vfs.Registry, serial string) (vfs.VFS, vfs
 // on a device namespace, and checks each lands in that device's trash, beside
 // its files directory, and nowhere else (#2641).
 func TestStorageServiceTrashRoundTrip(t *testing.T) {
+	t.Parallel()
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	svc := storageutil.NewStorageService(newDevicesDetector(internal.device(""), usb.device("A")))
 	registry := newDeviceRegistry(t, svc)
@@ -140,6 +141,7 @@ func TestStorageServiceTrashRoundTrip(t *testing.T) {
 // TestStorageServicePurgeExpiredTrash deletes only what has outlived the
 // retention period.
 func TestStorageServicePurgeExpiredTrash(t *testing.T) {
+	t.Parallel()
 	internal := newDeviceMount(t)
 	svc := storageutil.NewStorageService(newDevicesDetector(internal.device("")))
 	_, trasher := trasherOn(t, newDeviceRegistry(t, svc), "")
@@ -164,6 +166,7 @@ func TestStorageServicePurgeExpiredTrash(t *testing.T) {
 // <filesDir>/.trash, still moves out the first time the namespace's trash is
 // used.
 func TestStorageServiceTrashMovesTheOldHiddenTrash(t *testing.T) {
+	t.Parallel()
 	internal := newDeviceMount(t)
 	svc := storageutil.NewStorageService(newDevicesDetector(internal.device("")))
 	_, trasher := trasherOn(t, newDeviceRegistry(t, svc), "")
@@ -184,6 +187,7 @@ func TestStorageServiceTrashMovesTheOldHiddenTrash(t *testing.T) {
 // TestStorageServiceTrashPathIsReadOnly checks the trash changes only through
 // Trasher: writing, deleting or escaping through a .trash/ path is refused.
 func TestStorageServiceTrashPathIsReadOnly(t *testing.T) {
+	t.Parallel()
 	internal := newDeviceMount(t)
 	svc := storageutil.NewStorageService(newDevicesDetector(internal.device("")))
 	fsys, trasher := trasherOn(t, newDeviceRegistry(t, svc), "")
@@ -213,6 +217,7 @@ func TestStorageServiceTrashPathIsReadOnly(t *testing.T) {
 // unplugged answers the error the trash has always given an unknown device,
 // rather than reaching the internal drive's trash.
 func TestStorageServiceTrashOfAGoneDevice(t *testing.T) {
+	t.Parallel()
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	detector := newDevicesDetector(internal.device(""), usb.device("A"))
 	svc := storageutil.NewStorageService(detector)
@@ -235,6 +240,7 @@ func TestStorageServiceTrashOfAGoneDevice(t *testing.T) {
 }
 
 func TestFilesNamespaceSerial(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		id     string
 		serial string

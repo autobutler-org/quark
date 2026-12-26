@@ -34,6 +34,7 @@ func cardRegistry(t *testing.T) (vfs.Registry, deviceMount) {
 }
 
 func TestDeviceRootReadsTheWholeVolume(t *testing.T) {
+	t.Parallel()
 	registry, _ := cardRegistry(t)
 	ctx := context.Background()
 	root, err := vfs.DeviceRootFS(registry, "CARD")
@@ -76,6 +77,7 @@ func TestDeviceRootReadsTheWholeVolume(t *testing.T) {
 }
 
 func TestDeviceRootNeverWrites(t *testing.T) {
+	t.Parallel()
 	registry, card := cardRegistry(t)
 	ctx := context.Background()
 	root, err := vfs.DeviceRootFS(registry, "CARD")
@@ -102,6 +104,7 @@ func TestDeviceRootNeverWrites(t *testing.T) {
 }
 
 func TestDeviceRootFSHasNoInternalDrive(t *testing.T) {
+	t.Parallel()
 	registry, _ := cardRegistry(t)
 	if _, err := vfs.DeviceRootFS(registry, ""); !errors.Is(err, vfs.ErrNotFound) {
 		t.Errorf("DeviceRootFS(\"\") = %v, want ErrNotFound", err)

@@ -81,6 +81,7 @@ func glyphInstructions(tables map[string][]byte, glyph int) ([]byte, bool) {
 // served Latin subset has is drawn with the same outline, advance and
 // hinting, and the hinting programs are byte for byte the same.
 func TestDecodeMatchesTheOriginalFont(t *testing.T) {
+	t.Parallel()
 	decoded, err := Decode(fixtureMTX(t), testLimit)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
@@ -156,6 +157,7 @@ func TestDecodeMatchesTheOriginalFont(t *testing.T) {
 // OS/2, where a reader checks the license, comes first among the tables
 // after head, hhea and maxp, however large the tables sorted before it are.
 func TestDecodeWritesTheLicenseTableEarly(t *testing.T) {
+	t.Parallel()
 	decoded, err := Decode(fixtureMTX(t), testLimit)
 	if err != nil {
 		t.Fatal(err)
@@ -172,6 +174,7 @@ func TestDecodeWritesTheLicenseTableEarly(t *testing.T) {
 }
 
 func TestDecodeHoldsToTheLimit(t *testing.T) {
+	t.Parallel()
 	mtx := fixtureMTX(t)
 	full, err := Decode(mtx, testLimit)
 	if err != nil {
@@ -198,6 +201,7 @@ func checkDecodeFails(t *testing.T, name string, data []byte) {
 }
 
 func TestDecodeRefusesTruncatedInput(t *testing.T) {
+	t.Parallel()
 	mtx := fixtureMTX(t)
 	for n := 0; n < len(mtx); n += 1 + n/16 {
 		checkDecodeFails(t, "truncated", mtx[:n])
@@ -222,6 +226,7 @@ func TestDecodeRefusesTruncatedInput(t *testing.T) {
 // Corrupt input may still decode to something, but never panics, and an
 // error is always one of the two sentinels.
 func TestDecodeSurvivesCorruptInput(t *testing.T) {
+	t.Parallel()
 	mtx := fixtureMTX(t)
 	for i := mtxHeaderBytes; i < len(mtx); i += 1 + i/32 {
 		data := slices.Clone(mtx)
@@ -237,6 +242,7 @@ func TestDecodeSurvivesCorruptInput(t *testing.T) {
 }
 
 func TestDecodeRefusesABadHeader(t *testing.T) {
+	t.Parallel()
 	mtx := fixtureMTX(t)
 	for name, edit := range map[string]func([]byte){
 		"version":                  func(b []byte) { b[0] = 2 },
@@ -254,6 +260,7 @@ func TestDecodeRefusesABadHeader(t *testing.T) {
 // A block that claims a huge output in a few bytes is refused without
 // allocating what it claims.
 func TestLZDecodeRefusesAnInflatedClaim(t *testing.T) {
+	t.Parallel()
 	// No run-length bit, then 0xFFFFFF as the 24-bit length.
 	block := []byte{0x7F, 0xFF, 0xFF, 0x80}
 	if _, err := lzDecode(block, 1<<20); !errors.Is(err, ErrTooLarge) {

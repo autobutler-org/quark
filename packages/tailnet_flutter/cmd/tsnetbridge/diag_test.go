@@ -21,6 +21,7 @@ import (
 
 // TestPeerPathFrom pins how the upstream peer's status maps to a path (#3883).
 func TestPeerPathFrom(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		ps   *ipnstate.PeerStatus
@@ -44,6 +45,7 @@ func TestPeerPathFrom(t *testing.T) {
 
 // TestUpstreamPeer finds the upstream among the node's peers by its address.
 func TestUpstreamPeer(t *testing.T) {
+	t.Parallel()
 	upstream := &ipnstate.PeerStatus{OS: "linux", TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.1")}}
 	other := &ipnstate.PeerStatus{OS: "iOS", TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.9")}}
 	st := &ipnstate.Status{Peer: map[key.NodePublic]*ipnstate.PeerStatus{
@@ -64,6 +66,7 @@ func TestUpstreamPeer(t *testing.T) {
 
 // TestPingPath names how a tunnel ping traveled without its address.
 func TestPingPath(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		r    *ipnstate.PingResult
 		want string
@@ -113,6 +116,7 @@ func TestRecordPath_ChangesOnly(t *testing.T) {
 // TestRouteOf keeps only the first segment after /api/v1, so a request log
 // never holds a file name.
 func TestRouteOf(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]string{
 		"/api/v1/files/Photos/beach.jpg": "files",
 		"/api/v1/thumbnails":             "thumbnails",
@@ -250,6 +254,7 @@ func TestPing_Stopped(t *testing.T) {
 // TestNetworkCheckFrom summarizes the phone's network check without the
 // public address it found.
 func TestNetworkCheckFrom(t *testing.T) {
+	t.Parallel()
 	if networkCheckFrom(nil) != nil {
 		t.Error("networkCheckFrom(nil) is not nil")
 	}

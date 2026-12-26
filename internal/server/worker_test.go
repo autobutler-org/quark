@@ -9,6 +9,7 @@ import (
 
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/db/dbtest"
+	"github.com/autobutler-org/quark/internal/testkit"
 )
 
 func TestRunPeriodically_RunsOncePerIntervalAcrossInstances(t *testing.T) {
@@ -18,7 +19,7 @@ func TestRunPeriodically_RunsOncePerIntervalAcrossInstances(t *testing.T) {
 	var instances sync.WaitGroup
 	for range 2 {
 		instances.Go(func() {
-			runPeriodically(ctx, database.Queries, "test-task", 2*time.Second, func() { runs.Add(1) })
+			runPeriodically(ctx, database.Queries, "test-task", time.Second, func() { runs.Add(1) })
 		})
 	}
 	t.Cleanup(func() {
@@ -26,17 +27,15 @@ func TestRunPeriodically_RunsOncePerIntervalAcrossInstances(t *testing.T) {
 		instances.Wait()
 	})
 
-	time.Sleep(500 * time.Millisecond)
+	testkit.Eventually(t, 5*time.Second, func() bool { return runs.Load() >= 1 })
+	time.Sleep(150 * time.Millisecond)
 	if got := runs.Load(); got != 1 {
 		t.Fatalf("the task ran %d time(s) in its first interval, want 1", got)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for runs.Load() < 2 {
-		if time.Now().After(deadline) {
-			t.Fatal("the task did not run again in a later interval")
-		}
-		time.Sleep(50 * time.Millisecond)
+	if _, err := database.Db.ExecContext(ctx, `UPDATE maintenance_runs SET started_at = '2000-01-01 00:00:00' WHERE name = 'test-task'`); err != nil {
+		t.Fatal(err)
 	}
+	testkit.Eventually(t, 5*time.Second, func() bool { return runs.Load() >= 2 })
 }
 
 func TestRunPeriodically_SkipsATaskAnotherInstanceJustRan(t *testing.T) {
@@ -50,8 +49,11 @@ func TestRunPeriodically_SkipsATaskAnotherInstanceJustRan(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if claimMaintenanceTurn(ctx, database.Queries, "test-task", time.Hour, "this instance") {
+		t.Fatal("claimMaintenanceTurn claimed a task another instance just ran")
+	}
 
-	runCtx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	runCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
 	ran := false
 	runPeriodically(runCtx, database.Queries, "test-task", time.Hour, func() { ran = true })

@@ -155,6 +155,7 @@ func withoutIDs(v any) any {
 }
 
 func TestImportReadsBackWhatTheExportWrote(t *testing.T) {
+	t.Parallel()
 	images := &fakeImages{files: map[string][]byte{
 		"pics/image1.png": pngBytes(t, 200, 100),
 		"pics/image2.png": pngBytes(t, 100, 100),
@@ -186,6 +187,7 @@ func TestImportReadsBackWhatTheExportWrote(t *testing.T) {
 }
 
 func TestImportGivesEverySlideAndElementAUniqueID(t *testing.T) {
+	t.Parallel()
 	var exported bytes.Buffer
 	if _, err := pptxutil.ExportQslide(pptxutil.ExportQslideParams{
 		Source: strings.NewReader(roundTripDeck), Out: &exported,
@@ -342,6 +344,7 @@ func asJSON(v any) string {
 }
 
 func TestImportFillsPlaceholdersFromTheirLayoutMasterAndTheme(t *testing.T) {
+	t.Parallel()
 	b := deck(
 		`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>` +
 			`<p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr><p:spPr/>` +
@@ -393,6 +396,7 @@ func TestImportFillsPlaceholdersFromTheirLayoutMasterAndTheme(t *testing.T) {
 }
 
 func TestImportResolvesThemeColorsAndStyles(t *testing.T) {
+	t.Parallel()
 	b := deck(
 		// A PowerPoint-drawn shape: no fill or line of its own, its style's
 		// instead, and its text in the style's font color.
@@ -430,6 +434,7 @@ func TestImportResolvesThemeColorsAndStyles(t *testing.T) {
 }
 
 func TestImportSkipsWhatTheEditorCannotShowWithWarnings(t *testing.T) {
+	t.Parallel()
 	frame := func(uri string) string {
 		return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="9" name="F"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>` +
 			`<p:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></p:xfrm>` +
@@ -498,6 +503,7 @@ func TestImportSkipsWhatTheEditorCannotShowWithWarnings(t *testing.T) {
 }
 
 func TestImportReadsGroupsInTheirChildSpace(t *testing.T) {
+	t.Parallel()
 	// A group drawn at half its child space: children shrink with it.
 	b := deck(`<p:grpSp><p:nvGrpSpPr><p:cNvPr id="2" name="G"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
 		`<p:grpSpPr><a:xfrm rot="5400000"><a:off x="635000" y="635000"/><a:ext cx="1270000" cy="635000"/>` +
@@ -518,6 +524,7 @@ func TestImportReadsGroupsInTheirChildSpace(t *testing.T) {
 }
 
 func TestImportStoresAPictureOnceAndSkipsOneTooLarge(t *testing.T) {
+	t.Parallel()
 	pic := `<p:pic><p:nvPicPr><p:cNvPr id="5" name="P" descr="Logo"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>` +
 		`<p:blipFill><a:blip r:embed="%s"/><a:srcRect l="10000"/></p:blipFill>` +
 		`<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="635000" cy="635000"/></a:xfrm></p:spPr></p:pic>`
@@ -585,6 +592,7 @@ func appendRawEntry(t *testing.T, body []byte, name string, size uint64) []byte 
 }
 
 func TestImportLeavesASlideItCannotReadEmpty(t *testing.T) {
+	t.Parallel()
 	b := deck(`<p:sp>`, `<p:sp><p:nvSpPr><p:cNvPr id="2" name="R"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>`+
 		`<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="6350" cy="6350"/></a:xfrm></p:spPr></p:sp>`)
 	doc, result := importPptx(t, b.zip(t), nil)
@@ -600,6 +608,7 @@ func TestImportLeavesASlideItCannotReadEmpty(t *testing.T) {
 }
 
 func TestImportReadsSlideSizes(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		cx, cy int
 		want   string
@@ -630,28 +639,163 @@ func importErr(body []byte) error {
 	return err
 }
 
-func TestImportRefusesWhatIsNotAPptx(t *testing.T) {
-	notPresentation := pptxBuilder{"word/document.xml": "<w:document/>"}
-	for name, body := range map[string][]byte{
-		"empty":           {},
-		"not a zip":       []byte("just some text, not an archive at all"),
-		"no presentation": notPresentation.zip(t),
-		"broken xml":      pptxBuilder{"ppt/presentation.xml": "<p:presentation"}.zip(t),
-	} {
-		if err := importErr(body); !errors.Is(err, pptxutil.ErrNotPptx) {
-			t.Errorf("%s: %v, want ErrNotPptx", name, err)
-		}
-	}
-}
+func TestImportRefusals(t *testing.T) {
+	t.Parallel()
 
-func TestImportRefusesEntriesThatClimbOutOfThePackage(t *testing.T) {
-	for _, name := range []string{"../evil.xml", "/etc/passwd", "ppt/../../evil", `ppt\slides\slide1.xml`, "C:/x.xml", "ppt//x"} {
-		b := deck()
-		b[name] = "x"
-		if err := importErr(b.zip(t)); !errors.Is(err, pptxutil.ErrNotPptx) {
-			t.Errorf("%q: %v, want ErrNotPptx", name, err)
+	notPresentation := pptxBuilder{"word/document.xml": "<w:document/>"}
+	duplicateEntries := func() []byte {
+		var out bytes.Buffer
+		zw := zip.NewWriter(&out)
+		for _, name := range []string{"ppt/presentation.xml", "PPT/Presentation.xml"} {
+			w, _ := zw.Create(name)
+			_, _ = w.Write([]byte(`<p:presentation ` + ns + `/>`))
 		}
+		_ = zw.Close()
+		return out.Bytes()
 	}
+	tooManyEntries := func(t *testing.T) []byte {
+		var out bytes.Buffer
+		zw := zip.NewWriter(&out)
+		for i := range pptxutil.MaxImportEntries + 1 {
+			if _, err := zw.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("e/%d", i), Method: zip.Store}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_ = zw.Close()
+		return out.Bytes()
+	}
+	zip64Bomb := func() []byte {
+		// No entries at all: a zip64 record claiming a billion, its locator, and
+		// the end record deferring to it.
+		var b bytes.Buffer
+		le := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) }
+		le(uint32(0x06064b50))
+		le(uint64(44))
+		le(uint16(45))
+		le(uint16(45))
+		le(uint32(0))
+		le(uint32(0))
+		le(uint64(1_000_000_000))
+		le(uint64(1_000_000_000))
+		le(uint64(1 << 20))
+		le(uint64(0))
+		le(uint32(0x07064b50))
+		le(uint32(0))
+		le(uint64(0))
+		le(uint32(1))
+		le(uint32(0x06054b50))
+		le(uint16(0))
+		le(uint16(0))
+		le(uint16(0xFFFF))
+		le(uint16(0xFFFF))
+		le(uint32(0xFFFFFFFF))
+		le(uint32(0xFFFFFFFF))
+		le(uint16(0))
+		return b.Bytes()
+	}
+	xmlBomb := func(t *testing.T) []byte {
+		// A few kilobytes that inflate past the XML cap.
+		b := deck("")
+		var out bytes.Buffer
+		zw := zip.NewWriter(&out)
+		for name, body := range b {
+			if name == "ppt/slides/slide1.xml" {
+				continue
+			}
+			w, _ := zw.Create(name)
+			_, _ = w.Write([]byte(body))
+		}
+		w, _ := zw.Create("ppt/slides/slide1.xml")
+		_, _ = io.WriteString(w, `<p:sld `+ns+`><p:cSld><p:spTree>`)
+		chunk := bytes.Repeat([]byte(" "), 1<<20)
+		for range pptxutil.MaxXMLPartBytes>>20 + 1 {
+			_, _ = w.Write(chunk)
+		}
+		_, _ = io.WriteString(w, `</p:spTree></p:cSld></p:sld>`)
+		_ = zw.Close()
+		if out.Len() > 1<<20 {
+			t.Fatalf("the bomb is %d bytes compressed", out.Len())
+		}
+		return out.Bytes()
+	}
+	deepGroups := func(t *testing.T) []byte {
+		open := `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="2" name="G"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
+			`<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="10" cy="10"/><a:chOff x="0" y="0"/><a:chExt cx="10" cy="10"/></a:xfrm></p:grpSpPr>`
+		depth := pptxutil.MaxGroupDepth + 2
+		return deck(strings.Repeat(open, depth) + strings.Repeat("</p:grpSp>", depth)).zip(t)
+	}
+	largeLayouts := func(t *testing.T) []byte {
+		// Each layout is under the part cap; kept together, they are past the
+		// templates' cap.
+		const layouts = 5
+		perLayout := pptxutil.MaxTemplateElements/layouts + 1
+		b := deck(make([]string, layouts)...)
+		for i := range layouts {
+			layout := fmt.Sprintf("ppt/slideLayouts/big%d.xml", i)
+			b[layout] = `<p:sldLayout ` + ns + `><p:cSld><p:spTree>` + strings.Repeat("<a:x/>", perLayout-10) +
+				`</p:spTree></p:cSld></p:sldLayout>`
+			b[fmt.Sprintf("ppt/slideLayouts/_rels/big%d.xml.rels", i)] =
+				rels([3]string{"rId1", "slideMaster", "../slideMasters/slideMaster1.xml"})
+			b[fmt.Sprintf("ppt/slides/_rels/slide%d.xml.rels", i+1)] =
+				rels([3]string{"rId1", "slideLayout", fmt.Sprintf("../slideLayouts/big%d.xml", i)})
+		}
+		return b.zip(t)
+	}
+
+	cases := []struct {
+		name         string
+		build        func(t *testing.T) []byte
+		wantErr      error
+		wantContains string
+	}{
+		{"empty", func(*testing.T) []byte { return nil }, pptxutil.ErrNotPptx, ""},
+		{"not a zip", func(*testing.T) []byte { return []byte("just some text, not an archive at all") }, pptxutil.ErrNotPptx, ""},
+		{"no presentation", func(t *testing.T) []byte { return notPresentation.zip(t) }, pptxutil.ErrNotPptx, ""},
+		{"broken xml", func(t *testing.T) []byte { return pptxBuilder{"ppt/presentation.xml": "<p:presentation"}.zip(t) }, pptxutil.ErrNotPptx, ""},
+		{"duplicate entries", func(*testing.T) []byte { return duplicateEntries() }, pptxutil.ErrNotPptx, ""},
+		{"too many entries", tooManyEntries, pptxutil.ErrTooLarge, ""},
+		{"zip64 bomb", func(*testing.T) []byte { return zip64Bomb() }, pptxutil.ErrTooLarge, ""},
+		{"part unpacks past cap", xmlBomb, pptxutil.ErrTooLarge, ""},
+		{"xml nested too deep", func(t *testing.T) []byte {
+			depth := pptxutil.MaxXMLDepth + 1
+			return deck(strings.Repeat("<a:x>", depth) + strings.Repeat("</a:x>", depth)).zip(t)
+		}, pptxutil.ErrTooLarge, ""},
+		{"groups nested too deep", deepGroups, pptxutil.ErrTooLarge, ""},
+		{"part with too many elements", func(t *testing.T) []byte {
+			return deck(strings.Repeat("<a:x/>", pptxutil.MaxXMLElements+1)).zip(t)
+		}, pptxutil.ErrTooLarge, ""},
+		{"layouts exceed template element cap", largeLayouts, pptxutil.ErrTooLarge, "layouts and masters"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := importErr(tc.build(t))
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if tc.wantContains != "" && !strings.Contains(err.Error(), tc.wantContains) {
+				t.Errorf("err = %v, want substring %q", err, tc.wantContains)
+			}
+		})
+	}
+
+	t.Run("entries climbing out of package", func(t *testing.T) {
+		t.Parallel()
+		for _, name := range []string{"../evil.xml", "/etc/passwd", "ppt/../../evil", `ppt\slides\slide1.xml`, "C:/x.xml", "ppt//x"} {
+			b := deck()
+			b[name] = "x"
+			if err := importErr(b.zip(t)); !errors.Is(err, pptxutil.ErrNotPptx) {
+				t.Errorf("%q: %v, want ErrNotPptx", name, err)
+			}
+		}
+	})
+
+	t.Run("missing source", func(t *testing.T) {
+		t.Parallel()
+		if _, err := pptxutil.ImportPptx(pptxutil.ImportPptxParams{Out: io.Discard}); err == nil {
+			t.Error("no source: want an error")
+		}
+	})
 }
 
 // keptSlide is a rectangle whose text an import keeps, so a test can tell
@@ -661,174 +805,37 @@ const keptSlide = `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/><p:cNvSpPr/><p:nv
 	`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>` +
 	`<p:txBody><a:bodyPr/><a:p><a:r><a:t>Kept</a:t></a:r></a:p></p:txBody></p:sp>`
 
-func TestImportLeavesASlideEmptyWhenItsTargetClimbsOut(t *testing.T) {
-	slide := keptSlide
-	b := deck(slide)
-	// rId11 is the first slide. The target names the real slide by leaving
-	// the package and coming back, which must not be followed.
-	b["ppt/_rels/presentation.xml.rels"] = rels([3]string{"rId11", "slide", "../../../ppt/slides/slide1.xml"})
-	doc, result := importPptx(t, b.zip(t), nil)
-	if strings.Contains(asJSON(doc), "Kept") {
-		t.Fatalf("a slide target that climbs out was read: %s", asJSON(slides(doc)))
-	}
-	var empty bool
-	for _, w := range result.Warnings {
-		if strings.Contains(w.Message, "left empty") {
-			empty = true
+func TestImportSlideTargetBounds(t *testing.T) {
+	t.Parallel()
+	t.Run("climbs out leaves slide empty", func(t *testing.T) {
+		t.Parallel()
+		b := deck(keptSlide)
+		// rId11 is the first slide. The target names the real slide by leaving
+		// the package and coming back, which must not be followed.
+		b["ppt/_rels/presentation.xml.rels"] = rels([3]string{"rId11", "slide", "../../../ppt/slides/slide1.xml"})
+		doc, result := importPptx(t, b.zip(t), nil)
+		if strings.Contains(asJSON(doc), "Kept") {
+			t.Fatalf("a slide target that climbs out was read: %s", asJSON(slides(doc)))
 		}
-	}
-	if !empty {
-		t.Fatalf("warnings = %+v, want the empty-slide warning", result.Warnings)
-	}
-}
-
-func TestImportReadsASlideWhoseTargetStaysInside(t *testing.T) {
-	b := deck(keptSlide)
-	// ".." that does not leave the package still names the slide.
-	b["ppt/_rels/presentation.xml.rels"] = rels([3]string{"rId11", "slide", "../ppt/slides/slide1.xml"})
-	doc, _ := importPptx(t, b.zip(t), nil)
-	if !strings.Contains(asJSON(doc), "Kept") {
-		t.Fatalf("a slide target that stays inside was not read: %s", asJSON(slides(doc)))
-	}
-}
-
-func TestImportRefusesDuplicateEntries(t *testing.T) {
-	var out bytes.Buffer
-	zw := zip.NewWriter(&out)
-	for _, name := range []string{"ppt/presentation.xml", "PPT/Presentation.xml"} {
-		w, _ := zw.Create(name)
-		_, _ = w.Write([]byte(`<p:presentation ` + ns + `/>`))
-	}
-	_ = zw.Close()
-	if err := importErr(out.Bytes()); !errors.Is(err, pptxutil.ErrNotPptx) {
-		t.Errorf("duplicate entries: %v, want ErrNotPptx", err)
-	}
-}
-
-func TestImportRefusesTooManyEntries(t *testing.T) {
-	var out bytes.Buffer
-	zw := zip.NewWriter(&out)
-	for i := range pptxutil.MaxImportEntries + 1 {
-		if _, err := zw.CreateHeader(&zip.FileHeader{Name: fmt.Sprintf("e/%d", i), Method: zip.Store}); err != nil {
-			t.Fatal(err)
+		var empty bool
+		for _, w := range result.Warnings {
+			if strings.Contains(w.Message, "left empty") {
+				empty = true
+			}
 		}
-	}
-	_ = zw.Close()
-	if err := importErr(out.Bytes()); !errors.Is(err, pptxutil.ErrTooLarge) {
-		t.Errorf("too many entries: %v, want ErrTooLarge", err)
-	}
-}
-
-func TestImportRefusesAZip64DirectoryClaimingTooManyEntries(t *testing.T) {
-	// No entries at all: a zip64 record claiming a billion, its locator, and
-	// the end record deferring to it.
-	var b bytes.Buffer
-	le := func(v any) { _ = binary.Write(&b, binary.LittleEndian, v) }
-	le(uint32(0x06064b50))
-	le(uint64(44))
-	le(uint16(45))
-	le(uint16(45))
-	le(uint32(0))
-	le(uint32(0))
-	le(uint64(1_000_000_000))
-	le(uint64(1_000_000_000))
-	le(uint64(1 << 20))
-	le(uint64(0))
-	le(uint32(0x07064b50))
-	le(uint32(0))
-	le(uint64(0))
-	le(uint32(1))
-	le(uint32(0x06054b50))
-	le(uint16(0))
-	le(uint16(0))
-	le(uint16(0xFFFF))
-	le(uint16(0xFFFF))
-	le(uint32(0xFFFFFFFF))
-	le(uint32(0xFFFFFFFF))
-	le(uint16(0))
-	if err := importErr(b.Bytes()); !errors.Is(err, pptxutil.ErrTooLarge) {
-		t.Errorf("zip64 bomb: %v, want ErrTooLarge", err)
-	}
-}
-
-func TestImportRefusesAPartThatUnpacksPastItsCap(t *testing.T) {
-	// A few kilobytes that inflate past the XML cap.
-	b := deck("")
-	var out bytes.Buffer
-	zw := zip.NewWriter(&out)
-	for name, body := range b {
-		if name == "ppt/slides/slide1.xml" {
-			continue
+		if !empty {
+			t.Fatalf("warnings = %+v, want the empty-slide warning", result.Warnings)
 		}
-		w, _ := zw.Create(name)
-		_, _ = w.Write([]byte(body))
-	}
-	w, _ := zw.Create("ppt/slides/slide1.xml")
-	_, _ = io.WriteString(w, `<p:sld `+ns+`><p:cSld><p:spTree>`)
-	chunk := bytes.Repeat([]byte(" "), 1<<20)
-	for range pptxutil.MaxXMLPartBytes>>20 + 1 {
-		_, _ = w.Write(chunk)
-	}
-	_, _ = io.WriteString(w, `</p:spTree></p:cSld></p:sld>`)
-	_ = zw.Close()
-	if out.Len() > 1<<20 {
-		t.Fatalf("the bomb is %d bytes compressed", out.Len())
-	}
-	if err := importErr(out.Bytes()); !errors.Is(err, pptxutil.ErrTooLarge) {
-		t.Errorf("zip bomb: %v, want ErrTooLarge", err)
-	}
-}
+	})
 
-func TestImportRefusesXMLNestedTooDeep(t *testing.T) {
-	depth := pptxutil.MaxXMLDepth + 1
-	b := deck(strings.Repeat("<a:x>", depth) + strings.Repeat("</a:x>", depth))
-	if err := importErr(b.zip(t)); !errors.Is(err, pptxutil.ErrTooLarge) {
-		t.Errorf("deep XML: %v, want ErrTooLarge", err)
-	}
-}
-
-func TestImportRefusesGroupsNestedTooDeep(t *testing.T) {
-	open := `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="2" name="G"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
-		`<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="10" cy="10"/><a:chOff x="0" y="0"/><a:chExt cx="10" cy="10"/></a:xfrm></p:grpSpPr>`
-	depth := pptxutil.MaxGroupDepth + 2
-	b := deck(strings.Repeat(open, depth) + strings.Repeat("</p:grpSp>", depth))
-	if err := importErr(b.zip(t)); !errors.Is(err, pptxutil.ErrTooLarge) {
-		t.Errorf("deep groups: %v, want ErrTooLarge", err)
-	}
-}
-
-func TestImportRefusesAMissingSourceOrOut(t *testing.T) {
-	if _, err := pptxutil.ImportPptx(pptxutil.ImportPptxParams{Out: io.Discard}); err == nil {
-		t.Error("no source: want an error")
-	}
-}
-
-func TestImportRefusesAPartWithTooManyElements(t *testing.T) {
-	b := deck(strings.Repeat("<a:x/>", pptxutil.MaxXMLElements+1))
-	if err := importErr(b.zip(t)); !errors.Is(err, pptxutil.ErrTooLarge) {
-		t.Errorf("a slide of tiny elements: %v, want ErrTooLarge", err)
-	}
-}
-
-func TestImportRefusesLayoutsThatTogetherHoldTooManyElements(t *testing.T) {
-	// Each layout is under the part cap; kept together, they are past the
-	// templates' cap.
-	const layouts = 5
-	perLayout := pptxutil.MaxTemplateElements/layouts + 1
-	slideXML := make([]string, layouts)
-	b := deck(slideXML...)
-	for i := range layouts {
-		layout := fmt.Sprintf("ppt/slideLayouts/big%d.xml", i)
-		b[layout] = `<p:sldLayout ` + ns + `><p:cSld><p:spTree>` + strings.Repeat("<a:x/>", perLayout-10) +
-			`</p:spTree></p:cSld></p:sldLayout>`
-		b[fmt.Sprintf("ppt/slideLayouts/_rels/big%d.xml.rels", i)] =
-			rels([3]string{"rId1", "slideMaster", "../slideMasters/slideMaster1.xml"})
-		b[fmt.Sprintf("ppt/slides/_rels/slide%d.xml.rels", i+1)] =
-			rels([3]string{"rId1", "slideLayout", fmt.Sprintf("../slideLayouts/big%d.xml", i)})
-	}
-	if err := importErr(b.zip(t)); !errors.Is(err, pptxutil.ErrTooLarge) {
-		t.Errorf("many large layouts: %v, want ErrTooLarge", err)
-	} else if !strings.Contains(err.Error(), "layouts and masters") {
-		t.Errorf("many large layouts failed on another limit: %v", err)
-	}
+	t.Run("stays inside is read", func(t *testing.T) {
+		t.Parallel()
+		b := deck(keptSlide)
+		// ".." that does not leave the package still names the slide.
+		b["ppt/_rels/presentation.xml.rels"] = rels([3]string{"rId11", "slide", "../ppt/slides/slide1.xml"})
+		doc, _ := importPptx(t, b.zip(t), nil)
+		if !strings.Contains(asJSON(doc), "Kept") {
+			t.Fatalf("a slide target that stays inside was not read: %s", asJSON(slides(doc)))
+		}
+	})
 }

@@ -78,6 +78,7 @@ func TestPartDeclaringOneGiBFailsWithoutAllocating(t *testing.T) {
 }
 
 func TestPartDeclaringAnImpossibleRatioIsRefused(t *testing.T) {
+	t.Parallel()
 	// Past MaxPartBytes' reach, but far past the ratio a text part
 	// compresses to.
 	if _, err := open(t, declaringEPUB(t, 1<<20)); !errors.Is(err, epubutil.ErrTooLarge) {
@@ -86,6 +87,7 @@ func TestPartDeclaringAnImpossibleRatioIsRefused(t *testing.T) {
 }
 
 func TestXMLNestingIsBounded(t *testing.T) {
+	t.Parallel()
 	deep := strings.Repeat("<x>", 10_000) + strings.Repeat("</x>", 10_000)
 	opf := `<package><metadata>` + deep + `</metadata></package>`
 	data := buildEPUB(t, "META-INF/container.xml", containerXML, "OEBPS/content.opf", opf)
@@ -98,6 +100,7 @@ func TestXMLNestingIsBounded(t *testing.T) {
 }
 
 func TestSpineIsBounded(t *testing.T) {
+	t.Parallel()
 	// Each itemref differs, so the part compresses as a real one does
 	// rather than past MaxRatio.
 	var refs strings.Builder
@@ -138,6 +141,7 @@ func count(entries []epubutil.ContentsEntry) int {
 }
 
 func TestContentsAreBounded(t *testing.T) {
+	t.Parallel()
 	var deep strings.Builder
 	for i := range 20 {
 		fmt.Fprintf(&deep, `<ol><li><a href="c.html#d%d">level %d</a>`, i, i)
@@ -167,6 +171,7 @@ func TestContentsAreBounded(t *testing.T) {
 }
 
 func TestMetadataFieldsAreCapped(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("é", epubutil.MaxFieldBytes)
 	var creators strings.Builder
 	for range epubutil.MaxAuthors + 5 {

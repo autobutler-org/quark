@@ -30,6 +30,7 @@ const transitionDeck = `{
 }`
 
 func TestExportWritesEachSlidesTransition(t *testing.T) {
+	t.Parallel()
 	parts, result := export(t, transitionDeck, nil)
 	if result.Slides != 6 {
 		t.Fatalf("slides = %d, want 6", result.Slides)
@@ -54,6 +55,7 @@ func TestExportWritesEachSlidesTransition(t *testing.T) {
 }
 
 func TestExportAppliesOnlyADefaultTransitionAheadOfTheSlides(t *testing.T) {
+	t.Parallel()
 	deck := `{"schemaVersion": 3, "slides": [{"id": "s1", "elements": []}],
 		"transition": {"kind": "fade"}}`
 	parts, _ := export(t, deck, nil)
@@ -61,6 +63,7 @@ func TestExportAppliesOnlyADefaultTransitionAheadOfTheSlides(t *testing.T) {
 }
 
 func TestImportReadsBackTheTransitionsTheExportWrote(t *testing.T) {
+	t.Parallel()
 	var exported bytes.Buffer
 	if _, err := pptxutil.ExportQslide(pptxutil.ExportQslideParams{
 		Source: strings.NewReader(transitionDeck), Out: &exported,
@@ -92,6 +95,7 @@ func TestImportReadsBackTheTransitionsTheExportWrote(t *testing.T) {
 }
 
 func TestImportMapsPowerPointTransitions(t *testing.T) {
+	t.Parallel()
 	const alternate = `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">` +
 		`<mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14">%s</mc:Choice>` +
 		`<mc:Fallback>%s</mc:Fallback></mc:AlternateContent>`

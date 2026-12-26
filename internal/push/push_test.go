@@ -403,19 +403,11 @@ func TestPushDispatcherZeroKnowledgeCoalescingAndPruning(t *testing.T) {
 		}
 	}
 
-	deadline := time.Now().Add(2 * time.Second)
-	for {
+	testkit.Eventually(t, 2*time.Second, func() bool {
 		mu.Lock()
-		n := len(payloads)
-		mu.Unlock()
-		if n >= 1 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("timed out waiting for coalesced wake ping")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		defer mu.Unlock()
+		return len(payloads) >= 1
+	})
 	// Give any stray duplicate timers a chance to fire.
 	time.Sleep(300 * time.Millisecond)
 
@@ -445,18 +437,11 @@ func TestPushDispatcherZeroKnowledgeCoalescingAndPruning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	pruneDeadline := time.Now().Add(2 * time.Second)
-	for {
+	testkit.Eventually(t, 2*time.Second, func() bool {
 		count, err := h.database.Queries.CountPushTokensForUser(ctx, h.users["bob"])
 		if err != nil {
 			t.Fatal(err)
 		}
-		if count == 0 {
-			break
-		}
-		if time.Now().After(pruneDeadline) {
-			t.Fatalf("expected Bob's token to be pruned after 410 Gone, still have %d", count)
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
+		return count == 0
+	})
 }

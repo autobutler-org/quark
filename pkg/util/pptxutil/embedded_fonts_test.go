@@ -240,6 +240,7 @@ func runFontImport(t testing.TB, body []byte) (map[string][]byte, ImportPptxResu
 }
 
 func TestParseFontGUID(t *testing.T) {
+	t.Parallel()
 	// ECMA-376 Part 2 §14.2.9 canonical example.
 	key, ok := parseFontGUID("{001B70DC-AA60-4AD5-90EC-18A0948E1EAE}")
 	if !ok {
@@ -274,6 +275,7 @@ func TestParseFontGUID(t *testing.T) {
 }
 
 func TestImportDeobfuscatesODTTFEmbeddedFonts(t *testing.T) {
+	t.Parallel()
 	roboto := realRobotoTTF(t)
 	otf := makeValidOTF(0x0008, "CFF ")
 	const guid = "001B70DC-AA60-4AD5-90EC-18A0948E1EAE"
@@ -387,6 +389,7 @@ func TestImportDeobfuscatesODTTFEmbeddedFonts(t *testing.T) {
 }
 
 func TestImportRefusesRestrictedRealFontAndForgedEOT(t *testing.T) {
+	t.Parallel()
 	roboto := realRobotoTTF(t)
 	restricted := patchSfntFsType(t, roboto, 0x0002)
 	ambiguous := patchSfntFsType(t, roboto, 0x000A)
@@ -417,6 +420,7 @@ func TestImportRefusesRestrictedRealFontAndForgedEOT(t *testing.T) {
 }
 
 func TestParseSfntDirectoryRejectsCorruptFonts(t *testing.T) {
+	t.Parallel()
 	validTTF := makeValidTTF(0)
 	validOTF := makeValidOTF(0, "CFF ")
 	validOTF2 := makeValidOTF(0, "CFF2")

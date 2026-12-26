@@ -31,6 +31,7 @@ func imagesEPUB(t testing.TB, extra ...string) []byte {
 }
 
 func TestImagesAreTheManifestsRasterPictures(t *testing.T) {
+	t.Parallel()
 	b := mustOpen(t, imagesEPUB(t))
 	want := []epubutil.Image{
 		{Part: "OEBPS/images/cover art.jpg", MediaType: "image/jpeg", Size: 5},
@@ -53,6 +54,7 @@ func readImage(t *testing.T, data []byte, book *epubutil.Book, part string) (epu
 }
 
 func TestOpenImage(t *testing.T) {
+	t.Parallel()
 	data := imagesEPUB(t)
 	b := mustOpen(t, data)
 	res, got, err := readImage(t, data, b, "oebps/IMAGES/cover art.jpg")
@@ -67,6 +69,7 @@ func TestOpenImage(t *testing.T) {
 }
 
 func TestOpenImageRefusesAProtectedBook(t *testing.T) {
+	t.Parallel()
 	data := imagesEPUB(t, "META-INF/rights.xml", "<rights/>")
 	b := mustOpen(t, data)
 	if _, _, err := readImage(t, data, b, "OEBPS/images/cover art.jpg"); !errors.Is(err, epubutil.ErrProtected) {
@@ -75,6 +78,7 @@ func TestOpenImageRefusesAProtectedBook(t *testing.T) {
 }
 
 func TestMobyDickCoverIsAnImage(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("../../../datalinks/example/data/files/books/moby-dick.epub")
 	if err != nil {
 		t.Fatal(err)

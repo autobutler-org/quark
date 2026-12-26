@@ -17,6 +17,7 @@ import (
 // image/, so an extension that is an image but has no such type is a photo
 // Photos never shows; a new extension that forgets its type fails here.
 func TestMimeTypeForName_EveryImageExtension(t *testing.T) {
+	t.Parallel()
 	for _, exts := range [][]string{storageutil.RawImageExtensions(), storageutil.RasterImageExtensions()} {
 		for _, lower := range exts {
 			for _, ext := range []string{lower, strings.ToUpper(lower)} {
@@ -33,6 +34,7 @@ func TestMimeTypeForName_EveryImageExtension(t *testing.T) {
 // Qt translation file, which kept an MPEG-TS video out of the library on the
 // device (#3413). The type comes from storageutil's table, never the host's.
 func TestMimeTypeForName_VideoIsVideoOnEveryHost(t *testing.T) {
+	t.Parallel()
 	for ext, want := range map[string]string{".ts": "video/mp2t", ".TS": "video/mp2t", ".mkv": "video/x-matroska", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime"} {
 		if got := vfs.MimeTypeForName("clip" + ext); got != want {
 			t.Errorf("MimeTypeForName(clip%s) = %q; want %q", ext, got, want)
@@ -45,6 +47,7 @@ func TestMimeTypeForName_VideoIsVideoOnEveryHost(t *testing.T) {
 // storageutil's table, so the same file was a photo in one and not the other
 // (#4200).
 func TestMimeType_SameInEveryNamespace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const name = "a.raf"
 	const want = "image/x-fuji-raf"

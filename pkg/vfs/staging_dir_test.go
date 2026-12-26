@@ -15,6 +15,7 @@ import (
 // its own drive, beside its files directory the way its trash is, outside the
 // tree a listing walks (#3970), and refuses a name that is not one element.
 func TestStagingDirSitsBesideTheDevicesFiles(t *testing.T) {
+	t.Parallel()
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	svc := storageutil.NewStorageService(newDevicesDetector(internal.device(""), usb.device("A")))
 	ctx := context.Background()
@@ -47,6 +48,7 @@ func TestStagingDirSitsBesideTheDevicesFiles(t *testing.T) {
 // TestStagingDirOfAGoneDevice checks a namespace whose drive was unplugged
 // answers ErrNotFound rather than staging on the internal drive.
 func TestStagingDirOfAGoneDevice(t *testing.T) {
+	t.Parallel()
 	internal, usb := newDeviceMount(t), newDeviceMount(t)
 	detector := newDevicesDetector(internal.device(""), usb.device("A"))
 	svc := storageutil.NewStorageService(detector)
