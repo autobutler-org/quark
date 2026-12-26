@@ -45,6 +45,10 @@ abstract final class PhoneBackupConfig {
   /// stops and waits for the next one.
   static const int maxConsecutiveUnreachable = 3;
 
+  /// How often a run waiting for Wi-Fi looks for it again while Quark is on
+  /// screen (#5564).
+  static const Duration wifiRecheckInterval = Duration(seconds: 30);
+
   /// How many of the newest photos and videos a short background wake
   /// backs up (#4164). iOS gives an app refresh about 30 seconds.
   static const int refreshWakeMaxFiles = 5;

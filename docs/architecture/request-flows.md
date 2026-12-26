@@ -75,7 +75,9 @@ Phone backup is the client that sends one. On iOS and Android, `PhoneBackupContr
 open: it lists the phone's photo library, skips what its on-phone ledger says the Quark holds, hashes the rest,
 asks `POST /photos/known-hashes` about up to 1000 hashes at a time, and uploads only the unknown ones through a
 session carrying the hash, two at a time. A file enters the ledger once the Quark has verified it, and a session
-cut off mid-file is resumed by the next run from the offset `GET /files/upload-session/{id}` reports.
+cut off mid-file is resumed by the next run from the offset `GET /files/upload-session/{id}` reports. A run first
+waits for `ConnectionController.whenSettled`, and one that ended out of reach or waiting for Wi-Fi starts again when
+the connection turns to home or remote, or Wi-Fi returns, while the app is on screen (#5564).
 
 On iOS the same run also starts while the app is closed (#4164). `PhoneBackupBackground.swift` registers a
 `BGProcessingTask` and a `BGAppRefreshTask` and hands each wake over the `org.autobutler.quark/phone_backup` channel

@@ -1091,6 +1091,11 @@ turned on in Settings (JN-ST-040). The phone holds photos or videos the Quark do
 - Two phones given the same phone name share a folder, and every photo from both is kept.
 - Closing the app or losing the connection in the middle of a file leaves it for the next run, which carries on
   from where the Quark has it. The line then says "Phone backup will carry on when your Quark is back in reach".
+- With Quark left open, that next run starts by itself once the Quark is back in reach, at home or over remote
+  access. A run waiting for Wi-Fi starts within about 30 seconds of the phone joining one. A run that finished is not
+  repeated when the connection changes.
+- Opened away from home, the run waits until the app has settled on the remote address, 15 seconds at most, instead of
+  failing against the home one.
 - On iOS, a photo whose original is only in iCloud is skipped and counted: "12 waiting on iCloud".
 - Nothing is deleted, on the phone or the Quark. Removing phone copies is JN-PH-040, and only on request.
 
