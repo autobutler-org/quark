@@ -15,6 +15,7 @@ import 'package:quark/controllers/save_to_phone_controller.dart';
 import 'package:quark/models/download_strip.dart';
 import 'package:quark/models/photo_album.dart';
 import 'package:quark/models/photo_date.dart';
+import 'package:quark/models/photo_edit_tool.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/widgets/photos/show_photo_location_dialog.dart';
 import 'package:quark/models/photo_tag.dart';
@@ -57,11 +58,7 @@ import 'package:quark/widgets/image_viewer/projected_photo.dart';
 import 'package:quark/widgets/image_viewer/shortcut_row.dart';
 import 'package:quark/widgets/image_viewer/video_page_card.dart';
 import 'package:quark/pages/key_photo_page.dart';
-import 'package:quark/pages/photo_adjust_page.dart';
-import 'package:quark/pages/raw_develop_page.dart';
-import 'package:quark/pages/photo_geometry_page.dart';
-import 'package:quark/pages/photo_markup_page.dart';
-import 'package:quark/pages/photo_retouch_page.dart';
+import 'package:quark/pages/photo_edit_page.dart';
 import 'package:quark/pages/video_viewer_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quark/widgets/photos/date/photo_date_edit_dialog.dart';
@@ -1448,48 +1445,30 @@ class _ImageViewerPageState extends State<ImageViewerPage>
     showMessage(context, PhotoEditClipboard.copiedMessage);
   }
 
-  /// Opens the camera RAW development editor on the RAW photo showing (#4208).
-  Future<void> _developRaw() => _openEditor(
-    (relPath, serial) => RawDevelopPage(relPath: relPath, serial: serial),
-  );
+  /// Whether the photo showing is a camera RAW file, which adds the Develop
+  /// tab to its editor (#4208).
+  bool get _currentIsRaw {
+    final relPath = _currentRelPath;
+    return relPath != null &&
+        rawImageExtensions.contains(fileExtension(relPath));
+  }
 
-  /// Opens the light and color editor on the photo showing (#4204).
-  Future<void> _adjust() => _openEditor(
-    (relPath, serial) => PhotoAdjustPage(relPath: relPath, serial: serial),
-  );
-
-  /// Opens the perspective and lens editor on the photo showing (#4206, #4510).
-  Future<void> _editGeometry() => _openEditor(
-    (relPath, serial) => PhotoGeometryPage(
-      relPath: relPath,
-      serial: serial,
-      initialLensProfile: _metadata?.lensProfile,
-    ),
-  );
-
-  /// Opens the retouch editor on the photo showing (#4207, #4512).
-  Future<void> _editRetouch() => _openEditor(
-    (relPath, serial) => PhotoRetouchPage(relPath: relPath, serial: serial),
-  );
-
-  /// Opens the markup editor on the photo showing (#4196).
-  Future<void> _editMarkup() => _openEditor(
-    (relPath, serial) => PhotoMarkupPage(relPath: relPath, serial: serial),
-  );
-
-  /// Opens the editor [editor] builds on the photo showing. The editor pops
-  /// with the path it saved to: a save over the photo shows the edited
-  /// photo in its place; a copy says where it went.
-  Future<void> _openEditor(
-    Widget Function(String relPath, String? serial) editor,
-  ) async {
+  /// Opens the editor on the photo showing (#5492), its tools as tabs. The
+  /// editor pops with the path it saved to: a save over the photo shows the
+  /// edited photo in its place; a copy says where it went.
+  Future<void> _edit() async {
     final relPath = _currentRelPath;
     if (relPath == null) return;
     final serial = _currentSerial;
     final saved = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => editor(relPath, serial),
+        builder: (_) => PhotoEditPage(
+          relPath: relPath,
+          serial: serial,
+          tools: PhotoEditTool.forPhoto(isRaw: _currentIsRaw),
+          initialLensProfile: _metadata?.lensProfile,
+        ),
       ),
     );
     if (saved == null || !mounted) return;
@@ -1960,6 +1939,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       _currentSerial ?? '',
       _currentRelPath ?? '',
     );
+    final canEdit = _isQuarkPhoto && _currentVideo == null;
     final moreMenu = ImageViewerMoreMenu(
       includeBarActions: !isDesktop,
       relPath: _currentRelPath,
@@ -1996,16 +1976,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
           !canReadVideoFrames ||
           bytes == null ||
           _live.status != LiveMotionStatus.ready,
-      onDevelopRaw:
-          _currentVideo == null &&
-              _currentRelPath != null &&
-              rawImageExtensions.contains(fileExtension(_currentRelPath!))
-          ? _developRaw
-          : null,
-      onAdjust: _currentVideo == null ? _adjust : null,
-      onFixGeometry: _currentVideo == null ? _editGeometry : null,
-      onRetouch: _currentVideo == null ? _editRetouch : null,
-      onMarkup: _currentVideo == null ? _editMarkup : null,
       onCopyEdits: metadata?.editAdjustments == null ? null : _copyEdits,
       onSlideshow: widget.onSlideshow == null
           ? null
@@ -2260,6 +2230,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
             onToggleFavorite: _toggleFavorite,
             onRotate: _rotate,
             onDownload: _download,
+            onEdit: canEdit ? _edit : null,
             onToggleSidebar: _toggleInfo,
             onShowShortcuts: () => _showShortcutsDialog(context),
             moreMenu: moreMenu,
@@ -2271,6 +2242,7 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   infoOpen: _infoOpen,
                   onShare: _isQuarkPhoto ? _share : null,
                   onFavorite: _isQuarkPhoto ? _toggleFavorite : null,
+                  onEdit: canEdit ? _edit : null,
                   onInfo: _toggleInfo,
                   onDelete: _isQuarkPhoto ? _confirmDelete : null,
                 ),

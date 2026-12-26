@@ -6,39 +6,33 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The photo viewer's "More options" menu, opened at the pointer from the
 /// bar's `more_vert` button the way every item's menu opens (#2267).
 ///
-/// With [includeBarActions] it also offers rotate and download, which a
-/// narrow bar has no room for (#1709); a phone's favorite and info sit in the
-/// row under the photo instead (#4235). The server actions only
-/// exist for a photo on the Quark, which is when [relPath] is set. A HEIC
-/// photo there also offers the format Download does not save,
-/// [otherFormatDownload] (#4188), any photo there "Export…" (#4209), and
-/// one an edit was saved over offers "Download original" and "Revert to
-/// original" (#4163).
-/// A photo whose Download can lose its location offers the other location
-/// choice for one download, [locationDownload] (#4496).
-/// A photo on the Quark offers "Develop RAW" through [onDevelopRaw] (#4208)
-/// for camera RAW files, "Adjust light and color" through [onAdjust]
-/// (#4204), "Fix perspective and lens" through [onFixGeometry] (#4206), and
-/// "Retouch" through [onRetouch] (#4207, #4512), and "Markup" through
-/// [onMarkup] (#4196). One an adjust save went over offers "Copy edits"
-/// through [onCopyEdits] (#4656).
+/// Its rows sit under four headings, so the menu reads as a few short lists
+/// instead of one long one (#5492), and a heading with no row is left out:
 ///
-/// A photo paired with a short clip also offers "Export clip…" through
-/// [onExportClip] (#3571), and "Choose key photo" through
-/// [onChooseKeyPhoto] (#4159), which [keyPhotoUnavailable] disables while the
-/// clip cannot be read.
+/// - **Save** takes the photo off the Quark: "Save to phone" through
+///   [onSaveToPhone] (#4167), which the app passes only on iOS and Android,
+///   Download, the format Download does not save, [otherFormatDownload]
+///   (#4188), the other location choice, [locationDownload] (#4496),
+///   "Download original" for a photo an edit was saved over (#4163),
+///   "Export…" (#4209), and "Export clip…" through [onExportClip] for a
+///   photo paired with a short clip (#3571).
+/// - **Organize** files it: the album entry, the shared library through
+///   [onToggleSharedLibrary] (#4181), "Archive" or "Unarchive" through
+///   [onToggleArchived] and "Move to private" or "Remove from private"
+///   through [onTogglePrivate] (#4487), Copy and Duplicate.
+/// - **Edit** holds what changes the photo without opening the editor:
+///   rotate, "Choose key photo" through [onChooseKeyPhoto] (#4159), which
+///   [keyPhotoUnavailable] disables while the clip cannot be read, "Copy
+///   edits" through [onCopyEdits] (#4656), and "Revert to original" (#4163).
+///   The editing tools themselves are behind the viewer's Edit action.
+/// - **View** has Slideshow through [onSlideshow], including for a photo
+///   only this phone has.
 ///
-/// [onToggleArchived] adds "Archive", or "Unarchive" when [archived], and
-/// [onTogglePrivate] adds "Move to private", or "Remove from private" when
-/// [isPrivate] (#4487): the signed-in account's own marks, read from the
-/// photo's metadata.
-///
-/// [onToggleSharedLibrary] adds "Add to shared library", or "Remove from
-/// shared library" when [inSharedLibrary] (#4181).
-///
-/// [onSlideshow] adds Slideshow, including for a photo only this phone has.
-/// [onSaveToPhone] adds "Save to phone" for a photo on the Quark (#4167),
-/// which the app passes only on iOS and Android; the web has Download.
+/// With [includeBarActions], on a phone, it also offers rotate and download,
+/// which a narrow bar has no room for (#1709), and leaves out Share and
+/// Delete, which the row under the photo holds there (#4235). Without it
+/// the two close the menu under a divider. The server actions only exist
+/// for a photo on the Quark, which is when [relPath] is set.
 ///
 /// Key prefix: `image_viewer_more_<action>` on each entry.
 @immutable
@@ -65,11 +59,6 @@ class ImageViewerMoreMenu {
     this.onExportClip,
     this.onChooseKeyPhoto,
     this.keyPhotoUnavailable = false,
-    this.onDevelopRaw,
-    this.onAdjust,
-    this.onFixGeometry,
-    this.onRetouch,
-    this.onMarkup,
     this.onCopyEdits,
     this.onSlideshow,
     this.onSaveToPhone,
@@ -81,7 +70,9 @@ class ImageViewerMoreMenu {
     this.onToggleSharedLibrary,
   });
 
-  /// Whether to offer rotate and download, which a wide bar shows as buttons.
+  /// Whether to offer rotate and download, which a wide bar shows as
+  /// buttons, and leave out Share and Delete, which a phone keeps under the
+  /// photo.
   final bool includeBarActions;
 
   /// Path of the photo on the Quark, or null for a local device asset.
@@ -141,26 +132,6 @@ class ImageViewerMoreMenu {
   /// [onChooseKeyPhoto]'s entry rather than hiding it.
   final bool keyPhotoUnavailable;
 
-  /// Opens the camera RAW development editor on a RAW photo (#4208). Null
-  /// leaves the entry out, as for non-RAW photos and videos.
-  final VoidCallback? onDevelopRaw;
-
-  /// Opens the light and color editor on the photo (#4204). Null leaves the
-  /// entry out, as for a video.
-  final VoidCallback? onAdjust;
-
-  /// Opens the perspective and lens editor on the photo (#4206). Null
-  /// leaves the entry out, as for a video.
-  final VoidCallback? onFixGeometry;
-
-  /// Opens the retouch editor on the photo (#4207, #4512). Null leaves
-  /// the entry out, as for a video.
-  final VoidCallback? onRetouch;
-
-  /// Opens the markup editor on the photo (#4196). Null leaves the entry
-  /// out, as for a video.
-  final VoidCallback? onMarkup;
-
   /// Copies the adjustments the last adjust save over the photo rendered
   /// with, for Paste edits elsewhere (#4656). Null leaves the entry out, as
   /// for a photo no adjust save went over.
@@ -219,78 +190,87 @@ class ImageViewerMoreMenu {
       onSelected: onSelected,
     );
 
+    List<QuarkMenuEntry> group(String title, List<QuarkMenuEntry> rows) =>
+        rows.isEmpty ? const [] : [QuarkMenuEntry.header(title), ...rows];
+
+    final onQuark = relPath != null;
     return [
-      if (onSlideshow != null) entry('slideshow', 'Slideshow', onSlideshow),
-      if (includeBarActions) ...[
-        entry('rotate', 'Rotate 90° CW', onRotate),
-        if (relPath != null) entry('download', 'Download', onDownload),
-      ],
-      if (relPath != null) ...[
-        if (includeBarActions) const QuarkMenuEntry.divider(),
-        if (onSaveToPhone != null)
-          entry('save_to_phone', 'Save to phone', onSaveToPhone),
-        if (onDevelopRaw != null)
-          entry('raw_develop', 'Develop RAW', onDevelopRaw),
-        if (onAdjust != null)
-          entry('adjust', 'Adjust light and color', onAdjust),
-        if (onFixGeometry != null)
-          entry('geometry', 'Fix perspective and lens', onFixGeometry),
-        if (onRetouch != null) entry('retouch', 'Retouch', onRetouch),
-        if (onMarkup != null) entry('markup', 'Markup', onMarkup),
-        if (onCopyEdits != null) entry('copy_edits', 'Copy edits', onCopyEdits),
-        if (otherFormatDownload != null)
-          entry(
-            'download_other_format',
-            otherFormatDownload.label,
-            otherFormatDownload.onSelected,
-          ),
-        if (locationDownload != null)
-          entry(
-            'download_location',
-            locationDownload.label,
-            locationDownload.onSelected,
-          ),
-        if (onExport != null) entry('export', 'Export…', onExport),
-        if (onDownloadOriginal != null)
-          entry('download_original', 'Download original', onDownloadOriginal),
-        if (onRevertToOriginal != null)
-          entry('revert', 'Revert to original', onRevertToOriginal),
-        if (onExportClip != null)
-          entry('export_clip', 'Export clip…', onExportClip),
-        if (onChooseKeyPhoto != null)
-          entry(
-            'key_photo',
-            'Choose key photo',
-            keyPhotoUnavailable ? null : onChooseKeyPhoto,
-          ),
-        if (sourceAlbum != null)
-          entry(
-            'remove_from_album',
-            'Remove from ${sourceAlbum.name}',
-            onRemoveFromAlbum,
-          )
-        else
-          entry('add_to_album', 'Add to Album', onAddToAlbum),
-        if (onToggleArchived != null)
-          entry(
-            'archive',
-            archived ? 'Unarchive' : 'Archive',
-            onToggleArchived,
-          ),
-        if (onTogglePrivate != null)
-          entry(
-            'private',
-            isPrivate ? 'Remove from private' : 'Move to private',
-            onTogglePrivate,
-          ),
-        if (onToggleSharedLibrary != null)
-          entry(
-            'shared_library',
-            SharedLibraryCopy.label(add: !inSharedLibrary),
-            onToggleSharedLibrary,
-          ),
-        entry('copy', 'Copy', copyUnavailableReason == null ? onCopy : null),
-        entry('duplicate', 'Duplicate', onDuplicate),
+      ...group('Save', [
+        if (onQuark) ...[
+          if (onSaveToPhone != null)
+            entry('save_to_phone', 'Save to phone', onSaveToPhone),
+          if (includeBarActions) entry('download', 'Download', onDownload),
+          if (otherFormatDownload != null)
+            entry(
+              'download_other_format',
+              otherFormatDownload.label,
+              otherFormatDownload.onSelected,
+            ),
+          if (locationDownload != null)
+            entry(
+              'download_location',
+              locationDownload.label,
+              locationDownload.onSelected,
+            ),
+          if (onDownloadOriginal != null)
+            entry('download_original', 'Download original', onDownloadOriginal),
+          if (onExport != null) entry('export', 'Export…', onExport),
+          if (onExportClip != null)
+            entry('export_clip', 'Export clip…', onExportClip),
+        ],
+      ]),
+      ...group('Organize', [
+        if (onQuark) ...[
+          if (sourceAlbum != null)
+            entry(
+              'remove_from_album',
+              'Remove from ${sourceAlbum.name}',
+              onRemoveFromAlbum,
+            )
+          else
+            entry('add_to_album', 'Add to album', onAddToAlbum),
+          if (onToggleSharedLibrary != null)
+            entry(
+              'shared_library',
+              SharedLibraryCopy.label(add: !inSharedLibrary),
+              onToggleSharedLibrary,
+            ),
+          if (onToggleArchived != null)
+            entry(
+              'archive',
+              archived ? 'Unarchive' : 'Archive',
+              onToggleArchived,
+            ),
+          if (onTogglePrivate != null)
+            entry(
+              'private',
+              isPrivate ? 'Remove from private' : 'Move to private',
+              onTogglePrivate,
+            ),
+          entry('copy', 'Copy', copyUnavailableReason == null ? onCopy : null),
+          entry('duplicate', 'Duplicate', onDuplicate),
+        ],
+      ]),
+      ...group('Edit', [
+        if (includeBarActions) entry('rotate', 'Rotate 90° CW', onRotate),
+        if (onQuark) ...[
+          if (onChooseKeyPhoto != null)
+            entry(
+              'key_photo',
+              'Choose key photo',
+              keyPhotoUnavailable ? null : onChooseKeyPhoto,
+            ),
+          if (onCopyEdits != null)
+            entry('copy_edits', 'Copy edits', onCopyEdits),
+          if (onRevertToOriginal != null)
+            entry('revert', 'Revert to original', onRevertToOriginal),
+        ],
+      ]),
+      ...group('View', [
+        if (onSlideshow != null) entry('slideshow', 'Slideshow', onSlideshow),
+      ]),
+      if (onQuark && !includeBarActions) ...[
+        const QuarkMenuEntry.divider(),
         entry('share', 'Share…', onShare),
         entry('delete', 'Delete photo', onDelete, destructive: true),
       ],

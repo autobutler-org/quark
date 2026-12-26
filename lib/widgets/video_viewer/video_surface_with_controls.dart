@@ -35,7 +35,7 @@ class VideoSurfaceWithControls extends StatefulWidget {
   final Widget? topOverlay;
 
   /// The key of the `RepaintBoundary` around the video alone, without the
-  /// controls, which Save Frame captures.
+  /// controls, which Save frame captures.
   final GlobalKey? frameKey;
   // Trim state passed down from the video viewer page.
   final bool trimMode;
@@ -294,7 +294,7 @@ class _VideoSurfaceWithControlsState extends State<VideoSurfaceWithControls> {
                 overlay: Stack(
                   fit: StackFit.expand,
                   children: [
-                    // Outside the frame key, so Save Frame keeps the picture
+                    // Outside the frame key, so Save frame keeps the picture
                     // alone.
                     if (subtitles != null)
                       ListenableBuilder(

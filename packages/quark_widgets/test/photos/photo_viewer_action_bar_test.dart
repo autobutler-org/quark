@@ -9,6 +9,7 @@ void main() {
   const keys = [
     'photo_viewer_action_share',
     'photo_viewer_action_favorite',
+    'photo_viewer_action_edit',
     'photo_viewer_action_info',
     'photo_viewer_action_delete',
   ];
@@ -20,6 +21,7 @@ void main() {
       PhotoViewerActionBar(
         onShare: () => events.add('share'),
         onFavorite: () => events.add('favorite'),
+        onEdit: () => events.add('edit'),
         onInfo: () => events.add('info'),
         onDelete: () => events.add('delete'),
       ),
@@ -30,7 +32,7 @@ void main() {
       await tester.tap(find.byKey(ValueKey(key)));
     }
 
-    expect(events, ['share', 'favorite', 'info', 'delete']);
+    expect(events, ['share', 'favorite', 'edit', 'info', 'delete']);
   });
 
   testBothViewports('labels every action and keeps 44 px targets', (
@@ -42,13 +44,14 @@ void main() {
       PhotoViewerActionBar(
         onShare: () {},
         onFavorite: () {},
+        onEdit: () {},
         onInfo: () {},
         onDelete: () {},
       ),
       size: size,
     );
 
-    for (final label in ['Share', 'Favorite', 'Info', 'Delete']) {
+    for (final label in ['Share', 'Favorite', 'Edit', 'Info', 'Delete']) {
       expect(find.text(label), findsOneWidget);
     }
     for (final key in keys) {

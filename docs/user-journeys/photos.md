@@ -1644,13 +1644,13 @@ Quark.
 
 **Steps:**
 
-1. Open the JPEG, open **More options**, and choose **Adjust light and color**.
+1. Open the JPEG and tap **Edit**. The editor opens on the **Adjust** tab.
 2. Drag **Shadows** to the right, **Highlights** to the left, and **Local contrast** to the right.
 3. Drag **Vibrance** and **Tint** a little either way, then tap **Reset**.
 4. Set **Shadows** again and tap **Save**.
 5. Open **More options** and choose **Revert to original**.
 6. Adjust the photo again and tap **Save as copy**.
-7. Open the HEIC photo and choose **Adjust light and color**.
+7. Open the HEIC photo and tap **Edit**.
 
 **Expected result:**
 
@@ -1686,7 +1686,7 @@ darkest parts gray rather than black.
 
 **Steps:**
 
-1. Open the JPEG, open **More options**, and choose **Adjust light and color**.
+1. Open the JPEG and tap **Edit**. The editor opens on the **Adjust** tab.
 2. Scroll to **Levels**. With **RGB** picked, drag **Black point** to the right until the darkest parts are black,
    then drag **Gamma** to the right.
 3. Pick **Blue** under **Levels** and drag its **White point** to the left.
@@ -1726,7 +1726,7 @@ leaves and a gray or white wall.
 
 **Steps:**
 
-1. Open the JPEG, open **More options**, and choose **Adjust light and color**.
+1. Open the JPEG and tap **Edit**. The editor opens on the **Adjust** tab.
 2. Scroll to **Color by hue**. Tap the blue swatch and drag **Luminance** to the left and **Saturation** to the
    right.
 3. Tap the green swatch and drag **Hue** to the left, then drag **Saturation** all the way to the left.
@@ -1761,7 +1761,7 @@ it shows grainy noise in a dark area.
 
 **Steps:**
 
-1. Open the JPEG, open **More options**, and choose **Adjust light and color**.
+1. Open the JPEG and tap **Edit**. The editor opens on the **Adjust** tab.
 2. Scroll to **Detail**. Drag **Luminance noise** and **Color noise** to the right.
 3. Drag **Sharpening** to the right, then **Sharpening threshold** a little to the right.
 4. Drag **Clarity** to the right.
@@ -1890,7 +1890,7 @@ number or a face. The person can change the folder it is in.
 **Steps:**
 
 1. Open the photo in the viewer.
-2. Open **More** and choose **Retouch**.
+2. Tap **Edit** and pick the **Retouch** tab.
 3. Pick **Pixelate** and **Rectangle**, and drag across the house number.
 4. Pick **Blur** and **Ellipse**, and drag around the face. Drag **Strength** right first for a stronger blur.
 5. Tap **Undo**, then **Redo**.
@@ -1931,7 +1931,7 @@ red. The person can change the folder it is in.
 **Steps:**
 
 1. Open the photo in the viewer.
-2. Open **More** and choose **Retouch**.
+2. Tap **Edit** and pick the **Retouch** tab.
 3. Pick **Red eye**.
 4. Drag a circle around the left eye, then another around the right eye.
 5. Tap **Undo**, then **Redo**.
@@ -1966,7 +1966,7 @@ a blemish, a stray wire) next to plain background. The person can change the fol
 **Steps:**
 
 1. Open the photo in the viewer.
-2. Open **More** and choose **Retouch**.
+2. Tap **Edit** and pick the **Retouch** tab.
 3. Pick **Clone**.
 4. Tap the plain background beside the spot.
 5. Drag **Size** until the brush is a little wider than the spot, and leave **Hardness** and **Opacity** as they are.
@@ -2012,7 +2012,7 @@ folder it is in.
 **Steps:**
 
 1. Open the photo in the viewer.
-2. Open **More** and choose **Retouch**.
+2. Tap **Edit** and pick the **Retouch** tab.
 3. Pick **Heal**.
 4. Drag **Size** until the brush is a little wider than the spot.
 5. Brush over the spot with one short drag.
@@ -2053,7 +2053,7 @@ folder it is in.
 **Steps:**
 
 1. Open the photo in the viewer.
-2. Open **More** and choose **Markup**.
+2. Tap **Edit** and pick the **Markup** tab.
 3. With **Pen** picked, draw a line on the photo with a finger, a stylus or the mouse.
 4. Pick **Highlighter** and a yellow swatch, and drag across part of the photo, crossing back over the line.
 5. Pick **Arrow** and drag from empty space to something in the photo.
@@ -2101,7 +2101,7 @@ folder it is in.
 
 **Steps:**
 
-1. Open a photo in the viewer, then **More › Markup**.
+1. Open a photo in the viewer, tap **Edit** and pick the **Markup** tab.
 2. Pick **Signature**. The signature pad opens.
 3. Sign in the box with a finger, a stylus or the mouse, then tap **Save**.
 4. Pick a color, then tap the photo where the signature should go.
@@ -2138,7 +2138,7 @@ folder it is in.
 
 **Steps:**
 
-1. Open the same photo in the viewer, open **More** and choose **Markup** again.
+1. Open the same photo in the viewer, tap **Edit** and pick the **Markup** tab again.
 2. Pick **Eraser** and tap one of the marks saved before.
 3. Pick **Pen** and draw a new line.
 4. Tap **Save**.
@@ -2167,7 +2167,7 @@ the top, or one taken with a wide lens that bows straight lines out.
 
 **Steps:**
 
-1. Open the photo and choose **More** › **Fix perspective and lens**.
+1. Open the photo, tap **Edit** and pick the **Straighten** tab.
 2. On **Perspective**, drag **Vertical** right until the building's sides stand straight.
 3. Or choose **Corners** and drag the four corners onto lines that should be straight, such as the edges of a wall or
    a sign.
@@ -2434,7 +2434,7 @@ account.
 
 **Steps:**
 
-1. On the phone, open a JPEG and choose **Adjust light and color**.
+1. On the phone, open a JPEG and tap **Edit**.
 2. Drag **Shadows** to the right, then **Tint** a little, and apply nothing else.
 3. Tap **Save as preset**, name it "Warm", and save.
 4. Press and hold the eye button, then let go. Tap it once, then tap it again.
@@ -3284,7 +3284,7 @@ matching lens EXIF.
 
 **Steps:**
 
-1. Open the photo with matching lens EXIF and choose **More** › **Fix perspective and lens**.
+1. Open the photo with matching lens EXIF, tap **Edit** and pick the **Straighten** tab.
 2. Open the **Lens** tool.
 3. Toggle **Automatic lens correction** off, adjust **Distortion** or **Dark corners** if desired, then toggle
    **Automatic lens correction** back on.
@@ -3512,17 +3512,17 @@ uploading photos from a device.
 
 **Steps:**
 
-1. Open a camera RAW photo in the full-screen photo viewer, open the **More** menu, and select **Develop RAW**.
+1. Open a camera RAW photo in the full-screen photo viewer, and tap **Edit**. The editor opens on the **Develop** tab.
 2. Tap **Auto**, or move the **Brightness**, **Warmth**, and **Bring back bright areas** sliders and watch the
    preview update.
 3. Toggle **Show original** to compare the developed look against the camera's as-shot photo.
-4. Tap **Save** to keep the small non-destructive recipe beside the RAW photo, then reopen **Develop RAW** to confirm
+4. Tap **Save** to keep the small non-destructive recipe beside the RAW photo, then reopen **Edit** to confirm
    the sliders reload where they were left.
 5. Tap **Save as copy** to export a full-size JPEG copy beside the RAW photo.
 
 **Expected result:**
 
-- **Develop RAW** appears only for camera RAW photos (never for JPEGs, PNGs, or videos).
+- The **Develop** tab appears only for camera RAW photos (never for JPEGs, PNGs, or videos).
 - The editor presents plain controls (**Brightness**, **Warmth**, **Bring back bright areas**, one-tap **Auto**,
   **Reset**, undo/redo, and **Show original**) and states plainly that the original RAW photo is never changed.
 - When `dcraw_emu` (LibRaw) or `dcraw` is available on the Quark, previews and full-size exports stream 16-bit

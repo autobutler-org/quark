@@ -173,6 +173,54 @@ void main() {
     expect(find.byIcon(QuarkIcons.edit_outlined), findsNothing);
   });
 
+  testBothViewports('a heading names the rows under it and cannot be picked', (
+    tester,
+    size,
+  ) async {
+    final picked = <String>[];
+    await openAt(tester, [
+      const QuarkMenuEntry.header('Save'),
+      QuarkMenuEntry(
+        key: const ValueKey('download'),
+        label: 'Download',
+        onSelected: () => picked.add('download'),
+      ),
+      const QuarkMenuEntry.header('Organize'),
+      QuarkMenuEntry(
+        key: const ValueKey('archive'),
+        label: 'Archive',
+        onSelected: () => picked.add('archive'),
+      ),
+    ], size: size);
+
+    expect(tester.takeException(), isNull);
+    final save = tester.getRect(find.text('Save'));
+    final download = tester.getRect(find.text('Download'));
+    final organize = tester.getRect(find.text('Organize'));
+    expect(save.bottom, lessThanOrEqualTo(download.top));
+    expect(download.bottom, lessThanOrEqualTo(organize.top));
+    expect(save.left, download.left);
+
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(picked, isEmpty);
+    expect(find.text('Download'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('archive')));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(picked, ['archive']);
+  });
+
+  testWidgets('nothing opens with headings and no row', (tester) async {
+    await openAt(tester, const [
+      QuarkMenuEntry.header('Save'),
+      QuarkMenuEntry.divider(),
+    ]);
+
+    expect(find.text('Save'), findsNothing);
+  });
+
   testWidgets('nothing opens without a row', (tester) async {
     await openAt(tester, const [QuarkMenuEntry.divider()]);
 

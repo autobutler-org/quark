@@ -324,9 +324,11 @@ JN-FB-013).
   (JN-FB-044).
 - Image is displayed correctly.
 - On a phone (narrower than 600) the image fills the screen on black with no details sheet (#4235). The top bar
-  holds close, the file name with "3 of 12 · Nov 10" under it, and More. Share, Favorite, Info and Delete sit
-  in a row under the image, and **Info** opens the details sheet: the file name, size and date, even for an
-  image with no metadata. A swipe down closes the viewer.
+  holds close, the file name with "3 of 12 · Nov 10" under it, and More. Share, Favorite, Edit, Info and
+  Delete sit in a row under the image. **Edit** opens the photo editor, its tools as tabs (Adjust, Straighten,
+  Retouch, Markup, and Develop for a camera RAW photo), and **Info** opens the details sheet: the file name, size
+  and date, even for an image with no metadata. More options lists what is left under Save, Organize, Edit and
+  View headings. A swipe down closes the viewer.
 - User can navigate back to the file browser.
 
 **Notes:** An archive preview (JN-FB-020) and the versions sheet (JN-FB-046) stay a single image.

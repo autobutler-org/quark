@@ -89,7 +89,7 @@ class VideoViewerPage extends StatefulWidget {
   /// out or the user picks Play now. Null offers no next episode.
   final ValueChanged<UpNextEpisode>? onPlayNext;
 
-  /// Plays the video and offers nothing that writes: no Save Frame, Trim,
+  /// Plays the video and offers nothing that writes: no Save frame, Trim,
   /// Convert or watched mark, no subtitles from beside the file, and no
   /// Download when it will not play. A version history preview streams a
   /// version this way, so nothing on it can land beside the live file
@@ -147,7 +147,7 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   bool _isUnsupportedFormat = false;
   bool _downloading = false;
   bool _savingFrame = false;
-  // The RepaintBoundary around the video, which Save Frame captures.
+  // The RepaintBoundary around the video, which Save frame captures.
   final _frameKey = GlobalKey();
   bool _trimMode = false;
   // The clip being saved, whose progress and Cancel replace the bar's
@@ -861,12 +861,12 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
                 MenuItemButton(
                   key: const ValueKey('video_viewer_save_frame'),
                   onPressed: _saveFrame,
-                  child: const Text('Save Frame'),
+                  child: const Text('Save frame'),
                 ),
                 MenuItemButton(
                   key: const ValueKey('video_viewer_trim'),
                   onPressed: _enterTrimMode,
-                  child: const Text('Trim Clip'),
+                  child: const Text('Trim clip'),
                 ),
                 if (videoEdit != null)
                   MenuItemButton(

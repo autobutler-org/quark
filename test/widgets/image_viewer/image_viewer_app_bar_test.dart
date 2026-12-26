@@ -8,7 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
 /// Share in the photo viewer's more menu (#1911): offered for a photo on the
-/// Quark at any width, and never for a photo from the device.
+/// Quark on a wide bar, and never for a photo from the device. A phone keeps
+/// Share, Edit and Delete in the row under the photo (#5492).
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -45,6 +46,7 @@ void main() {
             onToggleFavorite: () {},
             onRotate: () {},
             onDownload: () {},
+            onEdit: relPath == null ? null : () => events.add('edit'),
             onToggleSidebar: () {},
             onShowShortcuts: () {},
             moreMenu: ImageViewerMoreMenu(
@@ -68,26 +70,51 @@ void main() {
     return events;
   }
 
-  for (final isDesktop in [false, true]) {
-    testWidgets(
-      'a Quark photo can be shared (${isDesktop ? 'wide' : 'narrow'})',
-      (tester) async {
-        final events = await pumpBar(
-          tester,
-          isDesktop: isDesktop,
-          relPath: 'Photos/beach.jpg',
-        );
-
-        await tester.tap(find.byIcon(QuarkIcons.more_vert));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Share…'));
-        await tester.pumpAndSettle();
-
-        expect(events, ['share']);
-        expect(tester.takeException(), isNull);
-      },
+  testWidgets('a Quark photo can be shared from a wide bar\'s menu', (
+    tester,
+  ) async {
+    final events = await pumpBar(
+      tester,
+      isDesktop: true,
+      relPath: 'Photos/beach.jpg',
     );
-  }
+
+    await tester.tap(find.byIcon(QuarkIcons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share…'));
+    await tester.pumpAndSettle();
+
+    expect(events, ['share']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a phone\'s menu has headings and leaves Share and Delete to '
+      'the row under the photo (#5492)', (tester) async {
+    await pumpBar(tester, isDesktop: false, relPath: 'Photos/beach.jpg');
+
+    await tester.tap(find.byIcon(QuarkIcons.more_vert));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save'), findsOneWidget);
+    expect(find.text('Organize'), findsOneWidget);
+    expect(find.text('Share…'), findsNothing);
+    expect(find.text('Delete photo'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a wide bar has Edit, and a phone\'s bar leaves it to the row '
+      'under the photo (#5492)', (tester) async {
+    final events = await pumpBar(
+      tester,
+      isDesktop: true,
+      relPath: 'Photos/beach.jpg',
+    );
+    await tester.tap(find.byKey(const ValueKey('image_viewer_edit')));
+    expect(events, ['edit']);
+
+    await pumpBar(tester, isDesktop: false, relPath: 'Photos/beach.jpg');
+    expect(find.byKey(const ValueKey('image_viewer_edit')), findsNothing);
+  });
 
   testWidgets('a photo from the device has no Share', (tester) async {
     await pumpBar(tester, isDesktop: false);

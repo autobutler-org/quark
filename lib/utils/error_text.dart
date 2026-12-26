@@ -713,7 +713,7 @@ abstract final class Errors {
       "Your Quark can't trim $extension videos. Download it to edit it "
       'locally.';
 
-  /// Save Frame was offered, but the player has no decoded picture.
+  /// Save frame was offered, but the player has no decoded picture.
   static const String saveFrameUnavailable =
       "There's no picture to save from this video. Download it to watch "
       'it locally.';
