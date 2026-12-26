@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -61,6 +62,7 @@ void main() {
     _Connection? connection,
     Future<void> Function()? connectForWake,
     Future<void> Function()? disconnectAfterWake,
+    int openHandOffMinBytes = _bigFile,
     bool autoDispose = true,
   }) {
     final controller = PhoneBackupController(
@@ -109,6 +111,8 @@ void main() {
       chunkSizeBytes: 4,
       chunkRetryBackoff: chunkRetryBackoff,
       handOffMinBytes: _bigFile,
+      openHandOffMinBytes: openHandOffMinBytes,
+      handOffCheckEvery: const Duration(milliseconds: 1),
       iCloudCheckEvery: const Duration(milliseconds: 1),
     );
     if (autoDispose) addTearDown(controller.dispose);
@@ -1765,6 +1769,220 @@ void main() {
 
       expect(quark.landed.values, ['sha-v']);
       expect(ledger.entry('v', PhoneBackupFile.mainPart), isNotNull);
+    });
+  });
+
+  group('ordinary photos with Quark open (#5568)', () {
+    late _Background background;
+
+    setUp(() => background = _Background());
+
+    /// Quark as it opens, over whatever the uploader still holds.
+    PhoneBackupController open() =>
+        build(background: background, openHandOffMinBytes: 10)
+          ..listenForWakes();
+
+    void addPhotos(int count) {
+      for (var i = 0; i < count; i++) {
+        phone.add('p$i');
+      }
+    }
+
+    test('go to the uploader and count once the Quark confirmed '
+        'them', () async {
+      addPhotos(3);
+      background.onHandOff = (id) => background.land(id, quark);
+      final controller = open();
+
+      await controller.run();
+
+      expect(background.handedOff, hasLength(3));
+      expect(
+        background.handedOff.map((h) => h.minFreeBytes),
+        everyElement(PhoneBackupConfig.handOffMinFreeBytes),
+      );
+      expect(quark.landed, isEmpty, reason: 'the app sent nothing itself');
+      for (var i = 0; i < 3; i++) {
+        expect(
+          ledger.entry('p$i', PhoneBackupFile.mainPart)!.sha256,
+          'sha-p$i',
+        );
+      }
+      expect(controller.status.backedUp, 3);
+      expect(controller.status.phase, PhoneBackupPhase.finished);
+    });
+
+    test('are not recorded while they are still on their way', () async {
+      addPhotos(2);
+      final controller = open();
+
+      await controller.run();
+
+      expect(background.handedOff, hasLength(2));
+      expect(ledger.entry('p0', PhoneBackupFile.mainPart), isNull);
+      expect(controller.status.backedUp, 0);
+    });
+
+    test('are not sent again when Quark opens during the uploads', () async {
+      addPhotos(3);
+      await open().run();
+      expect(quark.created, hasLength(3));
+
+      // One lands between the two, one after the second has asked.
+      background.land(background.handedOff[0].id, quark);
+      final again = open();
+      await again.run();
+      background.land(background.handedOff[1].id, quark);
+      await again.run();
+
+      expect(quark.created, hasLength(3));
+      expect(background.handedOff, hasLength(3));
+      expect(quark.landed, isEmpty);
+      expect(ledger.entry('p0', PhoneBackupFile.mainPart), isNotNull);
+      expect(ledger.entry('p1', PhoneBackupFile.mainPart), isNotNull);
+      expect(ledger.entry('p2', PhoneBackupFile.mainPart), isNull);
+    });
+
+    test('are sent by the app itself in a background wake', () async {
+      addPhotos(2);
+      open();
+
+      await background.wake(PhoneBackupWake.processing);
+
+      expect(background.handedOff, isEmpty);
+      expect(quark.landed, hasLength(2));
+    });
+
+    test('too small to matter are sent by the app', () async {
+      phone.add('tiny', size: 9);
+      await open().run();
+
+      expect(background.handedOff, isEmpty);
+      expect(quark.landed.values, ['sha-tiny']);
+    });
+
+    test('are sent by the app once the uploader is full', () async {
+      addPhotos(PhoneBackupConfig.maxHandOffs + 3);
+
+      await open().run();
+
+      expect(background.handedOff, hasLength(PhoneBackupConfig.maxHandOffs));
+      expect(quark.landed, hasLength(3));
+    });
+
+    test('from an earlier run keep their places', () async {
+      addPhotos(PhoneBackupConfig.maxHandOffs);
+      await open().run();
+      phone.add('new');
+
+      await open().run();
+
+      expect(background.handedOff, hasLength(PhoneBackupConfig.maxHandOffs));
+      expect(quark.landed.values, ['sha-new']);
+    });
+
+    test('take the places others leave', () async {
+      addPhotos(40);
+      quark.chunkDelay = const Duration(milliseconds: 5);
+      quark.onLanded = () {
+        for (final h in background.handedOff.toList()) {
+          if (!quark.known.contains(h.tag['sha256'])) {
+            background.land(h.id, quark);
+          }
+        }
+      };
+
+      await open().run();
+
+      expect(
+        background.handedOff.length,
+        greaterThan(PhoneBackupConfig.maxHandOffs),
+      );
+      expect(background.mostAtOnce, PhoneBackupConfig.maxHandOffs);
+      expect(quark.created, hasLength(40));
+    });
+
+    test('leave only a few places to large files', () async {
+      for (var i = 0; i < 6; i++) {
+        phone.add('v$i', size: _bigFile);
+      }
+      addPhotos(1);
+
+      await open().run();
+
+      expect(
+        background.handedOff.where((h) => h.total == _bigFile),
+        hasLength(PhoneBackupConfig.maxLargeHandOffs),
+      );
+      expect(background.handedOff.last.total, 10);
+      expect(quark.landed, hasLength(2));
+    });
+
+    test('of a Live Photo stay with the app', () async {
+      phone.add('l', liveName: 'IMG_0001.MOV');
+      await open().run();
+
+      expect(background.handedOff, isEmpty);
+      expect(quark.landed, hasLength(2));
+    });
+
+    test('that are the same picture twice are sent once', () async {
+      phone.add('a', sha: 'same');
+      phone.add('b', sha: 'same');
+      background.onHandOff = (id) => background.land(id, quark);
+      final controller = open();
+
+      await controller.run();
+
+      expect(quark.created, hasLength(1));
+      expect(ledger.entry('a', PhoneBackupFile.mainPart), isNotNull);
+      expect(ledger.entry('b', PhoneBackupFile.mainPart), isNotNull);
+      expect(controller.status.backedUp, 2);
+    });
+
+    test('that are a copy of one still uploading wait for it', () async {
+      phone.add('a', sha: 'same');
+      await open().run();
+      phone.add('b', sha: 'same');
+
+      await open().run();
+      expect(quark.created, hasLength(1));
+
+      background.land(background.handedOff.single.id, quark);
+      await open().run();
+      expect(quark.created, hasLength(1));
+      expect(ledger.entry('b', PhoneBackupFile.mainPart), isNotNull);
+    });
+
+    test('that got no answer are sent by the next run', () async {
+      phone.add('a');
+      background.onHandOff = (id) => background.finish(id, 0, '');
+      final controller = open();
+      await controller.run();
+      expect(ledger.entry('a', PhoneBackupFile.mainPart), isNull);
+
+      background.onHandOff = (id) => background.land(id, quark);
+      await controller.run();
+
+      expect(background.handedOff, hasLength(2));
+      expect(quark.created, hasLength(1), reason: 'the session is resumed');
+      expect(ledger.entry('a', PhoneBackupFile.mainPart), isNotNull);
+    });
+
+    test('do not hold up a photo taken while they upload', () async {
+      phone.add('a');
+      final controller = open();
+      background.onHandOff = (id) {
+        if (!id.startsWith('a|')) return background.land(id, quark);
+        phone.add('b');
+        // Once the run has nothing left but to wait.
+        Timer(const Duration(milliseconds: 3), () => controller.run());
+      };
+
+      await controller.run();
+
+      expect(ledger.entry('b', PhoneBackupFile.mainPart), isNotNull);
+      expect(background.handedOff, hasLength(2));
     });
   });
 
@@ -3935,6 +4153,7 @@ class _GatedHandOffBackground extends _Background {
     required int offset,
     required int total,
     required bool wifiOnly,
+    required int minFreeBytes,
     required Map<String, dynamic> tag,
   }) async {
     if (!_started.isCompleted) _started.complete();
@@ -3956,6 +4175,7 @@ class _Background implements PhoneBackupBackground {
       int offset,
       int total,
       bool wifiOnly,
+      int minFreeBytes,
       Map<String, dynamic> tag,
     })
   >
@@ -3965,6 +4185,19 @@ class _Background implements PhoneBackupBackground {
 
   /// Whether the uploader takes what it is handed.
   bool accept = true;
+
+  /// Called with each id handed over.
+  void Function(String id)? onHandOff;
+
+  /// The most files held at once.
+  int mostAtOnce = 0;
+
+  /// The uploader sent [id], and [quark] confirmed its hash.
+  void land(String id, _Quark quark) {
+    final sha = handedOff.lastWhere((h) => h.id == id).tag['sha256'] as String;
+    quark.known.add(sha);
+    finish(id, 200, '{"complete":true,"path":"backup/$sha","sha256":"$sha"}');
+  }
 
   bool get listening => _onWake != null;
 
@@ -4029,6 +4262,7 @@ class _Background implements PhoneBackupBackground {
     required int offset,
     required int total,
     required bool wifiOnly,
+    required int minFreeBytes,
     required Map<String, dynamic> tag,
   }) async {
     if (!accept) return false;
@@ -4038,9 +4272,12 @@ class _Background implements PhoneBackupBackground {
       offset: offset,
       total: total,
       wifiOnly: wifiOnly,
+      minFreeBytes: minFreeBytes,
       tag: tag,
     ));
     _inFlight.add(id);
+    mostAtOnce = math.max(mostAtOnce, _inFlight.length);
+    onHandOff?.call(id);
     return true;
   }
 
