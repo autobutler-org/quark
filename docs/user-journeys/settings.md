@@ -1367,3 +1367,50 @@ switch; any member for the device passwords.
 `DeviceAppSetupConfig.networkDrive`, `WebdavMountGuideCard`, and the `quark_widgets` components
 `NetworkDriveSwitchCard`, `OpdsSetupSectionCard`, `OpdsSetupCreateDialog` and `OpdsSetupRevealDialog` (#5442). A USB
 drive is named by its serial.
+
+### JN-ST-055: Back up folders from a computer
+
+**Preconditions:** Logged in (JN-AUTH-002) in the Linux app, on Settings › This device. A folder with a few files in it,
+such as Documents.
+
+**Steps:**
+
+1. Under **Files on this computer**, find **Back up folders from this computer** and turn on **Back up my folders**
+   (`computer_backup_enabled`). An admin whose Quark has several drives and no default one picks a drive.
+2. Tap **Add Documents** (`computer_backup_shortcut_documents`), or **Add folder** (`computer_backup_add`), and choose
+   the folder.
+3. Tap **Back up now** (`computer_backup_now`).
+4. Read how many files there are, how big they are and how much room the Quark has, and tap **Start copying**
+   (`computer_backup_accept`).
+5. When it is done, open `Computer backup/<computer name>/Documents` in Files.
+6. Change one file, rename another, and tap **Back up now** again.
+7. Tap **Name of this computer** (`computer_backup_name`) and give it another name.
+8. Tap **Remove** beside the folder (`computer_backup_remove_<path>`) and confirm.
+
+**Expected result:**
+
+- Backup is off on a new install, and the section is not shown in a browser or on a phone. No folder is read before one
+  is added.
+- The first copy from a folder starts only after **Start copying**. **Not now** copies nothing.
+- The files are on the Quark in the same folders as on the computer, with their own modified dates. Two are sent at a
+  time, and **Stop** (`computer_backup_stop`) ends the run. The next run carries on, also inside a large file.
+- A second run with no changes sends nothing. The changed file is a second, numbered copy. The renamed file is moved on
+  the Quark, not sent again.
+- Hidden files, unfinished downloads and temporary files are left out. Links, empty files and folders that apps can make
+  again are counted. Files over 4 GiB and files that could not be read are listed with the reason under **Show files
+  that were not copied** (`computer_backup_show_skipped`).
+- The whole home folder, a system or hidden folder, a folder that overlaps one already added, a Quark's own data and a
+  network drive are refused, each with a sentence saying why.
+- A folder that is missing or can't be opened says so on its row, and the other folders are still backed up.
+- The run stops when the Quark's drive has less than 10 GiB or a tenth of its space free, whichever is less. It asks
+  first when the Quark already has a backup under this computer's name, and when this computer's whole backup is gone.
+- Renaming the computer renames its folder on the Quark and sends nothing again. A name another backup has is refused.
+- Removing a folder, or turning backup off, deletes nothing on the Quark or on the computer, and the confirmation says
+  so.
+- `Computer backup` is added once to **Folders in Photos** (JN-PH-041), so these files stay out of Photos unless the
+  person removes the entry.
+
+**Notes:** Backed by `ComputerBackupController`, `ComputerBackupFiles`, `ComputerBackupLedger`, `VerifiedUploader`,
+`ComputerBackupSection`, and the `quark_widgets` components `ComputerBackupPanel` and `ComputerBackupSkippedDialog`
+(#5574). The record of what was sent is on the computer, one file per Quark and account. It runs only when **Back up
+now** is pressed; running by itself is #5575. At most 100,000 files are backed up from one computer.

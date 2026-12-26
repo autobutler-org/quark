@@ -1,0 +1,216 @@
+// cspell:ignore pyvenv venv
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/models/computer_backup.dart';
+import 'package:quark/services/computer_backup_files_io.dart';
+
+/// Reading a real computer's folders for a backup (#5574).
+void main() {
+  late Directory home;
+  late Directory docs;
+
+  setUp(() async {
+    final made = await Directory.systemTemp.createTemp('computer_backup_files');
+    home = Directory(made.resolveSymbolicLinksSync());
+    docs = await Directory('${home.path}/Documents').create();
+  });
+  tearDown(() => home.delete(recursive: true));
+
+  LocalComputerBackupFiles files({String mounts = ''}) =>
+      LocalComputerBackupFiles(home: home.path, mounts: () async => mounts);
+
+  void write(String path, [String content = 'x']) => File('${docs.path}/$path')
+    ..createSync(recursive: true)
+    ..writeAsStringSync(content);
+
+  Future<ComputerBackupScan> scan({int maxFiles = 100, String mounts = ''}) =>
+      files(mounts: mounts).scan([docs.path], maxFiles: maxFiles);
+
+  List<String> found(ComputerBackupScan scan) => [
+    for (final file in scan.files) file.relativePath,
+  ];
+
+  test('lists files in every folder with their size and time', () async {
+    write('b.txt', 'four');
+    write('taxes/2025/form.pdf');
+    final result = await scan();
+
+    expect(found(result), ['b.txt', 'taxes/2025/form.pdf']);
+    final file = result.files.first;
+    expect(file.path, '${docs.path}/b.txt');
+    expect(file.size, 4);
+    expect(
+      file.modified,
+      File(file.path).lastModifiedSync().microsecondsSinceEpoch,
+    );
+    expect(result.folders.single.state, ComputerFolderState.read);
+  });
+
+  test('passes over what the rules say, and counts it', () async {
+    write('keep.txt');
+    write('.ssh/id_ed25519');
+    write('.hidden');
+    write('film.mkv.part');
+    write('empty.txt', '');
+    write('app/node_modules/x/index.js');
+    write('app/venv/pyvenv.cfg');
+    write('target/plan.txt');
+    Link('${docs.path}/link').createSync(home.path);
+    final result = await scan();
+
+    expect(found(result), ['keep.txt', 'target/plan.txt']);
+    expect(result.skips.counts, {
+      ComputerBackupSkip.rebuildable: 2,
+      ComputerBackupSkip.empty: 1,
+      ComputerBackupSkip.link: 1,
+    });
+    expect(result.skips.listed, isEmpty);
+  });
+
+  test('names a file over 4 GiB', () async {
+    write('small.txt');
+    // Sparse: it takes no room on the disk.
+    final big = File('${docs.path}/big.iso').openSync(mode: FileMode.write)
+      ..truncateSync(4 * 1024 * 1024 * 1024 + 1)
+      ..closeSync();
+    expect(big, isNotNull);
+    final result = await scan();
+
+    expect(found(result), ['small.txt']);
+    expect(result.skips.listed.single.path, '${docs.path}/big.iso');
+    expect(result.skips.listed.single.reason, ComputerBackupSkip.tooLarge);
+  });
+
+  test('says how many files are over the limit', () async {
+    for (final name in ['a', 'b', 'c']) {
+      write('$name.txt');
+    }
+    final result = await scan(maxFiles: 2);
+
+    expect(found(result), ['a.txt', 'b.txt']);
+    expect(result.folders.single.leftOut, 1);
+    expect(result.folders.single.provesGone('z.txt'), isFalse);
+  });
+
+  test('a missing folder is missing, and the next one is still read', () async {
+    write('a.txt');
+    final result = await files().scan(['${home.path}/Gone', docs.path]);
+
+    expect(result.folders.map((folder) => folder.state), [
+      ComputerFolderState.missing,
+      ComputerFolderState.read,
+    ]);
+    expect(found(result), ['a.txt']);
+  });
+
+  test('a folder with no permission proves nothing about its files', () async {
+    write('a.txt');
+    write('private/b.txt');
+    Process.runSync('chmod', ['000', '${docs.path}/private']);
+    addTearDown(
+      () => Process.runSync('chmod', ['700', '${docs.path}/private']),
+    );
+    try {
+      Directory('${docs.path}/private').listSync();
+      return markTestSkipped('this user can read every folder');
+    } on FileSystemException {
+      // What the test needs.
+    }
+    final result = await scan();
+
+    expect(found(result), ['a.txt']);
+    expect(result.skips.listed.single.reason, ComputerBackupSkip.unreadable);
+    expect(result.folders.single.provesGone('private/b.txt'), isFalse);
+    expect(result.folders.single.provesGone('c.txt'), isTrue);
+  });
+
+  test('a network drive inside a folder is not read', () async {
+    write('Quark/a.txt');
+    final result = await scan(
+      mounts: 'https://quark.local/dav ${docs.path}/Quark fuse rw 0 0',
+    );
+
+    expect(result.files, isEmpty);
+    expect(result.skips.counts, {ComputerBackupSkip.networkDrive: 1});
+  });
+
+  test('hashes a file, small or large, and looks at it again', () async {
+    write('small.txt', 'abc');
+    write('large.txt', 'a' * (1024 * 1024 + 1));
+    final reader = files();
+
+    expect(
+      await reader.hash('${docs.path}/small.txt', size: 3),
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+    expect(
+      await reader.hash('${docs.path}/large.txt', size: 1024 * 1024 + 1),
+      hasLength(64),
+    );
+    final file = (await scan()).files.last;
+    expect((await reader.look(file))!.modified, file.modified);
+    File(file.path).deleteSync();
+    expect(await reader.look(file), isNull);
+  });
+
+  group('a folder that can be added', () {
+    Future<ComputerFolderRefusal?> check(
+      String path, {
+      List<String> added = const [],
+      String mounts = '',
+    }) async =>
+        (await files(mounts: mounts).checkFolder(path, added: added)).refusal;
+
+    test('is one of the person\'s own, by its real path', () async {
+      final link = Link('${home.path}/shortcut')..createSync(docs.path);
+      final answer = await files().checkFolder(link.path, added: const []);
+
+      expect(answer.refusal, isNull);
+      expect(answer.path, docs.path);
+    });
+
+    test('is not home, the system, or hidden', () async {
+      Directory('${home.path}/.config/app').createSync(recursive: true);
+      expect(await check(home.path), ComputerFolderRefusal.home);
+      expect(await check(home.parent.path), ComputerFolderRefusal.home);
+      expect(await check('/'), ComputerFolderRefusal.system);
+      expect(await check('/usr/share'), ComputerFolderRefusal.system);
+      expect(
+        await check('${home.path}/.config/app'),
+        ComputerFolderRefusal.hidden,
+      );
+      expect(await check('${home.path}/Gone'), ComputerFolderRefusal.missing);
+    });
+
+    test('shares nothing with one already added', () async {
+      final inside = Directory('${docs.path}/taxes')..createSync();
+      expect(
+        await check(inside.path, added: [docs.path]),
+        ComputerFolderRefusal.overlaps,
+      );
+      expect(
+        await check(docs.path, added: [inside.path]),
+        ComputerFolderRefusal.overlaps,
+      );
+    });
+
+    test('is not a Quark, on this computer or over the network', () async {
+      final data = Directory('${home.path}/quark/data/files')
+        ..createSync(recursive: true);
+      expect(await check(data.path), ComputerFolderRefusal.quarkData);
+      expect(
+        await check('${home.path}/quark'),
+        ComputerFolderRefusal.quarkData,
+      );
+      expect(
+        await check(
+          docs.path,
+          mounts: 'https://quark.local/dav ${docs.path} fuse rw 0 0',
+        ),
+        ComputerFolderRefusal.networkDrive,
+      );
+    });
+  });
+}

@@ -253,4 +253,28 @@ void main() {
       },
     );
   }
+
+  testWidgets('has a group for folder backup only with a section (#5574)', (
+    tester,
+  ) async {
+    final group = find.byKey(const ValueKey('settings_device_group_files'));
+    for (final section in [null, const Text('Folder backup')]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SettingsDeviceTab(
+              refreshIntervalSeconds: 15,
+              onRefreshIntervalChanged: (_) {},
+              demoMode: false,
+              onDemoModeChanged: (_) {},
+              onHostsChanged: () {},
+              computerBackup: section,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(group, section == null ? findsNothing : findsOneWidget);
+    }
+  });
 }

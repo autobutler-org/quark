@@ -15,6 +15,7 @@ import 'package:quark/controllers/local_alerts_permission_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/controllers/new_recovery_phrase_controller.dart';
 import 'package:quark/controllers/notifications_controller.dart';
+import 'package:quark/controllers/computer_backup_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/settings_hub_controller.dart';
 import 'package:quark/controllers/totp_controller.dart';
@@ -61,6 +62,7 @@ import 'package:quark/widgets/settings/new_event_reminder_setting_section.dart';
 import 'package:quark/widgets/settings/morning_summary_section.dart';
 import 'package:quark/widgets/settings/phone_alerts_permission_banner_section.dart';
 import 'package:quark/widgets/settings/photo_folders_setting.dart';
+import 'package:quark/widgets/settings/computer_backup_section.dart';
 import 'package:quark/widgets/settings/phone_backup_section.dart';
 import 'package:quark/widgets/settings/photo_cache_setting.dart';
 import 'package:quark/widgets/settings/settings_about_tab.dart';
@@ -501,6 +503,8 @@ class _SettingsPageState extends State<SettingsPage> {
             connectionMode: ConnectionController.instance.mode,
             appVersion: appBuildName,
             supportsPhoneBackup: PhoneBackupController.instance.isSupported,
+            supportsComputerBackup:
+                ComputerBackupController.instance.isSupported,
             supportsPhotoCache: !kIsWeb,
             supportsPhoneAlerts:
                 CalendarAlertsController.instance.isSupported ||
@@ -594,6 +598,18 @@ class _SettingsPageState extends State<SettingsPage> {
                       hasHost &&
                       signedIn
                   ? const PhoneBackupSection()
+                  : null,
+              // Kept per Quark and account too, so switching either opens
+              // the other's settings.
+              computerBackup:
+                  ComputerBackupController.instance.isSupported &&
+                      hasHost &&
+                      signedIn
+                  ? ComputerBackupSection(
+                      key: ValueKey(
+                        PhoneBackupController.signedInAccount()?.key,
+                      ),
+                    )
                   : null,
               photoCache: kIsWeb
                   ? null
