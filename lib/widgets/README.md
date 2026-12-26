@@ -690,6 +690,19 @@ lib/widgets/
                                 guides, and confirmed removal (#4921); with
                                 DeviceAppSetupConfig.musicApps it is the
                                 Music player apps card (#5424)
+    network_drive_section.dart  hosts NetworkDriveController around
+                                NetworkDriveSwitchCard: whether the network
+                                drive is on, an admin's switch, and, while on,
+                                OpdsSetupSection with
+                                DeviceAppSetupConfig.networkDrive for the
+                                device passwords and WebdavMountGuideCard with
+                                the Quark's addresses and USB drives (#5442)
+    webdav_mount_guide_card.dart
+                                the steps to connect a Mac, Windows PC, Android
+                                phone or Linux desktop to the network drive,
+                                with copyable addresses for each way of
+                                reaching the Quark; app-side because it copies
+                                to the clipboard itself
     sessions_section.dart       hosts SessionsController: the account's sessions,
                                 signing one out or all the others, each
                                 behind a confirmation
@@ -798,6 +811,9 @@ lib/widgets/
                                 People (#5224)
     user_avatar.dart            UserAvatar, a QuarkAvatar showing an account's
                                 picture from UsersService.avatarUrl
+    activity_section.dart       ActivityList over ActivityController (#5448): the
+                                audit log as sentences from ActivityText, for
+                                Settings › Account and Settings › People
     recent_decisions/
       recent_decisions_list.dart  Settings › People's approved and denied account
       recent_decision_row.dart    requests, one row each; reads the app's

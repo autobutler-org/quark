@@ -64,6 +64,15 @@ const (
 	// NotificationTypePhotoComments means other people commented on photos in
 	// an album the account owns or is a member of (#4182).
 	NotificationTypePhotoComments NotificationType = "photo_comments"
+	// NotificationTypeAccountActivity means something was done to the
+	// account that it has not looked at yet in its account activity: an
+	// admin changed its role, turned it off or on, changed its sharing or
+	// removed its link, or how it signs in changed (#5448).
+	NotificationTypeAccountActivity NotificationType = "account_activity"
+	// NotificationTypeHouseholdActivity means another admin changed who runs
+	// the Quark or shut an account out, and this admin has not looked at the
+	// activity log since (#5448).
+	NotificationTypeHouseholdActivity NotificationType = "household_activity"
 )
 
 // NotificationTypes returns every notification type.
@@ -72,6 +81,7 @@ func NotificationTypes() []NotificationType {
 		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed, NotificationTypeFeedNewEntries,
 		NotificationTypeCalendarReminder, NotificationTypeOneAdmin,
 		NotificationTypeOffsiteBackupFailed, NotificationTypeOffsiteBackupStale, NotificationTypePhotoComments,
+		NotificationTypeAccountActivity, NotificationTypeHouseholdActivity,
 	}
 }
 

@@ -1,0 +1,350 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:quark/controllers/background_notifications_controller.dart';
+import 'package:quark/models/app_notification.dart';
+import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_nicknames.dart';
+import 'package:quark/services/background_notifications_channel.dart';
+import 'package:quark/services/background_notifications_prefs.dart';
+import 'package:quark/services/local_alerts.dart';
+import 'package:quark/services/notifications_service.dart';
+
+class _FakeBridge implements BackgroundNotificationsBridge {
+  @override
+  bool get isAvailable => true;
+
+  final List<bool> scheduled = [];
+  Future<bool> Function()? onWake;
+  VoidCallback? onStop;
+
+  @override
+  void listen({
+    required Future<bool> Function() onWake,
+    required VoidCallback onStop,
+  }) {
+    this.onWake = onWake;
+    this.onStop = onStop;
+  }
+
+  @override
+  Future<void> schedule({required bool enabled}) async {
+    scheduled.add(enabled);
+  }
+}
+
+void main() {
+  test(
+    'seeds baseline on first run without firing historical alerts, then alerts only new arrivals',
+    () async {
+      final session = ValueNotifier<String?>('tok');
+      final host = ValueNotifier<String?>('https://home.local');
+      final bridge = _FakeBridge();
+      var stored = BackgroundNotificationsState.initial;
+      final shownBell = <LocalAlert>[];
+      final shownChat = <LocalAlert>[];
+      var calendarSyncs = 0;
+      var morningPlans = 0;
+
+      var notifications = [
+        const AppNotification(
+          type: NotificationType.backupDue,
+          link: '/admin/storage',
+        ),
+      ];
+      var channels = [
+        const ChatChannel(
+          id: 1,
+          name: 'general',
+          unreadCount: 2,
+          lastMessageId: 10,
+        ),
+      ];
+
+      final controller = BackgroundNotificationsController(
+        bridge: bridge,
+        session: () => session,
+        activeHost: () => host,
+        userId: () => 1,
+        areAllowed: () async => true,
+        showNotification: (alert) async => shownBell.add(alert),
+        showChat: (alert) async => shownChat.add(alert),
+        listNotifications: () async => NotificationList(notifications),
+        loadPreferences: () async => const NotificationPreferences(),
+        listChatChannels: () async => channels,
+        loadChatNicknames: () async => ChatNicknames.none,
+        loadMySettings: () async => const {},
+        syncCalendarAlerts: () async => calendarSyncs++,
+        planMorningSummary: () async => morningPlans++,
+        loadState: () async => stored,
+        saveState: (s) async => stored = s,
+        clearState: () async => stored = BackgroundNotificationsState.initial,
+        clock: () => DateTime.utc(2026, 12, 25, 15, 0),
+      );
+
+      // First run seeds state without spamming existing alerts.
+      expect(await controller.runOnce(), isTrue);
+      expect(stored.initialized, isTrue);
+      expect(shownBell, isEmpty);
+      expect(shownChat, isEmpty);
+      expect(calendarSyncs, 1);
+      expect(morningPlans, 1);
+
+      // Second run with no changes fires nothing.
+      expect(await controller.runOnce(), isTrue);
+      expect(shownBell, isEmpty);
+      expect(shownChat, isEmpty);
+
+      // New photo comment + new chat message + calendarReminder (skipped to avoid duplicate alarms).
+      notifications = [
+        ...notifications,
+        const AppNotification(
+          type: NotificationType.photoComments,
+          link: '/photos?album=9',
+          albumId: 9,
+          albumName: 'Summer',
+          commentCount: 3,
+        ),
+        const AppNotification(
+          type: NotificationType.calendarReminder,
+          link: '/calendar',
+          eventId: 7,
+          eventTitle: 'Dentist',
+        ),
+      ];
+      channels = [
+        const ChatChannel(
+          id: 1,
+          name: 'general',
+          unreadCount: 3,
+          lastMessageId: 11,
+        ),
+      ];
+
+      expect(await controller.runOnce(), isTrue);
+      expect(shownBell, hasLength(1));
+      expect(shownBell.single.title, 'Summer');
+      expect(shownBell.single.body, '3 new comments');
+      expect(shownBell.single.link, 'quark://app/photos?album=9');
+
+      expect(shownChat, hasLength(1));
+      expect(shownChat.single.title, 'New message');
+      expect(shownChat.single.body, '#general');
+      expect(shownChat.single.link, 'quark://app/chat/1');
+
+      // Third run with same server state deduplicates both alerts.
+      expect(await controller.runOnce(), isTrue);
+      expect(shownBell, hasLength(1));
+      expect(shownChat, hasLength(1));
+    },
+  );
+
+  test(
+    'holds back feed and photo comment alerts during Quiet Hours and delivers once Quiet Hours end',
+    () async {
+      final session = ValueNotifier<String?>('tok');
+      final host = ValueNotifier<String?>('https://home.local');
+      var stored = const BackgroundNotificationsState(initialized: true);
+      final shownBell = <LocalAlert>[];
+      var now = DateTime.utc(
+        2026,
+        12,
+        25,
+        23,
+        0,
+      ); // 23:00 UTC -> inside 22:00-07:00
+
+      final quietHours = const NotificationQuietHours(
+        enabled: true,
+        startMinute: 22 * 60,
+        endMinute: 7 * 60,
+        utcOffsetMinutes: 0,
+      );
+
+      final notifications = [
+        const AppNotification(
+          type: NotificationType.feedNewEntries,
+          link: '/feeds',
+          feedId: 4,
+          feedName: 'Tech News',
+          entryCount: 5,
+        ),
+        const AppNotification(
+          type: NotificationType.backupCheckFailed,
+          link: '/admin/storage',
+          deviceSerial: 'DRIVE1',
+        ),
+      ];
+
+      final controller = BackgroundNotificationsController(
+        bridge: _FakeBridge(),
+        session: () => session,
+        activeHost: () => host,
+        areAllowed: () async => true,
+        showNotification: (alert) async => shownBell.add(alert),
+        showChat: (_) async {},
+        listNotifications: () async => NotificationList(notifications),
+        loadPreferences: () async =>
+            NotificationPreferences(quietHours: quietHours),
+        listChatChannels: () async => const [],
+        loadChatNicknames: () async => ChatNicknames.none,
+        loadMySettings: () async => const {},
+        syncCalendarAlerts: () async {},
+        planMorningSummary: () async {},
+        loadState: () async => stored,
+        saveState: (s) async => stored = s,
+        clearState: () async => stored = BackgroundNotificationsState.initial,
+        clock: () => now,
+      );
+
+      // During quiet hours: urgent backup failure alerts, feed entry is held back.
+      await controller.runOnce();
+      expect(shownBell.map((a) => a.title), ['Backup check failed']);
+
+      // After quiet hours end (08:00 UTC): deferred feed alert is now delivered.
+      now = DateTime.utc(2026, 12, 26, 8, 0);
+      await controller.runOnce();
+      expect(shownBell.map((a) => a.title), [
+        'Backup check failed',
+        'Tech News',
+      ]);
+    },
+  );
+
+  test(
+    'respects Chat DND, muted channels, DM nicknames, and skipChatFallback',
+    () async {
+      final session = ValueNotifier<String?>('tok');
+      final host = ValueNotifier<String?>('https://home.local');
+      var stored = const BackgroundNotificationsState(initialized: true);
+      final shownChat = <LocalAlert>[];
+      var skipChat = false;
+      var mySettings = <String, dynamic>{
+        'mutedChatChannels': [1],
+      };
+
+      const dmChannel = ChatChannel(
+        id: 2,
+        name: '',
+        kind: ChatChannel.directKind,
+        unreadCount: 1,
+        lastMessageId: 22,
+        members: [
+          ChatMemberUser(id: 1, username: 'me'),
+          ChatMemberUser(id: 2, username: 'alice'),
+        ],
+      );
+      const mutedChannel = ChatChannel(
+        id: 1,
+        name: 'noisy',
+        unreadCount: 4,
+        lastMessageId: 15,
+      );
+
+      final controller = BackgroundNotificationsController(
+        bridge: _FakeBridge(),
+        session: () => session,
+        activeHost: () => host,
+        userId: () => 1,
+        areAllowed: () async => true,
+        showNotification: (_) async {},
+        showChat: (alert) async => shownChat.add(alert),
+        listNotifications: () async => const NotificationList([]),
+        loadPreferences: () async => const NotificationPreferences(),
+        listChatChannels: () async => const [mutedChannel, dmChannel],
+        loadChatNicknames: () async => ChatNicknames(const [
+          (userId: 2, username: 'alice', nickname: 'Ali'),
+        ]),
+        loadMySettings: () async => mySettings,
+        syncCalendarAlerts: () async {},
+        planMorningSummary: () async {},
+        loadState: () async => stored,
+        saveState: (s) async => stored = s,
+        clearState: () async => stored = BackgroundNotificationsState.initial,
+        skipChatFallback: () => skipChat,
+        clock: () => DateTime.utc(2026, 12, 25, 15, 0),
+      );
+
+      // Muted channel suppressed, DM uses nickname.
+      await controller.runOnce();
+      expect(shownChat, hasLength(1));
+      expect(shownChat.single.body, 'Ali');
+
+      // When skipChatFallback is true (e.g. Android instant chat service active), no chat fallback runs.
+      stored = const BackgroundNotificationsState(initialized: true);
+      skipChat = true;
+      await controller.runOnce();
+      expect(shownChat, hasLength(1));
+
+      // Chat DND suppresses all chat alerts.
+      skipChat = false;
+      mySettings = const {'chatDoNotDisturb': true};
+      await controller.runOnce();
+      expect(shownChat, hasLength(1));
+    },
+  );
+
+  test('schedules on sign-in and cancels/clears on sign-out', () async {
+    final session = ValueNotifier<String?>('tok');
+    final host = ValueNotifier<String?>('https://home.local');
+    final bridge = _FakeBridge();
+    var cleared = 0;
+
+    final controller = BackgroundNotificationsController(
+      bridge: bridge,
+      session: () => session,
+      activeHost: () => host,
+      clearState: () async => cleared++,
+    );
+
+    await controller.start();
+    expect(bridge.scheduled, [true]);
+
+    session.value = null;
+    await Future<void>.delayed(Duration.zero);
+    expect(bridge.scheduled, [true, false]);
+    expect(cleared, 1);
+
+    controller.dispose();
+  });
+
+  test('audit log notices alert once per change and name the count', () {
+    const one = AppNotification(
+      type: NotificationType.accountActivity,
+      link: '/settings/account',
+      activityCount: 1,
+      activityAction: 'user.password_reset',
+      activityActor: 'alex',
+    );
+    const three = AppNotification(
+      type: NotificationType.householdActivity,
+      link: '/admin/people',
+      activityCount: 3,
+      activityAction: 'user.created',
+      activityActor: 'alex',
+      activityTarget: 'sam',
+    );
+
+    expect(
+      BackgroundNotificationsController.notificationKey(one),
+      isNot(BackgroundNotificationsController.notificationKey(three)),
+    );
+    expect(
+      BackgroundNotificationsController.notificationKey(three),
+      startsWith('household_activity:3:'),
+    );
+
+    final at = DateTime.utc(2026, 12, 25);
+    final single = BackgroundNotificationsController.alertForNotification(
+      one,
+      at: at,
+    );
+    expect(single.title, 'A change to your account');
+    expect(single.body, isNotEmpty);
+    final many = BackgroundNotificationsController.alertForNotification(
+      three,
+      at: at,
+    );
+    expect(many.title, 'A change to who uses this Quark');
+    expect(many.body, '3 changes were made to other accounts.');
+  });
+}

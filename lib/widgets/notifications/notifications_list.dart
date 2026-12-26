@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/models/app_notification.dart';
+import 'package:quark/services/app_settings.dart';
 import 'package:quark/widgets/notifications/notification_copy.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -105,10 +106,18 @@ class NotificationsList extends StatelessWidget {
                     QuarkIcons.calendar_month_outlined,
                   NotificationType.oneAdmin => QuarkIcons.shield_outlined,
                   NotificationType.photoComments => QuarkIcons.forum_outlined,
+                  NotificationType.accountActivity ||
+                  NotificationType.householdActivity =>
+                    QuarkIcons.person_outline,
                   _ => QuarkIcons.backup_outlined,
                 }),
                 title: Text(notification.headline(now)),
-                subtitle: Text(notification.body(localizations)),
+                subtitle: Text(
+                  notification.body(
+                    localizations,
+                    self: AppSettings.instance.username,
+                  ),
+                ),
                 trailing: const Icon(QuarkIcons.chevron_right),
                 onTap: () {
                   if (notification.type == NotificationType.feedNewEntries) {

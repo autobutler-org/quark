@@ -73,6 +73,7 @@ List<SettingsHubGroup> settingsHubGroups({
   bool canConvertPhotoFormat = true,
   bool hasCalendar = true,
   bool hasChat = true,
+  bool hasFiles = true,
   bool hasPhotos = true,
   bool hasMusic = true,
   bool hasBooks = true,
@@ -155,6 +156,10 @@ List<SettingsHubGroup> settingsHubGroups({
                 'Calendar color',
                 'Public holidays',
               ],
+            ],
+            if (accountOnline && hasFiles) ...[
+              'Network drive',
+              'Device passwords',
             ],
             if (hasPhotos) ...[
               if (canConvertPhotoFormat) 'Photo downloads',

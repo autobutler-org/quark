@@ -7,8 +7,11 @@ import '../models/opds_setup_models.dart';
 import '../theme/quark_tokens.dart';
 
 /// Settings card for managing the device passwords of one kind of connected
-/// app: reading apps and e-readers over OPDS (#4921) by default, or music
-/// player apps over OpenSubsonic with [DeviceAppCopy.musicApps] (#5424).
+/// app: reading apps and e-readers over OPDS (#4921) by default, music
+/// player apps over OpenSubsonic with [DeviceAppCopy.musicApps] (#5424), or
+/// the devices that open files as a network drive with
+/// [DeviceAppCopy.networkDrive] (#5442), whose rows start with what each
+/// password may do ([OpdsDeviceItem.accessLabel]).
 ///
 /// Renders loading, error, empty, and active-device states strictly from
 /// passed-in data, calling back out when the user adds a reading app, opens
@@ -194,6 +197,7 @@ class OpdsSetupSectionCard extends StatelessWidget {
                 ),
               ),
               subtitle: Text(
+                '${device.accessLabel == null ? '' : '${device.accessLabel} · '}'
                 '${device.prefix}•••• · Added ${device.createdLabel} · '
                 '${device.lastUsedLabel}',
                 style: theme.textTheme.bodySmall?.copyWith(

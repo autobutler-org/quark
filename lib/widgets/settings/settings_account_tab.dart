@@ -6,9 +6,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// prompt to make a new recovery phrase while the account's is short (#3183),
 /// [twoFactor] (#1341), a **Sign-in & security** section holding Connect a
 /// phone (#2345), Change password (#3022), New recovery phrase (#5225), and
-/// Sign out, followed by [sessions] (#1663), [shareLinks] (#1338), who manages
-/// accounts (#2474), and an Account and data row at the bottom leading to
-/// Delete account (#2346).
+/// Sign out, followed by [sessions] (#1663), [shareLinks] (#1338), [activity]
+/// (#5448), who manages accounts (#2474), and an Account and data row at the
+/// bottom leading to Delete account (#2346).
 ///
 /// Account deletion has to be initiated in the app and has to be findable,
 /// per App Store Review Guideline 5.1.1(v) (#1762): a tab labeled Account is
@@ -52,6 +52,7 @@ class SettingsAccountTab extends StatelessWidget {
     this.twoFactor,
     this.sessions,
     this.shareLinks,
+    this.activity,
     this.onConnectPhone,
     super.key,
   });
@@ -111,6 +112,10 @@ class SettingsAccountTab extends StatelessWidget {
 
   /// The Share links card, shown under [sessions]; null shows nothing (#1338).
   final Widget? shareLinks;
+
+  /// The Account activity section, shown under [shareLinks]: what admins
+  /// and sign-in changes did to this account (#5448); null shows nothing.
+  final Widget? activity;
 
   @override
   Widget build(BuildContext context) {
@@ -220,6 +225,7 @@ class SettingsAccountTab extends StatelessWidget {
           ),
           if (sessions != null) ...[sectionGap, sessions!],
           if (shareLinks != null) ...[sectionGap, shareLinks!],
+          if (activity != null) ...[sectionGap, activity!],
           sectionGap,
           if (isAdmin)
             SettingsRow(

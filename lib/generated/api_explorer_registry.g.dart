@@ -233,6 +233,91 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v0/account/activity',
+    inSwagger: true,
+    tags: ['audit'],
+    summary: 'List what was done to your account',
+    description: 'Returns the audit events whose target is the caller, newest first (#5448): what an admin did to the account, its sharing or its links, and changes to how it signs in. It never returns an event about another account. Page with before and limit; nextBefore is absent on the last page. No route edits or deletes an event.',
+    parameters: [
+      ApiParameter(
+        name: 'before',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'The nextBefore of the page before; omit for the newest events',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'How many events to return, 1 to 200. Default 50',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/audit_ListResponse.json"],"format":"uri","readOnly":true,"type":"string"},"events":{"items":{"additionalProperties":false,"properties":{"action":{"type":"string"},"actor":{"type":"string"},"id":{"format":"int64","type":"integer"},"metadata":{"additionalProperties":{},"type":"object"},"occurredAt":{"format":"date-time","type":"string"},"reason":{"type":"string"},"scope":{"type":"string"},"target":{"type":"string"}},"required":["id","occurredAt","actor","target","action","scope","reason","metadata"],"type":"object"},"type":["array","null"]},"nextBefore":{"format":"int64","type":"integer"}},"required":["events"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ActivityService.listAccount'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/account/activity/seen',
+    inSwagger: true,
+    tags: ['audit'],
+    summary: 'Mark your account activity as seen',
+    description: 'Records the newest event the caller has looked at in its account activity, so GET /notifications stops listing account_activity for it and the events before it. The mark never moves back.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'eventId: the id of the newest event shown',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/audit_SeenBody.json"],"format":"uri","readOnly":true,"type":"string"},"eventId":{"format":"int64","type":"integer"}},"required":["eventId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ActivityService.markAccountSeen'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v0/admin/account-requests/history',
     inSwagger: true,
     tags: ['admin'],
@@ -261,6 +346,113 @@ const List<ApiEndpoint> apiEndpoints = [
       ),
     ],
     callers: ['AccountRequestHistoryService.list'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/admin/activity',
+    inSwagger: true,
+    tags: ['audit'],
+    summary: 'List every account\'s audit events',
+    description: 'Admin-only (#5448): the household\'s audit log, newest first. category keeps one group of actions: accounts (accounts and group membership), security (password and recovery changes) or sharing (an admin changing someone\'s sharing or removing their link). account keeps the events that username did or that were done to it. Page with before and limit; nextBefore is absent on the last page. Scope names a folder at most, never a file\'s contents. No route edits or deletes an event.',
+    parameters: [
+      ApiParameter(
+        name: 'category',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep one group of actions',
+      ),
+      ApiParameter(
+        name: 'account',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Keep the events this username did or that were done to it',
+      ),
+      ApiParameter(
+        name: 'before',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'The nextBefore of the page before; omit for the newest events',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'How many events to return, 1 to 200. Default 50',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/audit_ListResponse.json"],"format":"uri","readOnly":true,"type":"string"},"events":{"items":{"additionalProperties":false,"properties":{"action":{"type":"string"},"actor":{"type":"string"},"id":{"format":"int64","type":"integer"},"metadata":{"additionalProperties":{},"type":"object"},"occurredAt":{"format":"date-time","type":"string"},"reason":{"type":"string"},"scope":{"type":"string"},"target":{"type":"string"}},"required":["id","occurredAt","actor","target","action","scope","reason","metadata"],"type":"object"},"type":["array","null"]},"nextBefore":{"format":"int64","type":"integer"}},"required":["events"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ActivityService.listHousehold'],
+  ),
+  ApiEndpoint(
+    method: 'PUT',
+    path: '/api/v0/admin/activity/seen',
+    inSwagger: true,
+    tags: ['audit'],
+    summary: 'Mark the activity log as seen',
+    description: 'Admin-only. Records the newest event the caller has looked at in the activity log, so GET /notifications stops listing household_activity for it and the events before it. The mark never moves back.',
+    parameters: [
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'eventId: the id of the newest event shown',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/audit_SeenBody.json"],"format":"uri","readOnly":true,"type":"string"},"eventId":{"format":"int64","type":"integer"}},"required":["eventId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['ActivityService.markHouseholdSeen'],
   ),
   ApiEndpoint(
     method: 'PUT',
@@ -11938,6 +12130,63 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'POST',
+    path: '/api/v0/files/import/odp',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Import an OpenDocument presentation as a Quark presentation',
+    description: 'Reads an .odp and writes it as a .qslide, the format the Slides editor opens, in rootDir — the presentation\'s own folder when rootDir is left out. Its pictures are copied into a <name>_media folder beside the presentation. Nothing is overwritten: a name already taken is kept, and the import lands under the next free numbered name, as Talk_(1).qslide. What the editor cannot show — charts, video, audio, animations — is skipped and listed in the warnings, slide by slide. An encrypted presentation is refused with 400. The .odp file itself is left untouched. Needs read access on it and write access on rootDir; the caller owns what the import created.',
+    parameters: [
+      ApiParameter(
+        name: 'filePath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Path to the .odp file to import',
+      ),
+      ApiParameter(
+        name: 'rootDir',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Folder to write the presentation into; defaults to the presentation\'s folder',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_ImportOdpJSON.json"],"format":"uri","readOnly":true,"type":"string"},"mediaDir":{"type":"string"},"path":{"type":"string"},"pictures":{"format":"int64","type":"integer"},"slides":{"format":"int64","type":"integer"},"warnings":{"items":{"additionalProperties":false,"properties":{"message":{"type":"string"},"slide":{"format":"int64","type":"integer"}},"required":["slide","message"],"type":"object"},"type":["array","null"]}},"required":["path","slides","pictures","warnings"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['SlidesService.importOdp'],
+  ),
+  ApiEndpoint(
+    method: 'POST',
     path: '/api/v0/files/import/pptx',
     inSwagger: true,
     tags: ['files'],
@@ -15575,12 +15824,12 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['notifications'],
     summary: 'List your notifications',
-    description: 'Returns the caller\'s current notifications. Backup and camera notifications are derived on each request for admins only: an admin gets backup_due while no snapshot-backup drive holds a complete backup run, backup_stale (with lastBackupAt) once the newest run is 30 days old, one camera_card per plugged-in USB drive with new DCIM photos or videos (#4186), and one backup_check_failed per backup drive whose last check found damaged data (#4447). An admin also gets offsite_backup_failed (with failure, one of sign-in, bucket, full, unreachable, key or other, and checkedAt as when it failed) once the copy to the off-site bucket has failed twice in a row or once in a way trying again cannot fix, or offsite_backup_stale (with lastBackupAt) once the newest whole off-site copy is 14 days old, 35 on a weekly schedule (#4448); a copy that succeeds clears either. An admin also gets one_admin, linking to Settings > People, while this Quark has exactly one active admin and at least one other active account created 7 or more days ago (#5223); a second active admin clears it. Any account holding the Feeds app with opted-in feeds also receives batched feed_new_entries notifications (at most one immediate and one digest summary carrying entryCount, feedCount, optional feedId/feedName, and digest, never article titles or feed URLs) unless disabled or suppressed during notificationQuietHours (#3717). Any account holding the Calendar app also gets one calendar_reminder per calendar reminder due now, for the events it is reminded of (#4857): those it is for (the household\'s, those naming it, and those naming nobody that it added), those naming nobody that nobody added, and with its calendarRemindEveryone setting every non-private event (private events remind only their owner, admins included, #4840); followed calendars listed in its hiddenCalendars setting are left out (#4843): from the reminder\'s time until a timed occurrence starts or an all-day one\'s last date ends. It carries eventId, eventTitle, startsAt (an all-day occurrence\'s is midnight UTC on its first date) and allDay, and its link opens the calendar on the occurrence\'s date. refreshAt, set while calendar reminders are on, is when the list next changes with no event published: refetch then. Any account holding the Photos app also gets one photo_comments per album it owns or is a member of in which other people wrote comments it has not looked at (#4182), carrying albumId, albumName and commentCount and never comment text or authors; its link opens that album, PUT /albums/{id}/items/{itemId}/comments/seen clears a photo\'s comments from the count, and notificationQuietHours hold it back as they do feed_new_entries. A type listed in the caller\'s disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. Refetch on backup_completed, backup_deleted, backup_checked, job_completed, devices_changed, feed_synced, feed_state_changed, calendar_changed, photo_comments_changed and albums_changed, after changing your own settings, and when the app comes back to the foreground.',
+    description: 'Returns the caller\'s current notifications. Backup and camera notifications are derived on each request for admins only: an admin gets backup_due while no snapshot-backup drive holds a complete backup run, backup_stale (with lastBackupAt) once the newest run is 30 days old, one camera_card per plugged-in USB drive with new DCIM photos or videos (#4186), and one backup_check_failed per backup drive whose last check found damaged data (#4447). An admin also gets offsite_backup_failed (with failure, one of sign-in, bucket, full, unreachable, key or other, and checkedAt as when it failed) once the copy to the off-site bucket has failed twice in a row or once in a way trying again cannot fix, or offsite_backup_stale (with lastBackupAt) once the newest whole off-site copy is 14 days old, 35 on a weekly schedule (#4448); a copy that succeeds clears either. An admin also gets one_admin, linking to Settings > People, while this Quark has exactly one active admin and at least one other active account created 7 or more days ago (#5223); a second active admin clears it. Any account holding the Feeds app with opted-in feeds also receives batched feed_new_entries notifications (at most one immediate and one digest summary carrying entryCount, feedCount, optional feedId/feedName, and digest, never article titles or feed URLs) unless disabled or suppressed during notificationQuietHours (#3717). Any account holding the Calendar app also gets one calendar_reminder per calendar reminder due now, for the events it is reminded of (#4857): those it is for (the household\'s, those naming it, and those naming nobody that it added), those naming nobody that nobody added, and with its calendarRemindEveryone setting every non-private event (private events remind only their owner, admins included, #4840); followed calendars listed in its hiddenCalendars setting are left out (#4843): from the reminder\'s time until a timed occurrence starts or an all-day one\'s last date ends. It carries eventId, eventTitle, startsAt (an all-day occurrence\'s is midnight UTC on its first date) and allDay, and its link opens the calendar on the occurrence\'s date. refreshAt, set while calendar reminders are on, is when the list next changes with no event published: refetch then. Any account holding the Photos app also gets one photo_comments per album it owns or is a member of in which other people wrote comments it has not looked at (#4182), carrying albumId, albumName and commentCount and never comment text or authors; its link opens that album, PUT /albums/{id}/items/{itemId}/comments/seen clears a photo\'s comments from the count, and notificationQuietHours hold it back as they do feed_new_entries. Any signed-in account also gets account_activity, linking to Settings > Account, while audit events done to it wait unread (#5448): an admin changed its role, turned it off or on, changed its sharing or removed its link, or its password or recovery key changed; it carries activityCount and the newest event\'s activityAction and activityActor, never a path or a reason, and PUT /account/activity/seen clears it. An admin also gets household_activity, linking to Settings > People, while another admin made or unmade an admin, or turned off or deleted an account other than the caller\'s; it adds activityTarget, and PUT /admin/activity/seen clears it. A type listed in the caller\'s disabledNotifications setting (PUT /settings/me) is left out. link is the app route to open. Refetch on backup_completed, backup_deleted, backup_checked, job_completed, devices_changed, feed_synced, feed_state_changed, calendar_changed, photo_comments_changed and albums_changed, after changing your own settings, and when the app comes back to the foreground.',
     responses: [
       ApiResponse(
         status: '200',
         description: 'OK',
-        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/notifications_ListResult.json"],"format":"uri","readOnly":true,"type":"string"},"notifications":{"items":{"additionalProperties":false,"properties":{"albumId":{"format":"int64","type":"integer"},"albumName":{"type":"string"},"allDay":{"type":"boolean"},"checkedAt":{"format":"date-time","type":"string"},"commentCount":{"format":"int64","type":"integer"},"deviceSerial":{"type":"string"},"digest":{"type":"boolean"},"entryCount":{"format":"int64","type":"integer"},"eventId":{"format":"int64","type":"integer"},"eventTitle":{"type":"string"},"failure":{"type":"string"},"feedCount":{"format":"int64","type":"integer"},"feedId":{"format":"int64","type":"integer"},"feedName":{"type":"string"},"lastBackupAt":{"format":"date-time","type":"string"},"link":{"type":"string"},"photos":{"format":"int64","type":"integer"},"startsAt":{"format":"date-time","type":"string"},"type":{"type":"string"},"videos":{"format":"int64","type":"integer"}},"required":["type","link"],"type":"object"},"type":["array","null"]},"refreshAt":{"format":"date-time","type":"string"}},"required":["notifications"],"type":"object"}',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/notifications_ListResult.json"],"format":"uri","readOnly":true,"type":"string"},"notifications":{"items":{"additionalProperties":false,"properties":{"activityAction":{"type":"string"},"activityActor":{"type":"string"},"activityCount":{"format":"int64","type":"integer"},"activityTarget":{"type":"string"},"albumId":{"format":"int64","type":"integer"},"albumName":{"type":"string"},"allDay":{"type":"boolean"},"checkedAt":{"format":"date-time","type":"string"},"commentCount":{"format":"int64","type":"integer"},"deviceSerial":{"type":"string"},"digest":{"type":"boolean"},"entryCount":{"format":"int64","type":"integer"},"eventId":{"format":"int64","type":"integer"},"eventTitle":{"type":"string"},"failure":{"type":"string"},"feedCount":{"format":"int64","type":"integer"},"feedId":{"format":"int64","type":"integer"},"feedName":{"type":"string"},"lastBackupAt":{"format":"date-time","type":"string"},"link":{"type":"string"},"photos":{"format":"int64","type":"integer"},"startsAt":{"format":"date-time","type":"string"},"type":{"type":"string"},"videos":{"format":"int64","type":"integer"}},"required":["type","link"],"type":"object"},"type":["array","null"]},"refreshAt":{"format":"date-time","type":"string"}},"required":["notifications"],"type":"object"}',
       ),
       ApiResponse(
         status: '401',
@@ -20013,7 +20262,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['previews'],
     summary: 'Get an image from inside a document',
-    description: 'Streams one image a document preview\'s image block names. This is not a general zip browser: only a PNG, JPEG, GIF, WebP or BMP entry under the document\'s media folder (word/media/ for .docx and .docm, ppt/media/ for .pptx, .pptm and .ppsx, Pictures/ for .odt), named without any climbing, is served, and anything else is a 404. Needs read access on the document.',
+    description: 'Streams one image a document preview\'s image block names. This is not a general zip browser: only a PNG, JPEG, GIF, WebP or BMP entry under the document\'s media folder (word/media/ for .docx and .docm, ppt/media/ for .pptx, .pptm and .ppsx, Pictures/ for .odt and .odp), named without any climbing, is served, and anything else is a 404. Needs read access on the document.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -20175,7 +20424,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['previews'],
     summary: 'Preview a presentation',
-    description: 'Converts a .pptx, .pptm or .ppsx presentation to .qslide JSON for the read-only presentation viewer: what "Open as Quark slides" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png, which GET /previews/part serves. Macros are never opened. The import\'s warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says is a 400. Needs read access on the presentation.',
+    description: 'Converts a .pptx, .pptm, .ppsx or .odp presentation to .qslide JSON for the read-only presentation viewer: what "Open as Quark slides" would write, but stored nowhere. A picture is named by its entry in the package, as part:ppt/media/image3.png or part:Pictures/image1.png, which GET /previews/part serves. Macros are never opened. The import\'s warnings are counted in the X-Quark-Import-Warnings header, so the viewer can say that some things were not shown. A file that is not what its name says, or an encrypted presentation, is a 400. Needs read access on the presentation.',
     parameters: [
       ApiParameter(
         name: 'filePath',
@@ -20250,6 +20499,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['PushService.status'],
   ),
   ApiEndpoint(
     method: 'PUT',
@@ -20289,6 +20539,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['PushService.registerToken'],
   ),
   ApiEndpoint(
     method: 'DELETE',
@@ -20327,6 +20578,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['PushService.unregisterToken'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -21124,7 +21376,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['settings'],
     summary: 'Replace your own settings',
-    description: 'Replaces the settings of the caller\'s own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale, camera_card, backup_check_failed, feed_new_entries, calendar_reminder, one_admin, offsite_backup_failed, offsite_backup_stale, photo_comments) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. notificationQuietHours holds enabled, startMinute (0 through 1439), endMinute (0 through 1439), and utcOffsetMinutes (-720 through 840); startMinute and endMinute must differ when enabled, and overnight windows (startMinute > endMinute) as well as same-day windows (startMinute < endMinute) are supported. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. photoMapEnabled is a boolean, photoMapTiles is quark, openStreetMap or custom, and photoMapCustomTileUrl is empty or an http or https URL template of at most 2048 bytes containing {z}, {x} and {y}; leaving any of them out stores it as never chosen, and the Quark\'s defaults then apply. tripHome needs lat within ±90, lon within ±180 and radiusKm above 0 and at most 2000; tripOverrides holds at most 500 trips, each keyed by the YYYY-MM-DD day it started, with a name of at most 100 bytes and no control characters. subtitles.language is empty (off), und (a track with no language in its name) or a lowercase language tag of at most 35 bytes as GET /playback/subtitles names it; subtitles.size is small, medium or large, subtitles.color white or yellow, and subtitles.edge outline or box, each empty for the player\'s default. hiddenCalendars holds at most 200 distinct positive calendar ids; leaving it out shows every calendar. hideHolidays is a boolean hiding the household\'s public holiday layer for this account (#4887); leaving it out shows holidays when the household turned them on. calendarRemindEveryone true reminds the caller of every calendar event\'s reminder in the notifications bell and on its phone, not only of the events it is for; leaving it out turns it off (#4857). calendarColor is 0 to 5; leaving it out stores it as never chosen, and the account takes a color from the order accounts were made (PUT /calendar/people/{username}/color also sets it, and lets an admin set anyone\'s). newEventReminders.timed is null, 0, 15, 60 or 1440 and newEventReminders.allDay is null or -540 (9 AM on the day); leaving newEventReminders out stores it as never chosen. readingHistoryEnabled is a boolean; false stops POST /reading/time from storing daily reading time, and leaving it out stores it as never chosen (on by default, #4917). readerStyles holds at most 20 saved book reading styles (#4863), each with a unique id (1 to 64 letters, digits, hyphens or underscores), a unique non-empty name of at most 100 bytes with no control characters, and valid font, textSize, weight, lineHeight, sideMargin, paragraphStyle, textAlign, letterSpacing, wordSpacing, pageColor (empty to match the app, a built-in palette id, or custom with lowercase #rrggbb customPage and customText), and optional dimPictures; leaving it out clears saved styles. readingDailyGoalMinutes is 1 through 1440 and readingYearlyGoalBooks is 1 through 1000; leaving either out or sending null clears that goal back to off (#4919). chatDoNotDisturb is a boolean and mutedChatChannels holds at most 500 distinct positive chat channel ids; leaving them out turns chat alerts back on (#2427). drawerOrder holds at most 64 distinct app names, each a lowercase letter then up to 31 lowercase letters, digits, hyphens or underscores (#5264); a name the Quark does not know is kept, and leaving it out goes back to the app\'s own order. A field the settings do not have, an unknown photo map tile source, a malformed tile URL, an unknown notification type, a repeated one, invalid quiet hours, an unknown theme mode, an unknown photo download format, a new event reminder not on those lists, an invalid reading style, an invalid drawer order, a reading goal out of range and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.',
+    description: 'Replaces the settings of the caller\'s own account with the body. themeColor is a preset name (a lowercase letter, then up to 31 lowercase letters, digits or hyphens) or a custom color as lowercase #rrggbb; the empty string, or leaving it out, means follow the Quark. disabledNotifications lists the notification types (backup_due, backup_stale, camera_card, backup_check_failed, feed_new_entries, calendar_reminder, one_admin, offsite_backup_failed, offsite_backup_stale, photo_comments, account_activity, household_activity) the caller does not want, each at most once; because the body replaces the settings whole, leaving it out turns every type back on. notificationQuietHours holds enabled, startMinute (0 through 1439), endMinute (0 through 1439), and utcOffsetMinutes (-720 through 840); startMinute and endMinute must differ when enabled, and overnight windows (startMinute > endMinute) as well as same-day windows (startMinute < endMinute) are supported. themeMode is system, light or dark; refreshIntervalSeconds is 0 (auto-refresh off) through 3600; documentAutoSave and documentDarkPage are booleans; photoDownloadFormat is original or compatible. Leaving any of those five out stores it as never chosen. removeDownloadLocation and removeDownloadCamera are booleans; leaving either out stores it as never chosen, and a download then removes location and keeps camera details. photoFolders has a mode, exclude or include, and up to 100 folders, each a device serial and a path relative to that device; paths are cleaned, and a folder listed twice is refused. photoMapEnabled is a boolean, photoMapTiles is quark, openStreetMap or custom, and photoMapCustomTileUrl is empty or an http or https URL template of at most 2048 bytes containing {z}, {x} and {y}; leaving any of them out stores it as never chosen, and the Quark\'s defaults then apply. tripHome needs lat within ±90, lon within ±180 and radiusKm above 0 and at most 2000; tripOverrides holds at most 500 trips, each keyed by the YYYY-MM-DD day it started, with a name of at most 100 bytes and no control characters. subtitles.language is empty (off), und (a track with no language in its name) or a lowercase language tag of at most 35 bytes as GET /playback/subtitles names it; subtitles.size is small, medium or large, subtitles.color white or yellow, and subtitles.edge outline or box, each empty for the player\'s default. hiddenCalendars holds at most 200 distinct positive calendar ids; leaving it out shows every calendar. hideHolidays is a boolean hiding the household\'s public holiday layer for this account (#4887); leaving it out shows holidays when the household turned them on. calendarRemindEveryone true reminds the caller of every calendar event\'s reminder in the notifications bell and on its phone, not only of the events it is for; leaving it out turns it off (#4857). calendarColor is 0 to 5; leaving it out stores it as never chosen, and the account takes a color from the order accounts were made (PUT /calendar/people/{username}/color also sets it, and lets an admin set anyone\'s). newEventReminders.timed is null, 0, 15, 60 or 1440 and newEventReminders.allDay is null or -540 (9 AM on the day); leaving newEventReminders out stores it as never chosen. readingHistoryEnabled is a boolean; false stops POST /reading/time from storing daily reading time, and leaving it out stores it as never chosen (on by default, #4917). readerStyles holds at most 20 saved book reading styles (#4863), each with a unique id (1 to 64 letters, digits, hyphens or underscores), a unique non-empty name of at most 100 bytes with no control characters, and valid font, textSize, weight, lineHeight, sideMargin, paragraphStyle, textAlign, letterSpacing, wordSpacing, pageColor (empty to match the app, a built-in palette id, or custom with lowercase #rrggbb customPage and customText), and optional dimPictures; leaving it out clears saved styles. readingDailyGoalMinutes is 1 through 1440 and readingYearlyGoalBooks is 1 through 1000; leaving either out or sending null clears that goal back to off (#4919). chatDoNotDisturb is a boolean and mutedChatChannels holds at most 500 distinct positive chat channel ids; leaving them out turns chat alerts back on (#2427). drawerOrder holds at most 64 distinct app names, each a lowercase letter then up to 31 lowercase letters, digits, hyphens or underscores (#5264); a name the Quark does not know is kept, and leaving it out goes back to the app\'s own order. A field the settings do not have, an unknown photo map tile source, a malformed tile URL, an unknown notification type, a repeated one, invalid quiet hours, an unknown theme mode, an unknown photo download format, a new event reminder not on those lists, an invalid reading style, an invalid drawer order, a reading goal out of range and a refresh interval out of range are refused. Publishes no event: the change concerns only the caller.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -21203,6 +21455,7 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['NetworkDriveService.setEnabled'],
   ),
   ApiEndpoint(
     method: 'GET',
@@ -25882,5 +26135,6 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],
+    callers: ['NetworkDriveService.getInfo', 'NetworkDriveService.getSetupInfo'],
   ),
 ];

@@ -180,7 +180,19 @@ func (r *slidesRouter) exportPptx(c *gin.Context) *serverutil.Response {
 	})
 }
 
-func (r *slidesRouter) importPptx(c *gin.Context) *serverutil.Response {
+type importedSlidesOwner struct {
+	path            string
+	mediaDir        string
+	mediaDirCreated bool
+	media           []string
+	data            any
+}
+
+func (r *slidesRouter) importSlides(
+	c *gin.Context,
+	logMsg string,
+	run func(filePath, rootDir, serial string) (importedSlidesOwner, error),
+) *serverutil.Response {
 	filePath := c.Query("filePath")
 	if filePath == "" {
 		return serverutil.BadRequest(errors.New("filePath query parameter is required"))
@@ -205,39 +217,87 @@ func (r *slidesRouter) importPptx(c *gin.Context) *serverutil.Response {
 		return resp
 	}
 
-	result, err := ImportPptxToQslide(ImportPptxParams{
-		Ctx:      c.Request.Context(),
-		Registry: r.deps.VFSRegistry,
-		EventBus: r.deps.EventBus,
-		FilePath: filePath,
-		RootDir:  rootDir,
-		Serial:   serial,
-	})
+	result, err := run(filePath, rootDir, serial)
 	if err != nil {
 		// An import runs for as long as the package is large, and the access
 		// log only carries the status code (#1705).
-		slog.Error("import: pptx import failed", "path", filePath, "err", err)
+		slog.Error(logMsg, "path", filePath, "err", err)
 		return serverutil.ErrorResponse(err)
 	}
-	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.Path)
-	if result.MediaDirCreated {
-		accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.MediaDir)
+	accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.path)
+	if result.mediaDirCreated {
+		accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, result.mediaDir)
 	} else {
-		for _, p := range result.Media {
+		for _, p := range result.media {
 			accessutil.RecordOwner(c.Request.Context(), r.deps.Database, access, serial, p)
 		}
 	}
+	return serverutil.Ok().WithData(result.data)
+}
 
-	warnings := make([]ImportWarningJSON, 0, len(result.Warnings))
-	for _, w := range result.Warnings {
-		warnings = append(warnings, ImportWarningJSON{Slide: w.Slide, Message: w.Message})
-	}
-	return serverutil.Ok().WithData(ImportPptxJSON{
-		Path:     result.Path,
-		MediaDir: result.MediaDir,
-		Slides:   result.Slides,
-		Pictures: result.Pictures,
-		Fonts:    result.Fonts,
-		Warnings: warnings,
+func (r *slidesRouter) importPptx(c *gin.Context) *serverutil.Response {
+	return r.importSlides(c, "import: pptx import failed", func(filePath, rootDir, serial string) (importedSlidesOwner, error) {
+		result, err := ImportPptxToQslide(ImportPptxParams{
+			Ctx:      c.Request.Context(),
+			Registry: r.deps.VFSRegistry,
+			EventBus: r.deps.EventBus,
+			FilePath: filePath,
+			RootDir:  rootDir,
+			Serial:   serial,
+		})
+		if err != nil {
+			return importedSlidesOwner{}, err
+		}
+		warnings := make([]ImportWarningJSON, 0, len(result.Warnings))
+		for _, w := range result.Warnings {
+			warnings = append(warnings, ImportWarningJSON{Slide: w.Slide, Message: w.Message})
+		}
+		return importedSlidesOwner{
+			path:            result.Path,
+			mediaDir:        result.MediaDir,
+			mediaDirCreated: result.MediaDirCreated,
+			media:           result.Media,
+			data: ImportPptxJSON{
+				Path:     result.Path,
+				MediaDir: result.MediaDir,
+				Slides:   result.Slides,
+				Pictures: result.Pictures,
+				Fonts:    result.Fonts,
+				Warnings: warnings,
+			},
+		}, nil
+	})
+}
+
+func (r *slidesRouter) importOdp(c *gin.Context) *serverutil.Response {
+	return r.importSlides(c, "import: odp import failed", func(filePath, rootDir, serial string) (importedSlidesOwner, error) {
+		result, err := ImportOdpToQslide(ImportOdpParams{
+			Ctx:      c.Request.Context(),
+			Registry: r.deps.VFSRegistry,
+			EventBus: r.deps.EventBus,
+			FilePath: filePath,
+			RootDir:  rootDir,
+			Serial:   serial,
+		})
+		if err != nil {
+			return importedSlidesOwner{}, err
+		}
+		warnings := make([]ImportWarningJSON, 0, len(result.Warnings))
+		for _, w := range result.Warnings {
+			warnings = append(warnings, ImportWarningJSON{Slide: w.Slide, Message: w.Message})
+		}
+		return importedSlidesOwner{
+			path:            result.Path,
+			mediaDir:        result.MediaDir,
+			mediaDirCreated: result.MediaDirCreated,
+			media:           result.Media,
+			data: ImportOdpJSON{
+				Path:     result.Path,
+				MediaDir: result.MediaDir,
+				Slides:   result.Slides,
+				Pictures: result.Pictures,
+				Warnings: warnings,
+			},
+		}, nil
 	})
 }

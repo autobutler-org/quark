@@ -1316,3 +1316,45 @@ home and away, on every platform; a member can run it.
 stopped after 20 seconds on a slow connection. The route and the round trips inside remote access come from the device's
 own node, so a browser and the macOS and Windows apps report the speed and the answer time only. This is the in-app form
 of the measurement in [remote-access-path.md](../remote-access-path.md) (#4469).
+
+---
+
+### JN-ST-054: Turn the network drive on and give a device its own password
+
+**Preconditions:** Logged in (JN-AUTH-002) to an account granted the Files app, on Settings › Apps. An admin for the
+switch; any member for the device passwords.
+
+**Steps:**
+
+1. As an admin, scroll to **Network drive** under **Files** (`network_drive_switch_card`) and turn on **Let people connect a network
+   drive** (`network_drive_switch`).
+2. Under **Device passwords** (`network_drive_card`), tap **Add device password** (`network_drive_add`).
+3. Enter a device name (for example `Work laptop`), choose **Can view and change files** or **View only**
+   (`network_drive_access_<scope>`), enter the account's current Quark password, and tap **Create password**
+   (`network_drive_create_submit`).
+4. Copy the server address, username and device password from the one-time dialog, and tap **Done**.
+5. Under **Connect a computer or phone** (`webdav_mount_guide_card`), pick the network the device is on
+   (`webdav_server_<index>`) and the kind of device, and follow the steps (JN-FB-066).
+6. Tap the **Remove** button (`network_drive_remove_<id>`) beside `Work laptop` and confirm.
+
+**Expected result:**
+
+- **Network drive** shows only for an account holding the Files app grant. A member sees **Turned on** or **Turned off**
+  with a line saying an admin can change it, and no switch.
+- While the drive is off, the section is the one card: no device passwords and no guide. Turning it off leaves every
+  device password in place, so turning it back on reconnects the same devices.
+- The device password is shown once, with a copy button. Closing the dialog lists the device with **Can view and change
+  files** or **View only**, its 4-character prefix, when it was added and when it was last used.
+- A wrong current Quark password shows an inline error and creates nothing.
+- The guide's addresses are the Quark's own: one choice per way of reaching it (home Wi-Fi, its IP address at home,
+  remote access when connected), with the address for all folders, the personal folder, and each attached USB drive.
+- Confirming **Remove** cuts that device off at once and leaves the others working.
+- Nothing a person reads says WebDAV, Basic auth or a vendor's name, apart from the menu item an Android file app
+  itself calls **WebDAV server**.
+
+**Notes:** `GET /api/v0/webdav/info`, `PUT /api/v0/settings/network-drive` (admin only) and
+`/api/v0/auth/device-passwords` with the scopes `dav:read-write` and `dav:read` (#5438). Backed by
+`NetworkDriveService`, `NetworkDriveController`, `NetworkDriveSection`, `OpdsSetupSection` with
+`DeviceAppSetupConfig.networkDrive`, `WebdavMountGuideCard`, and the `quark_widgets` components
+`NetworkDriveSwitchCard`, `OpdsSetupSectionCard`, `OpdsSetupCreateDialog` and `OpdsSetupRevealDialog` (#5442). A USB
+drive is named by its serial.

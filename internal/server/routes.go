@@ -10,6 +10,7 @@ import (
 	"github.com/autobutler-org/quark/internal/access"
 	"github.com/autobutler-org/quark/internal/admin"
 	"github.com/autobutler-org/quark/internal/albums"
+	"github.com/autobutler-org/quark/internal/audit"
 	"github.com/autobutler-org/quark/internal/auth"
 	"github.com/autobutler-org/quark/internal/books"
 	"github.com/autobutler-org/quark/internal/calendar"
@@ -265,6 +266,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Storage:  deps.StorageService,
 		}),
 		opensubsonic.NewRouter(opensubsonicDeps),
+		audit.NewRouter(audit.Deps{Database: deps.Database}),
 		notifications.NewRouter(notifications.Deps{
 			Database:    deps.Database,
 			JobQueue:    deps.JobQueue,
@@ -581,6 +583,7 @@ func setupRouters(engine *gin.Engine, systemCollector *system.Collector, deps *D
 			Settings:      deps.Settings,
 			MultiInstance: deps.MultiInstance,
 		}),
+		audit.NewAdminRouter(audit.Deps{Database: deps.Database}),
 		system.NewDevicesAdminRouter(system.DevicesDeps{
 			Database: deps.Database,
 		}),

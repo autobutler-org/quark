@@ -12,8 +12,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Coordinates one connected-apps section in Settings > Account: listing the
 /// active device passwords of [config]'s scope, loading addresses and setup
 /// steps, minting one-time passwords, and revoking devices. It is **Reading
-/// apps & e-readers** (`books:opds`, #4921) by default and **Music player
-/// apps** (`music:subsonic`, #5424) with [DeviceAppSetupConfig.musicApps].
+/// apps & e-readers** (`books:opds`, #4921) by default, **Music player
+/// apps** (`music:subsonic`, #5424) with [DeviceAppSetupConfig.musicApps], and
+/// the network drive's **Device passwords** (`dav:read-write` and `dav:read`,
+/// #5442) with [DeviceAppSetupConfig.networkDrive], where [access] is the
+/// scope the next password gets.
 ///
 /// Service calls arrive as injectable function parameters defaulting to
 /// [OpdsSetupService], so unit tests pass fakes without a mocking library.
@@ -26,20 +29,16 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
     Future<OpdsCreatedDevicePassword> Function({
       required String label,
       required String password,
+      required String scope,
     })?
     create,
     Future<void> Function(int id) revoke = OpdsSetupService.revoke,
     String? Function()? currentUsername,
     String? Function()? fallbackBaseUrl,
-  }) : _list = list ?? (() => OpdsSetupService.list(scope: config.scope)),
+  }) : _list = list ?? (() => _listScopes(config.scopes)),
        _getInfo = getInfo ?? config.getInfo,
-       _create =
-           create ??
-           (({required label, required password}) => OpdsSetupService.create(
-             label: label,
-             password: password,
-             scope: config.scope,
-           )),
+       _create = create ?? OpdsSetupService.create,
+       _access = config.scope,
        _revoke = revoke,
        _currentUsername =
            currentUsername ?? (() => AppSettings.instance.username),
@@ -53,6 +52,7 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
   final Future<OpdsCreatedDevicePassword> Function({
     required String label,
     required String password,
+    required String scope,
   })
   _create;
   final Future<void> Function(int id) _revoke;
@@ -66,6 +66,19 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
   bool _isWorking = false;
   String? _error;
   String? _dialogError;
+  String _access;
+
+  /// The scope the next password is created with: [config]'s own, or the
+  /// one of its [DeviceAppSetupConfig.accessChoices] the user picked.
+  String get access => _access;
+
+  /// Picks the scope the next password is created with. Ignores a scope
+  /// that is not one of [config]'s.
+  void selectAccess(String scope) {
+    if (scope == _access || !config.scopes.contains(scope)) return;
+    _access = scope;
+    notifyListeners();
+  }
 
   /// Active device passwords of [config]'s scope for the signed-in account.
   List<OpdsDevicePassword> get devices => _devices;
@@ -108,10 +121,12 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
     }
   }
 
-  /// Clears transient dialog error and one-time created password.
+  /// Clears transient dialog error and one-time created password, and puts
+  /// [access] back to [config]'s default.
   void clearDialogState() {
     _dialogError = null;
     _created = null;
+    _access = config.scope;
     notifyListeners();
   }
 
@@ -126,7 +141,11 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
     _dialogError = null;
     notifyListeners();
     try {
-      final created = await _create(label: label, password: password);
+      final created = await _create(
+        label: label,
+        password: password,
+        scope: _access,
+      );
       _created = created;
       _error = null;
       _info ??= await _tryLoadInfo();
@@ -175,6 +194,10 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
         lastUsedLabel: d.lastUsedAt == null
             ? 'Never used'
             : 'Last used ${formatRelative(d.lastUsedAt!)}',
+        accessLabel: config.accessChoices
+            .where((choice) => choice.id == d.scope)
+            .firstOrNull
+            ?.label,
       ),
   ];
 
@@ -223,6 +246,19 @@ class OpdsSetupController extends ChangeNotifier with SafeNotifier {
       guides: guides,
       tlsNote: tlsNote,
     );
+  }
+
+  /// Lists the passwords of every one of [scopes], newest first. The Quark
+  /// filters by one scope at a time.
+  static Future<List<OpdsDevicePassword>> _listScopes(
+    List<String> scopes,
+  ) async {
+    if (scopes.length == 1) return OpdsSetupService.list(scope: scopes.single);
+    final lists = await Future.wait([
+      for (final scope in scopes) OpdsSetupService.list(scope: scope),
+    ]);
+    return lists.expand((list) => list).toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
   Future<OpdsSetupInfo?> _tryLoadInfo() async {
