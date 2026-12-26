@@ -103,6 +103,7 @@ erDiagram
     photo_edits { string device_serial  string rel_path  string location_state  real latitude  real longitude  int updated_by  datetime taken_at  int taken_offset_minutes }
     photo_key_frames { int user_id  string device_serial  string rel_path  int offset_ms  bool shared  blob image }
     photo_hashes { string device_serial  string rel_path  string dhash  string content_hash }
+    file_hashes { string device_serial  string rel_path  string content_hash  int file_size  int mod_time }
     photo_backup_devices { int id  int user_id  string client_id  string platform  datetime last_upload_at }
     photo_backup_uploads { int backup_device_id  string device_serial  string rel_path }
     photo_imports { int user_id  string device_serial  string rel_path  datetime imported_at }
@@ -170,6 +171,7 @@ group's current name. `internal/sharedlibrary` sets it and moves photos in and o
 | `109_book_edit_covers` | `book_edits.cover` and `cover_version`: a cover chosen for a book (#5229) |
 | `125_audit_events`     | `audit_events`: the append-only audit log of administrative and cross-account actions (#5416) |
 | `129_audit_event_reads` | `audit_event_reads`: the newest audit event each account has looked at, so its bell notice clears (#5448) |
+| `134_file_hashes`      | `file_hashes`: the SHA-256 of files that are not library photos or videos (#5577) |
 
 `published_folders` (#1754) holds one row per folder `internal/sites` serves without a sign-in. The rows follow a moved
 folder and go with a deleted one in the same transaction as `path_access` (`accessutil.MoveRows` and `DeleteRows`).
@@ -240,6 +242,17 @@ deleted one, and go with a deleted account.
 as `(serial, dir, name)` rather than `rel_path` so that a folder's subtree is a range of `dir`. The server walks
 every device at startup and drops the rows the walk did not write, then keeps it current from file events.
 `067_file_index_trgm` adds a `pg_trgm` index over its lowered names.
+
+`file_hashes` (#5577) is how the Quark recognizes a file it already holds: the SHA-256 of every file that is not a
+library photo or video, whose hashes stay in `photo_hashes`. `POST /files/known-hashes` reads both tables and answers
+only for a file the account can read, outside the trash, that still has the size and modified time it was hashed with
+(`file_size`, `mod_time`). An upload stores its hash as it lands. `files.HashFiles` fills in the rest in the
+background a minute after something changes: it reads what is missing from `file_index` a page at a time, hashes one
+file at a time and rests as long as it reads. Photos and videos wait for the library's own pass, and it reads only
+those that pass left with no size or modified time to check. Documents are not rows in `photo_hashes` because
+duplicate detection and `POST /photos/known-hashes` read every row there. They are not columns on `file_index` because
+its rows go when a drive is unplugged, and filling them again reads the whole drive. Rows follow a moved file and go
+with a deleted one; one whose file went away behind Quark's back is dropped after the next walk of its drive.
 
 `photo_edits` (#4175, [design](../design/photo-metadata-edits.md)) holds corrections to what a photo's own file
 says, so the file is never rewritten. Like `photo_rotations` it describes the photo rather than an account: one

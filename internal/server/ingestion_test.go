@@ -324,3 +324,77 @@ func TestSetupServices_GracefulShutdown(t *testing.T) {
 type staticNoopDetector struct{}
 
 func (staticNoopDetector) DetectDevices() ([]storageutil.Device, error) { return nil, nil }
+
+// TestHashExtractor_HashesInTheBackground runs the server's own pipeline: the
+// startup walk and a later upload each lead to a pass, hashes of files gone
+// from the drive are dropped, and an unplugged drive keeps its own (#5577).
+func TestHashExtractor_HashesInTheBackground(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ctx := context.Background()
+	deps := NewDeps()
+	deps.Database = dbtest.NewDB(t)
+	deps.EventBus = eventbus.New()
+	deps.VFSRegistry = vfs.NewRegistry()
+	deps.IOSemaphore = iosemutil.New()
+	deps.JobQueue = jobutil.NewQueue(jobutil.NewQueueParams{Database: deps.Database, EventBus: deps.EventBus})
+	mem := vfstest.NewMemVFS(vfs.FilesNamespace(""))
+	if err := deps.VFSRegistry.Register(vfs.Namespace{ID: vfs.FilesNamespace("")}, mem); err != nil {
+		t.Fatal(err)
+	}
+	write := func(p string) {
+		t.Helper()
+		if err := mem.Write(ctx, p, bytes.NewReader([]byte(p)), vfs.WriteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a.txt")
+	for _, row := range []db.UpsertFileHashParams{{RelPath: "gone.txt", ContentHash: "x"}, {DeviceSerial: "USB-1", RelPath: "b.txt", ContentHash: "x"}} {
+		if err := deps.Database.Queries.UpsertFileHash(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ing := newIngestion(deps)
+	t.Cleanup(ing.stop)
+	ing.hashes.delay = 10 * time.Millisecond
+	ing.hashes.params.Now = func() time.Time { return time.Now().Add(time.Hour) }
+	runCtx, cancel := context.WithCancel(ctx)
+	var rt serviceRuntime
+	rt.cancel = cancel
+	rt.ingestion = ing
+	ing.start(runCtx, rt.goLoop)
+
+	expect := func(want ...string) {
+		t.Helper()
+		var got []string
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			rows, err := deps.Database.Db.Query(`SELECT device_serial || ':' || rel_path FROM file_hashes ORDER BY 1`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = nil
+			for rows.Next() {
+				var s string
+				if err := rows.Scan(&s); err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, s)
+			}
+			if err := rows.Close(); err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(got)
+			if slices.Equal(got, want) {
+				return
+			}
+		}
+		t.Fatalf("hashed = %v, want %v", got, want)
+	}
+	expect(":a.txt", "USB-1:b.txt")
+	write("later.txt")
+	deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventUpload, Path: "later.txt"})
+	expect(":a.txt", ":later.txt", "USB-1:b.txt")
+	if !rt.stop(5 * time.Second) {
+		t.Fatal("the hash worker did not stop")
+	}
+}

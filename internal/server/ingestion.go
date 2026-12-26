@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/autobutler-org/quark/internal/db"
+	"github.com/autobutler-org/quark/internal/files"
 	"github.com/autobutler-org/quark/internal/music"
 	"github.com/autobutler-org/quark/internal/photos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
@@ -38,9 +39,10 @@ const (
 	libraryChangedDelay = 2 * time.Second
 )
 
-// ingestionSystem wires the single canonical file_index pipeline and its five
+// ingestionSystem wires the single canonical file_index pipeline and its six
 // pluggable extractors: content FTS, music metadata, book metadata, photo
-// hash/EXIF backfill, and royalty-free thumbnail warming.
+// hash/EXIF backfill, content hashes of every other file, and royalty-free
+// thumbnail warming.
 type ingestionSystem struct {
 	index    *indexutil.FileIndex
 	pipeline *indexutil.Pipeline
@@ -48,6 +50,7 @@ type ingestionSystem struct {
 	music    *musicExtractor
 	books    *bookExtractor
 	photos   *photoExtractor
+	hashes   *hashExtractor
 	thumbs   *thumbnailExtractor
 	warmer   *photos.Warmer
 }
@@ -72,15 +75,17 @@ func newIngestion(deps *Deps) *ingestionSystem {
 	content := newContentExtractor(sqlDB)
 	music := newMusicExtractor(deps, sqlDB)
 	books := newBookExtractor(deps.EventBus, sqlDB, deps.VFSRegistry)
+	hashes := newHashExtractor(deps, queries, idx)
 	photos := newPhotoExtractor(deps, queries, idx, warmer)
+	photos.done = hashes.Trigger
 	thumbs := newThumbnailExtractor(warmer, idx)
 
-	extractors := make([]indexutil.Extractor, 0, 5)
+	extractors := make([]indexutil.Extractor, 0, 6)
 	if sqlDB != nil {
 		extractors = append(extractors, content, music, books)
 	}
 	if queries != nil {
-		extractors = append(extractors, photos, thumbs)
+		extractors = append(extractors, photos, hashes, thumbs)
 	}
 
 	pipeline := indexutil.NewPipeline(indexutil.PipelineParams{
@@ -98,6 +103,7 @@ func newIngestion(deps *Deps) *ingestionSystem {
 		music:    music,
 		books:    books,
 		photos:   photos,
+		hashes:   hashes,
 		thumbs:   thumbs,
 		warmer:   warmer,
 	}
@@ -106,6 +112,7 @@ func newIngestion(deps *Deps) *ingestionSystem {
 func (s *ingestionSystem) start(ctx context.Context, goLoop func(func())) {
 	goLoop(func() { s.warmer.Run(ctx) })
 	goLoop(func() { s.photos.run(ctx) })
+	goLoop(func() { s.hashes.run(ctx) })
 	goLoop(func() { s.pipeline.Run(ctx) })
 }
 
@@ -630,6 +637,8 @@ type photoExtractor struct {
 	index    *indexutil.FileIndex
 	warmer   *photos.Warmer
 	trigger  chan struct{}
+	// done, when set, hears each pass end.
+	done func()
 }
 
 func newPhotoExtractor(deps *Deps, queries db.Querier, idx *indexutil.FileIndex, warmer *photos.Warmer) *photoExtractor {
@@ -713,6 +722,9 @@ func (e *photoExtractor) backfill(ctx context.Context) {
 		Index:       e.index,
 		Warm:        warm,
 	})
+	if e.done != nil {
+		e.done()
+	}
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("[photo-hashes] backfill: %v", err)
@@ -720,6 +732,112 @@ func (e *photoExtractor) backfill(ctx context.Context) {
 		return
 	}
 	log.Printf("[photo-hashes] backfill: scanned %d, hashed %d, dated %d, failed %d", res.Scanned, res.Hashed, res.Dated, res.Failed)
+}
+
+// --- Content hash extractor ---
+
+// hashPassDelay is how long after a file changes its content hash is read, so
+// a run of changes costs one pass (#5577).
+const hashPassDelay = time.Minute
+
+// hashExtractor hashes the files no upload or photo pass did, so the Quark
+// recognizes any file it holds. A pass finds its own work in the database: an
+// event only starts one.
+type hashExtractor struct {
+	params  files.HashFilesParams
+	delay   time.Duration
+	trigger chan struct{}
+}
+
+func newHashExtractor(deps *Deps, queries db.Querier, idx *indexutil.FileIndex) *hashExtractor {
+	return &hashExtractor{
+		params: files.HashFilesParams{
+			Queries: queries, Registry: deps.VFSRegistry, Index: idx,
+			IOSemaphore: deps.IOSemaphore.For(iosemutil.Copy), PhotoIndex: deps.PhotoIndex,
+		},
+		delay:   hashPassDelay,
+		trigger: make(chan struct{}, 1),
+	}
+}
+
+func (*hashExtractor) Name() string { return "file-hashes" }
+func (*hashExtractor) Matches(relPath string) bool {
+	return !storageutil.IsTrashPath(relPath) && !storageutil.IsBackupPath(relPath)
+}
+func (e *hashExtractor) OnFile(context.Context, indexutil.ScannedFile)           { e.Trigger() }
+func (*hashExtractor) OnDelete(context.Context, string, string)                  {}
+func (e *hashExtractor) OnMove(context.Context, vfs.VFS, string, string, string) { e.Trigger() }
+
+// OnDeviceDrop keeps an unplugged drive's hashes, so plugging it back in does
+// not read all of it again.
+func (*hashExtractor) OnDeviceDrop(context.Context, string) {}
+
+func (e *hashExtractor) BeginDeviceScan(_ context.Context, serial string, _ vfs.VFS) indexutil.DeviceScanSession {
+	return &hashScanSession{ext: e, serial: serial}
+}
+
+type hashScanSession struct {
+	ext    *hashExtractor
+	serial string
+}
+
+func (*hashScanSession) OnScannedFile(context.Context, indexutil.ScannedFile) {}
+
+// Finish drops the hashes of files that went away behind Quark's back, which
+// only a whole walk can tell.
+func (s *hashScanSession) Finish(ctx context.Context, completed bool) {
+	if completed {
+		if _, err := s.ext.params.Queries.DeleteOrphanFileHashes(ctx, s.serial); err != nil && ctx.Err() == nil {
+			log.Printf("[file-hashes] drop hashes of missing files on %s: %v", vfs.FilesNamespace(s.serial), err)
+		}
+	}
+	s.ext.Trigger()
+}
+
+// Trigger schedules a pass, coalescing with one already due.
+func (e *hashExtractor) Trigger() {
+	select {
+	case e.trigger <- struct{}{}:
+	default:
+	}
+}
+
+func (e *hashExtractor) run(ctx context.Context) {
+	if e.params.Queries == nil {
+		return
+	}
+	params := e.params
+	params.Ctx = ctx
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-e.trigger:
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(e.delay):
+		}
+		// What asked for a pass during the wait is covered by this one.
+		select {
+		case <-e.trigger:
+		default:
+		}
+		res, err := files.HashFiles(params)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			log.Printf("[file-hashes] pass: %v", err)
+		}
+		if res.Hashed > 0 || res.Failed > 0 {
+			log.Printf("[file-hashes] pass: hashed %d, failed %d, deferred %d", res.Hashed, res.Failed, res.Deferred)
+		}
+		if res.Deferred > 0 {
+			e.Trigger()
+		}
+	}
 }
 
 // --- Royalty-free thumbnail warmer extractor ---

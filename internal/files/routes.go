@@ -127,7 +127,27 @@ func NewSlidesRouter(deps SlidesDeps) serverutil.Router {
 	return &slidesRouter{deps: deps}
 }
 
+type knownFilesRequest struct {
+	// Hashes are SHA-256 content hashes in lowercase hex, at most 1000.
+	Hashes []string `json:"hashes" binding:"required"`
+}
+
+type knownFilesResponse struct {
+	// Known has one entry per hash the Quark holds a readable file for.
+	Known []KnownFile `json:"known"`
+}
+
 var routeOps = map[string]serverutil.OperationSpec{
+	"POST /files/known-hashes": {
+		Summary:         "Report which file content hashes the account can already read, and where",
+		Description:     "Takes up to 1000 SHA-256 content hashes (each 64 lowercase hex characters, request body bounded to 128 KiB) of files of any type. Returns known, one entry per hash found, in the order asked: the hash, the serial and path of one file that holds those bytes now, and inHome, whether that file is in the account's own home rather than a folder someone else owns. A file in the account's home is named ahead of any other. Files in Trash or the backups folder, on an unplugged drive, changed since they were hashed, or not readable by the account never count, and the answer does not say so: a hash left out only means it is not known, and files are hashed in the background some time after they arrive. Empty files are never known.",
+		Tags:            []string{"files"},
+		Request:         knownFilesRequest{},
+		RequestRequired: true,
+		RequestDesc:     "The hashes to ask about",
+		Response:        knownFilesResponse{},
+		Errors:          []int{400, 403, 413, 500},
+	},
 	"DELETE /files": {
 		Summary:     "Delete files",
 		Description: "Move files to the device's trash (internal storage included), returning immediately. They can be restored through /trash/restore until the hourly purge deletes them after the retention period. DB cleanup and events are dispatched in the background.",
@@ -541,6 +561,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/files/download-selection", r.downloadSelection, serverutil.WithQueryToken(), serverutil.WithDownloadToken()),
 		serverutil.ApiRoute("GET", "/files/export/xlsx", r.exportXlsx, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/extract", r.extractFile, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("POST", "/files/known-hashes", r.knownFiles, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/list-archive", r.listArchive, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/by-tag", r.listFilesByTag, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/by-type", r.listFilesByType, serverutil.WithQueryToken()),

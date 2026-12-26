@@ -465,6 +465,9 @@ type Querier interface {
 	DeleteFeed(ctx context.Context, arg DeleteFeedParams) (int64, error)
 	DeleteFileContent(ctx context.Context, arg DeleteFileContentParams) error
 	DeleteFileContentBySerial(ctx context.Context, serial string) error
+	// DeleteFileHashesUnder drops the hash of a deleted path, and of everything
+	// under it when the path is a folder.
+	DeleteFileHashesUnder(ctx context.Context, arg DeleteFileHashesUnderParams) error
 	// Its events go with it (ON DELETE CASCADE).
 	DeleteFollowedCalendar(ctx context.Context, id int64) (int64, error)
 	// DeleteGroup drops a group; ON DELETE CASCADE drops its members and grants.
@@ -508,6 +511,9 @@ type Querier interface {
 	// DeleteMusicTracksUnder drops the track at rel_path, and every track under
 	// it when rel_path is a folder.
 	DeleteMusicTracksUnder(ctx context.Context, arg DeleteMusicTracksUnderParams) error
+	// DeleteOrphanFileHashes drops a device's hashes of files the index does not
+	// hold. Only a finished walk of the device makes the index worth believing.
+	DeleteOrphanFileHashes(ctx context.Context, deviceSerial string) (int64, error)
 	// "Sign out everywhere else" (#1663): every session of the user but the one
 	// the request came in on.
 	DeleteOtherUserSessions(ctx context.Context, arg DeleteOtherUserSessionsParams) error
@@ -1326,6 +1332,16 @@ type Querier interface {
 	// subscriptions and the published feeds it sees, the ones it hid included and
 	// marked hidden, filed folders first.
 	ListFeedsForUser(ctx context.Context, userID int64) ([]ListFeedsForUserRow, error)
+	// ListFilesByContentHashes returns every file stored with one of the given
+	// hashes, a JSON array in TEXT (db.MarshalStringList).
+	ListFilesByContentHashes(ctx context.Context, hashes string) ([]FileHash, error)
+	// ListFilesWithoutHash returns the next page of indexed files on a device whose
+	// content hash is not known, in (dir, name) order after (after_dir,
+	// after_name). A hash is known when a row holds one for the size and
+	// modified time the index has; photo_hashes keeps microseconds, and is
+	// compared by the second as the phones' check does. Empty files and the
+	// drive's own backups folder (storageutil.BackupsDir) are never hashed.
+	ListFilesWithoutHash(ctx context.Context, arg ListFilesWithoutHashParams) ([]ListFilesWithoutHashRow, error)
 	// ListFinishedBooksInRange returns the books an account finished within
 	// [from_time, to_time_exclusive), most recently finished first.
 	ListFinishedBooksInRange(ctx context.Context, arg ListFinishedBooksInRangeParams) ([]ListFinishedBooksInRangeRow, error)
@@ -1747,6 +1763,9 @@ type Querier interface {
 	// The count guard skips a row whose destination is already that account's favorite;
 	// DeleteFavoritesUnder on the old path clears those leftovers.
 	MoveFavorites(ctx context.Context, arg MoveFavoritesParams) error
+	// MoveFileHashes points the hashes at a moved file or folder. The caller
+	// clears the destination first (DeleteFileHashesUnder).
+	MoveFileHashes(ctx context.Context, arg MoveFileHashesParams) error
 	// MoveIndexedDescendants rewrites the dir of everything under the folder at
 	// path to sit under new_path instead. LENGTH and SUBSTR count characters.
 	MoveIndexedDescendants(ctx context.Context, arg MoveIndexedDescendantsParams) (int64, error)
@@ -2252,6 +2271,12 @@ type Querier interface {
 	// for an entry.
 	UpsertFeedEntryState(ctx context.Context, arg UpsertFeedEntryStateParams) (FeedEntryState, error)
 	UpsertFileContent(ctx context.Context, arg UpsertFileContentParams) error
+	// The content hashes of files that are not library photos or videos
+	// (134_file_hashes), written and read by internal/photos and internal/files.
+	//
+	// What sits under a folder at rel_path is the range from rel_path || '/' up to
+	// rel_path || '0' ('0' is the byte after '/'), which the primary key serves.
+	UpsertFileHash(ctx context.Context, arg UpsertFileHashParams) error
 	// The filename index (046_file_index), written and read by pkg/util/indexutil.
 	//
 	// A path is (dir, name). The subtree under a folder at path is every row whose
