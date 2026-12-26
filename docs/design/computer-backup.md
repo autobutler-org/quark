@@ -2,7 +2,8 @@
 
 <!-- cspell:ignore crdownload opdownload inotify UPower venv pycache CACHEDIR pyvenv rebuildable -->
 
-**Status: Accepted, not built** (#5573, part of #5562). The owner answered the three
+**Status: Accepted, partly built** (#5573, part of #5562): choosing folders and **Back up now** work in the Linux app
+(#5574), and the rest does not exist yet. The owner answered the three
 [questions](#what-the-owner-decided) on 2026-12-26. The work is in the tickets under [Tickets](#tickets).
 
 ## The problem
@@ -183,8 +184,9 @@ is already resolved through other plugins, and using it directly makes it a list
   A backup that runs by itself needs a wider margin, because nobody is watching when it fills the drive the database is
   on.
 - **Number of files.** At most 100,000 files per computer. Each file is a row in the Quark's file index and an entry
-  held in the app's memory. Past the limit, the folder's row says how many files were left out. The number is a
-  starting point: #5574 measures the memory and the run time at 100,000 and moves it if needed.
+  held in the app's memory. Past the limit, the folder's row says how many files were left out. #5574
+  measured 100,000 small files on a busy desktop: the record and the list take about 50 MiB, a run with no changes takes
+  under 20 seconds, and the record is a 32 MiB file. So the number stays.
 - **Load.** Two uploads at a time, like phone backup. An account may hold 32 upload sessions, so phones and computers
   can run together.
 - **Which drive.** Built-in storage, or for an admin a chosen USB drive, as phone backup does it. Version history does

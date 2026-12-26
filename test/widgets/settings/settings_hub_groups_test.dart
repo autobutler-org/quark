@@ -107,6 +107,24 @@ void main() {
     },
   );
 
+  test('finds folder backup only where the app offers it (#5574)', () {
+    List<String> device({required bool supported, bool signedIn = true}) =>
+        findItem(
+          settingsHubGroups(
+            showQuark: true,
+            hasHost: true,
+            signedIn: signedIn,
+            supportsComputerBackup: supported,
+          ),
+          'device',
+        ).settings;
+
+    const entry = 'Back up folders from this computer';
+    expect(device(supported: true), contains(entry));
+    expect(device(supported: false), isNot(contains(entry)));
+    expect(device(supported: true, signedIn: false), isNot(contains(entry)));
+  });
+
   test('filters search entries by admin role, platform, and app grants', () {
     final adminGroups = settingsHubGroups(
       showQuark: true,
