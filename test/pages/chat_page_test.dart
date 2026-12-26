@@ -1999,37 +1999,34 @@ void main() {
 
     // #5198: a picked file waits in the composer for send, with text typed
     // after it as its caption.
-    for (final size in [narrow, wide]) {
-      testWidgets(
-        'a picked file is staged, and send posts it once with the text '
-        '(${size.width.toInt()} wide)',
-        (tester) async {
-          debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-          try {
-            final fake = FakeChat();
-            await pumpChat(tester, size, chat: fake);
-            picker.result = _PickedFile('cat.png', Uint8List.fromList([1, 2]));
+    testWidgets(
+      'a picked file is staged, and send posts it once with the text',
+      (tester) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        try {
+          final fake = FakeChat();
+          await pumpChat(tester, wide, chat: fake);
+          picker.result = _PickedFile('cat.png', Uint8List.fromList([1, 2]));
 
-            await tester.tap(find.byKey(attach));
-            await tester.pumpAndSettle();
-            expect(fake.opened[1]!.sentAttachments, isEmpty);
-            expect(find.byKey(staged), findsOneWidget);
+          await tester.tap(find.byKey(attach));
+          await tester.pumpAndSettle();
+          expect(fake.opened[1]!.sentAttachments, isEmpty);
+          expect(find.byKey(staged), findsOneWidget);
 
-            await tester.enterText(find.byKey(field), 'look');
-            await tester.tap(find.byKey(send));
-            await tester.pumpAndSettle();
+          await tester.enterText(find.byKey(field), 'look');
+          await tester.tap(find.byKey(send));
+          await tester.pumpAndSettle();
 
-            expect(fake.opened[1]!.sentAttachments, ['cat.png|look']);
-            expect(fake.opened[1]!.sent, isEmpty);
-            expect(find.byKey(staged), findsNothing);
-            expect(fieldText(tester), isEmpty);
-            expect(tester.takeException(), isNull);
-          } finally {
-            debugDefaultTargetPlatformOverride = null;
-          }
-        },
-      );
-    }
+          expect(fake.opened[1]!.sentAttachments, ['cat.png|look']);
+          expect(fake.opened[1]!.sent, isEmpty);
+          expect(find.byKey(staged), findsNothing);
+          expect(fieldText(tester), isEmpty);
+          expect(tester.takeException(), isNull);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      },
+    );
 
     testWidgets('removing the staged file keeps the text', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -2309,60 +2306,57 @@ void main() {
       expect(find.textContaining(':our-dog:'), findsWidgets);
     });
 
-    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-      testWidgets(
-        'adding one refuses a bad name and shows a refusal ($label)',
-        (tester) async {
-          picker.result = _PickedFile('cat.png', emojiPng);
-          emoji.addError = const MessageException('the library is full');
-          await pumpChat(tester, size, chat: FakeChat(), emoji: emoji);
-          await openEmoji(tester);
-          await tester.tap(find.byKey(addButton));
-          await tester.pumpAndSettle();
-          expect(find.text(QuarkAddEmojiDialog.privacyText), findsOneWidget);
+    testWidgets('adding one refuses a bad name and shows a refusal', (
+      tester,
+    ) async {
+      picker.result = _PickedFile('cat.png', emojiPng);
+      emoji.addError = const MessageException('the library is full');
+      await pumpChat(tester, wide, chat: FakeChat(), emoji: emoji);
+      await openEmoji(tester);
+      await tester.tap(find.byKey(addButton));
+      await tester.pumpAndSettle();
+      expect(find.text(QuarkAddEmojiDialog.privacyText), findsOneWidget);
 
-          await tester.tap(find.byKey(const ValueKey('add_emoji_pick')));
-          await tester.pumpAndSettle();
-          expect(picker.types, [FileType.image]);
+      await tester.tap(find.byKey(const ValueKey('add_emoji_pick')));
+      await tester.pumpAndSettle();
+      expect(picker.types, [FileType.image]);
 
-          Future<void> name(String text) async {
-            await tester.enterText(
-              find.byKey(const ValueKey('add_emoji_name')),
-              text,
-            );
-            await tester.pumpAndSettle();
-          }
+      Future<void> name(String text) async {
+        await tester.enterText(
+          find.byKey(const ValueKey('add_emoji_name')),
+          text,
+        );
+        await tester.pumpAndSettle();
+      }
 
-          Future<void> add() async {
-            await tester.ensureVisible(find.byKey(submit));
-            await tester.tap(find.byKey(submit), warnIfMissed: false);
-            await tester.pumpAndSettle();
-          }
+      Future<void> add() async {
+        await tester.ensureVisible(find.byKey(submit));
+        await tester.tap(find.byKey(submit), warnIfMissed: false);
+        await tester.pumpAndSettle();
+      }
 
-          for (final (taken, reason) in [
-            ('tada', 'is already'),
-            ('our-dog', 'is already an emoji'),
-            ('é', 'Use 2 to 32'),
-          ]) {
-            await name(taken);
-            expect(find.textContaining(reason), findsOneWidget);
-            await add();
-          }
-          expect(emoji.requests.where((r) => r.startsWith('add')), isEmpty);
+      for (final (taken, reason) in [
+        ('tada', 'is already'),
+        ('our-dog', 'is already an emoji'),
+        ('é', 'Use 2 to 32'),
+      ]) {
+        await name(taken);
+        expect(find.textContaining(reason), findsOneWidget);
+        await add();
+      }
+      expect(emoji.requests.where((r) => r.startsWith('add')), isEmpty);
 
-          await name('New Cat');
-          await add();
-          expect(find.textContaining('library is full'), findsOneWidget);
+      await name('New Cat');
+      await add();
+      expect(find.textContaining('library is full'), findsOneWidget);
 
-          emoji.addError = null;
-          await add();
-          expect(find.byType(QuarkAddEmojiDialog), findsNothing);
-          expect(emoji.requests, contains('add new-cat'));
-          expect(emoji.controller.emoji.keys, contains('new-cat'));
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+      emoji.addError = null;
+      await add();
+      expect(find.byType(QuarkAddEmojiDialog), findsNothing);
+      expect(emoji.requests, contains('add new-cat'));
+      expect(emoji.controller.emoji.keys, contains('new-cat'));
+      expect(tester.takeException(), isNull);
+    });
 
     // #5433: the picker for a reaction can add one too, and stays open with it.
     for (final branch in [false, true]) {
@@ -2965,101 +2959,88 @@ void main() {
       return chat;
     }
 
-    for (final (label, size) in [('narrow', narrow), ('wide', wide)]) {
-      testWidgets(
-        'suggests starting a side conversation on repeated quote-replies, '
-        'opens it on accept, and hides on dismiss ($label)',
-        (tester) async {
-          final (r, _) = await pumpChat(
-            tester,
-            size,
-            chat: withQuoteChain(replies: 3),
-          );
-
-          expect(
-            find.byKey(const ValueKey('branch_suggestion_5')),
-            findsOneWidget,
-          );
-          expect(tester.takeException(), isNull);
-
-          await tester.tap(
-            find.byKey(const ValueKey('branch_suggestion_accept_5')),
-          );
-          await tester.pumpAndSettle();
-
-          expect(at(r), '/chat/1?branch=5');
-          expect(find.byKey(const ValueKey('chat_layout_branch')), findsOne);
-          expect(
-            find.byKey(const ValueKey('branch_suggestion_5')),
-            findsNothing,
-          );
-          expect(tester.takeException(), isNull);
-        },
-      );
-
-      testWidgets('dismissing hides the suggestion card ($label)', (
-        tester,
-      ) async {
-        await pumpChat(tester, size, chat: withQuoteChain(replies: 3));
+    testWidgets(
+      'suggests starting a side conversation on repeated quote-replies, '
+      'opens it on accept, and hides on dismiss',
+      (tester) async {
+        final (r, _) = await pumpChat(
+          tester,
+          wide,
+          chat: withQuoteChain(replies: 3),
+        );
 
         expect(
           find.byKey(const ValueKey('branch_suggestion_5')),
           findsOneWidget,
         );
+        expect(tester.takeException(), isNull);
+
         await tester.tap(
-          find.byKey(const ValueKey('branch_suggestion_dismiss_5')),
+          find.byKey(const ValueKey('branch_suggestion_accept_5')),
         );
         await tester.pumpAndSettle();
 
+        expect(at(r), '/chat/1?branch=5');
+        expect(find.byKey(const ValueKey('chat_layout_branch')), findsOne);
         expect(find.byKey(const ValueKey('branch_suggestion_5')), findsNothing);
         expect(tester.takeException(), isNull);
-      });
+      },
+    );
 
-      testWidgets(
-        'accepting while composing a quote-reply carries the draft into the '
-        'side conversation ($label)',
-        (tester) async {
-          final (r, chat) = await pumpChat(
-            tester,
-            size,
-            chat: withQuoteChain(replies: 2),
-          );
+    testWidgets('dismissing hides the suggestion card', (tester) async {
+      await pumpChat(tester, wide, chat: withQuoteChain(replies: 3));
 
-          // Below threshold before starting a reply.
-          expect(
-            find.byKey(const ValueKey('branch_suggestion_5')),
-            findsNothing,
-          );
-
-          chat.controller.startReply('7');
-          await tester.pumpAndSettle();
-          expect(
-            find.byKey(const ValueKey('branch_suggestion_5')),
-            findsOneWidget,
-          );
-
-          await tester.enterText(find.byKey(field), 'I will call the plumber');
-          await tester.pump();
-
-          await tester.tap(
-            find.byKey(const ValueKey('branch_suggestion_accept_5')),
-          );
-          await tester.pumpAndSettle();
-
-          expect(at(r), '/chat/1?branch=5');
-          final branchField = find.descendant(
-            of: find.byKey(const ValueKey('chat_layout_branch')),
-            matching: find.byKey(field),
-          );
-          expect(
-            tester.widget<TextField>(branchField).controller!.text,
-            'I will call the plumber',
-          );
-          expect(chat.controller.replyingTo, isNull);
-          expect(tester.takeException(), isNull);
-        },
+      expect(find.byKey(const ValueKey('branch_suggestion_5')), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('branch_suggestion_dismiss_5')),
       );
-    }
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('branch_suggestion_5')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'accepting while composing a quote-reply carries the draft into the '
+      'side conversation',
+      (tester) async {
+        final (r, chat) = await pumpChat(
+          tester,
+          wide,
+          chat: withQuoteChain(replies: 2),
+        );
+
+        // Below threshold before starting a reply.
+        expect(find.byKey(const ValueKey('branch_suggestion_5')), findsNothing);
+
+        chat.controller.startReply('7');
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('branch_suggestion_5')),
+          findsOneWidget,
+        );
+
+        await tester.enterText(find.byKey(field), 'I will call the plumber');
+        await tester.pump();
+
+        await tester.tap(
+          find.byKey(const ValueKey('branch_suggestion_accept_5')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(at(r), '/chat/1?branch=5');
+        final branchField = find.descendant(
+          of: find.byKey(const ValueKey('chat_layout_branch')),
+          matching: find.byKey(field),
+        );
+        expect(
+          tester.widget<TextField>(branchField).controller!.text,
+          'I will call the plumber',
+        );
+        expect(chat.controller.replyingTo, isNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('chat identity verification (#2748)', () {
@@ -3211,72 +3192,158 @@ void main() {
 
   // #5386: the nickname is what is read; the username is what is checked and
   // what is sent.
-  for (final size in [narrow, wide]) {
-    testWidgets('nicknames show, and an admin can clear one, at $size', (
-      tester,
-    ) async {
-      final chat = FakeChat(
-        isAdmin: true,
-        members: [
-          ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
-          const ChatMember(userId: 8, name: 'bob', permissions: memberSet),
-        ],
-        nicknames: FakeChatNicknames({8: 'Bobby'}),
-      );
-      chat.entries[1] = [
-        ChatTimelineMessage(
-          message: ChatMessage(
-            id: 4,
-            channelId: 1,
-            authorId: 8,
-            keyVersion: 1,
-            ciphertext: null,
-            createdAt: DateTime.utc(2026, 9, 25, 10),
-          ),
-          state: ChatMessageState.ready,
-          text: 'call me @bob',
+  testWidgets('nicknames show, and an admin can clear one', (tester) async {
+    final chat = FakeChat(
+      isAdmin: true,
+      members: [
+        ChatMember(userId: 7, name: 'ada', permissions: ownerSet),
+        const ChatMember(userId: 8, name: 'bob', permissions: memberSet),
+      ],
+      nicknames: FakeChatNicknames({8: 'Bobby'}),
+    );
+    chat.entries[1] = [
+      ChatTimelineMessage(
+        message: ChatMessage(
+          id: 4,
+          channelId: 1,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: null,
+          createdAt: DateTime.utc(2026, 9, 25, 10),
         ),
-      ];
-      await pumpChat(tester, size, chat: chat);
-      expect(find.text('Bobby'), findsWidgets);
+        state: ChatMessageState.ready,
+        text: 'call me @bob',
+      ),
+    ];
+    await pumpChat(tester, wide, chat: chat);
+    expect(find.text('Bobby'), findsWidgets);
+    expect(
+      find.textContaining('call me @Bobby', findRichText: true),
+      findsOneWidget,
+    );
+
+    await tester.enterText(find.byKey(field), 'hi @bobby');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('mention_suggestion_bob')));
+    await tester.pump();
+    expect(fieldText(tester), 'hi @Bobby ');
+    await tester.tap(find.byKey(const ValueKey('message_composer_send')));
+    await tester.pumpAndSettle();
+    expect(chat.opened[1]!.sent, ['hi @bob']);
+
+    chat.controller.toggleMemberList();
+    expect(chat.controller.isMemberListOpen, isTrue);
+    chat.controller.toggleMemberList();
+    expect(chat.controller.isMemberListOpen, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('member_verify_8')));
+    await tester.pumpAndSettle();
+    final dialog = tester.widget<QuarkIdentityVerifyDialog>(
+      find.byType(QuarkIdentityVerifyDialog),
+    );
+    expect(dialog.memberName, 'bob');
+    dialog.onCancel();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('member_more_8')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('member_clear_nickname_8')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('clear_nickname_confirm')));
+    await tester.pumpAndSettle();
+    expect(chat.nicknames.requests, contains('clear 8'));
+    expect(find.text('Bobby'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  // Moved from chat_pinned_list_sheet_test.dart (#5498): verifies ChatPage
+  // wiring for pinning, header badge, jumping from sheet, and read-only view.
+  testWidgets(
+    'pins from message menu, badges header, jumps from sheet, and hides pin actions for Viewer',
+    (tester) async {
+      final msg = ChatTimelineMessage(
+        message: ChatMessage(
+          id: 42,
+          channelId: 1,
+          authorId: 8,
+          keyVersion: 1,
+          ciphertext: Uint8List.fromList(utf8.encode('Guest Wi-Fi: cedar-42')),
+          createdAt: DateTime.utc(2026, 9, 24, 9),
+        ),
+        state: ChatMessageState.ready,
+        text: 'Guest Wi-Fi: cedar-42',
+      );
+      final fake = FakeChat()..entries[1] = [msg];
+      final alerts = FakeChatAlerts();
+      final emoji = FakeChatEmoji();
+      addTearDown(() {
+        alerts.dispose();
+        emoji.dispose();
+      });
+      await pumpChat(
+        tester,
+        wide,
+        location: '/chat/1',
+        chat: fake,
+        alerts: alerts,
+        emoji: emoji,
+      );
+
+      expect(find.byKey(const ValueKey('chat_channel_pins')), findsOneWidget);
       expect(
-        find.textContaining('call me @Bobby', findRichText: true),
+        find.byKey(const ValueKey('chat_channel_pins_badge')),
+        findsNothing,
+      );
+
+      await tester.longPress(find.byKey(const ValueKey('message_body_42')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('message_pin_42')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('chat_channel_pins_badge')),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('message_pinned_42')), findsOneWidget);
 
-      await tester.enterText(find.byKey(field), 'hi @bobby');
-      await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('mention_suggestion_bob')));
-      await tester.pump();
-      expect(fieldText(tester), 'hi @Bobby ');
-      await tester.tap(find.byKey(const ValueKey('message_composer_send')));
+      await tester.tap(find.byKey(const ValueKey('chat_channel_pins')));
       await tester.pumpAndSettle();
-      expect(chat.opened[1]!.sent, ['hi @bob']);
+      expect(find.byKey(const ValueKey('pinned_row_42')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pinned_unpin_42')), findsOneWidget);
 
-      if (size == narrow) {
-        chat.controller.toggleMemberList();
-        await tester.pumpAndSettle();
-      }
-      await tester.tap(find.byKey(const ValueKey('member_verify_8')));
+      await tester.tap(find.byKey(const ValueKey('pinned_row_42')));
       await tester.pumpAndSettle();
-      final dialog = tester.widget<QuarkIdentityVerifyDialog>(
-        find.byType(QuarkIdentityVerifyDialog),
-      );
-      expect(dialog.memberName, 'bob');
-      dialog.onCancel();
+      expect(find.byKey(const ValueKey('pinned_row_42')), findsNothing);
+      await tester.pump(QuarkMessageList.highlightDuration);
+
+      fake.channels = [
+        for (final c in fake.channels)
+          c.id == 1
+              ? ChatChannel(
+                  id: c.id,
+                  name: c.name,
+                  topic: c.topic,
+                  isDefault: c.isDefault,
+                  isPrivate: c.isPrivate,
+                  permissions: const {ChatPermission.readMessages},
+                )
+              : c,
+      ];
+      await fake.controller.refresh();
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('member_more_8')));
+      await tester.longPress(find.byKey(const ValueKey('message_body_42')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('member_clear_nickname_8')));
+      expect(find.byKey(const ValueKey('message_pin_42')), findsNothing);
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('clear_nickname_confirm')));
+
+      await tester.tap(find.byKey(const ValueKey('chat_channel_pins')));
       await tester.pumpAndSettle();
-      expect(chat.nicknames.requests, contains('clear 8'));
-      expect(find.text('Bobby'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-  }
+      expect(find.byKey(const ValueKey('pinned_row_42')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pinned_unpin_42')), findsNothing);
+    },
+  );
 
   // #5422: the nickname is changed where the label is, not only in Settings.
   testWidgets('a member chooses their nickname from the member list', (

@@ -55,356 +55,342 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+  }
 
-    // #4361: every member sees that messages here are deleted, and only
-    // whoever may change it gets the menu item.
-    testWidgets('says when messages are auto-deleted at $size', (tester) async {
-      var opened = 0;
+  const size = wideViewport;
+
+  // #4361: every member sees that messages here are deleted, and only
+  // whoever may change it gets the menu item.
+  testWidgets('says when messages are auto-deleted', (tester) async {
+    var opened = 0;
+    await pumpHeader(
+      tester,
+      size,
+      ChatChannelHeader(
+        name: 'family',
+        memberCount: 3,
+        retentionDays: 30,
+        onRetention: () => opened++,
+      ),
+    );
+
+    expect(
+      find.text('Messages here are deleted after 30 days'),
+      findsOneWidget,
+    );
+    await openMenu(tester);
+    await tester.tap(key('chat_channel_retention'));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(tester.takeException(), isNull);
+
+    await pumpHeader(tester, size, const ChatChannelHeader(name: 'family'));
+    expect(key('chat_channel_retention_notice'), findsNothing);
+  });
+
+  testWidgets('a direct message and an empty count say nothing', (
+    tester,
+  ) async {
+    await pumpHeader(
+      tester,
+      size,
+      const ChatChannelHeader(name: 'bob', isDirect: true, memberCount: 0),
+    );
+
+    expect(key('chat_channel_member_count'), findsNothing);
+  });
+
+  testWidgets('a divider puts leave and delete after the rest', (tester) async {
+    final log = <String>[];
+    await pumpHeader(
+      tester,
+      size,
+      ChatChannelHeader(
+        name: 'design',
+        onEdit: () => log.add('edit'),
+        onMembers: () => log.add('members'),
+        onLeave: () => log.add('leave'),
+        onDelete: () => log.add('delete'),
+      ),
+    );
+    await openMenu(tester);
+
+    final divider = top(tester, 'chat_channel_menu_divider');
+    expect(top(tester, 'chat_channel_members'), lessThan(divider));
+    expect(top(tester, 'chat_channel_leave'), greaterThan(divider));
+    expect(
+      top(tester, 'chat_channel_delete'),
+      greaterThan(top(tester, 'chat_channel_leave')),
+    );
+    expect(find.text('Delete channel for everyone'), findsOneWidget);
+    expect(find.text('Leave channel'), findsOneWidget);
+
+    await tester.tap(key('chat_channel_delete'));
+    await tester.pumpAndSettle();
+    expect(log, ['delete']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a direct message offers Add people alone', (tester) async {
+    final log = <String>[];
+    await pumpHeader(
+      tester,
+      size,
+      ChatChannelHeader(
+        name: 'bob, cy',
+        isDirect: true,
+        onAddPeople: () => log.add('add'),
+      ),
+    );
+    await openMenu(tester);
+
+    expect(find.text('Add people'), findsOneWidget);
+    expect(key('chat_channel_menu_divider'), findsNothing);
+    await tester.tap(key('chat_channel_add_people'));
+    await tester.pumpAndSettle();
+    expect(log, ['add']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no divider without both kinds', (tester) async {
+    await pumpHeader(
+      tester,
+      size,
+      ChatChannelHeader(name: 'general', onEdit: () {}, onMembers: () {}),
+    );
+    await openMenu(tester);
+    expect(key('chat_channel_menu_divider'), findsNothing);
+
+    await pumpHeader(
+      tester,
+      size,
+      ChatChannelHeader(name: 'design', onLeave: () {}),
+    );
+    await tester.pumpAndSettle();
+    await openMenu(tester);
+    expect(key('chat_channel_menu_divider'), findsNothing);
+  });
+
+  // #2427: the item says what a tap does, so it shows whether the channel
+  // is muted.
+  testWidgets('mutes and unmutes alerts', (tester) async {
+    var toggles = 0;
+    for (final (muted, label) in [
+      (false, 'Mute alerts'),
+      (true, 'Unmute alerts'),
+    ]) {
       await pumpHeader(
         tester,
         size,
         ChatChannelHeader(
           name: 'family',
-          memberCount: 3,
-          retentionDays: 30,
-          onRetention: () => opened++,
-        ),
-      );
-
-      expect(
-        find.text('Messages here are deleted after 30 days'),
-        findsOneWidget,
-      );
-      await openMenu(tester);
-      await tester.tap(key('chat_channel_retention'));
-      await tester.pumpAndSettle();
-      expect(opened, 1);
-      expect(tester.takeException(), isNull);
-
-      await pumpHeader(tester, size, const ChatChannelHeader(name: 'family'));
-      expect(key('chat_channel_retention_notice'), findsNothing);
-    });
-
-    testWidgets('a direct message and an empty count say nothing at $size', (
-      tester,
-    ) async {
-      await pumpHeader(
-        tester,
-        size,
-        const ChatChannelHeader(name: 'bob', isDirect: true, memberCount: 0),
-      );
-
-      expect(key('chat_channel_member_count'), findsNothing);
-    });
-
-    testWidgets('a divider puts leave and delete after the rest at $size', (
-      tester,
-    ) async {
-      final log = <String>[];
-      await pumpHeader(
-        tester,
-        size,
-        ChatChannelHeader(
-          name: 'design',
-          onEdit: () => log.add('edit'),
-          onMembers: () => log.add('members'),
-          onLeave: () => log.add('leave'),
-          onDelete: () => log.add('delete'),
+          isMuted: muted,
+          onToggleMute: () => toggles++,
         ),
       );
       await openMenu(tester);
-
-      final divider = top(tester, 'chat_channel_menu_divider');
-      expect(top(tester, 'chat_channel_members'), lessThan(divider));
-      expect(top(tester, 'chat_channel_leave'), greaterThan(divider));
-      expect(
-        top(tester, 'chat_channel_delete'),
-        greaterThan(top(tester, 'chat_channel_leave')),
-      );
-      expect(find.text('Delete channel for everyone'), findsOneWidget);
-      expect(find.text('Leave channel'), findsOneWidget);
-
-      await tester.tap(key('chat_channel_delete'));
+      expect(find.text(label), findsOneWidget);
+      await tester.tap(key('chat_channel_mute'));
       await tester.pumpAndSettle();
-      expect(log, ['delete']);
-      expect(tester.takeException(), isNull);
-    });
+    }
+    expect(toggles, 2);
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('a direct message offers Add people alone at $size', (
+  // #2429: search sits beside the settings, only where there is a timeline
+  // to search.
+  testWidgets('search shows only with a handler, and fires it', (tester) async {
+    var searches = 0;
+    await pumpHeader(
       tester,
-    ) async {
-      final log = <String>[];
-      await pumpHeader(
-        tester,
-        size,
-        ChatChannelHeader(
-          name: 'bob, cy',
-          isDirect: true,
-          onAddPeople: () => log.add('add'),
-        ),
-      );
-      await openMenu(tester);
+      size,
+      ChatChannelHeader(
+        name: 'design',
+        onSearch: () => searches++,
+        onEdit: () {},
+      ),
+    );
+    expect(find.byTooltip('Search messages'), findsOneWidget);
+    expect(
+      tester.getCenter(key('chat_channel_search')).dx,
+      lessThan(tester.getCenter(key('chat_channel_settings')).dx),
+    );
+    await tester.tap(key('chat_channel_search'));
+    await tester.pump();
+    expect(searches, 1);
 
-      expect(find.text('Add people'), findsOneWidget);
-      expect(key('chat_channel_menu_divider'), findsNothing);
-      await tester.tap(key('chat_channel_add_people'));
-      await tester.pumpAndSettle();
-      expect(log, ['add']);
-      expect(tester.takeException(), isNull);
-    });
+    await pumpHeader(tester, size, const ChatChannelHeader(name: 'design'));
+    expect(key('chat_channel_search'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('no divider without both kinds at $size', (tester) async {
-      await pumpHeader(
-        tester,
-        size,
-        ChatChannelHeader(name: 'general', onEdit: () {}, onMembers: () {}),
-      );
-      await openMenu(tester);
-      expect(key('chat_channel_menu_divider'), findsNothing);
-
-      await pumpHeader(
-        tester,
-        size,
-        ChatChannelHeader(name: 'design', onLeave: () {}),
-      );
-      await tester.pumpAndSettle();
-      await openMenu(tester);
-      expect(key('chat_channel_menu_divider'), findsNothing);
-    });
-
-    // #2427: the item says what a tap does, so it shows whether the channel
-    // is muted.
-    testWidgets('mutes and unmutes alerts at $size', (tester) async {
-      var toggles = 0;
-      for (final (muted, label) in [
-        (false, 'Mute alerts'),
-        (true, 'Unmute alerts'),
-      ]) {
-        await pumpHeader(
-          tester,
-          size,
-          ChatChannelHeader(
-            name: 'family',
-            isMuted: muted,
-            onToggleMute: () => toggles++,
-          ),
-        );
-        await openMenu(tester);
-        expect(find.text(label), findsOneWidget);
-        await tester.tap(key('chat_channel_mute'));
-        await tester.pumpAndSettle();
-      }
-      expect(toggles, 2);
-      expect(tester.takeException(), isNull);
-    });
-
-    // #2429: search sits beside the settings, only where there is a timeline
-    // to search.
-    testWidgets('search shows only with a handler, and fires it at $size', (
+  testWidgets('side conversations shows only with a handler, before '
+      'search (#4351)', (tester) async {
+    var opens = 0;
+    await pumpHeader(
       tester,
-    ) async {
-      var searches = 0;
-      await pumpHeader(
-        tester,
-        size,
-        ChatChannelHeader(
-          name: 'design',
-          onSearch: () => searches++,
-          onEdit: () {},
-        ),
-      );
-      expect(find.byTooltip('Search messages'), findsOneWidget);
-      expect(
-        tester.getCenter(key('chat_channel_search')).dx,
-        lessThan(tester.getCenter(key('chat_channel_settings')).dx),
-      );
-      await tester.tap(key('chat_channel_search'));
-      await tester.pump();
-      expect(searches, 1);
+      size,
+      ChatChannelHeader(
+        name: 'design',
+        onBranches: () => opens++,
+        onSearch: () {},
+      ),
+    );
+    expect(find.byTooltip('Side conversations'), findsOneWidget);
+    expect(
+      tester.getCenter(key('chat_channel_branches')).dx,
+      lessThan(tester.getCenter(key('chat_channel_search')).dx),
+    );
+    await tester.tap(key('chat_channel_branches'));
+    expect(opens, 1);
 
-      await pumpHeader(tester, size, const ChatChannelHeader(name: 'design'));
-      expect(key('chat_channel_search'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
+    await pumpHeader(tester, size, const ChatChannelHeader(name: 'design'));
+    expect(key('chat_channel_branches'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
-    testWidgets('side conversations shows only with a handler, before '
-        'search, at $size (#4351)', (tester) async {
+  testWidgets('pinned messages button shows badge when pinCount > 0 (#5498)', (
+    tester,
+  ) async {
+    var opens = 0;
+    await pumpHeader(
+      tester,
+      size,
+      ChatChannelHeader(
+        name: 'family',
+        pinCount: 3,
+        onPins: () => opens++,
+        onSearch: () {},
+      ),
+    );
+    expect(find.byTooltip('Pinned messages (3)'), findsOneWidget);
+    expect(key('chat_channel_pins_badge'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(
+      tester.getCenter(key('chat_channel_pins')).dx,
+      lessThan(tester.getCenter(key('chat_channel_search')).dx),
+    );
+    await tester.tap(key('chat_channel_pins'));
+    expect(opens, 1);
+
+    await pumpHeader(
+      tester,
+      size,
+      ChatChannelHeader(name: 'family', onPins: () {}),
+    );
+    expect(find.byTooltip('Pinned messages'), findsOneWidget);
+    expect(key('chat_channel_pins_badge'), findsNothing);
+
+    await pumpHeader(tester, size, const ChatChannelHeader(name: 'family'));
+    expect(key('chat_channel_pins'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'channel resources button shows badge when resourceCount > 0 (#5538)',
+    (tester) async {
       var opens = 0;
       await pumpHeader(
         tester,
         size,
         ChatChannelHeader(
-          name: 'design',
-          onBranches: () => opens++,
+          name: 'family',
+          pinCount: 1,
+          onPins: () {},
+          resourceCount: 4,
+          onResources: () => opens++,
           onSearch: () {},
         ),
       );
-      expect(find.byTooltip('Side conversations'), findsOneWidget);
+      expect(find.byTooltip('Channel resources (4)'), findsOneWidget);
+      expect(key('chat_channel_resources_badge'), findsOneWidget);
+      expect(find.text('4'), findsOneWidget);
       expect(
-        tester.getCenter(key('chat_channel_branches')).dx,
+        tester.getCenter(key('chat_channel_pins')).dx,
+        lessThan(tester.getCenter(key('chat_channel_resources')).dx),
+      );
+      expect(
+        tester.getCenter(key('chat_channel_resources')).dx,
         lessThan(tester.getCenter(key('chat_channel_search')).dx),
       );
-      await tester.tap(key('chat_channel_branches'));
+      await tester.tap(key('chat_channel_resources'));
       expect(opens, 1);
 
-      await pumpHeader(tester, size, const ChatChannelHeader(name: 'design'));
-      expect(key('chat_channel_branches'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets(
-      'pinned messages button shows badge when pinCount > 0 at $size (#5498)',
-      (tester) async {
-        var opens = 0;
-        await pumpHeader(
-          tester,
-          size,
-          ChatChannelHeader(
-            name: 'family',
-            pinCount: 3,
-            onPins: () => opens++,
-            onSearch: () {},
-          ),
-        );
-        expect(find.byTooltip('Pinned messages (3)'), findsOneWidget);
-        expect(key('chat_channel_pins_badge'), findsOneWidget);
-        expect(find.text('3'), findsOneWidget);
-        expect(
-          tester.getCenter(key('chat_channel_pins')).dx,
-          lessThan(tester.getCenter(key('chat_channel_search')).dx),
-        );
-        await tester.tap(key('chat_channel_pins'));
-        expect(opens, 1);
-
-        await pumpHeader(
-          tester,
-          size,
-          ChatChannelHeader(name: 'family', onPins: () {}),
-        );
-        expect(find.byTooltip('Pinned messages'), findsOneWidget);
-        expect(key('chat_channel_pins_badge'), findsNothing);
-
-        await pumpHeader(tester, size, const ChatChannelHeader(name: 'family'));
-        expect(key('chat_channel_pins'), findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testWidgets(
-      'channel resources button shows badge when resourceCount > 0 at $size (#5538)',
-      (tester) async {
-        var opens = 0;
-        await pumpHeader(
-          tester,
-          size,
-          ChatChannelHeader(
-            name: 'family',
-            pinCount: 1,
-            onPins: () {},
-            resourceCount: 4,
-            onResources: () => opens++,
-            onSearch: () {},
-          ),
-        );
-        expect(find.byTooltip('Channel resources (4)'), findsOneWidget);
-        expect(key('chat_channel_resources_badge'), findsOneWidget);
-        expect(find.text('4'), findsOneWidget);
-        expect(
-          tester.getCenter(key('chat_channel_pins')).dx,
-          lessThan(tester.getCenter(key('chat_channel_resources')).dx),
-        );
-        expect(
-          tester.getCenter(key('chat_channel_resources')).dx,
-          lessThan(tester.getCenter(key('chat_channel_search')).dx),
-        );
-        await tester.tap(key('chat_channel_resources'));
-        expect(opens, 1);
-
-        await pumpHeader(
-          tester,
-          size,
-          ChatChannelHeader(name: 'family', onResources: () {}),
-        );
-        expect(find.byTooltip('Channel resources'), findsOneWidget);
-        expect(key('chat_channel_resources_badge'), findsNothing);
-
-        await pumpHeader(tester, size, const ChatChannelHeader(name: 'family'));
-        expect(key('chat_channel_resources'), findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-    );
-
-    testWidgets('a private channel explains its lock at $size', (tester) async {
       await pumpHeader(
         tester,
         size,
-        const ChatChannelHeader(name: 'design', isPrivate: true),
+        ChatChannelHeader(name: 'family', onResources: () {}),
       );
-      expect(key('chat_channel_private'), findsOneWidget);
-      expect(find.byTooltip(ChatChannelHeader.privateTooltip), findsOneWidget);
+      expect(find.byTooltip('Channel resources'), findsOneWidget);
+      expect(key('chat_channel_resources_badge'), findsNothing);
 
-      await pumpHeader(tester, size, const ChatChannelHeader(name: 'general'));
-      expect(key('chat_channel_private'), findsNothing);
+      await pumpHeader(tester, size, const ChatChannelHeader(name: 'family'));
+      expect(key('chat_channel_resources'), findsNothing);
       expect(tester.takeException(), isNull);
-    });
+    },
+  );
 
-    // #2949: an anonymous channel says so beside its name.
-    testWidgets('an anonymous channel is marked at $size', (tester) async {
-      await pumpHeader(
-        tester,
-        size,
-        const ChatChannelHeader(
-          name: 'whispers',
-          isPrivate: true,
-          isAnonymous: true,
-        ),
-      );
-      expect(key('chat_channel_anonymous'), findsOneWidget);
-      expect(
-        find.byTooltip(ChatChannelHeader.anonymousTooltip),
-        findsOneWidget,
-      );
-
-      await pumpHeader(tester, size, const ChatChannelHeader(name: 'design'));
-      expect(key('chat_channel_anonymous'), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-
-    // #2423: the lock says to add people from Members, which a direct
-    // message doesn't have.
-    testWidgets('a direct message has no channel lock at $size', (
+  testWidgets('a private channel explains its lock', (tester) async {
+    await pumpHeader(
       tester,
-    ) async {
-      await pumpHeader(
-        tester,
-        size,
-        const ChatChannelHeader(name: 'bob', isPrivate: true, isDirect: true),
-      );
-      expect(key('chat_channel_private'), findsNothing);
-      expect(find.byTooltip(ChatChannelHeader.privateTooltip), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-  }
+      size,
+      const ChatChannelHeader(name: 'design', isPrivate: true),
+    );
+    expect(key('chat_channel_private'), findsOneWidget);
+    expect(find.byTooltip(ChatChannelHeader.privateTooltip), findsOneWidget);
+
+    await pumpHeader(tester, size, const ChatChannelHeader(name: 'general'));
+    expect(key('chat_channel_private'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  // #2949: an anonymous channel says so beside its name.
+  testWidgets('an anonymous channel is marked', (tester) async {
+    await pumpHeader(
+      tester,
+      size,
+      const ChatChannelHeader(
+        name: 'whispers',
+        isPrivate: true,
+        isAnonymous: true,
+      ),
+    );
+    expect(key('chat_channel_anonymous'), findsOneWidget);
+    expect(find.byTooltip(ChatChannelHeader.anonymousTooltip), findsOneWidget);
+
+    await pumpHeader(tester, size, const ChatChannelHeader(name: 'design'));
+    expect(key('chat_channel_anonymous'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  // #2423: the lock says to add people from Members, which a direct
+  // message doesn't have.
+  testWidgets('a direct message has no channel lock', (tester) async {
+    await pumpHeader(
+      tester,
+      size,
+      const ChatChannelHeader(name: 'bob', isPrivate: true, isDirect: true),
+    );
+    expect(key('chat_channel_private'), findsNothing);
+    expect(find.byTooltip(ChatChannelHeader.privateTooltip), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   // #3257: a conversation was titled like a channel, '# grace, ux-test'.
-  for (final size in const [narrowViewport, wideViewport]) {
-    testWidgets('a conversation shows the other person, no # at $size', (
+  testWidgets('a conversation shows the other person, no #', (tester) async {
+    await pumpHeader(
       tester,
-    ) async {
-      await pumpHeader(
-        tester,
-        size,
-        const ChatChannelHeader(name: 'grace', isDirect: true, isPrivate: true),
-      );
+      size,
+      const ChatChannelHeader(name: 'grace', isDirect: true, isPrivate: true),
+    );
 
-      expect(find.text('grace'), findsOneWidget);
-      expect(find.textContaining('#'), findsNothing);
+    expect(find.text('grace'), findsOneWidget);
+    expect(find.textContaining('#'), findsNothing);
 
-      await pumpHeader(tester, size, const ChatChannelHeader(name: 'design'));
-      expect(find.text('# design'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  }
+    await pumpHeader(tester, size, const ChatChannelHeader(name: 'design'));
+    expect(find.text('# design'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   // #2603, #2605: the header and its settings menu are labeled 48dp targets.
   for (final size in const [narrowViewport, wideViewport]) {

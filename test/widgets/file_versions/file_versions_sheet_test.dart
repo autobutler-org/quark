@@ -178,7 +178,8 @@ void main() {
   testWidgets('restore asks first, and canceling restores nothing', (
     tester,
   ) async {
-    final restored = await pumpSheet(tester);
+    var told = 0;
+    final restored = await pumpSheet(tester, onRestored: () => told++);
 
     await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
     await tester.pumpAndSettle();
@@ -192,91 +193,62 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(restored, isEmpty);
+    expect(told, 0);
     expect(find.text(FileVersionsSheet.restored), findsNothing);
   });
 
-  testWidgets('a confirmed restore reloads the list and says so', (
-    tester,
-  ) async {
-    final restored = await pumpSheet(tester);
+  testWidgets(
+    'a confirmed restore reloads the list, notifies caller, and says so',
+    (tester) async {
+      var told = 0;
+      final restored = await pumpSheet(tester, onRestored: () => told++);
 
-    await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('file_version_restore_confirm')),
-    );
-    await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('file_version_restore_confirm')),
+      );
+      await tester.pumpAndSettle();
 
-    expect(restored, ['v1']);
-    expect(find.byType(ConfirmDeleteDialog), findsNothing);
-    expect(find.text(FileVersionsSheet.restored), findsOneWidget);
-    expect(find.byKey(const ValueKey('file_version_tile_v2')), findsOneWidget);
-    expect(find.textContaining('Before restore · '), findsOneWidget);
-  });
+      expect(restored, ['v1']);
+      expect(told, 1);
+      expect(find.byType(ConfirmDeleteDialog), findsNothing);
+      expect(find.text(FileVersionsSheet.restored), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('file_version_tile_v2')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Before restore · '), findsOneWidget);
+    },
+  );
 
-  testWidgets('a landed restore tells the caller holding the file (#4714)', (
-    tester,
-  ) async {
-    var told = 0;
-    await pumpSheet(tester, onRestored: () => told++);
+  testWidgets(
+    'a refused restore reads as a sentence and tells caller nothing',
+    (tester) async {
+      var told = 0;
+      await pumpSheet(
+        tester,
+        restoreVersion: (_, _) async => throw const ApiException(403),
+        onRestored: () => told++,
+      );
 
-    await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('file_version_restore_cancel')));
-    await tester.pumpAndSettle();
-    expect(told, 0);
+      await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('file_version_restore_confirm')),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('file_version_restore_confirm')),
-    );
-    await tester.pumpAndSettle();
-    expect(told, 1);
-  });
-
-  testWidgets('a refused restore tells the caller nothing (#4714)', (
-    tester,
-  ) async {
-    var told = 0;
-    await pumpSheet(
-      tester,
-      restoreVersion: (_, _) async => throw const ApiException(403),
-      onRestored: () => told++,
-    );
-
-    await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('file_version_restore_confirm')),
-    );
-    await tester.pumpAndSettle();
-    expect(told, 0);
-  });
-
-  testWidgets('a refused restore reads as a sentence in the sheet', (
-    tester,
-  ) async {
-    await pumpSheet(
-      tester,
-      restoreVersion: (_, _) async => throw const ApiException(403),
-    );
-
-    await tester.tap(find.byKey(const ValueKey('file_version_restore_v1')));
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('file_version_restore_confirm')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text(
-        Errors.message(const ApiException(403), 'restore that version'),
-      ),
-      findsOneWidget,
-    );
-    expect(find.text(FileVersionsSheet.restored), findsNothing);
-  });
+      expect(told, 0);
+      expect(
+        find.text(
+          Errors.message(const ApiException(403), 'restore that version'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(FileVersionsSheet.restored), findsNothing);
+    },
+  );
 
   testWidgets('previews a text version read-only', (tester) async {
     await pumpSheet(tester);
@@ -1189,40 +1161,26 @@ void main() {
       dirPath: 'Docs',
     );
 
-    Future<List<QuarkMenuEntry>> entries(
-      WidgetTester tester,
+    List<QuarkMenuEntry> entries(
       FileNode item, {
       bool inArchive = false,
       void Function(FileNode)? onVersionHistory,
-    }) async {
-      late List<QuarkMenuEntry> result;
-      await tester.pumpWidget(
-        Builder(
-          builder: (context) {
-            result = FileMenu(
-              item: item,
-              menuActions: const {},
-              extractingPaths: const {},
-              inArchive: inArchive,
-              isSearchMode: false,
-              onDispatchMenuAction: (_, _, _) {},
-              onVersionHistory: onVersionHistory,
-            ).entries(context);
-            return const SizedBox();
-          },
-        ),
-      );
-      return result;
-    }
+    }) => FileMenu(
+      item: item,
+      menuActions: const {},
+      extractingPaths: const {},
+      inArchive: inArchive,
+      isSearchMode: false,
+      onDispatchMenuAction: (_, _, _) {},
+      onVersionHistory: onVersionHistory,
+    ).entries(_FakeBuildContext());
 
     const key = ValueKey('file_version_history');
 
-    testWidgets('is offered on an internal file and hands the file back', (
-      tester,
-    ) async {
+    test('is offered on an internal file and hands the file back', () {
       final opened = <FileNode>[];
       final file = node();
-      final offered = await entries(tester, file, onVersionHistory: opened.add);
+      final offered = entries(file, onVersionHistory: opened.add);
 
       expect(offered.single.key, key);
       expect(offered.single.label, 'Version history');
@@ -1230,35 +1188,25 @@ void main() {
       expect(opened, [file]);
     });
 
-    testWidgets('is offered on an internal folder for its settings (#4713)', (
-      tester,
-    ) async {
+    test('is offered on an internal folder for its settings (#4713)', () {
       final opened = <FileNode>[];
       final folder = node(isDir: true);
-      final offered = await entries(
-        tester,
-        folder,
-        onVersionHistory: opened.add,
-      );
+      final offered = entries(folder, onVersionHistory: opened.add);
 
       expect(offered.single.key, key);
       offered.single.onSelected!();
       expect(opened, [folder]);
     });
 
-    testWidgets('is left off a USB drive, an archive, and a caller that does '
-        'not offer it', (tester) async {
+    test('is left off a USB drive, an archive, and a caller that does '
+        'not offer it', () {
       void open(FileNode _) {}
 
-      expect(
-        await entries(tester, node(serial: 'USB1'), onVersionHistory: open),
-        isEmpty,
-      );
-      expect(
-        await entries(tester, node(), inArchive: true, onVersionHistory: open),
-        isEmpty,
-      );
-      expect(await entries(tester, node()), isEmpty);
+      expect(entries(node(serial: 'USB1'), onVersionHistory: open), isEmpty);
+      expect(entries(node(), inArchive: true, onVersionHistory: open), isEmpty);
+      expect(entries(node()), isEmpty);
     });
   });
 }
+
+class _FakeBuildContext extends Fake implements BuildContext {}

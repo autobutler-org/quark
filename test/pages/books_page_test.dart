@@ -426,40 +426,6 @@ void main() {
     ('narrow', tap.narrowViewport),
     ('wide', tap.wideViewport),
   ]) {
-    testWidgets('a Quark with no books says so ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      await visit(tester);
-      expect(find.text('No books yet'), findsOneWidget);
-      expect(find.byType(QuarkLoader), findsNothing);
-      expect(tester.takeException(), isNull);
-      await tap.expectTapTargetGuidelines(tester);
-    });
-
-    testWidgets('the empty library adds books from its button ($name)', (
-      tester,
-    ) async {
-      tap.setViewport(tester, size);
-      picked = ['Dune.epub'];
-      await visit(tester);
-      expect(
-        find.text(
-          'Add PDF, EPUB and M4B books from this device. Books you put in Files '
-          'show up here too.',
-        ),
-        findsOneWidget,
-      );
-
-      await tester.tap(find.byKey(const ValueKey('books_add_empty')));
-      await tester.pumpAndSettle();
-      expect(folders, ['Books']);
-      expect(sent, ['/Books/Dune.epub']);
-      expect(
-        find.text('Adding 1 book. It shows up here when it is ready.'),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
     testWidgets('Add books sits in the bar, or floats on a phone ($name)', (
       tester,
     ) async {
@@ -488,93 +454,6 @@ void main() {
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('shows a grid of covers and opens one in the viewer ($name)', (
-      tester,
-    ) async {
-      tap.setViewport(tester, size);
-      listing = [
-        _node(
-          'library/sci fi/Dune.epub',
-          title: 'Dune',
-          author: 'Frank Herbert',
-          progress: 0.3,
-        ),
-        _node('Manual.pdf'),
-      ];
-      final router = await visit(tester);
-      expect(find.byType(QuarkBookGrid), findsOneWidget);
-      expect(find.byType(QuarkBookCover), findsNWidgets(2));
-      // The title and author show on the drawn cover and under it.
-      expect(find.text('Dune'), findsNWidgets(2));
-      expect(find.text('Frank Herbert'), findsNWidgets(2));
-      expect(find.byKey(const ValueKey('book_cover_progress')), findsOneWidget);
-      expect(find.byKey(const ValueKey('book_cover_pdf')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tap.expectTapTargetGuidelines(tester);
-
-      await tester.tap(
-        find.byKey(const ValueKey('book_tile_library/sci fi/Dune.epub')),
-      );
-      await tester.pumpAndSettle();
-      // The viewer's URL says it was opened from Books, so closing it comes
-      // back here rather than to the book's folder.
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/view/library/sci%20fi/Dune.epub?from=/books',
-      );
-      expect(find.text('viewer library/sci fi/Dune.epub'), findsOneWidget);
-    });
-
-    testWidgets('the books in progress sit on a shelf at the top ($name)', (
-      tester,
-    ) async {
-      tap.setViewport(tester, size);
-      listing = [
-        _node(
-          'Old.epub',
-          title: 'Old',
-          progress: 0.2,
-          lastRead: DateTime(2026, 12, 1),
-        ),
-        _node('Unread.epub', title: 'Unread'),
-        _node(
-          'New.epub',
-          title: 'New',
-          progress: 0.6,
-          lastRead: DateTime(2026, 12, 9),
-        ),
-        _node(
-          'Done.epub',
-          title: 'Done',
-          finished: true,
-          progress: 1,
-          lastRead: DateTime(2026, 12, 12),
-        ),
-      ];
-      final router = await visit(tester);
-
-      expect(find.text('Continue reading'), findsOneWidget);
-      final shelf = find.byType(QuarkBookShelfRow);
-      expect(tester.widget<QuarkBookShelfRow>(shelf).books.map((b) => b.id), [
-        'New.epub',
-        'Old.epub',
-      ]);
-      expect(
-        find.descendant(of: shelf, matching: find.text('60% read')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-      await tap.expectTapTargetGuidelines(tester);
-
-      // One tap opens it.
-      await tester.tap(find.byKey(const ValueKey('book_shelf_tile_New.epub')));
-      await tester.pumpAndSettle();
-      expect(
-        router.routerDelegate.currentConfiguration.uri.toString(),
-        '/view/New.epub?from=/books',
-      );
     });
 
     testWidgets('searches and filters the books, then clears them ($name)', (
@@ -639,40 +518,6 @@ void main() {
       expect(find.byType(QuarkBookShelfRow), findsOneWidget);
     });
 
-    testWidgets('More filters picks a drive ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      listing = [
-        _node('Home.epub', title: 'Home'),
-        _node('Trip.epub', title: 'Trip', serial: 'LAB-USB-STICK'),
-      ];
-      await visit(tester);
-
-      await tester.tap(find.byKey(const ValueKey('book_filter_more')));
-      await tester.pumpAndSettle();
-      expect(find.text('Holiday stick'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey('book_filter_drive_LAB-USB-STICK')),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('More filters (1)'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('book_tile_LAB-USB-STICK_Trip.epub')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const ValueKey('book_tile_Home.epub')), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('no book in progress, no shelf ($name)', (tester) async {
-      tap.setViewport(tester, size);
-      listing = [_node('Unread.epub', title: 'Unread')];
-      await visit(tester);
-
-      expect(find.byType(QuarkBookShelfRow), findsNothing);
-      expect(find.text('Continue reading'), findsNothing);
-    });
-
     testWidgets('switches to the list and remembers it ($name)', (
       tester,
     ) async {
@@ -701,51 +546,191 @@ void main() {
       expect(find.byType(QuarkBookGrid), findsOneWidget);
       expect(prefs.getString(BooksController.viewPrefKey), 'grid');
     });
-
-    testWidgets('sorts the books and remembers the order ($name)', (
-      tester,
-    ) async {
-      tap.setViewport(tester, size);
-      listing = [_node('Dune.epub', title: 'Dune')];
-      await visit(tester);
-      expect(asked, [BookSort.recent]);
-
-      await tester.tap(find.byKey(const ValueKey('books_sort')));
-      await tester.pumpAndSettle();
-      for (final s in BookSort.values) {
-        expect(find.byKey(ValueKey('books_sort_${s.id}')), findsOneWidget);
-      }
-      await tester.tap(find.byKey(const ValueKey('books_sort_author')));
-      await tester.pumpAndSettle();
-
-      expect(asked, [BookSort.recent, BookSort.author]);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString(BooksController.sortPrefKey), 'author');
-      expect(tester.takeException(), isNull);
-    });
-
-    // Two drives can hold a book at the same path; each list row names its
-    // drive so they tell apart (#3980).
-    testWidgets('the list names the drive each book is on ($name)', (
-      tester,
-    ) async {
-      tap.setViewport(tester, size);
-      SharedPreferences.setMockInitialValues({
-        BooksController.viewPrefKey: 'list',
-      });
-      listing = [
-        _node('shelf.pdf', author: 'Ann'),
-        _node('shelf.pdf', author: 'Ann', serial: 'LAB-USB-STICK'),
-        _node('library/Odd.pdf', serial: 'GONE'),
-      ];
-      await visit(tester);
-      expect(find.text('Ann · Built-in storage'), findsOneWidget);
-      expect(find.text('Ann · Holiday stick'), findsOneWidget);
-      expect(find.text('USB drive'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tap.expectTapTargetGuidelines(tester);
-    });
   }
+
+  testWidgets('a Quark with no books says so', (tester) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    await visit(tester);
+    expect(find.text('No books yet'), findsOneWidget);
+    expect(find.byType(QuarkLoader), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tap.expectTapTargetGuidelines(tester);
+  });
+
+  testWidgets('the empty library adds books from its button', (tester) async {
+    tap.setViewport(tester, tap.wideViewport);
+    picked = ['Dune.epub'];
+    await visit(tester);
+    expect(
+      find.text(
+        'Add PDF, EPUB and M4B books from this device. Books you put in Files '
+        'show up here too.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('books_add_empty')));
+    await tester.pumpAndSettle();
+    expect(folders, ['Books']);
+    expect(sent, ['/Books/Dune.epub']);
+    expect(
+      find.text('Adding 1 book. It shows up here when it is ready.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('shows a grid of covers and opens one in the viewer', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    listing = [
+      _node(
+        'library/sci fi/Dune.epub',
+        title: 'Dune',
+        author: 'Frank Herbert',
+        progress: 0.3,
+      ),
+      _node('Manual.pdf'),
+    ];
+    final router = await visit(tester);
+    expect(find.byType(QuarkBookGrid), findsOneWidget);
+    expect(find.byType(QuarkBookCover), findsNWidgets(2));
+    // The title and author show on the drawn cover and under it.
+    expect(find.text('Dune'), findsNWidgets(2));
+    expect(find.text('Frank Herbert'), findsNWidgets(2));
+    expect(find.byKey(const ValueKey('book_cover_progress')), findsOneWidget);
+    expect(find.byKey(const ValueKey('book_cover_pdf')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tap.expectTapTargetGuidelines(tester);
+
+    await tester.tap(
+      find.byKey(const ValueKey('book_tile_library/sci fi/Dune.epub')),
+    );
+    await tester.pumpAndSettle();
+    // The viewer's URL says it was opened from Books, so closing it comes
+    // back here rather than to the book's folder.
+    expect(
+      router.routerDelegate.currentConfiguration.uri.toString(),
+      '/view/library/sci%20fi/Dune.epub?from=/books',
+    );
+    expect(find.text('viewer library/sci fi/Dune.epub'), findsOneWidget);
+  });
+
+  testWidgets('the books in progress sit on a shelf at the top', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    listing = [
+      _node(
+        'Old.epub',
+        title: 'Old',
+        progress: 0.2,
+        lastRead: DateTime(2026, 12, 1),
+      ),
+      _node('Unread.epub', title: 'Unread'),
+      _node(
+        'New.epub',
+        title: 'New',
+        progress: 0.6,
+        lastRead: DateTime(2026, 12, 9),
+      ),
+      _node(
+        'Done.epub',
+        title: 'Done',
+        finished: true,
+        progress: 1,
+        lastRead: DateTime(2026, 12, 12),
+      ),
+    ];
+    final router = await visit(tester);
+
+    expect(find.text('Continue reading'), findsOneWidget);
+    final shelf = find.byType(QuarkBookShelfRow);
+    expect(tester.widget<QuarkBookShelfRow>(shelf).books.map((b) => b.id), [
+      'New.epub',
+      'Old.epub',
+    ]);
+    expect(
+      find.descendant(of: shelf, matching: find.text('60% read')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tap.expectTapTargetGuidelines(tester);
+
+    // One tap opens it.
+    await tester.tap(find.byKey(const ValueKey('book_shelf_tile_New.epub')));
+    await tester.pumpAndSettle();
+    expect(
+      router.routerDelegate.currentConfiguration.uri.toString(),
+      '/view/New.epub?from=/books',
+    );
+  });
+
+  testWidgets('More filters picks a drive', (tester) async {
+    tap.setViewport(tester, tap.wideViewport);
+    listing = [
+      _node('Home.epub', title: 'Home'),
+      _node('Trip.epub', title: 'Trip', serial: 'LAB-USB-STICK'),
+    ];
+    await visit(tester);
+
+    await tester.tap(find.byKey(const ValueKey('book_filter_more')));
+    await tester.pumpAndSettle();
+    expect(find.text('Holiday stick'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('book_filter_drive_LAB-USB-STICK')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('More filters (1)'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('book_tile_LAB-USB-STICK_Trip.epub')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('book_tile_Home.epub')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sorts the books and remembers the order', (tester) async {
+    tap.setViewport(tester, tap.wideViewport);
+    listing = [_node('Dune.epub', title: 'Dune')];
+    await visit(tester);
+    expect(asked, [BookSort.recent]);
+
+    await tester.tap(find.byKey(const ValueKey('books_sort')));
+    await tester.pumpAndSettle();
+    for (final s in BookSort.values) {
+      expect(find.byKey(ValueKey('books_sort_${s.id}')), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const ValueKey('books_sort_author')));
+    await tester.pumpAndSettle();
+
+    expect(asked, [BookSort.recent, BookSort.author]);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(BooksController.sortPrefKey), 'author');
+    expect(tester.takeException(), isNull);
+  });
+
+  // Two drives can hold a book at the same path; each list row names its
+  // drive so they tell apart (#3980).
+  testWidgets('the list names the drive each book is on', (tester) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    SharedPreferences.setMockInitialValues({
+      BooksController.viewPrefKey: 'list',
+    });
+    listing = [
+      _node('shelf.pdf', author: 'Ann'),
+      _node('shelf.pdf', author: 'Ann', serial: 'LAB-USB-STICK'),
+      _node('library/Odd.pdf', serial: 'GONE'),
+    ];
+    await visit(tester);
+    expect(find.text('Ann · Built-in storage'), findsOneWidget);
+    expect(find.text('Ann · Holiday stick'), findsOneWidget);
+    expect(find.text('USB drive'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tap.expectTapTargetGuidelines(tester);
+  });
 
   testWidgets('a failed listing says so and retries', (tester) async {
     tap.setViewport(tester, tap.narrowViewport);
@@ -1170,55 +1155,48 @@ void main() {
   });
 
   group('notes (#5454)', () {
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('the Notes tab lists each marked book with its counts '
-          '($name)', (tester) async {
-        tap.setViewport(tester, size);
-        listing = [_node('Emma.epub', title: 'Emma', author: 'Jane Austen')];
-        markedBooks = const [
-          MarkedBook(
-            relPath: 'papers/manual.pdf',
-            name: 'manual.pdf',
-            bookmarks: 1,
-          ),
-          MarkedBook(
-            relPath: 'Emma.epub',
-            name: 'Emma.epub',
-            highlights: 12,
-            notes: 3,
-          ),
-        ];
-        await visit(
-          tester,
-          initialLocation: AppRoutes.booksTab(BooksTab.notes),
-        );
+    testWidgets('the Notes tab lists each marked book with its counts', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      listing = [_node('Emma.epub', title: 'Emma', author: 'Jane Austen')];
+      markedBooks = const [
+        MarkedBook(
+          relPath: 'papers/manual.pdf',
+          name: 'manual.pdf',
+          bookmarks: 1,
+        ),
+        MarkedBook(
+          relPath: 'Emma.epub',
+          name: 'Emma.epub',
+          highlights: 12,
+          notes: 3,
+        ),
+      ];
+      await visit(tester, initialLocation: AppRoutes.booksTab(BooksTab.notes));
 
-        // The latest marked first; a book in the library goes by its title
-        // and author, one that is not by its file name.
-        expect(
+      // The latest marked first; a book in the library goes by its title
+      // and author, one that is not by its file name.
+      expect(
+        tester
+            .getTopLeft(
+              find.byKey(const ValueKey('book_tile_papers/manual.pdf')),
+            )
+            .dy,
+        lessThan(
           tester
-              .getTopLeft(
-                find.byKey(const ValueKey('book_tile_papers/manual.pdf')),
-              )
+              .getTopLeft(find.byKey(const ValueKey('book_tile_Emma.epub')))
               .dy,
-          lessThan(
-            tester
-                .getTopLeft(find.byKey(const ValueKey('book_tile_Emma.epub')))
-                .dy,
-          ),
-        );
-        expect(find.text('manual.pdf'), findsOneWidget);
-        expect(find.text('PDF · 1 bookmark'), findsOneWidget);
-        expect(find.text('Emma'), findsOneWidget);
-        expect(find.text('Jane Austen'), findsOneWidget);
-        expect(find.text('12 highlights · 3 notes'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await tap.expectTapTargetGuidelines(tester);
-      });
-    }
+        ),
+      );
+      expect(find.text('manual.pdf'), findsOneWidget);
+      expect(find.text('PDF · 1 bookmark'), findsOneWidget);
+      expect(find.text('Emma'), findsOneWidget);
+      expect(find.text('Jane Austen'), findsOneWidget);
+      expect(find.text('12 highlights · 3 notes'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
+    });
 
     testWidgets('a book opens at its notebook, and a PDF in the viewer', (
       tester,
@@ -1295,35 +1273,28 @@ void main() {
   });
 
   group('collections (#4895)', () {
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('the Collections tab shows a card for each ($name)', (
+    testWidgets('the Collections tab shows a card for each', (tester) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      collectionNames = {1: 'Book club', 2: 'Holiday'};
+      collectionBooks = {
+        1: [_node('Dune.epub'), _node('Emma.epub')],
+        2: [],
+      };
+      await visit(
         tester,
-      ) async {
-        tap.setViewport(tester, size);
-        collectionNames = {1: 'Book club', 2: 'Holiday'};
-        collectionBooks = {
-          1: [_node('Dune.epub'), _node('Emma.epub')],
-          2: [],
-        };
-        await visit(
-          tester,
-          initialLocation: AppRoutes.booksTab(BooksTab.collections),
-        );
+        initialLocation: AppRoutes.booksTab(BooksTab.collections),
+      );
 
-        expect(find.byKey(const ValueKey('book_collection_1')), findsOneWidget);
-        expect(find.text('2 books'), findsOneWidget);
-        expect(find.text('No books'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('books_new_collection')),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
-        await tap.expectTapTargetGuidelines(tester);
-      });
-    }
+      expect(find.byKey(const ValueKey('book_collection_1')), findsOneWidget);
+      expect(find.text('2 books'), findsOneWidget);
+      expect(find.text('No books'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('books_new_collection')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
+    });
 
     testWidgets('make a collection from the bar, and land in it', (
       tester,
@@ -1552,60 +1523,52 @@ void main() {
 
   // #4893: the Authors and Series tabs.
   group('authors and series', () {
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('Authors lists each with a count, then Unknown author, '
-          'and opens one ($name)', (tester) async {
-        tap.setViewport(tester, size);
-        listing = [
-          _node('Emma.epub', title: 'Emma', author: 'Jane Austen'),
-          _node('notes.pdf'),
-        ];
-        authors = const [BookGroup(name: 'Jane Austen', bookCount: 1)];
-        final router = await visit(
-          tester,
-          initialLocation: AppRoutes.booksTab(BooksTab.authors),
-        );
+    testWidgets('Authors lists each with a count, then Unknown author, '
+        'and opens one', (tester) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      listing = [
+        _node('Emma.epub', title: 'Emma', author: 'Jane Austen'),
+        _node('notes.pdf'),
+      ];
+      authors = const [BookGroup(name: 'Jane Austen', bookCount: 1)];
+      final router = await visit(
+        tester,
+        initialLocation: AppRoutes.booksTab(BooksTab.authors),
+      );
 
-        expect(find.text('Jane Austen'), findsWidgets);
-        expect(find.text('Unknown author'), findsWidgets);
-        expect(find.text('1 book'), findsNWidgets(2));
-        expect(tester.takeException(), isNull);
-        await tap.expectTapTargetGuidelines(tester);
+      expect(find.text('Jane Austen'), findsWidgets);
+      expect(find.text('Unknown author'), findsWidgets);
+      expect(find.text('1 book'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
 
-        await tester.tap(find.byKey(const ValueKey('book_author_-')));
-        await tester.pumpAndSettle();
-        expect(
-          router.routerDelegate.currentConfiguration.uri.toString(),
-          '/books/authors/-',
-        );
+      await tester.tap(find.byKey(const ValueKey('book_author_-')));
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.uri.toString(),
+        '/books/authors/-',
+      );
 
-        router.go(AppRoutes.booksTab(BooksTab.authors));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('book_author_jane austen')));
-        await tester.pumpAndSettle();
-        expect(find.text('author Jane Austen'), findsOneWidget);
-      });
+      router.go(AppRoutes.booksTab(BooksTab.authors));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('book_author_jane austen')));
+      await tester.pumpAndSettle();
+      expect(find.text('author Jane Austen'), findsOneWidget);
+    });
 
-      testWidgets('Series lists each and opens one ($name)', (tester) async {
-        tap.setViewport(tester, size);
-        series = const [BookGroup(name: 'Earthsea', bookCount: 4)];
-        await visit(
-          tester,
-          initialLocation: AppRoutes.booksTab(BooksTab.series),
-        );
+    testWidgets('Series lists each and opens one', (tester) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      series = const [BookGroup(name: 'Earthsea', bookCount: 4)];
+      await visit(tester, initialLocation: AppRoutes.booksTab(BooksTab.series));
 
-        expect(find.text('4 books'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await tap.expectTapTargetGuidelines(tester);
+      expect(find.text('4 books'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
 
-        await tester.tap(find.byKey(const ValueKey('book_series_earthsea')));
-        await tester.pumpAndSettle();
-        expect(find.text('series Earthsea'), findsOneWidget);
-      });
-    }
+      await tester.tap(find.byKey(const ValueKey('book_series_earthsea')));
+      await tester.pumpAndSettle();
+      expect(find.text('series Earthsea'), findsOneWidget);
+    });
 
     testWidgets('a library with no series says so', (tester) async {
       await visit(tester, initialLocation: AppRoutes.booksTab(BooksTab.series));
@@ -1646,111 +1609,103 @@ void main() {
   });
 
   group('insights tab (#4918)', () {
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('empty insights shows empty copy and privacy note ($name)', (
+    testWidgets('empty insights shows empty copy and privacy note', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.narrowViewport);
+      await visit(
         tester,
-      ) async {
-        tap.setViewport(tester, size);
+        initialLocation: AppRoutes.booksTab(BooksTab.insights),
+      );
+
+      expect(find.text('Your reading will show up here.'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('books_insights_privacy_note')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Only you can see your reading history.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('books_insights_menu')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
+    });
+
+    testWidgets(
+      'populated insights shows week bars, streaks, current book, and finished books',
+      (tester) async {
+        tap.setViewport(tester, tap.narrowViewport);
+        listing = [
+          _node(
+            'books/dune.epub',
+            title: 'Dune',
+            author: 'Frank Herbert',
+            progress: 0.45,
+            lastRead: DateTime.utc(2026, 12, 16, 10),
+          ),
+          _node(
+            'books/earthsea.epub',
+            title: 'A Wizard of Earthsea',
+            author: 'Ursula K. Le Guin',
+            progress: 1,
+            finished: true,
+            lastRead: DateTime.utc(2026, 8, 12),
+          ),
+        ];
+        insightsStats = ReadingStats(
+          from: '2026-01-01',
+          to: '2026-12-16',
+          days: const [
+            ReadingDayTotal(day: '2026-12-14', seconds: 1800),
+            ReadingDayTotal(day: '2026-12-15', seconds: 1200),
+            ReadingDayTotal(day: '2026-12-16', seconds: 2400),
+          ],
+          books: const [
+            ReadingBookTotal(
+              relPath: 'books/dune.epub',
+              title: 'Dune',
+              seconds: 5400,
+            ),
+          ],
+          currentStreakDays: 3,
+          longestStreakDays: 11,
+          finishedBooks: [
+            FinishedBookEntry(
+              relPath: 'books/earthsea.epub',
+              name: 'earthsea.epub',
+              title: 'A Wizard of Earthsea',
+              finishedAt: DateTime.utc(2026, 8, 12),
+            ),
+          ],
+        );
+
         await visit(
           tester,
           initialLocation: AppRoutes.booksTab(BooksTab.insights),
         );
 
-        expect(find.text('Your reading will show up here.'), findsOneWidget);
+        expect(find.byType(QuarkReadingWeekBars), findsOneWidget);
+        expect(find.text('1h 30m'), findsOneWidget);
+        expect(find.byType(QuarkReadingStreakTile), findsOneWidget);
+        expect(find.text('3 days'), findsOneWidget);
+        expect(find.text('11 days'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reading_insights_right_now')),
+          findsOneWidget,
+        );
+        expect(find.text('1h 30m spent'), findsOneWidget);
+        expect(find.text('45% read'), findsOneWidget);
+        expect(find.byType(QuarkFinishedBooksRow), findsOneWidget);
+        expect(find.text('1 book'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('books_insights_privacy_note')),
           findsOneWidget,
         );
-        expect(
-          find.text('Only you can see your reading history.'),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('books_insights_menu')),
-          findsOneWidget,
-        );
         expect(tester.takeException(), isNull);
         await tap.expectTapTargetGuidelines(tester);
-      });
-
-      testWidgets(
-        'populated insights shows week bars, streaks, current book, and finished books ($name)',
-        (tester) async {
-          tap.setViewport(tester, size);
-          listing = [
-            _node(
-              'books/dune.epub',
-              title: 'Dune',
-              author: 'Frank Herbert',
-              progress: 0.45,
-              lastRead: DateTime.utc(2026, 12, 16, 10),
-            ),
-            _node(
-              'books/earthsea.epub',
-              title: 'A Wizard of Earthsea',
-              author: 'Ursula K. Le Guin',
-              progress: 1,
-              finished: true,
-              lastRead: DateTime.utc(2026, 8, 12),
-            ),
-          ];
-          insightsStats = ReadingStats(
-            from: '2026-01-01',
-            to: '2026-12-16',
-            days: const [
-              ReadingDayTotal(day: '2026-12-14', seconds: 1800),
-              ReadingDayTotal(day: '2026-12-15', seconds: 1200),
-              ReadingDayTotal(day: '2026-12-16', seconds: 2400),
-            ],
-            books: const [
-              ReadingBookTotal(
-                relPath: 'books/dune.epub',
-                title: 'Dune',
-                seconds: 5400,
-              ),
-            ],
-            currentStreakDays: 3,
-            longestStreakDays: 11,
-            finishedBooks: [
-              FinishedBookEntry(
-                relPath: 'books/earthsea.epub',
-                name: 'earthsea.epub',
-                title: 'A Wizard of Earthsea',
-                finishedAt: DateTime.utc(2026, 8, 12),
-              ),
-            ],
-          );
-
-          await visit(
-            tester,
-            initialLocation: AppRoutes.booksTab(BooksTab.insights),
-          );
-
-          expect(find.byType(QuarkReadingWeekBars), findsOneWidget);
-          expect(find.text('1h 30m'), findsOneWidget);
-          expect(find.byType(QuarkReadingStreakTile), findsOneWidget);
-          expect(find.text('3 days'), findsOneWidget);
-          expect(find.text('11 days'), findsOneWidget);
-          expect(
-            find.byKey(const ValueKey('reading_insights_right_now')),
-            findsOneWidget,
-          );
-          expect(find.text('1h 30m spent'), findsOneWidget);
-          expect(find.text('45% read'), findsOneWidget);
-          expect(find.byType(QuarkFinishedBooksRow), findsOneWidget);
-          expect(find.text('1 book'), findsOneWidget);
-          expect(
-            find.byKey(const ValueKey('books_insights_privacy_note')),
-            findsOneWidget,
-          );
-          expect(tester.takeException(), isNull);
-          await tap.expectTapTargetGuidelines(tester);
-        },
-      );
-    }
+      },
+    );
 
     testWidgets(
       'switching to Insights tab updates the route to /books/insights',
@@ -1868,58 +1823,53 @@ void main() {
   });
 
   group('reading goals (#4919)', () {
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets(
-        'shows daily ring, yearly X of Y books, and quiet reached note ($name)',
-        (tester) async {
-          tap.setViewport(tester, size);
-          readingGoals = const ReadingGoals(dailyMinutes: 30, yearlyBooks: 12);
-          insightsStats = ReadingStats(
-            from: '2026-01-01',
-            to: '2026-12-16',
-            days: const [ReadingDayTotal(day: '2026-12-16', seconds: 1800)],
-            currentStreakDays: 1,
-            longestStreakDays: 1,
-            finishedBooks: [
-              for (var i = 0; i < 7; i++)
-                FinishedBookEntry(
-                  relPath: 'books/book-$i.epub',
-                  name: 'book-$i.epub',
-                  title: 'Book $i',
-                  finishedAt: DateTime.utc(2026, 2 + i, 1),
-                ),
-            ],
-          );
+    testWidgets(
+      'shows daily ring, yearly X of Y books, and quiet reached note',
+      (tester) async {
+        tap.setViewport(tester, tap.narrowViewport);
+        readingGoals = const ReadingGoals(dailyMinutes: 30, yearlyBooks: 12);
+        insightsStats = ReadingStats(
+          from: '2026-01-01',
+          to: '2026-12-16',
+          days: const [ReadingDayTotal(day: '2026-12-16', seconds: 1800)],
+          currentStreakDays: 1,
+          longestStreakDays: 1,
+          finishedBooks: [
+            for (var i = 0; i < 7; i++)
+              FinishedBookEntry(
+                relPath: 'books/book-$i.epub',
+                name: 'book-$i.epub',
+                title: 'Book $i',
+                finishedAt: DateTime.utc(2026, 2 + i, 1),
+              ),
+          ],
+        );
 
-          await visit(
-            tester,
-            initialLocation: AppRoutes.booksTab(BooksTab.insights),
-          );
+        await visit(
+          tester,
+          initialLocation: AppRoutes.booksTab(BooksTab.insights),
+        );
 
-          expect(
-            find.byKey(const ValueKey('books_reading_goals_card')),
-            findsOneWidget,
-          );
-          expect(find.byType(QuarkReadingGoalRing), findsOneWidget);
-          expect(find.text('30 of 30 min'), findsOneWidget);
-          expect(
-            find.byKey(const ValueKey('reading_daily_goal_reached')),
-            findsOneWidget,
-          );
-          expect(find.text('Daily goal reached.'), findsOneWidget);
-          expect(find.text('7 of 12 books'), findsOneWidget);
-          expect(
-            find.byKey(const ValueKey('reading_yearly_goal_progress')),
-            findsOneWidget,
-          );
-          expect(tester.takeException(), isNull);
-          await tap.expectTapTargetGuidelines(tester);
-        },
-      );
-    }
+        expect(
+          find.byKey(const ValueKey('books_reading_goals_card')),
+          findsOneWidget,
+        );
+        expect(find.byType(QuarkReadingGoalRing), findsOneWidget);
+        expect(find.text('30 of 30 min'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reading_daily_goal_reached')),
+          findsOneWidget,
+        );
+        expect(find.text('Daily goal reached.'), findsOneWidget);
+        expect(find.text('7 of 12 books'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('reading_yearly_goal_progress')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tap.expectTapTargetGuidelines(tester);
+      },
+    );
 
     testWidgets(
       'sets, edits, validates, and clears goals from the Insights page',

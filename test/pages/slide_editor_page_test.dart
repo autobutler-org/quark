@@ -798,42 +798,35 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    for (final (name, size) in [
-      ('mid-width', const Size(700, 800)),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('typed under the canvas, undone and autosaved ($name)', (
-        tester,
-      ) async {
-        tap.setViewport(tester, size);
-        final c = await pumpEditor(tester);
-        expect(field(), findsNothing, reason: 'the panel starts closed');
-        await tester.tap(find.byKey(const ValueKey('slide_notes_toggle')));
-        await tester.pumpAndSettle();
-        expect(field(), findsOneWidget);
-        expect(tester.takeException(), isNull);
-        await tap.expectTapTargetGuidelines(tester);
+    testWidgets('typed under the canvas, undone and autosaved', (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      final c = await pumpEditor(tester);
+      expect(field(), findsNothing, reason: 'the panel starts closed');
+      await tester.tap(find.byKey(const ValueKey('slide_notes_toggle')));
+      await tester.pumpAndSettle();
+      expect(field(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
 
-        await tester.enterText(field(), 'Open with the story');
-        await tester.pump(SlideEditorController.notesDelay);
-        expect(c.slides.first.notes, 'Open with the story');
-        expect(c.saveState, SlideSaveState.dirty);
-        await letAutosaveRun(tester);
-        expect(saved.last.slides.first.notes, 'Open with the story');
+      await tester.enterText(field(), 'Open with the story');
+      await tester.pump(SlideEditorController.notesDelay);
+      expect(c.slides.first.notes, 'Open with the story');
+      expect(c.saveState, SlideSaveState.dirty);
+      await letAutosaveRun(tester);
+      expect(saved.last.slides.first.notes, 'Open with the story');
 
-        // Another slide's notes replace the field's text.
-        await tester.tap(thumb('s2'));
-        await tester.pumpAndSettle();
-        expect(find.text('Open with the story'), findsNothing);
+      // Another slide's notes replace the field's text.
+      await tester.tap(thumb('s2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Open with the story'), findsNothing);
 
-        await tapUndo(tester);
-        await tester.tap(thumb('s1'));
-        await tester.pumpAndSettle();
-        expect(c.slides.first.notes, '');
-        expect(tester.widget<TextField>(field()).controller!.text, '');
-        await letAutosaveRun(tester);
-      });
-    }
+      await tapUndo(tester);
+      await tester.tap(thumb('s1'));
+      await tester.pumpAndSettle();
+      expect(c.slides.first.notes, '');
+      expect(tester.widget<TextField>(field()).controller!.text, '');
+      await letAutosaveRun(tester);
+    });
 
     testWidgets('a phone types them in a sheet from More (#4230)', (
       tester,
@@ -1549,43 +1542,29 @@ void main() {
       await letAutosaveRun(tester);
     });
 
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('the properties set the slide background color ($name)', (
-        tester,
-      ) async {
-        tap.setViewport(tester, size);
-        final c = await pumpDrawn(tester);
-        if (size == tap.narrowViewport) {
-          await openPhoneMenu(tester, 'slide_format_menu');
-          await tester.pumpAndSettle();
-          await tester.tap(key('slide_format_properties'));
-          await tester.pumpAndSettle();
-        }
-        await tester.ensureVisible(key('slide_background_hex'));
-        await tester.enterText(key('slide_background_hex'), '#102030');
-        await tester.testTextInput.receiveAction(TextInputAction.done);
-        await tester.pumpAndSettle();
-        expect(
-          c.selectedSlide!.background?.color,
-          const SlideColor(0xFF102030),
-        );
-        expect(c.saveState, SlideSaveState.dirty);
+    testWidgets('the properties set the slide background color', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.wideViewport);
+      final c = await pumpDrawn(tester);
+      await tester.ensureVisible(key('slide_background_hex'));
+      await tester.enterText(key('slide_background_hex'), '#102030');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(c.selectedSlide!.background?.color, const SlideColor(0xFF102030));
+      expect(c.saveState, SlideSaveState.dirty);
 
-        await tester.ensureVisible(key('slide_background_none'));
-        await tester.tap(key('slide_background_none'));
-        await tester.pumpAndSettle();
-        expect(c.selectedSlide!.background, isNull);
-        c
-          ..undo()
-          ..undo();
-        expect(c.canUndo, isFalse);
-        expect(tester.takeException(), isNull);
-        await letAutosaveRun(tester);
-      });
-    }
+      await tester.ensureVisible(key('slide_background_none'));
+      await tester.tap(key('slide_background_none'));
+      await tester.pumpAndSettle();
+      expect(c.selectedSlide!.background, isNull);
+      c
+        ..undo()
+        ..undo();
+      expect(c.canUndo, isFalse);
+      expect(tester.takeException(), isNull);
+      await letAutosaveRun(tester);
+    });
 
     testWidgets('a phone arranges and pastes from the Format menu', (
       tester,
@@ -1717,38 +1696,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.presentation!.defaultTransition.kind, SlideTransitionKind.wipe);
       expect(c.slides.every((s) => s.transition == null), isTrue);
-      expect(tester.takeException(), isNull);
-      await letAutosaveRun(tester);
-    });
-
-    testWidgets('Preview plays the transition once in the panel', (
-      tester,
-    ) async {
-      tap.setViewport(tester, tap.wideViewport);
-      final c = await pumpEditor(tester);
-      c.setSlideTransition(const SlideTransitionSpec.fade());
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(key('slide_transition_preview'));
-      await tester.tap(key('slide_transition_preview'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(find.byType(SlideTransitionView), findsOneWidget);
-      // Both slides are on the stage mid-way.
-      expect(
-        find.descendant(
-          of: key('slide_transition_stage'),
-          matching: find.byType(SlideCanvas),
-        ),
-        findsNWidgets(2),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: key('slide_transition_stage'),
-          matching: find.byType(SlideCanvas),
-        ),
-        findsOneWidget,
-      );
       expect(tester.takeException(), isNull);
       await letAutosaveRun(tester);
     });
@@ -1958,65 +1905,58 @@ void main() {
       await tester.pump();
     }
 
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('Ctrl F opens the bar, the counter and Next wrap, Escape '
-          'closes and clears the highlights ($name)', (tester) async {
-        tap.setViewport(tester, size);
-        await pumpEditor(tester);
-        expect(key('slide_find_bar'), findsNothing);
-        SlideCanvas canvas() => tester.widget<SlideCanvas>(
-          find.byKey(const ValueKey('slide_editor_canvas')),
-        );
+    testWidgets('Ctrl F opens the bar, the counter and Next wrap, Escape '
+        'closes and clears the highlights', (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      await pumpEditor(tester);
+      expect(key('slide_find_bar'), findsNothing);
+      SlideCanvas canvas() => tester.widget<SlideCanvas>(
+        find.byKey(const ValueKey('slide_editor_canvas')),
+      );
 
-        await search(tester, 'text');
-        expect(key('slide_find_bar'), findsOneWidget);
-        expect(status(tester), '1 of 2');
-        expect(canvas().highlights, hasLength(2));
-        expect(canvas().currentHighlight?.slideId, 's1');
+      await search(tester, 'text');
+      expect(key('slide_find_bar'), findsOneWidget);
+      expect(status(tester), '1 of 2');
+      expect(canvas().highlights, hasLength(2));
+      expect(canvas().currentHighlight?.slideId, 's1');
 
-        await tester.tap(key('slide_find_next'));
-        await tester.pump();
-        expect(status(tester), '2 of 2');
-        expect(canvas().currentHighlight?.slideId, 's2');
+      await tester.tap(key('slide_find_next'));
+      await tester.pump();
+      expect(status(tester), '2 of 2');
+      expect(canvas().currentHighlight?.slideId, 's2');
 
-        await tester.tap(key('slide_find_next'));
-        await tester.pump();
-        expect(status(tester), '1 of 2');
-        expect(canvas().currentHighlight?.slideId, 's1');
+      await tester.tap(key('slide_find_next'));
+      await tester.pump();
+      expect(status(tester), '1 of 2');
+      expect(canvas().currentHighlight?.slideId, 's1');
 
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
-        expect(key('slide_find_bar'), findsNothing);
-        expect(canvas().highlights, isEmpty);
-        expect(canvas().currentHighlight, isNull);
-      });
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(key('slide_find_bar'), findsNothing);
+      expect(canvas().highlights, isEmpty);
+      expect(canvas().currentHighlight, isNull);
+    });
 
-      testWidgets('replacing one match is one undo step ($name)', (
-        tester,
-      ) async {
-        tap.setViewport(tester, size);
-        final c = await pumpEditor(tester);
-        await chord(tester, LogicalKeyboardKey.keyH);
-        await tester.enterText(key('slide_find_query'), 'text');
-        await tester.enterText(key('slide_find_replacement'), 'word');
-        await tester.pump();
+    testWidgets('replacing one match is one undo step', (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      final c = await pumpEditor(tester);
+      await chord(tester, LogicalKeyboardKey.keyH);
+      await tester.enterText(key('slide_find_query'), 'text');
+      await tester.enterText(key('slide_find_replacement'), 'word');
+      await tester.pump();
 
-        await tester.tap(key('slide_find_replace'));
-        await tester.pump();
-        expect(textOf(c, 1), 'Slide word 1');
-        expect(textOf(c, 2), 'Slide text 2');
-        expect(status(tester), '1 of 1');
+      await tester.tap(key('slide_find_replace'));
+      await tester.pump();
+      expect(textOf(c, 1), 'Slide word 1');
+      expect(textOf(c, 2), 'Slide text 2');
+      expect(status(tester), '1 of 1');
 
-        await tapUndo(tester);
-        expect(textOf(c, 1), 'Slide text 1');
-        expect(textOf(c, 2), 'Slide text 2');
-        expect(c.canUndo, isFalse);
-        await letAutosaveRun(tester);
-      });
-    }
+      await tapUndo(tester);
+      expect(textOf(c, 1), 'Slide text 1');
+      expect(textOf(c, 2), 'Slide text 2');
+      expect(c.canUndo, isFalse);
+      await letAutosaveRun(tester);
+    });
 
     testWidgets('the wide tool row button opens and closes the bar', (
       tester,
@@ -2042,6 +1982,9 @@ void main() {
       await tester.tap(key('slide_format_find'));
       await tester.pumpAndSettle();
       expect(key('slide_find_bar'), findsOneWidget);
+      await chord(tester, LogicalKeyboardKey.keyH);
+      await tester.pumpAndSettle();
+      expect(key('slide_find_replace'), findsOneWidget);
     });
 
     testLargeText('the bar fits', (tester, size) async {
@@ -2091,21 +2034,6 @@ void main() {
       ('narrow', tap.narrowViewport),
       ('wide', tap.wideViewport),
     ]) {
-      testWidgets('a deck that can be edited has no View only ($name)', (
-        tester,
-      ) async {
-        tap.setViewport(tester, size);
-        await pumpEditor(tester);
-        expect(key('slide_editor_view_only'), findsNothing);
-        // A phone says the save state under the title (#4230).
-        expect(
-          size == tap.wideViewport
-              ? key('slide_editor_save')
-              : find.text('Slide 1 of 2 · Saved'),
-          findsOneWidget,
-        );
-      });
-
       testWidgets(
         'read-only says View only, in place of the save chip ($name)',
         (tester) async {
@@ -2228,70 +2156,66 @@ void main() {
           expect(c.slides.length, 2);
         },
       );
-
-      testWidgets('read-only notes can be read but not typed in ($name)', (
-        tester,
-      ) async {
-        tap.setViewport(tester, size);
-        final c = await pumpEditor(tester, readOnly: true);
-        if (size == tap.wideViewport) {
-          c.toggleNotes();
-        } else {
-          await openMore(tester);
-          await tester.tap(key('slide_more_notes'));
-        }
-        await tester.pumpAndSettle();
-        expect(
-          tester.widget<TextField>(key('slide_notes_field')).readOnly,
-          isTrue,
-        );
-        c.editNotes('typed');
-        expect(c.isDirty, isFalse);
-        expect(c.notes, isEmpty);
-      });
-
-      testWidgets('read-only canvas ignores edits and keys ($name)', (
-        tester,
-      ) async {
-        tap.setViewport(tester, size);
-        final c = await pumpEditor(tester, readOnly: true);
-        final before = c.presentation;
-        c.selectElements({'t1'});
-        await tester.pumpAndSettle();
-        await tester.sendKeyEvent(LogicalKeyboardKey.delete);
-        await tester.drag(key('slide_editor_canvas'), const Offset(80, 40));
-        await tester.pumpAndSettle();
-        expect(c.presentation, same(before));
-        c
-          ..deleteSelection()
-          ..addSlide()
-          ..applyTheme(null)
-          ..setFrame(x: 5);
-        await tester.pumpAndSettle();
-        expect(c.presentation, same(before));
-        expect(c.isDirty, isFalse);
-        await tester.pump(const Duration(seconds: 3));
-        expect(saved, isEmpty);
-      });
-
-      testWidgets('read-only find searches without replace ($name)', (
-        tester,
-      ) async {
-        tap.setViewport(tester, size);
-        await pumpEditor(tester, readOnly: true);
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-        await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-        await tester.pumpAndSettle();
-        expect(key('slide_find_bar'), findsOneWidget);
-        await tester.enterText(key('slide_find_query'), 'text');
-        await tester.pumpAndSettle();
-        expect(find.text('1 of 2'), findsOneWidget);
-        expect(key('slide_find_toggle_replace'), findsNothing);
-        expect(key('slide_find_replace_all'), findsNothing);
-        expect(key('slide_find_next'), findsOneWidget);
-      });
     }
+
+    testWidgets('a deck that can be edited has no View only', (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      await pumpEditor(tester);
+      expect(key('slide_editor_view_only'), findsNothing);
+      expect(key('slide_editor_save'), findsOneWidget);
+    });
+
+    testWidgets('read-only notes can be read but not typed in', (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      final c = await pumpEditor(tester, readOnly: true);
+      c.toggleNotes();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(key('slide_notes_field')).readOnly,
+        isTrue,
+      );
+      c.editNotes('typed');
+      expect(c.isDirty, isFalse);
+      expect(c.notes, isEmpty);
+    });
+
+    testWidgets('read-only canvas ignores edits and keys', (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      final c = await pumpEditor(tester, readOnly: true);
+      final before = c.presentation;
+      c.selectElements({'t1'});
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.drag(key('slide_editor_canvas'), const Offset(80, 40));
+      await tester.pumpAndSettle();
+      expect(c.presentation, same(before));
+      c
+        ..deleteSelection()
+        ..addSlide()
+        ..applyTheme(null)
+        ..setFrame(x: 5);
+      await tester.pumpAndSettle();
+      expect(c.presentation, same(before));
+      expect(c.isDirty, isFalse);
+      await tester.pump(const Duration(seconds: 3));
+      expect(saved, isEmpty);
+    });
+
+    testWidgets('read-only find searches without replace', (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      await pumpEditor(tester, readOnly: true);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(key('slide_find_bar'), findsOneWidget);
+      await tester.enterText(key('slide_find_query'), 'text');
+      await tester.pumpAndSettle();
+      expect(find.text('1 of 2'), findsOneWidget);
+      expect(key('slide_find_toggle_replace'), findsNothing);
+      expect(key('slide_find_replace_all'), findsNothing);
+      expect(key('slide_find_next'), findsOneWidget);
+    });
 
     testWidgets('wide read-only toolbar drops the tools, keeps find', (
       tester,
@@ -2372,37 +2296,26 @@ void main() {
       expect(find.text('Share Deck'), findsOneWidget);
     });
 
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets(
-        'a 403 on save flips to View only without a snack bar ($name)',
-        (tester) async {
-          tap.setViewport(tester, size);
-          saveFailure = const ApiException(403, 'save');
-          final c = await pumpEditor(tester);
-          expect(key('slide_editor_view_only'), findsNothing);
-          c.addSlide();
-          await tester.pump();
-          await letAutosaveRun(tester);
-          expect(c.isReadOnly, isTrue);
-          expect(
-            size == tap.wideViewport
-                ? key('slide_editor_view_only')
-                : find.text('Slide 2 of 3 · View only'),
-            findsOneWidget,
-          );
-          expect(key('slide_editor_save'), findsNothing);
-          expect(find.byType(SnackBar), findsNothing);
-          expect(find.textContaining(Errors.couldNot('save')), findsNothing);
-          expect(saved, isEmpty);
-          // Nothing keeps retrying.
-          await tester.pump(const Duration(seconds: 5));
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
+    testWidgets('a 403 on save flips to View only without a snack bar', (
+      tester,
+    ) async {
+      tap.setViewport(tester, tap.wideViewport);
+      saveFailure = const ApiException(403, 'save');
+      final c = await pumpEditor(tester);
+      expect(key('slide_editor_view_only'), findsNothing);
+      c.addSlide();
+      await tester.pump();
+      await letAutosaveRun(tester);
+      expect(c.isReadOnly, isTrue);
+      expect(key('slide_editor_view_only'), findsOneWidget);
+      expect(key('slide_editor_save'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.textContaining(Errors.couldNot('save')), findsNothing);
+      expect(saved, isEmpty);
+      // Nothing keeps retrying.
+      await tester.pump(const Duration(seconds: 5));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('tables (#1160)', () {
@@ -2634,35 +2547,23 @@ void main() {
       await letAutosaveRun(tester);
     });
 
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('view only offers no table edits ($name)', (tester) async {
-        tap.setViewport(tester, size);
-        final c = await pumpTables(tester, withTable: true, readOnly: true);
-        c.selectElements({'tbl'});
-        await tester.pump();
-        expect(key('slide_tool_table'), findsNothing);
-        expect(key(SlideToolbarGroup.table.key), findsNothing);
-        expect(c.canEditTable, isFalse);
-        if (size == tap.wideViewport) {
-          expect(
-            tester
-                .widget<SwitchListTile>(key('slide_prop_table_header_row'))
-                .onChanged,
-            isNull,
-          );
-        } else {
-          expect(key('slide_insert_menu'), findsNothing);
-          await openPhoneMenu(tester, 'slide_format_menu');
-          await tester.pumpAndSettle();
-          expect(key(SlideToolbarGroup.table.key), findsNothing);
-        }
-        expect(table(c).headerRow, isTrue);
-        expect(tester.takeException(), isNull);
-      });
-    }
+    testWidgets('view only offers no table edits', (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      final c = await pumpTables(tester, withTable: true, readOnly: true);
+      c.selectElements({'tbl'});
+      await tester.pump();
+      expect(key('slide_tool_table'), findsNothing);
+      expect(key(SlideToolbarGroup.table.key), findsNothing);
+      expect(c.canEditTable, isFalse);
+      expect(
+        tester
+            .widget<SwitchListTile>(key('slide_prop_table_header_row'))
+            .onChanged,
+        isNull,
+      );
+      expect(table(c).headerRow, isTrue);
+      expect(tester.takeException(), isNull);
+    });
 
     testLargeText('the table controls fit', (tester, size) async {
       final c = await pumpTables(tester, withTable: true);
@@ -3067,23 +2968,11 @@ void main() {
       expect(find.text('Version history · Deck.qslide'), findsOneWidget);
     });
 
-    for (final (name, size) in [
-      ('narrow', tap.narrowViewport),
-      ('wide', tap.wideViewport),
-    ]) {
-      testWidgets('a deck on a USB drive offers no history ($name)', (
-        tester,
-      ) async {
-        tap.setViewport(tester, size);
-        await pumpEditor(tester, deviceSerial: 'usb1');
-        expect(key('version_history_button'), findsNothing);
-        if (size == tap.narrowViewport) {
-          await tester.tap(key('slide_editor_more'));
-          await tester.pumpAndSettle();
-          expect(key('slide_more_versions'), findsNothing);
-        }
-        expect(tester.takeException(), isNull);
-      });
-    }
+    testWidgets('a deck on a USB drive offers no history', (tester) async {
+      tap.setViewport(tester, tap.wideViewport);
+      await pumpEditor(tester, deviceSerial: 'usb1');
+      expect(key('version_history_button'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

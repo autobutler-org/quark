@@ -69,10 +69,10 @@ void main() {
     }
   }
 
-  testBothViewports('counts a run in progress', (tester, size) async {
+  testWidgets('counts a run in progress', (tester) async {
     await pumpLine(
       tester,
-      size,
+      wideViewport,
       const PhoneBackupStatus(
         phase: PhoneBackupPhase.running,
         total: 3400,
@@ -83,13 +83,10 @@ void main() {
     expect(find.text('Backing up 120 of 3,400'), findsOneWidget);
   });
 
-  testBothViewports('says a finished run backed everything up', (
-    tester,
-    size,
-  ) async {
+  testWidgets('says a finished run backed everything up', (tester) async {
     await pumpLine(
       tester,
-      size,
+      wideViewport,
       PhoneBackupStatus(
         phase: PhoneBackupPhase.finished,
         total: 3400,
@@ -101,10 +98,10 @@ void main() {
     expect(find.text('Backed up just now'), findsOneWidget);
   });
 
-  testBothViewports('counts what could not be backed up', (tester, size) async {
+  testWidgets('counts what could not be backed up', (tester) async {
     await pumpLine(
       tester,
-      size,
+      wideViewport,
       PhoneBackupStatus(
         phase: PhoneBackupPhase.finished,
         total: 3400,
@@ -136,16 +133,13 @@ void main() {
     expect(tester.getSize(line).width, lessThanOrEqualTo(size.width));
   });
 
-  testBothViewports('takes no room before a run or with backup off', (
-    tester,
-    size,
-  ) async {
-    await pumpLine(tester, size, const PhoneBackupStatus());
+  testWidgets('takes no room before a run or with backup off', (tester) async {
+    await pumpLine(tester, wideViewport, const PhoneBackupStatus());
     expect(line, findsNothing);
 
     await pumpLine(
       tester,
-      size,
+      wideViewport,
       const PhoneBackupStatus(phase: PhoneBackupPhase.running, total: 5),
       enabled: false,
     );

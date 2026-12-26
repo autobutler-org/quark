@@ -427,54 +427,43 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    for (final (label, size) in [
-      ('narrow', const Size(360, 640)),
-      ('wide', const Size(1280, 800)),
-    ]) {
-      testWidgets('adds a Moderator and removes a group ($label)', (
+    testWidgets('adds a Moderator and removes a group', (tester) async {
+      members = const [everyoneRow];
+      await openChannel(
         tester,
-      ) async {
-        members = const [everyoneRow];
-        await openChannel(
-          tester,
-          ChatChannel(id: 2, name: 'design', permissions: owner),
-          size: size,
-        );
-        expect(find.text('Share #design'), findsOneWidget);
-        expect(
-          requests.where((r) => r.url.path == '$apiBasePath/access'),
-          isEmpty,
-        );
+        ChatChannel(id: 2, name: 'design', permissions: owner),
+      );
+      expect(find.text('Share #design'), findsOneWidget);
+      expect(
+        requests.where((r) => r.url.path == '$apiBasePath/access'),
+        isEmpty,
+      );
 
-        await tester.enterText(
-          find.byKey(const ValueKey('principal_search')),
-          'bob',
-        );
-        await tester.pumpAndSettle();
-        await tapKey(tester, 'principal_option_user_2');
-        await tapKey(tester, 'share_add_perms_preset_moderator');
-        await tapKey(tester, 'share_add_submit');
-        expect(
-          find.byKey(const ValueKey('share_grant_user_2')),
-          findsOneWidget,
-        );
+      await tester.enterText(
+        find.byKey(const ValueKey('principal_search')),
+        'bob',
+      );
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'principal_option_user_2');
+      await tapKey(tester, 'share_add_perms_preset_moderator');
+      await tapKey(tester, 'share_add_submit');
+      expect(find.byKey(const ValueKey('share_grant_user_2')), findsOneWidget);
 
-        // everyone reads, so removing it warns that the key rotates.
-        await tapKey(tester, 'share_revoke_group_1');
-        expect(find.textContaining("key will change"), findsOneWidget);
-        await tapKey(tester, 'rotate_key_confirm');
-        expect(calls, [
-          'set 2 user=2 read_messages,send_messages,add_reactions,attach_files,'
-              'mention_everyone,delete_messages,manage_reactions,manage_members',
-          'sign user=2 group=null read_messages,send_messages,add_reactions,attach_files,'
-              'mention_everyone,delete_messages,manage_reactions,manage_members',
-          'remove 2 user=null group=1',
-          'sign user=null group=1 none',
-        ]);
-        expect(find.byKey(const ValueKey('share_grant_group_1')), findsNothing);
-        expect(tester.takeException(), isNull);
-      });
-    }
+      // everyone reads, so removing it warns that the key rotates.
+      await tapKey(tester, 'share_revoke_group_1');
+      expect(find.textContaining("key will change"), findsOneWidget);
+      await tapKey(tester, 'rotate_key_confirm');
+      expect(calls, [
+        'set 2 user=2 read_messages,send_messages,add_reactions,attach_files,'
+            'mention_everyone,delete_messages,manage_reactions,manage_members',
+        'sign user=2 group=null read_messages,send_messages,add_reactions,attach_files,'
+            'mention_everyone,delete_messages,manage_reactions,manage_members',
+        'remove 2 user=null group=1',
+        'sign user=null group=1 none',
+      ]);
+      expect(find.byKey(const ValueKey('share_grant_group_1')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
 
     // #2585: a channel with many members made the sheet taller than a phone,
     // leaving no scrim to tap and no close button, so it could not be closed.

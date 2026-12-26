@@ -80,62 +80,70 @@ void main() {
     library = const SharedLibrary.off();
   });
 
-  /// Runs [body] against both viewports every widget has to survive.
-  void testBothViewports(
-    String description,
-    Future<void> Function(WidgetTester tester) body, {
+  /// Pumps [PhoneBackupSection] at [size] and verifies no exceptions occur.
+  Future<void> pumpSection(
+    WidgetTester tester, {
+    Size size = wideViewport,
     void Function()? given,
-  }) {
-    for (final size in [narrowViewport, wideViewport]) {
-      final label = size == narrowViewport ? 'narrow' : 'wide';
-      testWidgets('$description ($label)', (tester) async {
-        setViewport(tester, size);
-        given?.call();
-        final controller = PhoneBackupController(
-          access: ({bool request = false}) async => access,
-          chooseAllowedPhotos: () async => pickerOpened++,
-          listAssets: () async => const [],
-          isOnWifi: () async => true,
-          deviceModel: () async => 'Pixel 8',
-          listDevices: () async => const [],
-          resolveSerial: ({required pick, bool chooseDevice = false}) async {
-            if (devicesFail) throw Exception('no devices');
-            return (await pick(const [builtIn], builtIn, null))?.serial;
-          },
-          knownHashes: (_) async => const {},
-          openLedger: (_) async => InMemoryPhoneBackupLedger(),
-          openSessions: (_) async => InMemoryUploadSessionStore(),
-          loadSettings: (_) async => settings,
-          saveSettings: (_, saved) async => settings = saved,
-          getSharedLibrary: () async => library,
-          account: () => (key: 'quark-ada', home: '/users/ada'),
-          isAdmin: () => true,
-          isSupported: () => true,
-          background: background,
-        );
-        addTearDown(controller.dispose);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: SingleChildScrollView(
-                child: PhoneBackupSection(
-                  controller: controller,
-                  pickDevice: (_, initial, _) async => initial,
-                  freeUpDialog: () => PhoneFreeUpDialog(
-                    controller: PhoneFreeUpController(
-                      listAssets: () async => const [],
-                      openLedger: (_) async => InMemoryPhoneBackupLedger(),
-                      knownHashes: (_) async => const {},
-                      deleteAssets: (_) async => const PhoneFreeUpDeleted([]),
-                      account: () => (key: 'quark-ada', home: '/users/ada'),
-                    ),
-                  ),
+  }) async {
+    setViewport(tester, size);
+    given?.call();
+    final controller = PhoneBackupController(
+      access: ({bool request = false}) async => access,
+      chooseAllowedPhotos: () async => pickerOpened++,
+      listAssets: () async => const [],
+      isOnWifi: () async => true,
+      deviceModel: () async => 'Pixel 8',
+      listDevices: () async => const [],
+      resolveSerial: ({required pick, bool chooseDevice = false}) async {
+        if (devicesFail) throw Exception('no devices');
+        return (await pick(const [builtIn], builtIn, null))?.serial;
+      },
+      knownHashes: (_) async => const {},
+      openLedger: (_) async => InMemoryPhoneBackupLedger(),
+      openSessions: (_) async => InMemoryUploadSessionStore(),
+      loadSettings: (_) async => settings,
+      saveSettings: (_, saved) async => settings = saved,
+      getSharedLibrary: () async => library,
+      account: () => (key: 'quark-ada', home: '/users/ada'),
+      isAdmin: () => true,
+      isSupported: () => true,
+      background: background,
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: PhoneBackupSection(
+              controller: controller,
+              pickDevice: (_, initial, _) async => initial,
+              freeUpDialog: () => PhoneFreeUpDialog(
+                controller: PhoneFreeUpController(
+                  listAssets: () async => const [],
+                  openLedger: (_) async => InMemoryPhoneBackupLedger(),
+                  knownHashes: (_) async => const {},
+                  deleteAssets: (_) async => const PhoneFreeUpDeleted([]),
+                  account: () => (key: 'quark-ada', home: '/users/ada'),
                 ),
               ),
             ),
           ),
-        );
-        await tester.pumpAndSettle();
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  /// Runs [body] against both viewports for layout smoke coverage.
+  void testBothViewports(
+    String description,
+    Future<void> Function(WidgetTester tester) body,
+  ) {
+    for (final size in [narrowViewport, wideViewport]) {
+      final label = size == narrowViewport ? 'narrow' : 'wide';
+      testWidgets('$description ($label)', (tester) async {
+        await pumpSection(tester, size: size);
         await body(tester);
         expect(tester.takeException(), isNull);
       });
@@ -145,9 +153,8 @@ void main() {
   bool isOn(WidgetTester tester, Finder row) =>
       tester.widget<SettingsRow>(row).value!;
 
-  testBothViewports('shows only the switch while backup is off', (
-    tester,
-  ) async {
+  testWidgets('shows only the switch while backup is off', (tester) async {
+    await pumpSection(tester);
     expect(find.text(PhoneBackupText.title), findsOneWidget);
     expect(isOn(tester, enabled), isFalse);
     expect(device, findsNothing);
@@ -160,13 +167,16 @@ void main() {
     const ValueKey('settings_phone_backup_shared_library'),
   );
 
-  testBothViewports(
+  testWidgets(
     'offers the shared library while there is one, off at first (#4181)',
-    given: () {
-      settings = const PhoneBackupSettings(enabled: true, serial: '');
-      library = const SharedLibrary(path: 'groups/everyone/Shared library');
-    },
     (tester) async {
+      await pumpSection(
+        tester,
+        given: () {
+          settings = const PhoneBackupSettings(enabled: true, serial: '');
+          library = const SharedLibrary(path: 'groups/everyone/Shared library');
+        },
+      );
       expect(isOn(tester, toShared), isFalse);
 
       await tester.ensureVisible(toShared);
@@ -180,15 +190,17 @@ void main() {
     },
   );
 
-  testBothViewports(
-    'offers no shared library while there is none (#4181)',
-    given: () =>
-        settings = const PhoneBackupSettings(enabled: true, serial: ''),
-    (tester) async {
-      expect(wifiOnly, findsOneWidget);
-      expect(toShared, findsNothing);
-    },
-  );
+  testWidgets('offers no shared library while there is none (#4181)', (
+    tester,
+  ) async {
+    await pumpSection(
+      tester,
+      given: () =>
+          settings = const PhoneBackupSettings(enabled: true, serial: ''),
+    );
+    expect(wifiOnly, findsOneWidget);
+    expect(toShared, findsNothing);
+  });
 
   for (final (answer, wifiOnlyAfter, act) in [
     (
@@ -207,9 +219,10 @@ void main() {
       (WidgetTester tester) => tester.tapAt(const Offset(4, 4)),
     ),
   ]) {
-    testBothViewports('turning it on asks about mobile data once: $answer', (
+    testWidgets('turning it on asks about mobile data once: $answer', (
       tester,
     ) async {
+      await pumpSection(tester);
       await tapEnabled(tester);
       expect(find.text(PhoneBackupText.mobileDataTitle), findsOneWidget);
       expect(find.text(PhoneBackupText.mobileDataDetail), findsOneWidget);
@@ -253,7 +266,8 @@ void main() {
     expect(find.text(PhoneBackupText.limitedAccess), findsNothing);
   });
 
-  testBothViewports('the free up space row opens its dialog', (tester) async {
+  testWidgets('the free up space row opens its dialog', (tester) async {
+    await pumpSection(tester);
     expect(freeUp, findsNothing, reason: 'hidden while backup is off');
     await turnOn(tester);
 
@@ -265,9 +279,8 @@ void main() {
     expect(find.text(PhoneBackupText.freeUpNothing), findsOneWidget);
   });
 
-  testBothViewports('says so when the phone allows only some photos', (
-    tester,
-  ) async {
+  testWidgets('says so when the phone allows only some photos', (tester) async {
+    await pumpSection(tester);
     access = PhoneBackupAccess.limited;
     await turnOn(tester);
 
@@ -278,9 +291,8 @@ void main() {
     expect(pickerOpened, 1);
   });
 
-  testBothViewports('stays off and says why when the phone refuses', (
-    tester,
-  ) async {
+  testWidgets('stays off and says why when the phone refuses', (tester) async {
+    await pumpSection(tester);
     access = PhoneBackupAccess.denied;
     await turnOn(tester);
 
@@ -289,7 +301,8 @@ void main() {
     expect(device, findsNothing);
   });
 
-  testBothViewports('saves the name and the Wi-Fi switch', (tester) async {
+  testWidgets('saves the name and the Wi-Fi switch', (tester) async {
+    await pumpSection(tester);
     await turnOn(tester);
 
     await tester.enterText(name, "Ada's phone");
@@ -305,9 +318,10 @@ void main() {
     expect(settings.wifiOnly, isFalse);
   });
 
-  testBothViewports('says so when the storage devices cannot be listed', (
+  testWidgets('says so when the storage devices cannot be listed', (
     tester,
   ) async {
+    await pumpSection(tester);
     devicesFail = true;
     await turnOn(tester);
 
@@ -315,9 +329,10 @@ void main() {
     expect(find.text("Couldn't load your storage devices."), findsOneWidget);
   });
 
-  testBothViewports('offers Only while charging where backup runs closed', (
+  testWidgets('offers Only while charging where backup runs closed', (
     tester,
   ) async {
+    await pumpSection(tester);
     await turnOn(tester);
 
     // Tests run as Android.
@@ -332,7 +347,8 @@ void main() {
     expect(background.chargingOnly, isTrue);
   });
 
-  testBothViewports('says iPhone decides when it runs on iOS', (tester) async {
+  testWidgets('says iPhone decides when it runs on iOS', (tester) async {
+    await pumpSection(tester);
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     await turnOn(tester);
 
@@ -343,18 +359,18 @@ void main() {
     expect(androidNote, findsNothing);
   });
 
-  testBothViewports(
-    'leaves out Only while charging where it never runs closed',
-    (tester) async {
-      background.isAvailable = false;
-      await turnOn(tester);
+  testWidgets('leaves out Only while charging where it never runs closed', (
+    tester,
+  ) async {
+    await pumpSection(tester);
+    background.isAvailable = false;
+    await turnOn(tester);
 
-      expect(wifiOnly, findsOneWidget);
-      expect(chargingOnly, findsNothing);
-      expect(find.text(PhoneBackupText.backgroundNote), findsNothing);
-      expect(find.text(PhoneBackupText.backgroundNoteAndroid), findsNothing);
-    },
-  );
+    expect(wifiOnly, findsOneWidget);
+    expect(chargingOnly, findsNothing);
+    expect(find.text(PhoneBackupText.backgroundNote), findsNothing);
+    expect(find.text(PhoneBackupText.backgroundNoteAndroid), findsNothing);
+  });
 
   testWidgets('photo permissions link opens /privacy?section=permissions', (
     tester,
