@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/phone_backup_offer_controller.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/connect_link.dart';
@@ -46,6 +48,7 @@ import 'package:quark/pages/music_page.dart';
 import 'package:quark/pages/music_playlist_page.dart';
 import 'package:quark/pages/smart_playlist_page.dart';
 import 'package:quark/pages/pair_quark_page.dart';
+import 'package:quark/pages/phone_backup_offer_page.dart';
 import 'package:quark/pages/phone_backup_page.dart';
 import 'package:quark/pages/phone_backup_pending_page.dart';
 import 'package:quark/pages/photo_backup_page.dart';
@@ -134,6 +137,14 @@ class AppRoutes {
   /// The phone's photos and videos that are not on the Quark yet, a
   /// drill-down from the Phone backup screen and the Photos banner (#4452).
   static const phoneBackupPending = '/photos/phone-backup/pending';
+
+  /// The offer to turn on phone backup, opened once after a sign-in on a
+  /// phone (#5571).
+  static const phoneBackupOffer = '/welcome/phone-backup';
+
+  /// [phoneBackupOffer], going on to [from] when it is answered with Not now.
+  static String phoneBackupOfferFrom(String from) =>
+      _from(phoneBackupOffer, from);
 
   /// The signed-in account's archived photos, a drill-down from Photos
   /// (#4487).
@@ -1098,6 +1109,8 @@ final Listenable routerRefreshListenable = Listenable.merge([
   AppSettings.instance.isAdmin,
   // Granted apps changing moves a member off an app they lost live (#4114).
   AppSettings.instance.apps,
+  // Somebody just signed in on a phone with backup off (#5571).
+  PhoneBackupOfferController.instance.isOfferDue,
 ]);
 
 /// The chat page for `/chat` and `/chat/:channelId` alike. One page key for
@@ -1546,6 +1559,16 @@ final router = GoRouter(
           AppSettings.instance.welcomeNewOwner();
           context.go(AppRoutes.files);
         },
+      ),
+    ),
+    GoRoute(
+      path: AppRoutes.phoneBackupOffer,
+      // Only a phone has photos to back up (#5571).
+      redirect: (context, state) => PhoneBackupController.runsOnPhone()
+          ? null
+          : destinationAfterSignIn(null),
+      builder: (context, state) => PhoneBackupOfferPage(
+        from: state.uri.queryParameters[AppRoutes.loginFromParam],
       ),
     ),
     GoRoute(
@@ -2193,8 +2216,14 @@ Future<String?> authRedirect(BuildContext context, GoRouterState state) async {
     }
   }
 
-  // Already authenticated.
-  if (AppSettings.instance.sessionToken != null) return null;
+  // Already authenticated. The first sign-in on a phone is offered backup on
+  // the way to wherever it was headed (#5571).
+  if (AppSettings.instance.sessionToken != null) {
+    return PhoneBackupOfferController.instance.isOfferDue.value &&
+            location != AppRoutes.phoneBackupOffer
+        ? AppRoutes.phoneBackupOfferFrom(state.uri.toString())
+        : null;
+  }
 
   _awaitingInitialLandingRoute = null;
   final destination = await destinationForSignedOutUser();

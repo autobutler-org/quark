@@ -704,6 +704,7 @@ export 'src/users/group_members_sheet.dart';
 export 'src/users/household_sheet_dialog.dart';
 export 'src/users/household_sheet_tile.dart';
 export 'src/users/invitation_onboarding_view.dart';
+export 'src/users/invitation_onboarding_view/invitation_backup_step.dart';
 export 'src/users/invite_user_dialog.dart';
 export 'src/users/landing_app_picker.dart';
 export 'src/users/pending_invitation_list.dart';

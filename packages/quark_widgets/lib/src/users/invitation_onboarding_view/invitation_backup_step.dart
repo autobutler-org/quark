@@ -4,9 +4,22 @@ import 'package:quark_icons/quark_icons.dart';
 import '../../core/quark_loader.dart';
 import '../../theme/quark_tokens.dart';
 
-/// Step 3 of family-member onboarding on phones (#4450): one tap turns on
-/// phone photo backup with a plain sentence saying photos stay on the Quark at
-/// home, then shows a plain progress message and a button to open Photos.
+/// The offer to turn on phone photo backup with one tap: step 3 of
+/// family-member onboarding on phones (#4450), and the page after any other
+/// first sign-in on a phone (#5571). A plain sentence says photos stay on the
+/// Quark at home; once backup is on, it shows a plain progress message and a
+/// button to open Photos.
+///
+/// Keys: `invite_backup_enable`, `invite_backup_skip`,
+/// `invite_backup_progress`, and `invite_open_photos`.
+///
+/// ```dart
+/// InvitationBackupStep(
+///   onEnableBackup: turnOnBackup,
+///   onSkip: () => context.go('/files'),
+///   onOpenPhotos: () => context.go('/photos'),
+/// );
+/// ```
 class InvitationBackupStep extends StatelessWidget {
   /// Creates the photo-backup onboarding step.
   const InvitationBackupStep({

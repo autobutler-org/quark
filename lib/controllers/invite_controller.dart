@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
+import 'package:quark/controllers/phone_backup_offer_controller.dart';
 import 'package:quark/models/invite_link.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/user_invitation.dart';
@@ -56,6 +57,7 @@ class InviteController extends ChangeNotifier with SafeNotifier {
     bool Function() hasActiveHost = _defaultHasActiveHost,
     bool Function() supportsPhoneBackup = PhoneBackupController.runsOnPhone,
     EnablePhoneBackupFn? enablePhoneBackup,
+    Future<void> Function()? markBackupOffered,
     Listenable? phoneBackupListenable,
     bool Function()? readBackupEnabled,
     bool Function()? readBackupRunning,
@@ -78,6 +80,8 @@ class InviteController extends ChangeNotifier with SafeNotifier {
            (({required pick, required askMobileData}) => PhoneBackupController
                .instance
                .setEnabled(true, pick: pick, askMobileData: askMobileData)),
+       _markBackupOffered =
+           markBackupOffered ?? PhoneBackupOfferController.instance.markOffered,
        _phoneBackupListenable =
            phoneBackupListenable ?? PhoneBackupController.instance,
        _readBackupEnabled =
@@ -114,6 +118,7 @@ class InviteController extends ChangeNotifier with SafeNotifier {
   final bool Function() _hasActiveHost;
   final bool Function() _supportsPhoneBackup;
   final EnablePhoneBackupFn _enablePhoneBackup;
+  final Future<void> Function() _markBackupOffered;
   final Listenable _phoneBackupListenable;
   final bool Function() _readBackupEnabled;
   final bool Function() _readBackupRunning;
@@ -350,6 +355,8 @@ class InviteController extends ChangeNotifier with SafeNotifier {
       // (#2876); a Quark without remote access enabled simply leaves it off.
       unawaited(_runRemoteAccessSetup());
       if (_supportsPhoneBackup()) {
+        // This step is the offer, so signing in does not open another (#5571).
+        unawaited(_markBackupOffered());
         _step = InvitationOnboardingStep.photoBackup;
       } else {
         _finished = true;
