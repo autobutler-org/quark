@@ -10,15 +10,18 @@ import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_outbox_controller.dart';
 import 'package:quark/controllers/chat_pins_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
+import 'package:quark/controllers/chat_resources_controller.dart';
 import 'package:quark/controllers/chat_search_index_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/chat_unread_mentions_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
+import 'package:quark/models/chat_channel_resource.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_link_preview.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/path_grant.dart';
+import 'package:quark/models/photo_album.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_collapsed_areas_store.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
@@ -765,11 +768,100 @@ class FakeChat {
         keyChanges: keys,
         events: events.stream,
       ),
+      resources: ChatResourcesController(
+        listResources: (channelId) async => (
+          resources: List<ChatChannelResource>.of(
+            channelResources[channelId] ?? const [],
+          ),
+          maxResources: ChatResourcesController.defaultMaxResources,
+        ),
+        addResource:
+            (
+              channelId, {
+              required keyVersion,
+              required ciphertext,
+              required nonce,
+              signature,
+              signingPubKey,
+            }) async {
+              _fail();
+              final current =
+                  channelResources[channelId] ?? <ChatChannelResource>[];
+              if (current.length >=
+                  ChatResourcesController.defaultMaxResources) {
+                throw const ApiException(409, 'addResource');
+              }
+              final created = ChatChannelResource(
+                id: ++_nextResourceId,
+                channelId: channelId,
+                addedBy: 7,
+                addedByName: 'ada',
+                keyVersion: keyVersion,
+                ciphertext: ciphertext,
+                nonce: nonce,
+                signature: signature,
+                signingPubKey: signingPubKey,
+                createdAt: DateTime.utc(2026, 9, 25, 12),
+              );
+              channelResources[channelId] = [created, ...current];
+              return created;
+            },
+        removeResource: (channelId, resourceId) async {
+          _fail();
+          channelResources[channelId] = [
+            for (final r in channelResources[channelId] ?? const [])
+              if (r.id != resourceId) r,
+          ];
+        },
+        ensureKeys: (_) async => false,
+        sealPayload: (_, plaintext) async => (
+          keyVersion: 1,
+          nonce: Uint8List(24),
+          ciphertext: plaintext,
+          signature: Uint8List(64),
+          signingPubKey: Uint8List(32),
+        ),
+        openPayload: (resource) => waiting.contains(resource.channelId)
+            ? (plain: null, verified: false)
+            : (
+                plain: resource.ciphertext,
+                verified: resource.signature != null,
+              ),
+        checkFileAccess: (path, {serial}) async {
+          if (onCheckResourceFile case final check?) {
+            return check(path, serial: serial);
+          }
+          return (
+            isDir: !path.contains('.'),
+            fileType: 'generic',
+            name: path.split('/').last,
+          );
+        },
+        listAlbums: ({tree = false}) async => resourceAlbums,
+        isUnlocked: () => unlocked,
+        keyChanges: keys,
+        events: events.stream,
+      ),
     );
   }
 
   /// The pinned messages each channel's fake starts with (#5498).
   final Map<int, List<ChatPinnedMessage>> pinnedMessages = {};
+
+  /// The standing resources each channel's fake starts with (#5538).
+  final Map<int, List<ChatChannelResource>> channelResources = {};
+
+  int _nextResourceId = 100;
+
+  /// Optional open-time file stat callback for standing channel resources.
+  Future<({bool isDir, String fileType, String name})> Function(
+    String path, {
+    String? serial,
+  })?
+  onCheckResourceFile;
+
+  /// Accessible photo albums returned during open-time resource checks.
+  List<PhotoAlbum> resourceAlbums = const [];
 
   /// The newest messages of each channel never opened, their text as their
   /// ciphertext, which the unread mentions are counted from.

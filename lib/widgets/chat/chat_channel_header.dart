@@ -28,16 +28,19 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [isMuted] (#2427): whether this account's phones alert for the channel.
 ///
 /// With [onSearch] set, a search button sits before the settings (#2429),
-/// with [onPins] a button (badged with [pinCount] when > 0) opens the
-/// channel's pinned messages (#5498), and with [onBranches] a button that
-/// lists the side conversations before that (#4351).
+/// with [onResources] a button (badged with [resourceCount] when > 0) opens
+/// the channel's standing resources (#5538), with [onPins] a button (badged
+/// with [pinCount] when > 0) opens the channel's pinned messages (#5498), and
+/// with [onBranches] a button that lists the side conversations before that
+/// (#4351).
 ///
 /// Keys: `chat_channel_member_count` on the member count;
 /// `chat_channel_branches` on the side conversations button;
 /// `chat_channel_pins` and `chat_channel_pins_badge` on the pinned messages
-/// button; `chat_channel_search` on the search button; `chat_channel_settings`
-/// on the settings button; `chat_channel_private` on the lock;
-/// `chat_channel_anonymous` on the anonymous mark;
+/// button; `chat_channel_resources` and `chat_channel_resources_badge` on the
+/// channel resources button; `chat_channel_search` on the search button;
+/// `chat_channel_settings` on the settings button; `chat_channel_private` on
+/// the lock; `chat_channel_anonymous` on the anonymous mark;
 /// `chat_channel_retention_notice` on the auto-delete line;
 /// `chat_channel_edit`, `chat_channel_retention`, `chat_channel_mute`, `chat_channel_members`, `chat_channel_add_people`,
 /// `chat_channel_menu_divider`, `chat_channel_leave` and
@@ -54,6 +57,8 @@ class ChatChannelHeader extends StatelessWidget {
     this.retentionDays = 0,
     this.pinCount = 0,
     this.onPins,
+    this.resourceCount = 0,
+    this.onResources,
     this.onBranches,
     this.onSearch,
     this.onEdit,
@@ -107,6 +112,13 @@ class ChatChannelHeader extends StatelessWidget {
   /// Opens the channel's pinned messages sheet; null leaves the button out.
   final VoidCallback? onPins;
 
+  /// How many standing resources the channel holds; > 0 badges the resources
+  /// button (#5538).
+  final int resourceCount;
+
+  /// Opens the channel's standing resources sheet; null leaves the button out.
+  final VoidCallback? onResources;
+
   /// Lists the channel's side conversations; null leaves the button out.
   final VoidCallback? onBranches;
 
@@ -142,10 +154,33 @@ class ChatChannelHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 320;
+        return _buildRow(context, compact: compact);
+      },
+    );
+  }
+
+  Widget _buildRow(BuildContext context, {required bool compact}) {
     final tokens = QuarkTokens.of(context);
     final count = memberCount ?? 0;
     final subtitle = TextStyle(color: tokens.mutedForeground, fontSize: 12);
     final routine = [
+      if (compact)
+        if (onResources case final onResources?)
+          MenuItemButton(
+            key: const ValueKey('chat_channel_resources'),
+            onPressed: onResources,
+            child: quarkMenuLabel(
+              leading: const Icon(QuarkIcons.link),
+              label: Text(
+                resourceCount > 0
+                    ? 'Channel resources ($resourceCount)'
+                    : 'Channel resources',
+              ),
+            ),
+          ),
       if (onEdit case final onEdit?)
         MenuItemButton(
           key: const ValueKey('chat_channel_edit'),
@@ -348,6 +383,31 @@ class ChatChannelHeader extends StatelessWidget {
                   )
                 : null,
           ),
+        if (!compact)
+          if (onResources case final onResources?)
+            QuarkBarIconButton(
+              key: const ValueKey('chat_channel_resources'),
+              icon: QuarkIcons.link,
+              tooltip: resourceCount > 0
+                  ? (resourceCount == 1
+                        ? 'Channel resources (1)'
+                        : 'Channel resources ($resourceCount)')
+                  : 'Channel resources',
+              onPressed: onResources,
+              badge: resourceCount > 0
+                  ? Badge(
+                      key: const ValueKey('chat_channel_resources_badge'),
+                      label: Text(
+                        '$resourceCount',
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      backgroundColor: tokens.primary,
+                      textColor: tokens.primaryForeground,
+                    )
+                  : null,
+            ),
         if (onSearch case final onSearch?)
           QuarkBarIconButton(
             key: const ValueKey('chat_channel_search'),

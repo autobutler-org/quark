@@ -32,6 +32,12 @@ bool isPhonePlatform([TargetPlatform? platform]) {
 String thisDevice([TargetPlatform? platform]) =>
     isPhonePlatform(platform) ? 'this phone' : 'this computer';
 
+/// Thrown when an open-time permission check for a standing channel resource
+/// finds the underlying file, folder, or album inaccessible or moved (#5538).
+class ChatResourceUnavailableException implements Exception {
+  const ChatResourceUnavailableException();
+}
+
 /// Every user-facing error string in the app is produced here (#1622).
 ///
 /// Pages and widgets must never build error copy themselves, and must never
@@ -326,6 +332,22 @@ abstract final class Errors {
   /// [chatPinLimitReached], and routes everything else through [message].
   static String chatPin(Object? error, String action) => switch (error) {
     ApiException(statusCode: 409) => chatPinLimitReached,
+    _ => message(error, action),
+  };
+
+  /// Shown when attaching a channel resource hits the 25-resource cap (#5538).
+  static const String chatResourceLimitReached =
+      'This channel already has 25 resources. Remove one to add another.';
+
+  /// Shown when a reader opens a channel resource they lack permission to view
+  /// or whose target was moved (#5538).
+  static const String chatResourceUnavailable =
+      "This item isn't available to your account, or it was moved.";
+
+  /// A failed channel resource attach, remove, or open action (#5538).
+  static String chatResource(Object? error, String action) => switch (error) {
+    ChatResourceUnavailableException() => chatResourceUnavailable,
+    ApiException(statusCode: 409) => chatResourceLimitReached,
     _ => message(error, action),
   };
 

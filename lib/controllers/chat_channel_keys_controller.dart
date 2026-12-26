@@ -329,6 +329,62 @@ class ChatChannelKeysController extends ChangeNotifier {
     return crypto.verify(_eventMessage(crypto, event), signature, signKey);
   }
 
+  /// Signs a sealed channel resource reference with this account's signing key
+  /// (or its per-channel anonymous identity in an anonymous channel, #5538).
+  Future<({Uint8List signature, Uint8List signingPubKey})> signResource({
+    required int channelId,
+    required int keyVersion,
+    required Uint8List nonce,
+    required Uint8List ciphertext,
+  }) async {
+    final (account, crypto, userId) = _unlocked();
+    final (_, identity) = await _selfIn(channelId, account, crypto, userId);
+    final signature = crypto.sign(
+      crypto.resourceSignMessage(
+        channelId: channelId,
+        keyVersion: keyVersion,
+        nonce: nonce,
+        ciphertext: ciphertext,
+      ),
+      identity,
+    );
+    return (
+      signature: signature,
+      signingPubKey: Uint8List.fromList(identity.sign.publicKey),
+    );
+  }
+
+  /// Whether a channel resource carries a valid Ed25519 signature consistent
+  /// with any locally pinned signing key for non-anonymous attachers (#5538).
+  bool verifyResource({
+    required int channelId,
+    required int keyVersion,
+    required int addedBy,
+    required Uint8List nonce,
+    required Uint8List ciphertext,
+    required Uint8List? signature,
+    required Uint8List? signingPubKey,
+  }) {
+    final crypto = _crypto();
+    if (crypto == null || signature == null || signingPubKey == null) {
+      return false;
+    }
+    if (addedBy > 0 &&
+        !_trustStore.matchesPinnedSignKey(addedBy, signingPubKey)) {
+      return false;
+    }
+    return crypto.verify(
+      crypto.resourceSignMessage(
+        channelId: channelId,
+        keyVersion: keyVersion,
+        nonce: nonce,
+        ciphertext: ciphertext,
+      ),
+      signature,
+      signingPubKey,
+    );
+  }
+
   /// Forgets every opened key and channel identity.
   void forget() {
     for (final identity in _channelIdentities.values) {

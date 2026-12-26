@@ -11,8 +11,11 @@ import 'package:quark/controllers/chat_emoji_controller.dart';
 import 'package:quark/controllers/chat_reminders_controller.dart';
 import 'package:quark/controllers/chat_saved_controller.dart';
 import 'package:quark/models/chat_channel.dart';
+import 'package:quark/models/chat_channel_resource.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/chat_message_reminder.dart';
+import 'package:quark/models/file_node.dart';
+import 'package:quark/models/photo_album.dart';
 import 'package:quark/controllers/chat_messages_controller.dart';
 import 'package:quark/controllers/chat_unread_controller.dart';
 import 'package:quark/controllers/sidebar_controller.dart';
@@ -32,6 +35,7 @@ import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
 import 'package:quark/widgets/chat/ask_for_chat_alerts.dart';
 import 'package:quark/widgets/chat/chat_attachment_preview.dart';
 import 'package:quark/widgets/chat/chat_branch_list_sheet.dart';
+import 'package:quark/widgets/chat/chat_channel_resources_sheet.dart';
 import 'package:quark/widgets/chat/chat_pinned_list_sheet.dart';
 import 'package:quark/widgets/chat/chat_saved_list_sheet.dart';
 import 'package:quark/widgets/chat/chat_branch_pane.dart';
@@ -154,6 +158,8 @@ class ChatPage extends StatefulWidget {
     this.alerts,
     this.emoji,
     this.reminders,
+    this.listFilesForResources,
+    this.listAlbumsForResources,
     super.key,
   });
 
@@ -188,6 +194,15 @@ class ChatPage extends StatefulWidget {
   /// On-device message reminders controller override for tests (#5500).
   @visibleForTesting
   final ChatRemindersController? reminders;
+
+  /// Optional Files listing callback for the Attach resource picker in tests.
+  @visibleForTesting
+  final Future<List<FileNode>> Function(String path)? listFilesForResources;
+
+  /// Optional Photo albums listing callback for the Attach resource picker in
+  /// tests.
+  @visibleForTesting
+  final Future<List<PhotoAlbum>> Function()? listAlbumsForResources;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -592,6 +607,91 @@ class _ChatPageState extends State<ChatPage>
     );
   }
 
+  Future<void> _removeResourceFromSheet(String id) async {
+    try {
+      await _controller.resources.remove(int.parse(id));
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.chatResource(e, 'remove the resource'));
+    }
+  }
+
+  Future<void> _attachResourceFromSheet(BuildContext sheetContext) async {
+    final picked = await showChatAttachResourceSheet(
+      sheetContext,
+      listFiles: widget.listFilesForResources,
+      listAlbums: widget.listAlbumsForResources,
+    );
+    if (picked == null || !mounted) return;
+    try {
+      await _controller.resources.attach(picked);
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.chatResource(e, 'attach the resource'));
+    }
+  }
+
+  Future<void> _openResourceFromSheet(
+    BuildContext sheetContext,
+    ChatChannelResourceItem item,
+  ) async {
+    final resourceId = int.tryParse(item.id);
+    if (resourceId == null) return;
+    try {
+      final route = await _controller.resources.resolveOpenRoute(
+        resourceId,
+        from: GoRouterState.of(context).uri.toString(),
+      );
+      if (route == null || !mounted) return;
+      if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+      context.go(route);
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.chatResource(e, 'open the resource'));
+    }
+  }
+
+  /// Lists the open channel's standing resources in a sheet (#5538).
+  Future<void> _openResourcesList() async {
+    final resources = _controller.resources;
+    unawaited(resources.load());
+    await showQuarkSheet<void>(
+      context,
+      title: 'Channel resources',
+      scrollable: false,
+      builder: (sheetContext) => ListenableBuilder(
+        listenable: _controller,
+        builder: (sheetContext, _) => ChatChannelResourcesSheet(
+          resources: resources,
+          addedByName: (id, fallback) {
+            final known = _controller.nameOf(id);
+            return known == 'Former member' && fallback.isNotEmpty
+                ? fallback
+                : known;
+          },
+          canManage: _controller.canManageResourcesSelected,
+          onAttach: () => unawaited(_attachResourceFromSheet(sheetContext)),
+          onSelect: (item) =>
+              unawaited(_openResourceFromSheet(sheetContext, item)),
+          onRemove: (id) => unawaited(_removeResourceFromSheet(id)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _attachExportedPoll(String savedPath) async {
+    try {
+      await _controller.resources.attach(
+        ChatChannelResourcePayload.fromFilePath(savedPath),
+      );
+      if (!mounted) return;
+      showMessage(context, 'Added to channel resources');
+    } catch (e) {
+      if (!mounted) return;
+      showMessage(context, Errors.chatResource(e, 'attach the resource'));
+    }
+  }
+
   Future<void> _deleteMessage(String id) async {
     final confirmed = await confirmDestructive(
       context,
@@ -868,7 +968,20 @@ class _ChatPageState extends State<ChatPage>
     try {
       final saved = await _controller.exportPoll(id, format, destination);
       if (saved == null || !mounted) return;
-      showMessage(context, 'Exported to $saved');
+      final canAttachExport =
+          destination == ChatPollExportDestination.quark &&
+          _controller.canManageResourcesSelected &&
+          !_controller.resources.isAtCapacity;
+      showMessage(
+        context,
+        'Exported to $saved',
+        action: canAttachExport
+            ? SnackBarAction(
+                label: 'Add to resources',
+                onPressed: () => unawaited(_attachExportedPoll(saved)),
+              )
+            : null,
+      );
       if (destination == ChatPollExportDestination.quark &&
           format == ChatPollExportFormat.qsheet &&
           AppSettings.instance.hasApp(AppId.sheets)) {
@@ -1681,6 +1794,10 @@ class _ChatPageState extends State<ChatPage>
                                     : c.memberCount,
                                 pinCount: c.pins.count,
                                 onPins: c.canSearch ? _openPinnedList : null,
+                                resourceCount: c.resources.count,
+                                onResources: c.canSearch && !channel.isDirect
+                                    ? _openResourcesList
+                                    : null,
                                 onBranches: _openBranchList,
                                 onSearch: c.canSearch ? c.toggleSearch : null,
                                 retentionDays: channel.retentionDays,
