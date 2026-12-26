@@ -31,7 +31,8 @@ import 'quark_channel_list/chat_channel_tile.dart';
 /// and scrolls on its own, so it sits in a pane or a drawer.
 ///
 /// Key prefixes: `channel_list_header` on the server name, `chat_manage_areas`
-/// on the area management action, `chat_area_header_<id>` on each area's
+/// on the area management action, `chat_household_admin` on the household chat
+/// admin action, `chat_area_header_<id>` on each area's
 /// collapsible header, `chat_area_unread_<id>` and `chat_area_mention_<id>` on
 /// a collapsed area's badges, `channel_list_dm_header` on the direct messages'
 /// heading, `channel_list_other_header` on the other channels' heading,
@@ -63,6 +64,7 @@ class QuarkChannelList extends StatelessWidget {
     this.canManageAreas = false,
     this.onToggleAreaCollapsed,
     this.onManageAreas,
+    this.onManageHouseholdChat,
     this.directMessages = const [],
     this.otherChannels = const [],
     this.selectedChannelId,
@@ -93,6 +95,9 @@ class QuarkChannelList extends StatelessWidget {
 
   /// Opens area management when [canManageAreas] is true.
   final VoidCallback? onManageAreas;
+
+  /// Opens household chat admin controls when provided (#3555, #5553).
+  final VoidCallback? onManageHouseholdChat;
 
   /// Direct messages, listed apart under "Direct messages", each drawn with a
   /// person and named for the people in it. Empty shows no heading.
@@ -127,6 +132,7 @@ class QuarkChannelList extends StatelessWidget {
     final error = this.error;
     final onSelect = this.onSelect;
     final onManageAreas = this.onManageAreas;
+    final onManageHouseholdChat = this.onManageHouseholdChat;
     final knownAreaIds = {for (final a in areas) a.id};
     final ungrouped = [
       for (final c in channels)
@@ -174,6 +180,17 @@ class QuarkChannelList extends StatelessWidget {
                     color: tokens.secondaryForeground,
                   ),
                   onPressed: onManageAreas,
+                ),
+              if (onManageHouseholdChat != null)
+                IconButton(
+                  key: const ValueKey('chat_household_admin'),
+                  tooltip: 'Household chat',
+                  icon: Icon(
+                    QuarkIcons.shield_outlined,
+                    size: 18,
+                    color: tokens.secondaryForeground,
+                  ),
+                  onPressed: onManageHouseholdChat,
                 ),
             ],
           ),

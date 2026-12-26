@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:quark/controllers/chat_admin_controller.dart';
 import 'package:quark/controllers/chat_controller.dart';
+import 'package:quark/models/chat_admin.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_channel_keys.dart';
 import 'package:quark/models/chat_message.dart';
@@ -44,6 +46,7 @@ void main() {
     FakeChat? chat,
     FakeChatAlerts? alerts,
     FakeChatEmoji? emoji,
+    ChatAdminController Function()? createAdminController,
   }) async {
     ChatController.clearSessionDrafts();
     addTearDown(() {
@@ -62,6 +65,7 @@ void main() {
             controller: fake.controller,
             alerts: alerts?.controller,
             emoji: emoji?.controller,
+            createAdminController: createAdminController,
           ),
         );
     final r = GoRouter(
@@ -3334,6 +3338,117 @@ void main() {
     expect(find.text('Treasurer'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('hides Household chat button from non-admin accounts', (
+    tester,
+  ) async {
+    await pumpChat(tester, wide, chat: FakeChat(isAdmin: false));
+
+    expect(find.byKey(const ValueKey('chat_household_admin')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'opens Household chat admin sheet for admins and refreshes channels after ownership handover',
+    (tester) async {
+      final adminChat = FakeChat(isAdmin: true);
+      final transferred = <(int, int)>[];
+
+      await pumpChat(
+        tester,
+        wide,
+        chat: adminChat,
+        createAdminController: () => ChatAdminController(
+          onChannelsChanged: () => unawaited(adminChat.controller.refresh()),
+          getOverview: () async => ChatAdminOverview(
+            channelCount: 2,
+            totalMessages: 8,
+            totalStorageBytes: 1024,
+            channelsNeedingAttention: 1,
+            channels: [
+              ChatAdminChannelOverview(
+                id: 1,
+                name: 'general',
+                isDefault: true,
+                isPrivate: false,
+                anonymous: false,
+                createdAt: DateTime(2026, 12, 1),
+                memberCount: 2,
+                ownerCount: 0,
+                messageCount: 8,
+                ciphertextBytes: 1024,
+                attachmentBytes: 0,
+                totalBytes: 1024,
+                latestKeyVersion: 1,
+                membersWithLatestKey: 2,
+                membersMissingLatestKey: 0,
+                waitingForKeyHolder: false,
+                needsOwner: false,
+              ),
+              ChatAdminChannelOverview(
+                id: 9,
+                name: 'orphaned',
+                isDefault: false,
+                isPrivate: true,
+                anonymous: false,
+                createdAt: DateTime(2026, 12, 2),
+                memberCount: 1,
+                ownerCount: 0,
+                messageCount: 0,
+                ciphertextBytes: 0,
+                attachmentBytes: 0,
+                totalBytes: 0,
+                latestKeyVersion: 0,
+                membersWithLatestKey: 0,
+                membersMissingLatestKey: 0,
+                waitingForKeyHolder: false,
+                needsOwner: true,
+              ),
+            ],
+            members: const [
+              ChatAdminMemberOverview(
+                userId: 2,
+                username: 'carol',
+                directChannelCount: 1,
+              ),
+            ],
+          ),
+          listEvents: ({before, limit = 50}) async =>
+              const ChatAdminEventsPage(events: [], retentionDays: 90),
+          transferOwnership: (channelId, {required userId}) async {
+            transferred.add((channelId, userId));
+            adminChat.channels.add(
+              const ChatChannel(id: 9, name: 'orphaned', isPrivate: true),
+            );
+            return ChatAdminTransferOwnershipResult(
+              channelId: channelId,
+              userId: userId,
+            );
+          },
+        ),
+      );
+
+      final adminButton = find.byKey(const ValueKey('chat_household_admin'));
+      expect(adminButton, findsOneWidget);
+
+      await tester.tap(adminButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Household chat'), findsOneWidget);
+      expect(find.text(QuarkChatAdminPanel.guardrailText), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('chat_admin_transfer_9')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('chat_transfer_owner_confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(transferred, [(9, 2)]);
+      expect(find.byKey(const ValueKey('channel_tile_9')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 /// A file picker whose every pick is canceled, recording the type asked for.

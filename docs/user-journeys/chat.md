@@ -7,7 +7,7 @@ for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
 attaching a file and saving it (#2425), resizing or hiding the channel and member panes (#4294), anonymous
-channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), attaching standing links to the household's own files and photo albums in a channel (#3565), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), asking to be brought back to a message with a private on-device reminder (#5500), and organizing channels into collapsible household areas (#3560).
+channels (#2949), side conversations branched from one message (#3561), slow mode (#4434), hiding a channel's earlier messages from new members (#4426), seeing who is online (#4636), link previews (#4637), formatting a message with Markdown (#4408), deleting messages automatically after a chosen number of days (#4361), putting emoji in messages (#4409), saving messages to a private list (#3562), pinning standing facts in a channel (#3493), attaching standing links to the household's own files and photo albums in a channel (#3565), sending stickers from a pack bundled with the app (#4410), adding custom emoji (#5366), getting alerts for new messages on a phone while the app is open (#2427), scheduling a message on the device to deliver later (#5499), asking to be brought back to a message with a private on-device reminder (#5500), organizing channels into collapsible household areas (#3560), and running household chat admin remedies for channel health, bounded activity, and member handovers without weakening end-to-end encryption (#3555).
 
 ---
 
@@ -2211,3 +2211,30 @@ messages from `bob`. She has never opened `garden` on this device.
 
 - Each channel holds up to 25 standing resources (`409` when full). The Quark stores zero plaintext paths, album ids, or titles in `chat_channel_resources`, and attaching an item never grants Files or Photos permissions ([`docs/chat-security.md`](../chat-security.md)).
 - Keys: `chat_channel_resources`, `chat_channel_resources_badge`, `channel_resources_attach`, `channel_resources_empty`, `channel_resources_count`, `channel_resources_capacity_notice`, `channel_resources_footer_hint`, `channel_resource_row_<id>`, `channel_resource_remove_<id>`, `channel_resource_unavailable_<id>`, `attach_resource_tab_files`, `attach_resource_tab_albums`.
+
+---
+
+### JN-CHAT-074: Inspect household chat health, bounded activity, and hand over or remove channel memberships as an admin
+
+**Preconditions:** Signed in as a household admin (JN-CHAT-001). Named channels `#general`, `#family-budget` (where a newcomer is still waiting for a key holder to grant the latest key), and `#old-trip` (whose original creator's account was deleted, leaving no active `manage_channel` holder) exist alongside a private direct message between `bob` and `carol`.
+
+**Steps:**
+
+1. Check the channel list header as a non-admin member `carol`, then sign in as an admin and tap **Household chat** (`chat_household_admin`) in the channel list header.
+2. Review the privacy guardrail notice, the household summary strip, and the **Channels** tab.
+3. On `#old-trip`, tap **Transfer ownership**, choose `carol`, and confirm.
+4. Switch to the **Activity** tab and inspect recent channel events across named channels, including an unsigned server-recorded handover event and an event from an anonymous channel.
+5. Switch to the **Members** tab, tap **Remove from all channels** on `bob`, first try confirming with **No handover** while `bob` is sole owner of `#family-budget`, then select `carol` as the handover owner and confirm.
+
+**Expected result:**
+
+- In step 1 non-admin accounts never see **Household chat** (and `/api/v0/chat/admin/*` refuses non-admins with `403`). Opening **Household chat** as an admin opens the panel as a side sheet on wide screens or bottom sheet on phones.
+- In step 2 the notice reads *Admins see channel metadata and key health, never message text, direct messages, or reading activity.* The summary and **Channels** list include `#general`, `#family-budget` (*Waiting for key grant (1)*), and `#old-trip` (*No owner*) with their member counts and formatted storage totals, while `bob` and `carol`'s direct message, message texts, and private read markers never appear.
+- In step 3 `#old-trip` grants `carol` full **Owner** permissions, records a visible `member_set` event in `#old-trip`'s timeline (never a silent join), updates `#old-trip` to *Keys healthy*, and refreshes the admin's channel sidebar.
+- In step 4 the **Activity** tab notes that channel events are kept for 90 days, marks unsigned events explicitly with an **Unverified** badge, and omits actor identity on events from anonymous channels.
+- In step 5 confirming without a handover owner when `bob` is sole owner of `#family-budget` keeps the dialog open and names `#family-budget`; choosing `carol` transfers `#family-budget` to `carol`, removes `bob` from all non-default named channels (dropping his sealed key grants and history join points there while leaving `#general` and his direct message untouched), and refreshes the channel list.
+
+**Notes:**
+
+- An admin never receives decryption keys, message plaintext, direct messages, or private reading activity ([`docs/chat-security.md`](../chat-security.md#household-admin-controls)).
+- Keys: `chat_household_admin`, `chat_admin_guardrail_notice`, `chat_admin_summary`, `chat_admin_attention_count`, `chat_admin_tab_channels`, `chat_admin_tab_activity`, `chat_admin_tab_members`, `chat_admin_channel_row_<id>`, `chat_admin_keys_healthy_<id>`, `chat_admin_waiting_keys_<id>`, `chat_admin_no_owner_<id>`, `chat_admin_transfer_<id>`, `chat_admin_event_row_<id>`, `chat_admin_unverified_<id>`, `chat_admin_member_row_<userId>`, `chat_admin_remove_member_<userId>`, `chat_transfer_owner_dropdown`, `chat_transfer_owner_confirm`, `chat_remove_handover_dropdown`, `chat_remove_member_confirm`.
