@@ -15,6 +15,12 @@ Future<List<PhoneBackupAsset>> listPhoneBackupAssets() async => const [];
 Future<PhoneBackupOpened> openPhoneBackupAsset(PhoneBackupAsset asset) async =>
     const PhoneBackupUnreadable();
 
+/// The web has no iCloud original to download.
+Future<PhoneBackupDownload> downloadPhoneBackupAsset(
+  PhoneBackupAsset asset, {
+  required Future<void> canceled,
+}) async => const PhoneBackupDownloadFailed();
+
 /// The web has no photo library to remove anything from.
 Future<PhoneFreeUpDeletion> deletePhoneBackupAssets(List<String> ids) async =>
     const PhoneFreeUpUnsupported();

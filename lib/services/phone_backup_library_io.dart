@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/services/phone_gallery_io.dart' show sha256OfFile;
+import 'package:quark/services/phone_icloud_downloads.dart';
 import 'package:quark/services/upload_chunk_source_io.dart';
 import 'package:quark/utils/phone_backup_config.dart';
 
@@ -79,8 +80,9 @@ Future<List<PhoneBackupAsset>> listPhoneBackupAssets() async {
 
 /// The asset's original file, and a Live Photo's video beside it.
 ///
-/// An original that is only in iCloud is not fetched: asking for its file
-/// would download it, which this slice leaves alone (#285).
+/// An original that is only in iCloud is not fetched, since asking for its
+/// file would download it: [downloadPhoneBackupAsset] does that, once a run
+/// has sent everything already on the phone (#5570).
 Future<PhoneBackupOpened> openPhoneBackupAsset(PhoneBackupAsset asset) async {
   final entity = _listed[asset.id] ?? await AssetEntity.fromId(asset.id);
   if (entity == null) return const PhoneBackupUnreadable();
@@ -127,6 +129,64 @@ Future<PhoneBackupOpened> openPhoneBackupAsset(PhoneBackupAsset asset) async {
     debugPrint('[phone_backup_library_io.dart] Cannot open ${asset.id}: $e');
     await release();
     return const PhoneBackupUnreadable();
+  }
+}
+
+/// The asset's original file, and a Live Photo's video beside it, downloaded
+/// from iCloud into the app's temporary folder.
+Future<PhoneBackupDownload> downloadPhoneBackupAsset(
+  PhoneBackupAsset asset, {
+  required Future<void> canceled,
+}) async {
+  if (!Platform.isIOS) return const PhoneBackupDownloadFailed();
+  final paths = <String>[];
+  Future<void> release() => _deleteTemporaryCopies(paths);
+  Future<PhoneBackupDownload> give(PhoneBackupDownload result) async {
+    await release();
+    return result;
+  }
+
+  try {
+    final entity = _listed[asset.id] ?? await AssetEntity.fromId(asset.id);
+    if (entity == null) return const PhoneBackupDownloadFailed();
+    final files = <PhoneBackupFile>[];
+    for (final part in [
+      PhoneBackupFile.mainPart,
+      if (entity.isLivePhoto) PhoneBackupFile.livePart,
+    ]) {
+      final isVideoOfLive = part == PhoneBackupFile.livePart;
+      final fetched = await const PhoneICloudDownloads().fetch(
+        asset.id,
+        pairedVideo: isVideoOfLive,
+        canceled: canceled,
+      );
+      switch (fetched) {
+        case PhoneICloudFetched(:final path):
+          paths.add(path);
+          final file = await _open(
+            part,
+            File(path),
+            isVideoOfLive
+                ? await entity.titleAsyncWithSubtype
+                : await entity.titleAsync,
+            paths,
+          );
+          if (file == null) {
+            return await give(const PhoneBackupDownloadFailed());
+          }
+          files.add(file);
+        case PhoneICloudFailed():
+          return await give(const PhoneBackupDownloadFailed());
+        case PhoneICloudCanceled():
+          return await give(const PhoneBackupDownloadCanceled());
+        case PhoneICloudNoSpace():
+          return await give(const PhoneBackupDownloadNoSpace());
+      }
+    }
+    return PhoneBackupDownloaded(PhoneBackupFiles(files, release: release));
+  } catch (e) {
+    debugPrint('[phone_backup_library_io.dart] No download ${asset.id}: $e');
+    return await give(const PhoneBackupDownloadFailed());
   }
 }
 

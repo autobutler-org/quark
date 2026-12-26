@@ -224,6 +224,39 @@ class PhoneBackupUnreadable extends PhoneBackupOpened {
   const PhoneBackupUnreadable();
 }
 
+/// What getting an original that is only in iCloud gave (#5570).
+sealed class PhoneBackupDownload {
+  const PhoneBackupDownload();
+}
+
+/// The original is on the phone, as temporary copies that releasing [files]
+/// deletes.
+class PhoneBackupDownloaded extends PhoneBackupDownload {
+  /// Creates the result.
+  const PhoneBackupDownloaded(this.files);
+
+  /// The asset's files, ready to read.
+  final PhoneBackupFiles files;
+}
+
+/// iCloud did not hand over the original.
+class PhoneBackupDownloadFailed extends PhoneBackupDownload {
+  /// Creates the result.
+  const PhoneBackupDownloadFailed();
+}
+
+/// The caller canceled the download.
+class PhoneBackupDownloadCanceled extends PhoneBackupDownload {
+  /// Creates the result.
+  const PhoneBackupDownloadCanceled();
+}
+
+/// The phone has too little free space to hold the original.
+class PhoneBackupDownloadNoSpace extends PhoneBackupDownload {
+  /// Creates the result.
+  const PhoneBackupDownloadNoSpace();
+}
+
 /// What the phone did when asked to remove photos from its library (#4168).
 sealed class PhoneFreeUpDeletion {
   const PhoneFreeUpDeletion();
@@ -396,6 +429,9 @@ enum PhoneBackupFailureReason {
 
   /// The Quark kept forgetting the upload session.
   expired,
+
+  /// The original is only in iCloud, which did not hand it over (#5570).
+  notDownloaded,
 }
 
 /// One photo or video the last attempt could not back up, as the ledger
@@ -496,7 +532,7 @@ class PhoneBackupRun {
   /// How many of them the Quark held when the run ended.
   final int backedUp;
 
-  /// How many were skipped because the original is only in iCloud.
+  /// How many were left because the original is only in iCloud.
   final int waitingOnICloud;
 
   /// The stored form.
@@ -518,8 +554,8 @@ enum PhoneBackupItemState {
   /// A run, or the phone's background uploader, is sending it now.
   uploading,
 
-  /// Its original is only in iCloud, which has to bring it to the phone
-  /// first (iOS).
+  /// Its original is only in iCloud, and a run has to download it first
+  /// (iOS).
   waitingOnICloud,
 
   /// Was backed up before, then deleted or trashed on the Quark (#4736).
@@ -585,6 +621,8 @@ class PhoneBackupStatus {
     this.backedUp = 0,
     this.failed = 0,
     this.waitingOnICloud = 0,
+    this.gettingFromICloud = 0,
+    this.isLowOnSpace = false,
     this.finishedAt,
   });
 
@@ -600,8 +638,16 @@ class PhoneBackupStatus {
   /// How many the last run could not back up.
   final int failed;
 
-  /// How many the last run skipped because the original is only in iCloud.
+  /// How many the last run left because the original is only in iCloud.
   final int waitingOnICloud;
+
+  /// How many originals the run going now still has to get from iCloud
+  /// (#5570), 0 while it is doing anything else.
+  final int gettingFromICloud;
+
+  /// Whether the last run stopped getting originals from iCloud because the
+  /// phone is low on space.
+  final bool isLowOnSpace;
 
   /// When the last run ended, null while none has.
   final DateTime? finishedAt;

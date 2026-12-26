@@ -107,6 +107,7 @@ class _PhoneBackupPendingPageState extends State<PhoneBackupPendingPage> {
                   access: access,
                   enabled: enabled,
                   unverified: _controller.isQuarkUnverified,
+                  isLowOnSpace: _controller.status.isLowOnSpace,
                 ),
                 error: error == null
                     ? null

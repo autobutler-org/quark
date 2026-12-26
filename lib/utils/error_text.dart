@@ -918,6 +918,8 @@ abstract final class Errors {
         PhoneBackupFailureReason.refused => "Your Quark didn't accept it",
         PhoneBackupFailureReason.canceled => 'Its upload was canceled',
         PhoneBackupFailureReason.expired => 'Its upload kept being cut off',
+        PhoneBackupFailureReason.notDownloaded =>
+          "It couldn't be downloaded from iCloud",
       };
 
   /// Guest upload link refusal copy (#4183): plain language for owners
@@ -975,6 +977,9 @@ abstract final class Errors {
         ),
         BackupNotYetReason.expired => phoneBackupFailure(
           PhoneBackupFailureReason.expired,
+        ),
+        BackupNotYetReason.notDownloaded => phoneBackupFailure(
+          PhoneBackupFailureReason.notDownloaded,
         ),
       };
 
