@@ -638,6 +638,15 @@ lib/widgets/
                                 Download or Update and Remove, and the
                                 download's progress; drives
                                 OfflineMapController, words errors with Errors
+    computer_backup_section.dart
+                                the This device section's Back up folders from
+                                this computer (#5574), in the Linux app: maps
+                                ComputerBackupController onto the package
+                                ComputerBackupPanel, asks before turning off
+                                or removing a folder, opens the Upload to
+                                device sheet, the rename dialog and
+                                ComputerBackupSkippedDialog, and words errors
+                                with Errors
     phone_backup_section.dart   the General tab's Phone backup section
                                 (#4162): the switch, storage device, phone
                                 name, Wi-Fi only, and Only while charging
@@ -987,7 +996,7 @@ and reuses the export dialog's folder picker.
 
 Settings is split into sections (#2350, #5166, #5170), one widget each under `settings/`:
 `settings_appearance_tab.dart` (theme, high contrast, left-handed mode, theme color),
-`settings_device_tab.dart` (backend hosts, auto-refresh interval, phone backup, photo cache, demo mode, and This device remote access, #4152),
+`settings_device_tab.dart` (backend hosts, auto-refresh interval, phone backup, folder backup in the Linux app, photo cache, demo mode, and This device remote access, #4152),
 `settings_apps_tab.dart` (notifications, Calendar, Photos, Music, and cloud import/storage shortcuts),
 `settings_account_tab.dart` and `settings_about_tab.dart`. `settings_network_tab.dart` and
 `settings_updates_tab.dart` are now the content of Settings' Network and

@@ -79,6 +79,11 @@ cut off mid-file is resumed by the next run from the offset `GET /files/upload-s
 waits for `ConnectionController.whenSettled`, and one that ended out of reach or waiting for Wi-Fi starts again when
 the connection turns to home or remote, or Wi-Fi returns, while the app is on screen (#5564).
 
+The Linux app sends the folders a person chooses the same way (#5574). `ComputerBackupController` runs only when
+**Back up now** is pressed: it lists the folders, skips what its ledger on the computer holds with the same size and
+time, and hashes and sends the rest through `VerifiedUploader` with `keepBoth`. A file renamed on the computer is moved
+on the Quark with `PUT /files`, after a session opened with its hash answers that the Quark's copy is unchanged.
+
 On iOS the same run also starts while the app is closed (#4164). `PhoneBackupBackground.swift` registers a
 `BGProcessingTask` and a `BGAppRefreshTask` and hands each wake over the `org.autobutler.quark/phone_backup` channel
 to the app's own engine, or to an engine with no view running `phoneBackupBackgroundMain` when the app is not

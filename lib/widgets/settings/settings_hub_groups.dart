@@ -66,6 +66,7 @@ List<SettingsHubGroup> settingsHubGroups({
   ConnectionMode? connectionMode,
   String appVersion = '',
   bool supportsPhoneBackup = true,
+  bool supportsComputerBackup = false,
   bool supportsPhotoCache = true,
   bool supportsPhoneAlerts = true,
   bool supportsAutofill = true,
@@ -201,6 +202,8 @@ List<SettingsHubGroup> settingsHubGroups({
             'Backend hosts',
             'Manage hosts',
             if (supportsPhoneBackup && accountOnline) 'Phone backup',
+            if (supportsComputerBackup && accountOnline)
+              'Back up folders from this computer',
             if (supportsPhotoCache) ...['Photo cache', 'Kept albums'],
             'Auto-refresh interval',
             'Demo mode',

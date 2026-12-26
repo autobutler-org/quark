@@ -1,0 +1,206 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:quark/models/computer_backup.dart';
+import 'package:quark/widgets/settings/computer_backup_section.dart';
+import 'package:quark_widgets/quark_widgets.dart';
+
+import '../../support/computer_backup_fakes.dart';
+import '../../support/tap_target_guidelines.dart';
+
+/// The Back up folders from this computer section of Settings (#5574), over
+/// a computer and a Quark that are fakes.
+void main() {
+  const docs = '/home/ada/Documents';
+  const builtIn = UploadTarget(
+    serial: '',
+    name: 'Built-in storage',
+    mountPoint: '/',
+    isInternal: true,
+  );
+
+  Finder key(String name) => find.byKey(ValueKey('computer_backup_$name'));
+
+  late ComputerBackupBench bench;
+
+  setUp(() => bench = ComputerBackupBench()..picked = builtIn);
+
+  Future<void> pump(WidgetTester tester, {Size size = wideViewport}) async {
+    setViewport(tester, size);
+    final controller = bench.build();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: ComputerBackupSection(
+              controller: controller,
+              pickDevice: (_, initial, _) async => initial,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  for (final (label, size) in [
+    ('narrow', narrowViewport),
+    ('wide', wideViewport),
+  ]) {
+    testWidgets('from off to the first copy ($label)', (tester) async {
+      bench.computer
+        ..put('$docs/a.txt', 'a')
+        ..put('$docs/b.txt', 'b')
+        ..chosen = docs;
+      await pump(tester, size: size);
+      expect(key('add'), findsNothing);
+
+      await tap(
+        tester,
+        find.descendant(of: key('enabled'), matching: find.byType(Switch)),
+      );
+      await tap(tester, key('shortcut_documents'));
+      expect(key('folder_$docs'), findsOneWidget);
+      expect(key('shortcut_documents'), findsNothing);
+      expect(bench.computer.scans, 0);
+
+      await tap(tester, key('now'));
+      expect(find.textContaining('2 files, '), findsOneWidget);
+      expect(bench.quark.files, isEmpty);
+
+      await tap(tester, key('accept'));
+      expect(find.text('All done. 2 files are on your Quark.'), findsOneWidget);
+      expect(bench.quark.files, hasLength(2));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('says why a folder cannot be added', (tester) async {
+    bench
+      ..backUp([])
+      ..computer.chosen = '/home/ada'
+      ..computer.refusal = ComputerFolderRefusal.home;
+    await pump(tester);
+    await tap(tester, key('add'));
+
+    expect(find.textContaining('your whole home folder'), findsOneWidget);
+  });
+
+  testWidgets('asks before a folder is removed or backup is turned off', (
+    tester,
+  ) async {
+    bench.backUp([docs]);
+    await pump(tester);
+
+    await tap(tester, key('remove_$docs'));
+    expect(find.text('Stop backing up Documents?'), findsOneWidget);
+    expect(find.textContaining('stays on your Quark'), findsOneWidget);
+    await tap(tester, key('remove_cancel'));
+    expect(key('folder_$docs'), findsOneWidget);
+    await tap(tester, key('remove_$docs'));
+    await tap(tester, key('remove_confirm'));
+    expect(key('folder_$docs'), findsNothing);
+
+    final toggle = find.descendant(
+      of: key('enabled'),
+      matching: find.byType(Switch),
+    );
+    await tap(tester, toggle);
+    await tap(tester, key('off_cancel'));
+    expect(bench.settings.enabled, isTrue);
+    await tap(tester, toggle);
+    await tap(tester, key('off_confirm'));
+    expect(bench.settings.enabled, isFalse);
+  });
+
+  testWidgets('renames the computer, and says when a name is taken', (
+    tester,
+  ) async {
+    bench.backUp([docs]);
+    bench.computer.put('$docs/a.txt', 'a');
+    bench.quark.files['users/ada/Computer backup/Den/x.txt'] = 'x';
+    await pump(tester);
+    await tap(tester, key('now'));
+
+    await tap(tester, key('name'));
+    final field = find.byKey(const ValueKey('name_dialog_field'));
+    final submit = find.byKey(const ValueKey('name_dialog_submit'));
+    await tester.enterText(field, 'Den');
+    await tester.pump();
+    await tap(tester, submit);
+    expect(
+      find.textContaining('already has a backup with that name'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(field, 'Kitchen');
+    await tester.pump();
+    await tap(tester, submit);
+    expect(find.text('Kitchen'), findsOneWidget);
+    expect(
+      bench.quark.files,
+      contains('users/ada/Computer backup/Kitchen/Documents/a.txt'),
+    );
+  });
+
+  testWidgets('a name taken by another computer offers another one', (
+    tester,
+  ) async {
+    bench.backUp([docs]);
+    bench.computer.put('$docs/a.txt', 'a');
+    bench.quark.files['users/ada/Computer backup/Ada-Laptop/x.txt'] = 'x';
+    await pump(tester);
+    await tap(tester, key('now'));
+    expect(find.textContaining('already has a backup from'), findsOneWidget);
+
+    await tap(tester, key('decline'));
+    expect(find.byKey(const ValueKey('name_dialog_field')), findsOneWidget);
+  });
+
+  testWidgets('says what was passed over, and lists what was not copied', (
+    tester,
+  ) async {
+    bench.backUp([docs]);
+    bench.computer
+      ..put('$docs/a.txt', 'a')
+      ..put('$docs/big.iso', 'big')
+      ..skipped['$docs/big.iso'] = ComputerBackupSkip.tooLarge
+      ..skipped['$docs/node_modules'] = ComputerBackupSkip.rebuildable;
+    await pump(tester);
+    await tap(tester, key('now'));
+
+    expect(
+      find.text('1 folder of files that apps can make again skipped.'),
+      findsOneWidget,
+    );
+    await tap(tester, key('show_skipped'));
+    expect(find.text('big.iso'), findsOneWidget);
+    expect(find.text('Too large to back up'), findsOneWidget);
+  });
+
+  testWidgets('a missing folder says so on its row', (tester) async {
+    bench.backUp([docs]);
+    bench.computer.states[docs] = ComputerFolderState.missing;
+    await pump(tester);
+    await tap(tester, key('now'));
+
+    expect(find.textContaining("This folder can't be found"), findsOneWidget);
+  });
+
+  testWidgets('a member has no storage device to choose', (tester) async {
+    bench
+      ..isAdmin = false
+      ..backUp([docs]);
+    await pump(tester);
+
+    expect(key('name'), findsOneWidget);
+    expect(key('device'), findsNothing);
+  });
+}

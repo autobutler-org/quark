@@ -10340,6 +10340,140 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'ComputerBackupPanel',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: ComputerBackupPanel(
+        enabled: true,
+        onEnabledChanged: (on) =>
+            log('ComputerBackupPanel.onEnabledChanged($on)'),
+        folders: const [
+          ComputerBackupFolderItem(
+            id: '/home/ada/Documents',
+            name: 'Documents',
+            path: '/home/ada/Documents',
+          ),
+          ComputerBackupFolderItem(
+            id: '/media/ada/Photos',
+            name: 'Photos',
+            path: '/media/ada/Photos',
+            note:
+                "This folder can't be found. If it is on a drive, plug the "
+                'drive in. The copies on your Quark are safe.',
+          ),
+        ],
+        onRemoveFolder: (id) => log('ComputerBackupPanel.onRemoveFolder($id)'),
+        shortcuts: const {'downloads': 'Downloads'},
+        onAddFolder: (id) => log('ComputerBackupPanel.onAddFolder($id)'),
+        computerName: 'Ada-Laptop',
+        onRename: () => log('ComputerBackupPanel.onRename'),
+        deviceName: 'Built-in storage',
+        onChooseDevice: () => log('ComputerBackupPanel.onChooseDevice'),
+        status: "Backed up 1,199 of 1,200 files. 1 file couldn't be copied.",
+        skipped: const ['3 folders of files that apps can make again skipped.'],
+        onShowSkipped: () => log('ComputerBackupPanel.onShowSkipped'),
+        onBackUpNow: () => log('ComputerBackupPanel.onBackUpNow'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ComputerBackupPanel (first copy)',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: ComputerBackupPanel(
+        enabled: true,
+        onEnabledChanged: (on) =>
+            log('ComputerBackupPanel.onEnabledChanged($on)'),
+        folders: const [
+          ComputerBackupFolderItem(
+            id: '/home/ada/Documents',
+            name: 'Documents',
+            path: '/home/ada/Documents',
+          ),
+          ComputerBackupFolderItem(
+            id: '/media/ada/Photos',
+            name: 'Photos',
+            path: '/media/ada/Photos',
+            note:
+                "This folder can't be found. If it is on a drive, plug the "
+                'drive in. The copies on your Quark are safe.',
+          ),
+        ],
+        onRemoveFolder: (id) => log('ComputerBackupPanel.onRemoveFolder($id)'),
+        shortcuts: const {'downloads': 'Downloads'},
+        onAddFolder: (id) => log('ComputerBackupPanel.onAddFolder($id)'),
+        computerName: 'Ada-Laptop',
+        onRename: () => log('ComputerBackupPanel.onRename'),
+        deviceName: 'Built-in storage',
+        onChooseDevice: () => log('ComputerBackupPanel.onChooseDevice'),
+        question: const ComputerBackupQuestion(
+          message: '12,400 files, 38 GB. Your Quark has 410 GB free.',
+          acceptLabel: 'Start copying',
+          declineLabel: 'Not now',
+        ),
+        onAnswer: (yes) => log('ComputerBackupPanel.onAnswer($yes)'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ComputerBackupPanel (running)',
+    group: 'Settings',
+    build: (context, log) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 480),
+      child: ComputerBackupPanel(
+        enabled: true,
+        onEnabledChanged: (on) =>
+            log('ComputerBackupPanel.onEnabledChanged($on)'),
+        folders: const [
+          ComputerBackupFolderItem(
+            id: '/home/ada/Documents',
+            name: 'Documents',
+            path: '/home/ada/Documents',
+          ),
+          ComputerBackupFolderItem(
+            id: '/media/ada/Photos',
+            name: 'Photos',
+            path: '/media/ada/Photos',
+            note:
+                "This folder can't be found. If it is on a drive, plug the "
+                'drive in. The copies on your Quark are safe.',
+          ),
+        ],
+        onRemoveFolder: (id) => log('ComputerBackupPanel.onRemoveFolder($id)'),
+        shortcuts: const {'downloads': 'Downloads'},
+        onAddFolder: (id) => log('ComputerBackupPanel.onAddFolder($id)'),
+        computerName: 'Ada-Laptop',
+        onRename: () => log('ComputerBackupPanel.onRename'),
+        deviceName: 'Built-in storage',
+        onChooseDevice: () => log('ComputerBackupPanel.onChooseDevice'),
+        status: 'Backing up. 310 of 1,200 files done.',
+        isBusy: true,
+        progress: 0.26,
+        onStop: () => log('ComputerBackupPanel.onStop'),
+      ),
+    ),
+  ),
+  GalleryEntry(
+    name: 'ComputerBackupSkippedDialog',
+    group: 'Settings',
+    build: (context, log) => ComputerBackupSkippedDialog(
+      items: const [
+        ComputerBackupSkippedItem(
+          path: '/home/ada/Downloads/holiday.iso',
+          reason: 'Too large to back up',
+        ),
+        ComputerBackupSkippedItem(
+          path: '/home/ada/Documents/taxes.pdf',
+          reason: "Quark couldn't open it. It will try again next time.",
+        ),
+      ],
+      total: 12,
+      onClose: () => log('ComputerBackupSkippedDialog.onClose'),
+    ),
+  ),
+  GalleryEntry(
     name: 'ConnectDevicePanel',
     group: 'Settings',
     build: (context, log) => ConnectDevicePanel(
