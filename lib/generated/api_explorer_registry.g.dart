@@ -7197,6 +7197,198 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['CastService.targets'],
   ),
   ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/chat/admin/channels/{id}/transfer-ownership',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Transfer or assign ownership of a named chat channel',
+    description: 'Grants full Owner permissions on named channel id to an active household account (#3555, #5552), recording a visible member_set channel event so the change is never silent, and publishes chat_channel_changed. Direct messages and missing channels are refused. Admins only (403 otherwise).',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The active account receiving full Owner permissions',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_TransferChannelOwnershipBody.json"],"format":"uri","readOnly":true,"type":"string"},"userId":{"format":"int64","type":"integer"}},"required":["userId"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_TransferChannelOwnershipResult.json"],"format":"uri","readOnly":true,"type":"string"},"channelId":{"format":"int64","type":"integer"},"event":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelEvent.json"],"format":"uri","readOnly":true,"type":"string"},"actorId":{"format":"int64","type":"integer"},"channelId":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signerSignKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","kind","payload","createdAt"],"type":"object"},"userId":{"format":"int64","type":"integer"}},"required":["channelId","userId","event"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/chat/admin/events',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List recent household chat channel events',
+    description: 'Pages membership, key, and auto-delete metadata events across named chat channels (#3555, #5552), newest first, bounded by a 90-day retention window. Unsigned events report verified: false, and events in anonymous channels omit actor identity. Direct messages are excluded. Admins only (403 otherwise).',
+    parameters: [
+      ApiParameter(
+        name: 'before',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'Page events older than this event id',
+      ),
+      ApiParameter(
+        name: 'limit',
+        location: ApiParameterLocation.query,
+        type: 'integer',
+        description: 'At most this many events, 50 by default, capped at 200',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListAdminEventsResult.json"],"format":"uri","readOnly":true,"type":"string"},"events":{"items":{"additionalProperties":false,"properties":{"actorId":{"format":"int64","type":"integer"},"actorName":{"type":"string"},"channelId":{"format":"int64","type":"integer"},"channelName":{"type":"string"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"kind":{"type":"string"},"payload":{"type":"string"},"verified":{"type":"boolean"}},"required":["id","channelId","channelName","kind","actorName","payload","verified","createdAt"],"type":"object"},"type":["array","null"]},"nextBefore":{"format":"int64","type":"integer"},"retentionDays":{"format":"int64","type":"integer"}},"required":["events","retentionDays"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/chat/admin/overview',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Get the household chat admin overview',
+    description: 'Returns metadata, aggregate storage, and key-grant health for every named chat channel (#3555, #5552), household summary totals across named channels, and active household accounts with their direct non-default channel counts. Admins only (403 otherwise). Never returns message text, direct messages, or private read markers.',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_AdminOverviewResult.json"],"format":"uri","readOnly":true,"type":"string"},"channelCount":{"format":"int64","type":"integer"},"channels":{"items":{"additionalProperties":false,"properties":{"anonymous":{"type":"boolean"},"attachmentBytes":{"format":"int64","type":"integer"},"ciphertextBytes":{"format":"int64","type":"integer"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"isDefault":{"type":"boolean"},"isPrivate":{"type":"boolean"},"latestKeyVersion":{"format":"int64","type":"integer"},"memberCount":{"format":"int64","type":"integer"},"membersMissingLatestKey":{"format":"int64","type":"integer"},"membersWithLatestKey":{"format":"int64","type":"integer"},"messageCount":{"format":"int64","type":"integer"},"name":{"type":"string"},"needsOwner":{"type":"boolean"},"ownerCount":{"format":"int64","type":"integer"},"totalBytes":{"format":"int64","type":"integer"},"waitingForKeyHolder":{"type":"boolean"}},"required":["id","name","isDefault","isPrivate","anonymous","createdAt","memberCount","ownerCount","messageCount","ciphertextBytes","attachmentBytes","totalBytes","latestKeyVersion","membersWithLatestKey","membersMissingLatestKey","waitingForKeyHolder","needsOwner"],"type":"object"},"type":["array","null"]},"channelsNeedingAttention":{"format":"int64","type":"integer"},"members":{"items":{"additionalProperties":false,"properties":{"directChannelCount":{"format":"int64","type":"integer"},"userId":{"format":"int64","type":"integer"},"username":{"type":"string"}},"required":["userId","username","directChannelCount"],"type":"object"},"type":["array","null"]},"totalMessages":{"format":"int64","type":"integer"},"totalStorageBytes":{"format":"int64","type":"integer"}},"required":["channelCount","totalMessages","totalStorageBytes","channelsNeedingAttention","channels","members"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/chat/admin/users/{userId}/remove-from-channels',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Remove an account from all non-default named chat channels',
+    description: 'Removes userId\'s direct membership rows, key grants, and history join points across every non-default named channel (#3555, #5552), recording visible member_removed events and publishing chat_channel_changed. Refuses with 409 Conflict when removal would leave any channel without an active manage_channel holder unless transferOwnershipToUserId names another active account to receive Owner permissions there first. Admins only (403 otherwise).',
+    parameters: [
+      ApiParameter(
+        name: 'userId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Account id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        type: 'object',
+        description: 'Optional active account id to receive ownership on channels where userId is the sole owner',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_RemoveUserFromChannelsBody.json"],"format":"uri","readOnly":true,"type":"string"},"transferOwnershipToUserId":{"format":"int64","type":"integer"}},"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_RemoveUserFromChannelsResult.json"],"format":"uri","readOnly":true,"type":"string"},"removedChannelIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]},"transferredChannelIds":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"required":["removedChannelIds","transferredChannelIds"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'GET',
     path: '/api/v0/chat/areas',
     inSwagger: true,

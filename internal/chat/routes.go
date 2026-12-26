@@ -743,6 +743,50 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response: Reaction{},
 		Errors:   []int{401, 403, 404, 500},
 	},
+	"GET /chat/admin/overview": {
+		Summary:     "Get the household chat admin overview",
+		Description: "Returns metadata, aggregate storage, and key-grant health for every named chat channel (#3555, #5552), household summary totals across named channels, and active household accounts with their direct non-default channel counts. Admins only (403 otherwise). Never returns message text, direct messages, or private read markers.",
+		Tags:        []string{"chat"},
+		Response:    AdminOverviewResult{},
+		Errors:      []int{401, 403, 500},
+	},
+	"GET /chat/admin/events": {
+		Summary:     "List recent household chat channel events",
+		Description: "Pages membership, key, and auto-delete metadata events across named chat channels (#3555, #5552), newest first, bounded by a 90-day retention window. Unsigned events report verified: false, and events in anonymous channels omit actor identity. Direct messages are excluded. Admins only (403 otherwise).",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "before", In: "query", Type: "integer", Description: "Page events older than this event id"},
+			{Name: "limit", In: "query", Type: "integer", Description: "At most this many events, 50 by default, capped at 200"},
+		},
+		Response: ListAdminEventsResult{},
+		Errors:   []int{401, 403, 500},
+	},
+	"POST /chat/admin/channels/{id}/transfer-ownership": {
+		Summary:     "Transfer or assign ownership of a named chat channel",
+		Description: "Grants full Owner permissions on named channel id to an active household account (#3555, #5552), recording a visible member_set channel event so the change is never silent, and publishes chat_channel_changed. Direct messages and missing channels are refused. Admins only (403 otherwise).",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "id", In: "path", Type: "integer", Required: true, Description: "Channel id"},
+		},
+		Request:         transferChannelOwnershipBody{},
+		RequestRequired: true,
+		RequestDesc:     "The active account receiving full Owner permissions",
+		Response:        TransferChannelOwnershipResult{},
+		Errors:          []int{400, 401, 403, 404, 500},
+	},
+	"POST /chat/admin/users/{userId}/remove-from-channels": {
+		Summary:     "Remove an account from all non-default named chat channels",
+		Description: "Removes userId's direct membership rows, key grants, and history join points across every non-default named channel (#3555, #5552), recording visible member_removed events and publishing chat_channel_changed. Refuses with 409 Conflict when removal would leave any channel without an active manage_channel holder unless transferOwnershipToUserId names another active account to receive Owner permissions there first. Admins only (403 otherwise).",
+		Tags:        []string{"chat"},
+		Params: []serverutil.ParamSpec{
+			{Name: "userId", In: "path", Type: "integer", Required: true, Description: "Account id"},
+		},
+		Request:         removeUserFromChannelsBody{},
+		RequestRequired: false,
+		RequestDesc:     "Optional active account id to receive ownership on channels where userId is the sole owner",
+		Response:        RemoveUserFromChannelsResult{},
+		Errors:          []int{400, 401, 403, 404, 409, 500},
+	},
 }
 
 // errTooManyRequests is a rate-limited chat write's error, written for the
@@ -755,6 +799,10 @@ type router struct {
 
 func (r *router) Routes() []*serverutil.Route {
 	return serverutil.AttachOperations([]*serverutil.Route{
+		serverutil.ApiRoute("GET", "/chat/admin/overview", r.getAdminOverview),
+		serverutil.ApiRoute("GET", "/chat/admin/events", r.listAdminEvents),
+		serverutil.ApiRoute("POST", "/chat/admin/channels/:id/transfer-ownership", r.transferChannelOwnership),
+		serverutil.ApiRoute("POST", "/chat/admin/users/:userId/remove-from-channels", r.removeUserFromChannels),
 		serverutil.ApiRoute("GET", "/chat/areas", r.listAreas),
 		serverutil.ApiRoute("POST", "/chat/areas", r.createArea),
 		serverutil.ApiRoute("PUT", "/chat/areas/order", r.reorderAreas),
@@ -823,6 +871,18 @@ func (r *router) Routes() []*serverutil.Route {
 // createAreaBody names a new household area (#3560).
 type createAreaBody struct {
 	Name string `json:"name"`
+}
+
+// transferChannelOwnershipBody names the active account receiving Owner
+// permissions on a named channel (#3555, #5552).
+type transferChannelOwnershipBody struct {
+	UserID int64 `json:"userId"`
+}
+
+// removeUserFromChannelsBody optionally names the active account receiving
+// Owner permissions on any channel where the removed user was the sole owner (#5552).
+type removeUserFromChannelsBody struct {
+	TransferOwnershipToUserID *int64 `json:"transferOwnershipToUserId,omitempty"`
 }
 
 // renameAreaBody renames an existing household area (#3560).
