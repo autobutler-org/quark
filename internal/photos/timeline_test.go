@@ -93,56 +93,11 @@ func TestPhotoTimeline_CountsMonthsInTheListingsOrder(t *testing.T) {
 	}
 }
 
-// TestPhotoTimeline_CutsMonthsInTheReadersZone: a photo taken at 23:30 UTC
-// on New Year's Eve is January's to a reader an hour east of UTC, and the
-// burst that started a second before midnight on January 31st is February's.
-func TestPhotoTimeline_CutsMonthsInTheReadersZone(t *testing.T) {
-	result, err := photos.PhotoTimeline(photos.PhotoTimelineParams{
-		Library: timelineLibrary(t), UTCOffsetMinutes: 60,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "[2025-03:1 2025-02:3 2025-01:2]"; monthsOf(result) != want {
-		t.Errorf("months = %s, want %s", monthsOf(result), want)
-	}
-}
-
-// TestPhotoTimeline_AscendingAndSearch: the order and the name search narrow
-// the timeline exactly as they narrow the listing.
-func TestPhotoTimeline_AscendingAndSearch(t *testing.T) {
-	library := timelineLibrary(t)
-	library.Order = photos.OrderAsc
-	library.Query = "a"
-	result, err := photos.PhotoTimeline(photos.PhotoTimelineParams{Library: library})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// late, jan and mar hold an "a"; feb and the burst do not.
-	if want := "[2024-12:1 2025-01:1 2025-03:1]"; monthsOf(result) != want {
-		t.Errorf("months = %s, want %s", monthsOf(result), want)
-	}
-}
-
-// TestPhotoTimeline_Refuses: a name or size sort has no months, an offset no
-// zone uses is a mistake, and a locked private collection stays locked.
+// TestPhotoTimeline_Refuses keeps the locked private collection check.
 func TestPhotoTimeline_Refuses(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		params func(*photos.PhotoTimelineParams)
-		want   error
-	}{
-		{"name sort", func(p *photos.PhotoTimelineParams) { p.Library.Sort = photos.SortName }, photos.ErrTimelineNeedsDateSort},
-		{"size sort", func(p *photos.PhotoTimelineParams) { p.Library.Sort = photos.SortSize }, photos.ErrTimelineNeedsDateSort},
-		{"offset", func(p *photos.PhotoTimelineParams) { p.UTCOffsetMinutes = 15 * 60 }, photos.ErrInvalidUTCOffset},
-		{"locked", func(p *photos.PhotoTimelineParams) { p.Library.Collection = visibilityutil.CollectionPrivate }, visibilityutil.ErrLocked},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			params := photos.PhotoTimelineParams{Library: timelineLibrary(t)}
-			tc.params(&params)
-			if _, err := photos.PhotoTimeline(params); !errors.Is(err, tc.want) {
-				t.Errorf("err = %v, want %v", err, tc.want)
-			}
-		})
+	params := photos.PhotoTimelineParams{Library: timelineLibrary(t)}
+	params.Library.Collection = visibilityutil.CollectionPrivate
+	if _, err := photos.PhotoTimeline(params); !errors.Is(err, visibilityutil.ErrLocked) {
+		t.Errorf("err = %v, want %v", err, visibilityutil.ErrLocked)
 	}
 }

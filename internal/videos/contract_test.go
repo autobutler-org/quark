@@ -372,6 +372,10 @@ func TestContractTranscodeFormats(t *testing.T) {
 		w := h.get("/api/v1/videos/transcode/formats?relPath=" + contractDir + "/gone.mp4&serial=" + testSerial)
 		errorBody(t, "formats", w.Code, http.StatusNotFound, w.Body.Bytes())
 	})
+	t.Run("path traversal", func(t *testing.T) {
+		w := h.get("/api/v1/videos/transcode/formats?relPath=../../../../etc/passwd&serial=" + testSerial)
+		errorBody(t, "formats", w.Code, http.StatusBadRequest, w.Body.Bytes())
+	})
 }
 
 // TestContractTranscodeMatchesFormats posts every format the device writes
@@ -408,6 +412,8 @@ func TestContractTranscodeRejects(t *testing.T) {
 	mp4 := h.put(t, "h264-aac.mp4")
 	webm := h.put(t, "vp8-vorbis.webm")
 	h.put(t, "unsupported.avi")
+	h.putBytes(t, path.Join(contractDir, "notes.mp4"), []byte("this is a text file, not a video\n"))
+	h.putBytes(t, path.Join(contractDir, "cut.mp4"), truncatedMP4(t))
 	cases := []struct {
 		name, body string
 		want       int
@@ -427,10 +433,16 @@ func TestContractTranscodeRejects(t *testing.T) {
 			errorBody(t, "transcode", w.Code, c.want, w.Body.Bytes())
 		})
 	}
-	t.Run("an avi source", func(t *testing.T) {
-		w := h.post(transcodeBody(contractDir+"/unsupported.avi", "mp4", "original"))
-		refusalBody(t, "transcode", w.Code, w.Body.Bytes(), "unsupported_format")
-	})
+	for _, c := range []struct{ name, file, format, reason string }{
+		{"an avi source", "unsupported.avi", "mp4", "unsupported_format"},
+		{"text saved as .mp4", "notes.mp4", "mkv", "unsupported_format"},
+		{"an MP4 cut off before its moov", "cut.mp4", "mkv", "damaged"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := h.post(transcodeBody(contractDir+"/"+c.file, c.format, "original"))
+			refusalBody(t, "transcode", w.Code, w.Body.Bytes(), c.reason)
+		})
+	}
 	if ids := h.listedJobIDs(t); len(ids) != 0 {
 		t.Errorf("refused transcodes queued jobs %v", ids)
 	}

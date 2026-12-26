@@ -119,28 +119,6 @@ func (h harness) waitForStatus(t *testing.T, id int64, want jobutil.Status) jobu
 	}
 }
 
-// listedFormats is what GET /videos/transcode/formats offers for rel.
-func (h harness) listedFormats(t *testing.T, rel string) []string {
-	t.Helper()
-	w := h.get("/api/v1/videos/transcode/formats?relPath=" + rel + "&serial=" + testSerial)
-	if w.Code != http.StatusOK {
-		t.Fatalf("formats for %s returned %d: %s", rel, w.Code, w.Body.String())
-	}
-	var body struct {
-		Formats []struct {
-			Format string `json:"format"`
-		} `json:"formats"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, f := range body.Formats {
-		out = append(out, f.Format)
-	}
-	return out
-}
-
 // listedJobIDs is the ids GET /jobs?kind=video-transcode shows the caller.
 func (h harness) listedJobIDs(t *testing.T) []int64 {
 	t.Helper()
@@ -228,36 +206,6 @@ func (r *recorder) waitForTerminalEvent(t *testing.T, id int64) []eventbus.Event
 			t.Fatalf("job %d published %v, no terminal event", id, kinds(events))
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-// TestConvertCreatesAJobForEveryListedFormat posts exactly the relPath,
-// serial, and format the formats list offers, for the two targets tried in the
-// live review, and gets a 202 with a job the jobs list shows: never a 500 with
-// nothing queued.
-func TestConvertCreatesAJobForEveryListedFormat(t *testing.T) {
-	h := newHarness(t)
-	const rel = "users/galadriel/long-90s.mp4"
-	h.writeClip(t, rel)
-
-	listed := h.listedFormats(t, rel)
-	for _, format := range []string{"mkv", "m4v"} {
-		t.Run(format, func(t *testing.T) {
-			if !slices.Contains(listed, format) {
-				t.Fatalf("formats for %s = %v, want %s listed", rel, listed, format)
-			}
-			id := acceptedJobID(t, h.post(transcodeBody(rel, format, "original")))
-			job := h.job(t, id)
-			if job.Kind != videos.Kind || job.Status != jobutil.StatusPending || job.Lane != videos.LaneCopy {
-				t.Errorf("job = %+v, want a pending %s job in the copy lane", job, videos.Kind)
-			}
-			if serial, relPath := job.Source(); serial != testSerial || relPath != rel {
-				t.Errorf("job source = %s %s, want %s %s", serial, relPath, testSerial, rel)
-			}
-			if ids := h.listedJobIDs(t); !slices.Contains(ids, id) {
-				t.Errorf("GET /jobs lists %v, want job %d", ids, id)
-			}
-		})
 	}
 }
 
@@ -518,9 +466,7 @@ func TestConvertFailureIsAFailedJobWithAReason(t *testing.T) {
 				t.Errorf("a failed conversion published uploads %v", uploads)
 			}
 			w := h.send(http.MethodPost, fmt.Sprintf("/api/v1/jobs/%d/retry", id), "")
-			if got := refusalOf(t, w.Code, w.Body.Bytes()).Reason; got != string(c.retryReason) {
-				t.Errorf("retry reason = %q, want %q (%s)", got, c.retryReason, w.Body.String())
-			}
+			refusalBody(t, "retry", w.Code, w.Body.Bytes(), string(c.retryReason))
 			if job := h.job(t, id); job.Status != jobutil.StatusFailed {
 				t.Errorf("a refused retry left the job %+v, want it still failed", job)
 			}

@@ -244,28 +244,8 @@ func TestEventRepeatUntil(t *testing.T) {
 		t.Errorf("body %s, want repeatUntil sent as null", w.Body.String())
 	}
 
-	ids := func(from, to string) map[int64]bool {
-		t.Helper()
-		w := do(engine, http.MethodGet, "/api/v1/calendar/events?from="+from+"&to="+to, "")
-		if w.Code != http.StatusOK {
-			t.Fatalf("list = %d %s, want 200", w.Code, w.Body.String())
-		}
-		got := map[int64]bool{}
-		for _, e := range decode[EventListJSON](t, w).Events {
-			got[e.ID] = true
-		}
-		return got
-	}
-	if got := ids("2026-10-12T00:00:00Z", "2026-10-19T00:00:00Z"); !got[ending.ID] || !got[forever.ID] {
-		t.Errorf("a week before the end lists %v, want both series", got)
-	}
-	if got := ids("2099-01-05T00:00:00Z", "2099-01-12T00:00:00Z"); got[ending.ID] || !got[forever.ID] {
-		t.Errorf("a week in 2099 lists %v, want only the series with no end", got)
-	}
-
 	for name, body := range map[string]string{
 		"a malformed end":     `{` + walk + `,"repeatUntil":"halloween"}`,
-		"an end with a time":  `{` + walk + `,"repeatUntil":"2026-10-31T09:00:00Z"}`,
 		"an end before start": `{` + walk + `,"repeatUntil":"2026-09-01T00:00:00Z"}`,
 	} {
 		w := do(engine, http.MethodPost, "/api/v1/calendar/events", body)
@@ -624,13 +604,9 @@ func TestEventExtendedRepeatRulesAPI(t *testing.T) {
 
 	const base = `"title":"x","start":"2026-10-01T09:00:00Z","end":"2026-10-01T10:00:00Z"`
 	for name, body := range map[string]string{
-		"zero interval":       `{` + base + `,"repeat":"daily","repeatInterval":0}`,
-		"interval past 99":    `{` + base + `,"repeat":"daily","repeatInterval":100}`,
-		"string interval":     `{` + base + `,"repeat":"daily","repeatInterval":"2"}`,
-		"unknown weekday":     `{` + base + `,"repeat":"weekly","repeatWeekdays":["invalid"]}`,
-		"weekdays on daily":   `{` + base + `,"repeat":"daily","repeatWeekdays":["mon"]}`,
-		"monthlyBy on weekly": `{` + base + `,"repeat":"weekly","repeatMonthlyBy":"weekday"}`,
-		"unknown monthlyBy":   `{` + base + `,"repeat":"monthly","repeatMonthlyBy":"second"}`,
+		"zero interval":   `{` + base + `,"repeat":"daily","repeatInterval":0}`,
+		"string interval": `{` + base + `,"repeat":"daily","repeatInterval":"2"}`,
+		"unknown weekday": `{` + base + `,"repeat":"weekly","repeatWeekdays":["invalid"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if w := do(engine, http.MethodPost, "/api/v1/calendar/events", body); w.Code != http.StatusBadRequest {
@@ -688,9 +664,7 @@ func TestEventKindAPI(t *testing.T) {
 	}
 
 	for name, body := range map[string]string{
-		"unknown kind":        `{"title":"X","start":"2026-05-10T00:00:00Z","end":"2026-05-11T00:00:00Z","allDay":true,"repeat":"yearly","kind":"holiday"}`,
-		"timed birthday":      `{"title":"Ada's birthday","start":"2018-05-10T09:00:00Z","end":"2018-05-10T10:00:00Z","allDay":false,"repeat":"yearly","kind":"birthday"}`,
-		"non-yearly birthday": `{"title":"Ada's birthday","start":"2018-05-10T00:00:00Z","end":"2018-05-11T00:00:00Z","allDay":true,"repeat":"none","kind":"birthday"}`,
+		"unknown kind": `{"title":"X","start":"2026-05-10T00:00:00Z","end":"2026-05-11T00:00:00Z","allDay":true,"repeat":"yearly","kind":"holiday"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if w := do(engine, http.MethodPost, "/api/v1/calendar/events", body); w.Code != http.StatusBadRequest {

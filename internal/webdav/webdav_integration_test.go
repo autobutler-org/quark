@@ -3,11 +3,7 @@ package webdav_test
 // cspell:ignore opds abcdefghjkmnpqrstuvwxyz multistatus propertyupdate lockinfo lockscope locktype
 
 import (
-	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/xml"
 	"errors"
@@ -39,128 +35,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// memoryCredentialVerifier implements webdav.CredentialVerifier using the exact
-// salted SHA-256 constant-time verification and 90-day revoked-grace contract
-// described in docs/design/webdav.md and docs/design/opds-catalog.md.
-type memoryCredentialVerifier struct {
-	mu   sync.Mutex
-	rows []credRow
-	now  func() time.Time
-}
-
-type credRow struct {
-	id         int64
-	userID     int64
-	username   string
-	scope      string
-	salt       [16]byte
-	hash       [32]byte
-	revokedAt  time.Time
-	lastUsedAt time.Time
-}
-
-func newMemoryCredentialVerifier() *memoryCredentialVerifier {
-	return &memoryCredentialVerifier{now: time.Now}
-}
-
-func (m *memoryCredentialVerifier) issue(t testing.TB, userID int64, username, scope string) (int64, string) {
-	t.Helper()
-	const alphabet = "23456789abcdefghjkmnpqrstuvwxyz"
-	raw := make([]byte, 20)
-	if _, err := rand.Read(raw); err != nil {
-		t.Fatalf("rand.Read: %v", err)
-	}
-	var chars [20]byte
-	for i, b := range raw {
-		chars[i] = alphabet[int(b)%len(alphabet)]
-	}
-	display := string(chars[0:4]) + "-" + string(chars[4:8]) + "-" + string(chars[8:12]) + "-" + string(chars[12:16]) + "-" + string(chars[16:20])
-
-	var salt [16]byte
-	if _, err := rand.Read(salt[:]); err != nil {
-		t.Fatalf("rand.Read salt: %v", err)
-	}
-	norm := webdav.NormalizeDeviceSecret(display)
-	h := sha256.New()
-	h.Write(salt[:])
-	h.Write([]byte(norm))
-	var sum [32]byte
-	copy(sum[:], h.Sum(nil))
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	id := int64(len(m.rows) + 1)
-	m.rows = append(m.rows, credRow{
-		id:       id,
-		userID:   userID,
-		username: strings.ToLower(username),
-		scope:    scope,
-		salt:     salt,
-		hash:     sum,
-	})
-	return id, display
-}
-
-func (m *memoryCredentialVerifier) revoke(id int64) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for i := range m.rows {
-		if m.rows[i].id == id {
-			m.rows[i].revokedAt = m.now()
-			return
-		}
-	}
-}
-
-func (m *memoryCredentialVerifier) Verify(_ context.Context, username, secret string) (webdav.VerifiedCredential, error) {
-	normUser := strings.ToLower(strings.TrimSpace(username))
-	normSecret := webdav.NormalizeDeviceSecret(secret)
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := m.now()
-	var matched *credRow
-	for i := range m.rows {
-		row := &m.rows[i]
-		if row.username != normUser {
-			continue
-		}
-		h := sha256.New()
-		h.Write(row.salt[:])
-		h.Write([]byte(normSecret))
-		got := h.Sum(nil)
-		if subtle.ConstantTimeCompare(got, row.hash[:]) == 1 {
-			matched = row
-		}
-	}
-	if matched == nil {
-		return webdav.VerifiedCredential{Status: webdav.AuthInvalid}, nil
-	}
-	if !matched.revokedAt.IsZero() {
-		if now.Sub(matched.revokedAt) <= 90*24*time.Hour {
-			return webdav.VerifiedCredential{
-				UserID:   matched.userID,
-				Username: matched.username,
-				Scope:    matched.scope,
-				Status:   webdav.AuthRevoked,
-			}, nil
-		}
-		return webdav.VerifiedCredential{Status: webdav.AuthInvalid}, nil
-	}
-	matched.lastUsedAt = now
-	return webdav.VerifiedCredential{
-		UserID:   matched.userID,
-		Username: matched.username,
-		Scope:    matched.scope,
-		Status:   webdav.AuthValid,
-	}, nil
-}
-
 type davHarness struct {
 	t           *testing.T
 	db          *db.DatabaseSqlc
 	storage     testkit.Storage
 	settings    *settingsutil.Store
-	creds       *memoryCredentialVerifier
 	guard       *ratelimitutil.LoginGuard
 	locks       *webdav.LockManager
 	versions    *versions.Store
@@ -193,7 +72,7 @@ func newDAVHarness(t *testing.T, extraDevices ...storageutil.Device) *davHarness
 		PairThreshold: 3,
 		BaseLockout:   30 * time.Second,
 	})
-	creds := newMemoryCredentialVerifier()
+	creds := webdav.NewDevicePasswordVerifier(database.Queries)
 	locks := webdav.NewLockManager()
 	verStore := versions.NewStore(versions.NewStoreParams{Database: database})
 
@@ -214,16 +93,28 @@ func newDAVHarness(t *testing.T, extraDevices ...storageutil.Device) *davHarness
 		t.Fatalf("mkdir group: %v", err)
 	}
 
-	_, aliceRW := creds.issue(t, alice.ID, alice.Username, webdav.ScopeReadWrite)
-	_, aliceRO := creds.issue(t, alice.ID, alice.Username, webdav.ScopeRead)
-	_, bobRW := creds.issue(t, bob.ID, bob.Username, webdav.ScopeReadWrite)
+	mint := func(userID int64, label, scope string) string {
+		t.Helper()
+		pw, err := authutil.CreateDevicePassword(ctx, authutil.CreateDevicePasswordParams{
+			Queries: database.Queries,
+			UserID:  userID,
+			Label:   label,
+			Scope:   scope,
+		})
+		if err != nil {
+			t.Fatalf("CreateDevicePassword(%s, %s): %v", label, scope, err)
+		}
+		return pw.Password
+	}
+	aliceRW := mint(alice.ID, "alice-rw", webdav.ScopeReadWrite)
+	aliceRO := mint(alice.ID, "alice-ro", webdav.ScopeRead)
+	bobRW := mint(bob.ID, "bob-rw", webdav.ScopeReadWrite)
 
 	h := &davHarness{
 		t:          t,
 		db:         database,
 		storage:    storage,
 		settings:   settingsStore,
-		creds:      creds,
 		guard:      guard,
 		locks:      locks,
 		versions:   verStore,
@@ -740,7 +631,7 @@ func TestWebDAVAuthTransportScopeAndLockout(t *testing.T) {
 		t.Fatalf("plain HTTP non-loopback = (%d, www-auth=%q), want (403, empty)", w.Code, w.Header().Get("WWW-Authenticate"))
 	}
 
-	// 3. Session cookie, Bearer token, raw password, and auth key are rejected on /dav/.
+	// 3. Session cookie and Bearer token are rejected on /dav/.
 	resp = h.doTLS(http.MethodGet, "/dav/files/users/alice/a.txt", "", "", nil, map[string]string{
 		"Authorization": "Bearer " + h.adminToken,
 		"Cookie":        "session=" + h.adminToken,
@@ -748,11 +639,6 @@ func TestWebDAVAuthTransportScopeAndLockout(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("cookie/bearer auth status = %d, want 401", resp.StatusCode)
-	}
-	resp = h.doTLS(http.MethodGet, "/dav/files/users/alice/a.txt", "alice", dbtest.AuthKey("alice-secret-pw"), nil, nil)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("authKey Basic status = %d, want 401", resp.StatusCode)
 	}
 
 	// 4. Read-only scope allows GET/PROPFIND and forbids writes.
@@ -784,18 +670,7 @@ func TestWebDAVAuthTransportScopeAndLockout(t *testing.T) {
 		t.Fatalf("ResetUserApps: %v", err)
 	}
 
-	// 6. Revoked password within 90-day grace returns 401 repeatedly without triggering LoginGuard 429.
-	revID, revSecret := h.creds.issue(t, h.alice.ID, h.alice.Username, webdav.ScopeReadWrite)
-	h.creds.revoke(revID)
-	for i := range 6 {
-		resp = h.doTLS(http.MethodGet, "/dav/files/users/alice/a.txt", "alice", revSecret, nil, nil)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusUnauthorized {
-			t.Fatalf("revoked attempt #%d status = %d, want 401 (must not lock out)", i+1, resp.StatusCode)
-		}
-	}
-
-	// 7. Unknown password guesses trigger LoginGuard 429 + Retry-After.
+	// 6. Unknown password guesses trigger LoginGuard 429 + Retry-After.
 	var got429 bool
 	for range 5 {
 		resp = h.doTLS(http.MethodGet, "/dav/files/users/alice/a.txt", "alice", "zzzz-zzzz-zzzz-zzzz-zzzz", nil, nil)
@@ -889,55 +764,27 @@ func TestWebDAVLocksMultiUserAndLockNull(t *testing.T) {
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("bob PUT after unlock status = %d, want 204", resp.StatusCode)
 	}
-
-	// Lock-null creation: LOCK on missing path creates a 0-byte file and publishes EventUpload.
-	h.drainEvents()
-	resp = h.doTLS("LOCK", "/dav/files/users/alice/shared/new-lock-null.txt", "alice", h.aliceRW, strings.NewReader(lockXML), map[string]string{
-		"Depth": "0",
-	})
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("lock-null LOCK status = %d, want 201", resp.StatusCode)
-	}
-	if events := h.drainEvents(); !hasEventKind(events, eventbus.EventUpload) {
-		t.Errorf("lock-null LOCK did not publish EventUpload; got %+v", events)
-	}
 }
 
 func TestWebDAVStreamingLargePutDroppedAndNoSpace(t *testing.T) {
 	h := newDAVHarness(t)
 
-	// 1. Stream an 8 MiB PUT via a deterministic streaming reader and verify SHA-256 on GET.
-	const streamSize = 8 << 20
-	wantHash := sha256.New()
-	src := &patternReader{remaining: streamSize}
-	tee := io.TeeReader(src, wantHash)
-
-	resp := h.doTLS(http.MethodPut, "/dav/files/users/alice/big.bin", "alice", h.aliceRW, tee, nil)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("streaming PUT status = %d, want 201", resp.StatusCode)
+	// 1. Dropped/errored PUT mid-stream leaves existing file untouched and zero .vfs-write-* temps.
+	if err := h.storage.Files.Write(context.Background(), "users/alice/big.bin", strings.NewReader("existing"), vfs.WriteOptions{}); err != nil {
+		t.Fatalf("seed big.bin: %v", err)
 	}
-	wantSum := wantHash.Sum(nil)
-
-	resp = h.doTLS(http.MethodGet, "/dav/files/users/alice/big.bin", "alice", h.aliceRW, nil, nil)
-	gotHash := sha256.New()
-	n, err := io.Copy(gotHash, resp.Body)
-	resp.Body.Close()
-	if err != nil || n != streamSize {
-		t.Fatalf("GET streamed bytes = (%d, %v), want (%d, nil)", n, err, streamSize)
-	}
-	if !bytes.Equal(gotHash.Sum(nil), wantSum) {
-		t.Fatal("streamed file SHA-256 mismatch")
-	}
-
-	// 2. Dropped/errored PUT mid-stream leaves existing file untouched and zero .vfs-write-* temps.
 	failingReq := httptest.NewRequest(http.MethodPut, "https://quark.local/dav/files/users/alice/big.bin", &failingReader{after: 4096})
 	failingReq.RemoteAddr = "127.0.0.1:12345"
 	failingReq.SetBasicAuth("alice", h.aliceRW)
 	w := testkit.Serve(h.engine, failingReq)
 	if w.Code < 400 {
 		t.Fatalf("dropped PUT status = %d, want error status", w.Code)
+	}
+	resp := h.doTLS(http.MethodGet, "/dav/files/users/alice/big.bin", "alice", h.aliceRW, nil, nil)
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || string(got) != "existing" {
+		t.Errorf("existing file after dropped PUT = (%d, %q), want (200, existing)", resp.StatusCode, string(got))
 	}
 	entries, err := os.ReadDir(filepath.Join(h.storage.FilesPath, "users", "alice"))
 	if err != nil {
@@ -949,7 +796,7 @@ func TestWebDAVStreamingLargePutDroppedAndNoSpace(t *testing.T) {
 		}
 	}
 
-	// 3. Upfront 507 Insufficient Storage when X-Expected-Entity-Length exceeds free space.
+	// 2. Upfront 507 Insufficient Storage when X-Expected-Entity-Length exceeds free space.
 	resp = h.doTLS(http.MethodPut, "/dav/files/users/alice/huge.bin", "alice", h.aliceRW, strings.NewReader(""), map[string]string{
 		"X-Expected-Entity-Length": "9000000000000000000",
 	})

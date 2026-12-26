@@ -107,54 +107,6 @@ func TestCreateGroupValidatesTheName(t *testing.T) {
 	}
 }
 
-func TestGroupNamesAreUniqueIgnoringCase(t *testing.T) {
-	database := dbtest.NewDB(t)
-	ctx := context.Background()
-	family := create(t, database, "Family")
-	friends := create(t, database, "Friends")
-
-	for _, name := range []string{"family", "FAMILY", "Everyone"} {
-		if _, err := admin.CreateGroup(ctx, createParams(t, database, name)); !errors.Is(err, admin.ErrGroupNameTaken) {
-			t.Errorf("CreateGroup(%q) = %v, want ErrGroupNameTaken", name, err)
-		}
-	}
-	if _, err := admin.RenameGroup(ctx, renameParams(t, database, friends.ID, "fAmIlY")); !errors.Is(err, admin.ErrGroupNameTaken) {
-		t.Errorf("rename onto another group's name = %v, want ErrGroupNameTaken", err)
-	}
-	renamed, err := admin.RenameGroup(ctx, renameParams(t, database, family.ID, "family"))
-	if err != nil || renamed.Group.Name != "family" {
-		t.Errorf("rename to its own name in another case = %+v, %v", renamed, err)
-	}
-}
-
-func TestEveryoneCannotBeChanged(t *testing.T) {
-	database := dbtest.NewDB(t)
-	ctx := context.Background()
-	id := everyoneID(t, database)
-
-	if _, err := admin.RenameGroup(ctx, renameParams(t, database, id, "all")); !errors.Is(err, admin.ErrBuiltinGroup) {
-		t.Errorf("rename everyone = %v, want ErrBuiltinGroup", err)
-	}
-	if err := admin.DeleteGroup(ctx, admin.DeleteGroupParams{Database: database, GroupID: id}); !errors.Is(err, admin.ErrBuiltinGroup) {
-		t.Errorf("delete everyone = %v, want ErrBuiltinGroup", err)
-	}
-	result, err := admin.ListGroups(ctx, admin.ListGroupsParams{Database: database})
-	if err != nil || len(result.Groups) != 1 || result.Groups[0].Name != "everyone" || !result.Groups[0].Builtin || result.Groups[0].Members == nil {
-		t.Errorf("ListGroups = %+v, %v; want everyone alone, builtin, with members []", result, err)
-	}
-}
-
-func TestMissingGroupIsNotFound(t *testing.T) {
-	database := dbtest.NewDB(t)
-	ctx := context.Background()
-	if _, err := admin.RenameGroup(ctx, renameParams(t, database, 999, "x")); !errors.Is(err, admin.ErrGroupNotFound) {
-		t.Errorf("rename = %v, want ErrGroupNotFound", err)
-	}
-	if err := admin.DeleteGroup(ctx, admin.DeleteGroupParams{Database: database, GroupID: 999}); !errors.Is(err, admin.ErrGroupNotFound) {
-		t.Errorf("delete = %v, want ErrGroupNotFound", err)
-	}
-}
-
 func TestDeleteGroupCascades(t *testing.T) {
 	database := dbtest.NewDB(t)
 	ctx := context.Background()

@@ -1,6 +1,9 @@
 package albums_test
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -8,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/autobutler-org/quark/internal/albums"
+	"github.com/autobutler-org/quark/internal/testkit"
+	"github.com/autobutler-org/quark/pkg/util/accessutil"
 )
 
 // cover reads the album's cover path from the album list, "" for none.
@@ -63,6 +68,19 @@ func TestAlbumCover(t *testing.T) {
 	}
 	if code := f.do(http.MethodPut, albumPath(9999)+"/cover", photoBody("a.jpg"), nil); code != http.StatusNotFound {
 		t.Errorf("a missing album = %d, want 404", code)
+	}
+	other := testkit.CreateUser(t, f.database, "other")
+	saved := *f.principal
+	*f.principal = accessutil.Principal{UserID: other.ID}
+	if code := f.do(http.MethodPut, albumPath(album)+"/cover", photoBody("a.jpg"), nil); code != http.StatusNotFound {
+		t.Errorf("another account's album = %d, want 404", code)
+	}
+	*f.principal = saved
+	// handlers.go checks loadAlbum before calling SetCover, so call SetCover directly to keep its wrong-user branch covered.
+	if _, err := albums.SetCover(context.Background(), albums.SetCoverParams{
+		Queries: f.database.Queries, Access: fullAccess(t), UserID: other.ID, AlbumID: album, DeviceSerial: "", RelPath: "a.jpg",
+	}); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("SetCover on another account's album: error = %v, want sql.ErrNoRows", err)
 	}
 	favorites := f.favorite("a.jpg")
 	if code := f.do(http.MethodPut, albumPath(favorites)+"/cover", photoBody("a.jpg"), nil); code != http.StatusForbidden {
@@ -124,6 +142,16 @@ func TestAlbumCustomOrder(t *testing.T) {
 
 	if code := f.do(http.MethodPut, albumPath(album)+"/order", `{"itemIds":[9999]}`, nil); code != http.StatusBadRequest {
 		t.Errorf("an item not in the album = %d, want 400", code)
+	}
+	// Only b and c are named: they trade places and the rest stay put.
+	if code := f.do(http.MethodPut, albumPath(album)+"/order", order("b.jpg", "c.jpg"), nil); code != http.StatusNoContent {
+		t.Fatalf("partial reorder = %d, want 204", code)
+	}
+	if got, want := f.items(album, "?sort=custom"), []string{"b.jpg", "a.jpg", "c.jpg", "d.jpg"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after a partial reorder = %v, want %v", got, want)
+	}
+	if code := f.do(http.MethodPut, albumPath(album)+"/order", order("a.jpg", "a.jpg"), nil); code != http.StatusBadRequest {
+		t.Errorf("an item named twice = %d, want 400", code)
 	}
 	if code := f.do(http.MethodPut, albumPath(album)+"/order", `{}`, nil); code != http.StatusBadRequest {
 		t.Errorf("no item ids = %d, want 400", code)

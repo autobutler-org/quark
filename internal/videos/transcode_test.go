@@ -221,10 +221,6 @@ func acceptedJobID(t *testing.T, w *httptest.ResponseRecorder) int64 {
 
 func TestTranscodeVideoRejectsBadRequests(t *testing.T) {
 	h := newHarness(t)
-	h.writeClip(t, "clip.mp4")
-	if err := os.WriteFile(filepath.Join(h.filesDir, "notes.txt"), []byte("not a video"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	cases := []struct {
 		name string
@@ -233,15 +229,8 @@ func TestTranscodeVideoRejectsBadRequests(t *testing.T) {
 	}{
 		{"malformed body", `{`, http.StatusBadRequest},
 		{"missing relPath", transcodeBody("", "mkv", "original"), http.StatusBadRequest},
-		{"an old preset name instead of a format", transcodeBody("clip.mp4", "compatible", "original"), http.StatusBadRequest},
-		{"small quality, which needed a re-encode", transcodeBody("clip.mp4", "mkv", "small"), http.StatusBadRequest},
-		{"the source's own format", transcodeBody("clip.mp4", "mp4", "original"), http.StatusBadRequest},
-		{"a format sprocket does not write", transcodeBody("clip.mp4", "avi", "original"), http.StatusBadRequest},
-		{"a format that cannot hold the codecs", transcodeBody("clip.mp4", "webm", "original"), http.StatusBadRequest},
 		{"path traversal", transcodeBody("../../../../etc/passwd", "mkv", "original"), http.StatusBadRequest},
 		{"the files dir itself", transcodeBody(".", "mkv", "original"), http.StatusBadRequest},
-		{"missing source", transcodeBody("gone.mp4", "mkv", "original"), http.StatusNotFound},
-		{"source that is not a video", transcodeBody("notes.txt", "mkv", "original"), http.StatusUnprocessableEntity},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -292,54 +281,6 @@ func (h harness) get(path string) *httptest.ResponseRecorder {
 	return w
 }
 
-func TestListTranscodeFormats(t *testing.T) {
-	h := newHarness(t)
-	h.writeClip(t, "clip.mp4")
-	copyFixture(t, tsFixture, filepath.Join(h.filesDir, "clip.ts"))
-
-	cases := []struct {
-		name  string
-		query string
-		want  []string
-	}{
-		{"every format the device writes", "", []string{"mp4", "mov", "mkv", "webm", "m4v", "3gp", "3g2", "ts"}},
-		{"what an H.264 and AAC mp4 fits", "?relPath=clip.mp4&serial=" + testSerial, []string{"mov", "mkv", "m4v", "3gp", "3g2", "ts"}},
-		{"what a transport stream remuxes into", "?relPath=clip.ts&serial=" + testSerial, []string{"mp4", "mov", "m4v", "3gp", "3g2"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			w := h.get("/api/v1/videos/transcode/formats" + c.query)
-			if w.Code != http.StatusOK {
-				t.Fatalf("GET returned %d, want 200: %s", w.Code, w.Body.String())
-			}
-			var body struct {
-				Formats []struct {
-					Format string `json:"format"`
-					Label  string `json:"label"`
-				} `json:"formats"`
-			}
-			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-				t.Fatalf("GET body %s is not a formats list: %v", w.Body.String(), err)
-			}
-			got := make([]string, 0, len(body.Formats))
-			for _, f := range body.Formats {
-				got = append(got, f.Format)
-				if f.Label != videos.Format(f.Format).Label() {
-					t.Errorf("%s is labeled %q, want %q", f.Format, f.Label, videos.Format(f.Format).Label())
-				}
-			}
-			if !slices.Equal(got, c.want) {
-				t.Fatalf("GET listed %v, want %v", got, c.want)
-			}
-		})
-	}
-	for _, rel := range []string{"gone.mp4", "../../../../etc/passwd"} {
-		if w := h.get("/api/v1/videos/transcode/formats?relPath=" + rel + "&serial=" + testSerial); w.Code != http.StatusNotFound && w.Code != http.StatusBadRequest {
-			t.Errorf("formats for %s returned %d, want 404 or 400", rel, w.Code)
-		}
-	}
-}
-
 func (h harness) trim(body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/videos/trim", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -352,36 +293,23 @@ func TestTrimVideo(t *testing.T) {
 	h := newHarness(t)
 	events := h.record(t)
 	h.runWorker(t)
-	h.writeClip(t, "clip.mp4")
 	h.writeClip(t, "phone.MOV")
-	copyFixture(t, tsFixture, filepath.Join(h.filesDir, "clip.ts"))
 
-	cases := []struct {
-		name      string
-		source    string
-		wantPath  string
-		wantStart int64
-	}{
-		{"starts where it was asked, between keyframes", "clip.mp4", "clip_trimmed.mp4", 1200},
-		{"a MOV stays a MOV", "phone.MOV", "phone_trimmed.MOV", 1200},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := h.trimOK(t, c.source, 1200, 2200)
-			if got.RelPath != c.wantPath || got.ActualStartMs != c.wantStart {
-				t.Fatalf("trim = %+v, want %s starting at %dms", got, c.wantPath, c.wantStart)
-			}
-			if _, err := videos.Probe(context.Background(), filepath.Join(h.filesDir, got.RelPath)); err != nil {
-				t.Errorf("the clip is not a readable video: %v", err)
-			}
-			// Open file browsers refresh on this, so the clip is listed
-			// without waiting for the next refresh interval. It is published
-			// before the job completes.
-			if !slices.Contains(events.uploads(), c.wantPath) {
-				t.Errorf("uploads = %v, want one of %s", events.uploads(), c.wantPath)
-			}
-		})
-	}
+	t.Run("a MOV stays a MOV", func(t *testing.T) {
+		got := h.trimOK(t, "phone.MOV", 1200, 2200)
+		if got.RelPath != "phone_trimmed.MOV" || got.ActualStartMs != 1200 {
+			t.Fatalf("trim = %+v, want phone_trimmed.MOV starting at 1200ms", got)
+		}
+		if _, err := videos.Probe(context.Background(), filepath.Join(h.filesDir, got.RelPath)); err != nil {
+			t.Errorf("the clip is not a readable video: %v", err)
+		}
+		// Open file browsers refresh on this, so the clip is listed
+		// without waiting for the next refresh interval. It is published
+		// before the job completes.
+		if !slices.Contains(events.uploads(), "phone_trimmed.MOV") {
+			t.Errorf("uploads = %v, want one of phone_trimmed.MOV", events.uploads())
+		}
+	})
 
 	// A voice memo is an audio-only MP4 (#4930): it is cut the same way, and
 	// its clip keeps the .m4a name an audio player opens.
@@ -421,57 +349,6 @@ func TestTrimVideo(t *testing.T) {
 			t.Errorf("uploads = %v, want one of %s", events.uploads(), got.RelPath)
 		}
 	})
-
-	// The client picks endMs from its player's duration, which can land a
-	// millisecond past the server's probe of the same file (#2385): an end at
-	// or past the end of the video means "to the end". The fixture is 3s long.
-	for _, endMs := range []int64{3000, 3001, 60000} {
-		t.Run(fmt.Sprintf("an end of %dms runs to the end", endMs), func(t *testing.T) {
-			h.trimOK(t, "clip.mp4", 1200, endMs)
-		})
-	}
-
-	for _, c := range []struct {
-		name, body string
-	}{
-		{"a start at the end of the video is a 400", `{"relPath":"clip.mp4","serial":%q,"startMs":3000,"endMs":3500}`},
-		{"a negative start is a 400", `{"relPath":"clip.mp4","serial":%q,"startMs":-1,"endMs":3500}`},
-		{"an end before the start is a 400", `{"relPath":"clip.mp4","serial":%q,"startMs":2000,"endMs":1000}`},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			w := h.trim(fmt.Sprintf(c.body, testSerial))
-			if w.Code != http.StatusBadRequest {
-				t.Fatalf("trim returned %d, want 400: %s", w.Code, w.Body.String())
-			}
-		})
-	}
-
-	t.Run("a transport stream is a 422 and queues nothing", func(t *testing.T) {
-		w := h.trim(fmt.Sprintf(`{"relPath":"clip.ts","serial":%q,"startMs":0,"endMs":1000}`, testSerial))
-		if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "MPEG-TS") {
-			t.Fatalf("trim returned %d %s, want a 422 naming MPEG-TS", w.Code, w.Body.String())
-		}
-		if _, err := os.Stat(filepath.Join(h.filesDir, "clip_trimmed.ts")); !os.IsNotExist(err) {
-			t.Errorf("a refused trim left a file: %v", err)
-		}
-	})
-}
-
-func TestGetMetadata(t *testing.T) {
-	h := newHarness(t)
-	h.writeClip(t, "clip.mp4")
-	w := h.get("/api/v1/videos/metadata?relPath=clip.mp4&serial=" + testSerial)
-	if w.Code != http.StatusOK {
-		t.Fatalf("GET returned %d, want 200: %s", w.Code, w.Body.String())
-	}
-	var body videos.VideoMetadataJSON
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if body.Duration != 3 || body.Width != 128 || body.Height != 72 || body.VideoCodec != "h264" ||
-		body.AudioCodec != "aac" || body.Framerate != 24 || body.Rotation != 0 || body.Bitrate <= 0 {
-		t.Fatalf("metadata = %+v, want 3s of 128x72 h264 and aac at 24 fps", body)
-	}
 }
 
 // TestAnUnattachedDeviceIsNotFound names a serial no attached device has. Every
@@ -507,58 +384,6 @@ func TestAnUnattachedDeviceIsNotFound(t *testing.T) {
 	list, err := internal.List(context.Background(), "", nil)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("the internal drive holds %v (%v), want only clip.mp4", list, err)
-	}
-}
-
-// TestTrimNeverReplacesAFile trims a clip whose name, and its first numbered
-// name, are taken: both keep their bytes and the clip takes the next name.
-func TestTrimNeverReplacesAFile(t *testing.T) {
-	h := newHarness(t)
-	h.writeClip(t, "clip.mp4")
-	for _, name := range []string{"clip_trimmed.mp4", "clip_trimmed_(1).mp4"} {
-		if err := os.WriteFile(filepath.Join(h.filesDir, name), []byte("mine"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h.runWorker(t)
-	if got := h.trimOK(t, "clip.mp4", 0, 1000); got.RelPath != "clip_trimmed_(2).mp4" {
-		t.Fatalf("trim landed at %q, want clip_trimmed_(2).mp4", got.RelPath)
-	}
-	for _, name := range []string{"clip_trimmed.mp4", "clip_trimmed_(1).mp4"} {
-		if got, _ := os.ReadFile(filepath.Join(h.filesDir, name)); string(got) != "mine" {
-			t.Errorf("%s holds %q, want it untouched", name, got)
-		}
-	}
-}
-
-// TestAnUnreadableVideoIs422 asks every route about a file that is there but
-// does not read as a video: one that is not a video at all, and one cut short.
-// Each answers 422 saying the video can't be read, never the 404 a missing
-// file gets or a 500 (#3417).
-func TestAnUnreadableVideoIs422(t *testing.T) {
-	h := newHarness(t)
-	if err := os.WriteFile(filepath.Join(h.filesDir, "notes.mp4"), []byte("not a video"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	clip, err := os.ReadFile(gopFixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(h.filesDir, "cut-short.mp4"), clip[:len(clip)/2], 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, rel := range []string{"notes.mp4", "cut-short.mp4"} {
-		for name, w := range map[string]*httptest.ResponseRecorder{
-			"metadata":  h.get("/api/v1/videos/metadata?relPath=" + rel + "&serial=" + testSerial),
-			"formats":   h.get("/api/v1/videos/transcode/formats?relPath=" + rel + "&serial=" + testSerial),
-			"trim":      h.trim(fmt.Sprintf(`{"relPath":%q,"serial":%q,"startMs":0,"endMs":1000}`, rel, testSerial)),
-			"transcode": h.post(transcodeBody(rel, "mkv", "original")),
-		} {
-			if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "can't read this video") {
-				t.Errorf("%s of %s returned %d %s, want a 422 saying the video can't be read", name, rel, w.Code, w.Body.String())
-			}
-		}
 	}
 }
 

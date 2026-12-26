@@ -68,14 +68,16 @@ func TestChatReadMarkers_MarkReadClearsUnread(t *testing.T) {
 		t.Errorf("events = %+v, want %+v", heard, wantEvent)
 	}
 
-	// An earlier id answers with the marker where it stands and says nothing.
+	// Earlier and equal ids answer with the marker where it stands and say nothing.
 	var result chat.MarkReadResult
-	h.expect(t, http.StatusOK, http.MethodPut, room+"/read", "carol", readBody(posted[0].ID), &result)
-	if result.LastReadMessageID != posted[1].ID || result.UnreadCount != 1 {
-		t.Errorf("backward PUT = %+v, want the marker at %d", result, posted[1].ID)
+	for _, id := range []int64{posted[0].ID, posted[1].ID} {
+		h.expect(t, http.StatusOK, http.MethodPut, room+"/read", "carol", readBody(id), &result)
+		if result.LastReadMessageID != posted[1].ID || result.UnreadCount != 1 {
+			t.Errorf("non-advancing PUT (%d) = %+v, want the marker at %d", id, result, posted[1].ID)
+		}
 	}
 	if events := h.drain(); len(events) != 0 {
-		t.Errorf("backward PUT published %+v", events)
+		t.Errorf("non-advancing PUT published %+v", events)
 	}
 
 	h.expect(t, http.StatusOK, http.MethodPut, room+"/read", "carol", readBody(posted[2].ID), &result)
