@@ -27,6 +27,9 @@ const (
 	// channel before reading the next batch, so years of history never turn
 	// into one long read on a small device.
 	DefaultPurgeBatchSize = 100
+	// ChannelEventRetentionDays bounds how long system events in
+	// chat_channel_events are kept before the sweep deletes them (#3555, #5552).
+	ChannelEventRetentionDays = 90
 )
 
 // ErrInvalidRetention reports an auto-delete period that is neither 0 (off)
@@ -151,6 +154,9 @@ type PurgeExpiredMessagesParams struct {
 type PurgeExpiredMessagesResult struct {
 	// Deleted is how many messages became tombstones.
 	Deleted int
+	// DeletedEvents is how many channel events older than
+	// ChannelEventRetentionDays were trimmed (#5552).
+	DeletedEvents int
 	// FailedChannels is how many channels stopped early on an error, which
 	// was logged; the next sweep tries them again.
 	FailedChannels int
@@ -195,6 +201,15 @@ func PurgeExpiredMessages(params PurgeExpiredMessagesParams) (PurgeExpiredMessag
 			log.Printf("[chat] auto-delete in channel %d stopped after %d message(s): %v", channel.ID, deleted, err)
 		}
 	}
+	if err := params.Ctx.Err(); err != nil {
+		return result, err
+	}
+	eventCutoff := now().Add(-ChannelEventRetentionDays * 24 * time.Hour)
+	deletedEvents, err := params.Database.Queries.DeleteChatChannelEventsOlderThan(params.Ctx, eventCutoff)
+	if err != nil {
+		return result, err
+	}
+	result.DeletedEvents = int(deletedEvents)
 	return result, nil
 }
 

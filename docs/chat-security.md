@@ -3,8 +3,9 @@
 Chat messages are end-to-end encrypted: only the members of a channel can read them, and the Quark stores
 ciphertext it can't open. This page covers the identity keys that make that possible (#2416) and what they
 protect against, then the channel keys and key grants built on them (#2417), then the messages encrypted under
-those keys (#2418), the direct messages that use the same path (#2423), the files attached to them (#2425), the reactions on them (#2426) and the answers to polls (#3893), and the
-[nicknames and labels](#nicknames-and-labels) people go by. The password vault is
+those keys (#2418), the direct messages that use the same path (#2423), the files attached to them (#2425), the reactions on them (#2426) and the answers to polls (#3893), the
+[nicknames and labels](#nicknames-and-labels) people go by, and the
+[household admin controls](#household-admin-controls) that keep channels healthy without weakening end-to-end encryption. The password vault is
 encrypted with the same account keys, and [The vault](#the-vault) covers it.
 
 ## Identity keys
@@ -1433,6 +1434,58 @@ An alias must not give its account away, and a nickname must not help. Each path
 - `DELETE /api/v0/chat/channels/:id/labels/:userId` clears someone's, for an admin. A direct message is 404 to an
   admin outside it.
 
+## Household admin controls
+
+Running chat for a household needs calm maintenance remedies — unsticking a channel waiting for a key grant,
+handing over a channel whose creator left, or removing a departing member from private channels — without
+turning a household admin into a content moderator or breaking end-to-end encryption (#3555, #5552).
+
+### What a household admin sees
+
+- **Named channel metadata and storage.** For each named channel (`kind = 'channel'`), the admin overview reports
+  the channel's name, privacy and anonymity flags, active member and owner (`manage_channel`) counts, live message
+  count, aggregate ciphertext bytes, and attachment bytes, plus household totals summed across named channels only.
+- **Key-grant and ownership health.** For each named channel, the overview reports the latest key version (`0`
+  before any key exists), how many active readers (`read_messages`) hold a valid current-format grant (#5244) for
+  that version, how many active readers are still missing it (`waitingForKeyHolder`), and whether a non-default
+  channel has zero active `manage_channel` holders (`needsOwner`, for example after a sole owner's account was
+  deleted).
+- **Bounded 90-day channel activity record.** Admins can page recent system events (`member_set`,
+  `member_removed`, `key_created`, `retention_set`) across named channels, newest first. Any event stored without a
+  client Ed25519 signature reports `verified: false` so server-recorded or unsigned actions are shown explicitly as
+  unverified. On an anonymous channel, the cross-channel admin event feed omits `actorId` and `actorName` so it
+  does not unmask pseudonymous actors. The hourly retention sweep trims `chat_channel_events` rows older than 90
+  days so household metadata retention stays bounded.
+
+### Privacy guardrails (what an admin never gets)
+
+- **Never plaintext or decryption keys.** No admin endpoint decrypts message ciphertext, attachments, reactions,
+  standing resources, or poll answers, and being an admin grants no channel key.
+- **Never direct messages.** Direct messages (`kind = 'dm'`) are excluded from the admin overview, storage totals,
+  channel events feed, ownership handover, and multi-channel removal, so neither their existence nor their byte
+  totals leak through household summaries.
+- **Never private reading activity.** Admin routes never read or expose `chat_read_markers`,
+  `chat_branch_read_markers`, or another account's saved messages.
+- **Never a silent join.** Handing over ownership of a channel records a `member_set` event in
+  `chat_channel_events` and publishes `chat_channel_changed`, and removing an account across non-default channels
+  records `member_removed` events (plus `member_set` when ownership is handed over first), drops that account's key
+  grants and join points on each removed channel, and notifies channel members visibly.
+
+### Routes
+
+All require a household admin (`403` otherwise):
+
+- `GET /api/v0/chat/admin/overview` returns named channel storage, member/owner counts, key health, household
+  totals, and active household members with their direct non-default channel counts.
+- `GET /api/v0/chat/admin/events?before=<id>&limit=50` pages named-channel system events newest first, with
+  `verified` and `retentionDays: 90`.
+- `POST /api/v0/chat/admin/channels/:id/transfer-ownership` with `{userId}` grants full Owner permissions on a
+  named channel to an active account under the channel lock and records a visible `member_set` event.
+- `POST /api/v0/chat/admin/users/:userId/remove-from-channels` with `{transferOwnershipToUserId?}` removes the
+  account's direct membership rows, key grants, and join points from all non-default named channels, refusing with
+  `409` if any channel would be left without an owner unless `transferOwnershipToUserId` names another active
+  account to take ownership first.
+
 ## The vault
 
 The password vault (#3456) is end-to-end encrypted with the same two secrets, one vault per account. The app makes
@@ -1615,7 +1668,9 @@ Quark restarts.
   Household area names, their ordering, and which area a channel sits in (#3560) are server-visible metadata too,
   like channel names today; non-managers are listed only areas that hold at least one channel visible to them.
   Admins also see the names and topics of private channels they aren't in, through the admin channel list
-  (`ListChannels` with `All`); that is by design, for admin tooling (#2488).
+  (`ListChannels` with `All`, #2488), and named-channel storage, key-grant health, and 90-day system events
+  through the household chat admin overview (#3555, #5552) — never direct messages, message text, or private
+  read markers.
 - **A device that's already unlocked.** On phones and desktop the unwrapped seeds sit in the platform keystore
   while signed in, so anyone who can use the signed-in app can read chat. Whoever gets both the keystore and the
   app's files also reads the messages saved for [search](#search-2429), and the messages kept for
