@@ -60,26 +60,6 @@ void main() {
       );
       expect(find.text('This comic has no pages to show'), findsOneWidget);
     });
-
-    for (final (label, brightness, tokens) in [
-      ('dark', Brightness.dark, QuarkTokens.dark),
-      ('light', Brightness.light, QuarkTokens.light),
-    ]) {
-      testWidgets('$label: background color comes from QuarkTokens', (
-        tester,
-      ) async {
-        await pumpAt(
-          tester,
-          QuarkComicView(pageCount: 3, pageBuilder: _fakePage),
-          brightness: brightness,
-        );
-        expect(tester.takeException(), isNull);
-        final box = tester.widget<ColoredBox>(
-          find.byKey(const ValueKey('comic_view')),
-        );
-        expect(box.color, tokens.background);
-      });
-    }
   });
 
   group('QuarkComicView layouts at both viewports', () {

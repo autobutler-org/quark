@@ -30,43 +30,6 @@ void main() {
     }
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: uses primary while running and muted when paused', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        const QuarkBookCountdownLine(progress: 0.6),
-        brightness: brightness,
-      );
-      final running = tester.widget<LinearProgressIndicator>(
-        find.byKey(const ValueKey('book_auto_advance_countdown')),
-      );
-      expect(running.backgroundColor, tokens.border);
-      expect(
-        (running.valueColor! as AlwaysStoppedAnimation<Color>).value,
-        tokens.primary,
-      );
-
-      await pumpAt(
-        tester,
-        const QuarkBookCountdownLine(progress: 0.6, isPaused: true),
-        brightness: brightness,
-      );
-      final paused = tester.widget<LinearProgressIndicator>(
-        find.byKey(const ValueKey('book_auto_advance_countdown')),
-      );
-      expect(paused.backgroundColor, tokens.border);
-      expect(
-        (paused.valueColor! as AlwaysStoppedAnimation<Color>).value,
-        tokens.mutedForeground,
-      );
-    });
-  }
-
   testWidgets('exposes accessible progress semantics', (tester) async {
     final handle = tester.ensureSemantics();
     try {

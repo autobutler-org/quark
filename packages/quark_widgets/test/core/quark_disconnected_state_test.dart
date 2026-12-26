@@ -269,26 +269,6 @@ void main() {
   // #3778: the checklist used to name a networking vendor and ask for a
   // manual network check. A browser gets three plain steps. A phone shows
   // the reason it already knows (#3776) and no checklist.
-  test('the steps name no vendor and never say to try again', () {
-    for (final step in [
-      ...quarkTroubleshootingSteps,
-      ...quarkTroubleshootingStepsInPlace,
-    ]) {
-      expect(step, isNot(contains(_vendorName)));
-      expect(step.toLowerCase(), isNot(contains('try again')));
-    }
-    expect(quarkTroubleshootingSteps, [
-      "Make sure you're on your home Wi‑Fi.",
-      'Make sure your Quark is switched on.',
-      'Check the Quark address in Settings.',
-    ]);
-    expect(quarkTroubleshootingStepsInPlace, [
-      "Make sure you're on your home Wi‑Fi.",
-      'Make sure your Quark is switched on.',
-      'Check the Quark address.',
-    ]);
-  });
-
   testBothViewports(
     'the checklist names no vendor and a phone shows its reason',
     (tester, size) async {

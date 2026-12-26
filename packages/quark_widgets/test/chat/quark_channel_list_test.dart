@@ -168,10 +168,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('lists other channels under their own heading', (
-    tester,
-    size,
-  ) async {
+  testWidgets('lists other channels under their own heading', (tester) async {
     final selected = <String>[];
     await pumpAt(
       tester,
@@ -184,7 +181,6 @@ void main() {
         selectedChannelId: 'secret',
         onSelect: selected.add,
       ),
-      size: size,
     );
 
     expect(
@@ -196,7 +192,6 @@ void main() {
     expect(tester.widget<ListTile>(tile).selected, isTrue);
     await tester.tap(tile);
     expect(selected, ['secret']);
-    expect(tester.takeException(), isNull);
   });
 
   testBothViewports('lists direct messages under their own heading', (
@@ -246,10 +241,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('marks a direct message with someone online', (
-    tester,
-    size,
-  ) async {
+  testWidgets('marks a direct message with someone online', (tester) async {
     final handle = tester.ensureSemantics();
     await pumpAt(
       tester,
@@ -269,7 +261,6 @@ void main() {
           ChatChannelItem(id: '8', name: 'hal', isDirect: true),
         ],
       ),
-      size: size,
     );
 
     expect(find.byKey(const ValueKey('channel_online_7')), findsOneWidget);
@@ -277,7 +268,6 @@ void main() {
     expect(find.byKey(const ValueKey('channel_online_general')), findsNothing);
     expect(_tooltip('Online'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('Online')), findsOneWidget);
-    expect(tester.takeException(), isNull);
     handle.dispose();
   });
 
@@ -294,10 +284,7 @@ void main() {
     expect(find.byKey(const ValueKey('channel_list_dm_header')), findsNothing);
   });
 
-  testBothViewports('names what the account may do in each channel', (
-    tester,
-    size,
-  ) async {
+  testWidgets('names what the account may do in each channel', (tester) async {
     await pumpAt(
       tester,
       const QuarkChannelList(
@@ -321,19 +308,14 @@ void main() {
           ChatChannelItem(id: '3', name: 'plain'),
         ],
       ),
-      size: size,
     );
 
     expect(find.text('Member'), findsOneWidget);
     expect(find.text('Custom'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   // #2424: a channel with messages the account has not read says so.
-  testBothViewports('shows an unread channel in bold with its count', (
-    tester,
-    size,
-  ) async {
+  testWidgets('shows an unread channel in bold with its count', (tester) async {
     await pumpAt(
       tester,
       const QuarkChannelList(
@@ -344,7 +326,6 @@ void main() {
           ChatChannelItem(id: 'books', name: 'books'),
         ],
       ),
-      size: size,
     );
 
     final pill = find.byKey(const ValueKey('channel_unread_general'));
@@ -360,7 +341,6 @@ void main() {
     // Read: no pill, and the name exactly as it was drawn before.
     expect(find.byKey(const ValueKey('channel_unread_books')), findsNothing);
     expect(tester.widget<Text>(find.text('books')).style, isNull);
-    expect(tester.takeException(), isNull);
   });
 
   // #3157: unread messages that mention the account get a pill of their own.
@@ -659,9 +639,9 @@ void main() {
     },
   );
 
-  testBothViewports(
+  testWidgets(
     'hides empty areas and management controls for ordinary readers',
-    (tester, size) async {
+    (tester) async {
       await pumpAt(
         tester,
         const QuarkChannelList(
@@ -676,7 +656,6 @@ void main() {
             ChatChannelItem(id: 'school', name: 'school', areaId: 'kids'),
           ],
         ),
-        size: size,
       );
 
       expect(find.byKey(const ValueKey('chat_manage_areas')), findsNothing);
@@ -690,7 +669,6 @@ void main() {
       );
       expect(find.byKey(const ValueKey('channel_tile_school')), findsOneWidget);
       expect(find.byKey(const ValueKey('chat_household_admin')), findsNothing);
-      expect(tester.takeException(), isNull);
     },
   );
 

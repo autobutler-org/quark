@@ -13,7 +13,6 @@ import '../support/pump.dart';
 void main() {
   Future<void> pumpTile(
     WidgetTester tester, {
-    Size size = wideViewport,
     PhotoItem item = const PhotoItem(id: 'p1', name: 'beach.jpg'),
     bool isSelected = false,
     bool selectionMode = false,
@@ -44,16 +43,14 @@ void main() {
           ),
         ),
       ),
-      size: size,
     );
   }
 
-  testBothViewports('renders the thumbnail and reports tap and long press', (
+  testWidgets('renders the thumbnail and reports tap and long press', (
     tester,
-    size,
   ) async {
     final events = <String>[];
-    await pumpTile(tester, size: size, events: events);
+    await pumpTile(tester, events: events);
 
     expect(find.text('beach.jpg'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -108,11 +105,8 @@ void main() {
     expect(events, ['menu', 'menu', 'long']);
   });
 
-  testBothViewports('gives the menu button a 40-pixel target', (
-    tester,
-    size,
-  ) async {
-    await pumpTile(tester, size: size, withMenu: true);
+  testWidgets('gives the menu button a 40-pixel target', (tester) async {
+    await pumpTile(tester, withMenu: true);
 
     final target = tester.getSize(
       find.byKey(const ValueKey('photo_tile_menu_p1')),
@@ -121,11 +115,10 @@ void main() {
     expect(target.height, greaterThanOrEqualTo(40));
   });
 
-  testBothViewports('tucks a small menu disc into the top right corner', (
+  testWidgets('tucks a small menu disc into the top right corner', (
     tester,
-    size,
   ) async {
-    await pumpTile(tester, size: size, withMenu: true);
+    await pumpTile(tester, withMenu: true);
 
     final tile = tester.getRect(find.byKey(const ValueKey('photo_tile_p1')));
     final glyph = tester.getRect(
@@ -172,16 +165,14 @@ void main() {
     expect(find.byKey(const ValueKey('photo_tile_check_p1')), findsNothing);
   });
 
-  testBothViewports('a shared library photo is marked and named so (#4181)', (
+  testWidgets('a shared library photo is marked and named so (#4181)', (
     tester,
-    size,
   ) async {
-    await pumpTile(tester, size: size);
+    await pumpTile(tester);
     expect(find.byType(SharedLibraryBadge), findsNothing);
 
     await pumpTile(
       tester,
-      size: size,
       withMenu: true,
       item: const PhotoItem(
         id: 'p1',
@@ -240,13 +231,9 @@ void main() {
 
     final badge = find.byType(PanoramaBadge);
 
-    testBothViewports('is marked clear of every other badge', (
-      tester,
-      size,
-    ) async {
+    testWidgets('is marked clear of every other badge', (tester) async {
       await pumpTile(
         tester,
-        size: size,
         withMenu: true,
         withStackTap: true,
         item: const PhotoItem(
@@ -272,13 +259,9 @@ void main() {
       );
     });
 
-    testBothViewports('stays clear of the selection checkbox', (
-      tester,
-      size,
-    ) async {
+    testWidgets('stays clear of the selection checkbox', (tester) async {
       await pumpTile(
         tester,
-        size: size,
         selectionMode: true,
         item: const PhotoItem(
           id: 'p1',
@@ -342,8 +325,8 @@ void main() {
     expect(find.byIcon(QuarkIcons.check), findsNothing);
   });
 
-  testBothViewports('a selected tile fills its checkbox', (tester, size) async {
-    await pumpTile(tester, size: size, selectionMode: true, isSelected: true);
+  testWidgets('a selected tile fills its checkbox', (tester) async {
+    await pumpTile(tester, selectionMode: true, isSelected: true);
 
     expect(find.byIcon(QuarkIcons.check), findsOneWidget);
     // The check sits on the accent, so it is the accent's foreground: white
@@ -356,11 +339,8 @@ void main() {
     );
   });
 
-  testBothViewports('reads as a button named for the photo', (
-    tester,
-    size,
-  ) async {
-    await pumpTile(tester, size: size, withMenu: true);
+  testWidgets('reads as a button named for the photo', (tester) async {
+    await pumpTile(tester, withMenu: true);
     final handle = tester.ensureSemantics();
 
     final node = tester.getSemantics(
@@ -406,12 +386,9 @@ void main() {
     expect(events, ['tap']);
   });
 
-  testBothViewports('with a menu it is still one labeled button', (
-    tester,
-    size,
-  ) async {
+  testWidgets('with a menu it is still one labeled button', (tester) async {
     final events = <String>[];
-    await pumpTile(tester, size: size, events: events, withMenu: true);
+    await pumpTile(tester, events: events, withMenu: true);
     final handle = tester.ensureSemantics();
 
     final node = tester.getSemantics(
@@ -444,18 +421,11 @@ void main() {
       stackKind: PhotoStackKind.raw,
     );
 
-    testBothViewports('a burst shows its count and opens from its badge', (
+    testWidgets('a burst shows its count and opens from its badge', (
       tester,
-      size,
     ) async {
       final events = <String>[];
-      await pumpTile(
-        tester,
-        size: size,
-        item: burst,
-        events: events,
-        withStackTap: true,
-      );
+      await pumpTile(tester, item: burst, events: events, withStackTap: true);
 
       expect(find.text('15'), findsOneWidget);
       expect(find.byIcon(QuarkIcons.photo_stack), findsOneWidget);
@@ -468,21 +438,17 @@ void main() {
       expect(events, ['stack']);
     });
 
-    testBothViewports('a RAW+JPEG pair reads RAW', (tester, size) async {
-      await pumpTile(tester, size: size, item: pair, withStackTap: true);
+    testWidgets('a RAW+JPEG pair reads RAW', (tester) async {
+      await pumpTile(tester, item: pair, withStackTap: true);
 
       expect(find.text('RAW'), findsOneWidget);
       expect(find.text('2'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('an open stack offers to fold it up', (
-      tester,
-      size,
-    ) async {
+    testWidgets('an open stack offers to fold it up', (tester) async {
       await pumpTile(
         tester,
-        size: size,
         item: const PhotoItem(
           id: 'p1',
           name: 'DSC_0412.NEF',

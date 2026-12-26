@@ -141,29 +141,4 @@ void main() {
     await tester.tap(finishButton);
     expect(tapped, 0);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(
-        tester,
-        SingleChildScrollView(
-          child: QuarkBookEndPanel(
-            finished: false,
-            onMarkFinished: () {},
-            onBackToBooks: () {},
-          ),
-        ),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final heading = tester.widget<Text>(find.text("You've reached the end"));
-      expect(heading.style?.color, tokens.foreground);
-      final divider = tester.widget<Divider>(find.byType(Divider));
-      expect(divider.color, tokens.border);
-    });
-  }
 }

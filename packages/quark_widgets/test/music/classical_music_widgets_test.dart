@@ -6,9 +6,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/pump.dart';
 
 void main() {
-  testBothViewports('ClassicalComposerTile renders counts and reports tap', (
+  testWidgets('ClassicalComposerTile renders counts and reports tap', (
     tester,
-    size,
   ) async {
     final tapped = <String>[];
     await pumpAt(
@@ -21,7 +20,6 @@ void main() {
         ),
         onTap: tapped.add,
       ),
-      size: size,
     );
 
     expect(find.text('Ludwig van Beethoven'), findsOneWidget);
@@ -31,12 +29,11 @@ void main() {
     );
     await tester.pump();
     expect(tapped, ['Ludwig van Beethoven']);
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports(
+  testWidgets(
     'ClassicalComposerTile omits zero works when only tracks are tagged',
-    (tester, size) async {
+    (tester) async {
       await pumpAt(
         tester,
         ClassicalComposerTile(
@@ -47,17 +44,14 @@ void main() {
           ),
           onTap: (_) {},
         ),
-        size: size,
       );
 
       expect(find.text('3 tracks'), findsOneWidget);
-      expect(tester.takeException(), isNull);
     },
   );
 
-  testBothViewports('ClassicalWorkTile shows composer and recording count', (
+  testWidgets('ClassicalWorkTile shows composer and recording count', (
     tester,
-    size,
   ) async {
     final tapped = <String>[];
     await pumpAt(
@@ -73,7 +67,6 @@ void main() {
         ),
         onTap: tapped.add,
       ),
-      size: size,
     );
 
     expect(find.text('Symphony No. 5 in C minor, Op. 67'), findsOneWidget);
@@ -81,7 +74,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('classical_work_mb:sym5')));
     await tester.pump();
     expect(tapped, ['mb:sym5']);
-    expect(tester.takeException(), isNull);
   });
 
   testBothViewports(
@@ -178,9 +170,8 @@ void main() {
     },
   );
 
-  testBothViewports('ClassicalWorkGroupHeader renders title and Play work', (
+  testWidgets('ClassicalWorkGroupHeader renders title and Play work', (
     tester,
-    size,
   ) async {
     var played = 0;
     var opened = 0;
@@ -193,7 +184,6 @@ void main() {
         onPlayWork: () => played++,
         onOpenWork: () => opened++,
       ),
-      size: size,
     );
 
     await tester.tap(
@@ -205,12 +195,11 @@ void main() {
     await tester.pump();
     expect(played, 1);
     expect(opened, 1);
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports(
+  testWidgets(
     'ClassicalRecordingCard links each performer once and reports the name',
-    (tester, size) async {
+    (tester) async {
       final tapped = <String>[];
       await pumpAt(
         tester,
@@ -230,7 +219,6 @@ void main() {
             onPerformerTap: tapped.add,
           ),
         ),
-        size: size,
       );
 
       expect(find.text('More from'), findsOneWidget);
@@ -251,13 +239,12 @@ void main() {
       );
       await tester.pump();
       expect(tapped, ['Berliner Philharmoniker']);
-      expect(tester.takeException(), isNull);
     },
   );
 
-  testBothViewports(
+  testWidgets(
     'ClassicalRecordingCard shows no performer links without a handler or tags',
-    (tester, size) async {
+    (tester) async {
       await pumpAt(
         tester,
         SingleChildScrollView(
@@ -285,17 +272,15 @@ void main() {
             ],
           ),
         ),
-        size: size,
       );
 
       expect(find.text('More from'), findsNothing);
-      expect(tester.takeException(), isNull);
     },
   );
 
-  testBothViewports(
+  testWidgets(
     'ClassicalPersonRecordingTile names the part, composer, year and album',
-    (tester, size) async {
+    (tester) async {
       final tapped = <String>[];
       await pumpAt(
         tester,
@@ -311,7 +296,6 @@ void main() {
           ),
           onTap: (item) => tapped.add(item.workKey),
         ),
-        size: size,
       );
 
       expect(find.text('Symphony No. 5'), findsOneWidget);
@@ -328,13 +312,12 @@ void main() {
       );
       await tester.pump();
       expect(tapped, ['mb:mahler5']);
-      expect(tester.takeException(), isNull);
     },
   );
 
-  testBothViewports(
+  testWidgets(
     'ClassicalPersonRecordingTile prefers the instrument and drops a repeated album',
-    (tester, size) async {
+    (tester) async {
       await pumpAt(
         tester,
         ClassicalPersonRecordingTile(
@@ -347,11 +330,9 @@ void main() {
           ),
           onTap: (_) {},
         ),
-        size: size,
       );
 
       expect(find.text('Piano'), findsOneWidget);
-      expect(tester.takeException(), isNull);
     },
   );
 

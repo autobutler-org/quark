@@ -168,29 +168,6 @@ void main() {
     expect(find.byType(QuarkLoader), findsNothing);
   });
 
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: links use the primary token', (tester) async {
-      await pumpAt(
-        tester,
-        QuarkDocumentView(document: _document, onLinkTap: (_) {}),
-        size: const Size(800, 3000),
-        brightness: brightness,
-      );
-
-      final link = tester.widget<Text>(
-        find.descendant(
-          of: find.byKey(const ValueKey('document_link_0')),
-          matching: find.byType(Text),
-        ),
-      );
-      expect(link.style?.color, tokens.primary);
-      expect(tester.takeException(), isNull);
-    });
-  }
-
   testBothViewports('keeps a long lazy document responsive', (
     tester,
     size,

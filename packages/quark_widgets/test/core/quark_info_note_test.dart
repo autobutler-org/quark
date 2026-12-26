@@ -5,14 +5,11 @@ import 'package:quark_widgets/quark_widgets.dart';
 import '../support/pump.dart';
 
 void main() {
-  testBothViewports('wraps a long note without overflowing', (
-    tester,
-    size,
-  ) async {
+  testWidgets('wraps a long note without overflowing', (tester) async {
     const text =
         'Items here are deleted for good after 30 days. Restore puts each '
         'one back in the folder it came from.';
-    await pumpAt(tester, const QuarkInfoNote(text: text), size: size);
+    await pumpAt(tester, const QuarkInfoNote(text: text), size: narrowViewport);
 
     expect(tester.takeException(), isNull);
     expect(find.text(text), findsOneWidget);

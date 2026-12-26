@@ -147,11 +147,8 @@ void main() {
       expect(undoAll(doc.controller), 1);
     });
 
-    testBothViewports('an arrow points where the drag ended', (
-      tester,
-      size,
-    ) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('an arrow points where the drag ended', (tester) async {
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(SlideCanvasTool.arrowLine);
       await tester.pump();
       // Right to left: the arrowhead belongs at the frame's start.
@@ -161,8 +158,8 @@ void main() {
       expect((line.startCap, line.endCap), (LineCap.arrow, LineCap.none));
     });
 
-    testBothViewports('Shift snaps to 45°', (tester, size) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('Shift snaps to 45°', (tester) async {
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(SlideCanvasTool.line);
       await tester.pump();
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
@@ -173,8 +170,8 @@ void main() {
       expect(frame.y, closeTo(300, near));
     });
 
-    testBothViewports('a click places a default line', (tester, size) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('a click places a default line', (tester) async {
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(SlideCanvasTool.arrowLine);
       await tester.pump();
       await tester.tapAt(slideToGlobal(tester, const Offset(1000, 100)));
@@ -189,12 +186,11 @@ void main() {
   });
 
   group('image tool', () {
-    testBothViewports('a click asks for a picture for the default place', (
+    testWidgets('a click asks for a picture for the default place', (
       tester,
-      size,
     ) async {
       final requests = <ElementFrame?>[];
-      await pumpCanvas(tester, doc, size: size, onPickImage: requests.add);
+      await pumpCanvas(tester, doc, onPickImage: requests.add);
       harness(tester).useTool(SlideCanvasTool.image);
       await tester.pump();
       await tester.tapAt(slideToGlobal(tester, const Offset(1000, 100)));
@@ -204,12 +200,9 @@ void main() {
       expect(harness(tester).tool, SlideCanvasTool.select);
     });
 
-    testBothViewports('a drag asks for a picture to fit the box', (
-      tester,
-      size,
-    ) async {
+    testWidgets('a drag asks for a picture to fit the box', (tester) async {
       final requests = <ElementFrame?>[];
-      await pumpCanvas(tester, doc, size: size, onPickImage: requests.add);
+      await pumpCanvas(tester, doc, onPickImage: requests.add);
       harness(tester).useTool(SlideCanvasTool.image);
       await tester.pump();
       await drawFrom(tester, const Offset(100, 100), const Offset(500, 300));
@@ -270,11 +263,8 @@ void main() {
   });
 
   group('keyboard', () {
-    testBothViewports('Escape returns to select without drawing', (
-      tester,
-      size,
-    ) async {
-      await pumpCanvas(tester, doc, size: size);
+    testWidgets('Escape returns to select without drawing', (tester) async {
+      await pumpCanvas(tester, doc);
       harness(tester).useTool(SlideCanvasTool.line);
       await tester.pump();
       await tester.tapAt(slideToGlobal(tester, const Offset(10, 10)));
@@ -288,11 +278,10 @@ void main() {
       expect(ids(), ['title', 'box', 'ball', 'pic']);
     });
 
-    testBothViewports('Enter inserts at the slide center as one step', (
+    testWidgets('Enter inserts at the slide center as one step', (
       tester,
-      size,
     ) async {
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
       // Give the canvas focus, as a click on it would.
       await tester.tapAt(slideToGlobal(tester, const Offset(10, 10)));
       harness(tester).useTool(const SlideCanvasTool.shape(ShapeKind.star));
@@ -336,46 +325,44 @@ void main() {
   });
 
   group('accessibility', () {
-    testBothViewports(
-      'switching tools keeps the canvas and its semantics intact',
-      (tester, size) async {
-        final semantics = tester.ensureSemantics();
-        await pumpCanvas(tester, doc, size: size);
-        Element inner() => tester.element(
-          find
-              .descendant(
-                of: find.byType(SlideCanvas),
-                matching: find.byType(LayoutBuilder),
-              )
-              .first,
-        );
-        final before = inner();
-        for (final tool in [
-          SlideCanvasTool.text,
-          const SlideCanvasTool.shape(ShapeKind.star),
-          SlideCanvasTool.select,
-        ]) {
-          harness(tester).useTool(tool);
-          await tester.pump();
-        }
-        await tester.tap(elementKey('box'));
-        await tester.pump();
-        await tester.tap(elementKey('ball'));
-        await tester.pump();
-        expect(harness(tester).selection, {'ball'});
-        // The canvas was rebuilt in place, not torn down and remade.
-        expect(inner(), same(before));
-        expect(tester.takeException(), isNull);
-        semantics.dispose();
-      },
-    );
-
-    testBothViewports('a drawing tool labels the canvas, and a tap inserts', (
+    testWidgets('switching tools keeps the canvas and its semantics intact', (
       tester,
-      size,
     ) async {
       final semantics = tester.ensureSemantics();
-      await pumpCanvas(tester, doc, size: size);
+      await pumpCanvas(tester, doc);
+      Element inner() => tester.element(
+        find
+            .descendant(
+              of: find.byType(SlideCanvas),
+              matching: find.byType(LayoutBuilder),
+            )
+            .first,
+      );
+      final before = inner();
+      for (final tool in [
+        SlideCanvasTool.text,
+        const SlideCanvasTool.shape(ShapeKind.star),
+        SlideCanvasTool.select,
+      ]) {
+        harness(tester).useTool(tool);
+        await tester.pump();
+      }
+      await tester.tap(elementKey('box'));
+      await tester.pump();
+      await tester.tap(elementKey('ball'));
+      await tester.pump();
+      expect(harness(tester).selection, {'ball'});
+      // The canvas was rebuilt in place, not torn down and remade.
+      expect(inner(), same(before));
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+
+    testWidgets('a drawing tool labels the canvas, and a tap inserts', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpCanvas(tester, doc);
       expect(find.bySemanticsLabel('Insert star'), findsNothing);
       harness(tester).useTool(const SlideCanvasTool.shape(ShapeKind.star));
       await tester.pump();

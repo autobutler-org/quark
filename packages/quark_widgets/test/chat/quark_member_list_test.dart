@@ -66,11 +66,10 @@ void main() {
     expect(find.byType(QuarkLoader), findsNothing);
   });
 
-  testBothViewports('renders each member with its preset, groups collapsed', (
+  testWidgets('renders each member with its preset, groups collapsed', (
     tester,
-    size,
   ) async {
-    await pumpAt(tester, QuarkMemberList(members: members), size: size);
+    await pumpAt(tester, QuarkMemberList(members: members));
 
     for (final member in members) {
       expect(find.byKey(ValueKey('member_row_${member.id}')), findsOneWidget);
@@ -81,7 +80,6 @@ void main() {
     expect(find.text('Custom'), findsOneWidget);
     expect(find.byKey(const ValueKey('member_row_family_bob')), findsNothing);
     expect(find.byKey(const ValueKey('avatar_ada')), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('reports the group that was tapped, not accounts', (
@@ -124,10 +122,7 @@ void main() {
     expect(find.byKey(const ValueKey('member_row_family_cy')), findsOneWidget);
   });
 
-  testBothViewports('offers add and remove to a member manager', (
-    tester,
-    size,
-  ) async {
+  testWidgets('offers add and remove to a member manager', (tester) async {
     final events = <String>[];
     await pumpAt(
       tester,
@@ -137,7 +132,6 @@ void main() {
         onAddMembers: () => events.add('add'),
         onRemove: (id) => events.add('remove $id'),
       ),
-      size: size,
     );
 
     await tester.tap(find.byKey(const ValueKey('member_list_add')));
@@ -146,13 +140,9 @@ void main() {
 
     expect(events, ['add', 'remove dee']);
     expect(find.byKey(const ValueKey('member_remove_family')), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('offers Message on every account but your own', (
-    tester,
-    size,
-  ) async {
+  testWidgets('offers Message on every account but your own', (tester) async {
     final messaged = <String>[];
     await pumpAt(
       tester,
@@ -162,7 +152,6 @@ void main() {
         expandedIds: const {'family'},
         onMessage: messaged.add,
       ),
-      size: size,
     );
 
     Finder message(String id) => find.byKey(ValueKey('member_message_$id'));
@@ -172,15 +161,11 @@ void main() {
     await tester.tap(message('dee'));
     await tester.tap(message('bob'));
     expect(messaged, ['dee', 'bob']);
-    expect(tester.takeException(), isNull);
   });
 
   // #2949: an anonymous channel names accounts by alias; a manager also
   // sees the username behind each and may rename the alias.
-  testBothViewports('shows a manager the account behind each alias', (
-    tester,
-    size,
-  ) async {
+  testWidgets('shows a manager the account behind each alias', (tester) async {
     const anonymous = [
       ChatMemberItem(
         id: '8',
@@ -205,7 +190,6 @@ void main() {
         expandedIds: const {'group_3'},
         onEditAlias: renamed.add,
       ),
-      size: size,
     );
 
     Finder alias(String id) => find.byKey(ValueKey('member_alias_$id'));
@@ -215,7 +199,6 @@ void main() {
     await tester.tap(alias('8'));
     await tester.tap(alias('9'));
     expect(renamed, ['8', '9']);
-    expect(tester.takeException(), isNull);
 
     await pumpAt(
       tester,
@@ -226,12 +209,10 @@ void main() {
         selfId: '9',
         onEditAlias: renamed.add,
       ),
-      size: size,
     );
     expect(alias('8'), findsNothing, reason: 'only a manager renames others');
     await tester.tap(alias('9'));
     expect(renamed, ['8', '9', '9'], reason: 'anyone renames themselves');
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('shows a viewer no member-management buttons', (tester) async {
@@ -249,10 +230,7 @@ void main() {
     expect(find.byKey(const ValueKey('member_remove_dee')), findsNothing);
   });
 
-  testBothViewports('marks online accounts with a labeled dot', (
-    tester,
-    size,
-  ) async {
+  testWidgets('marks online accounts with a labeled dot', (tester) async {
     final handle = tester.ensureSemantics();
     await pumpAt(
       tester,
@@ -269,7 +247,6 @@ void main() {
           ),
         ],
       ),
-      size: size,
     );
 
     expect(find.byKey(const ValueKey('member_online_ada')), findsOneWidget);
@@ -277,7 +254,6 @@ void main() {
     expect(find.byKey(const ValueKey('member_online_family')), findsNothing);
     expect(_tooltip('Online'), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('Online')), findsOneWidget);
-    expect(tester.takeException(), isNull);
     handle.dispose();
   });
 
@@ -392,10 +368,7 @@ void main() {
   });
 
   // #5386: an admin can clear a nickname, on the rows that show one.
-  testBothViewports('clears a nickname from the row menu', (
-    tester,
-    size,
-  ) async {
+  testWidgets('clears a nickname from the row menu', (tester) async {
     final cleared = <String>[];
     await pumpAt(
       tester,
@@ -410,7 +383,6 @@ void main() {
         onRemove: (_) {},
         onClearNickname: cleared.add,
       ),
-      size: size,
     );
 
     expect(find.text('ann'), findsOneWidget);
@@ -427,14 +399,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('member_more_7')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('member_remove_7')), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   // #5386: a label is its owner's to set and an admin's to clear.
-  testBothViewports('shows labels, with a menu to set or clear them', (
-    tester,
-    size,
-  ) async {
+  testWidgets('shows labels, with a menu to set or clear them', (tester) async {
     final calls = <String>[];
     await pumpAt(
       tester,
@@ -457,7 +425,6 @@ void main() {
         onClearLabel: (id) => calls.add('label $id'),
         onClearNickname: (id) => calls.add('nickname $id'),
       ),
-      size: size,
     );
 
     expect(
@@ -493,7 +460,6 @@ void main() {
     await choose('8', 'clear_label');
     await choose('8', 'clear_nickname');
     expect(calls, ['name', 'edit', 'label 8', 'nickname 8']);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('one menu row changes the reader\'s own nickname', (

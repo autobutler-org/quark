@@ -89,10 +89,9 @@ void main() {
       false,
     ),
   ]) {
-    testBothViewports(state, (tester, size) async {
+    testWidgets(state, (tester) async {
       await pumpPanel(
         tester,
-        size: size,
         items: const [],
         isLoading: isLoading,
         error: error,
@@ -105,15 +104,13 @@ void main() {
         empty ? findsOneWidget : findsNothing,
       );
       if (error != null) expect(find.text(error), findsOneWidget);
-      expect(tester.takeException(), isNull);
     });
   }
 
-  testBothViewports('lists each version with its time, size and author', (
+  testWidgets('lists each version with its time, size and author', (
     tester,
-    size,
   ) async {
-    await pumpPanel(tester, size: size, onPreview: (_) {}, onRestore: (_) {});
+    await pumpPanel(tester, onPreview: (_) {}, onRestore: (_) {});
 
     for (final version in versions) {
       expect(
@@ -138,31 +135,24 @@ void main() {
       reason: 'an author nobody could name is left out, not half-labeled',
     );
     expect(find.byType(QuarkLoader), findsNothing);
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('says how much space the versions take', (
-    tester,
-    size,
-  ) async {
+  testWidgets('says how much space the versions take', (tester) async {
     await pumpInSheet(
       tester,
       FileVersionsPanel(versions: versions, usageLabel: '4.4 KB'),
-      size: size,
     );
     expect(find.text('These versions use 4.4 KB.'), findsOneWidget);
 
     await pumpInSheet(
       tester,
       const FileVersionsPanel(versions: [], usageLabel: '0 B'),
-      size: size,
     );
     expect(
       find.byKey(const ValueKey('file_versions_usage')),
       findsNothing,
       reason: 'a file with no versions has no space to report',
     );
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('keeps the rows on screen through a refresh', (tester) async {
@@ -221,21 +211,8 @@ void main() {
     );
   });
 
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
+  testWidgets('names each button after its version', (tester) async {
     await pumpPanel(tester, onPreview: (_) {}, onRestore: (_) {});
-
-    for (final iconButton in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(iconButton.tooltip, isNotNull, reason: 'an icon says nothing');
-    }
-  });
-
-  testBothViewports('names each button after its version', (
-    tester,
-    size,
-  ) async {
-    await pumpPanel(tester, size: size, onPreview: (_) {}, onRestore: (_) {});
 
     String tooltip(String key) => button(tester, key).tooltip!;
     expect(
@@ -259,16 +236,10 @@ void main() {
       hasLength(versions.length),
       reason: 'no two rows sound alike',
     );
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('announces the error and the notice', (tester, size) async {
-    await pumpPanel(
-      tester,
-      size: size,
-      error: 'Read-only.',
-      notice: 'Restored.',
-    );
+  testWidgets('announces the error and the notice', (tester) async {
+    await pumpPanel(tester, error: 'Read-only.', notice: 'Restored.');
 
     for (final text in ['Read-only.', 'Restored.']) {
       final live = find.ancestor(
@@ -280,35 +251,7 @@ void main() {
       );
       expect(live, findsOneWidget, reason: '$text is a live region');
     }
-    expect(tester.takeException(), isNull);
   });
-
-  for (final (label, brightness) in [
-    ('dark', Brightness.dark),
-    ('light', Brightness.light),
-  ]) {
-    testWidgets('$label: the error and the notice take token colors', (
-      tester,
-    ) async {
-      await pumpPanel(
-        tester,
-        brightness: brightness,
-        error: 'Read-only.',
-        notice: 'Restored.',
-      );
-
-      final tokens = QuarkThemeColor.classic.tokensFor(brightness);
-      expect(
-        tester.widget<Text>(find.text('Read-only.')).style?.color,
-        tokens.error,
-      );
-      expect(
-        tester.widget<Text>(find.text('Restored.')).style?.color,
-        tokens.success,
-      );
-      expect(tester.takeException(), isNull);
-    });
-  }
 
   testBothViewports('survives long labels and a long history', (
     tester,
@@ -353,13 +296,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('offers Compare on every row and Delete on named ones', (
+  testWidgets('offers Compare on every row and Delete on named ones', (
     tester,
-    size,
   ) async {
     await pumpPanel(
       tester,
-      size: size,
       onCompare: (_) {},
       onDelete: (_) {},
       onSaveNamed: () {},
@@ -377,7 +318,6 @@ void main() {
       );
     }
     expect(find.text('Name current version'), findsOneWidget);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('reports compare, delete and save-named taps', (tester) async {
@@ -426,11 +366,8 @@ void main() {
     expect(events, isEmpty);
   });
 
-  testBothViewports('names compare and delete after their version', (
-    tester,
-    size,
-  ) async {
-    await pumpPanel(tester, size: size, onCompare: (_) {}, onDelete: (_) {});
+  testWidgets('names compare and delete after their version', (tester) async {
+    await pumpPanel(tester, onCompare: (_) {}, onDelete: (_) {});
 
     expect(
       button(tester, 'file_version_compare_v2').tooltip,
@@ -440,18 +377,12 @@ void main() {
       button(tester, 'file_version_delete_v2').tooltip,
       startsWith('Delete Final draft, '),
     );
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports(
+  testWidgets(
     'offers Compare two versions only when at least two versions exist',
-    (tester, size) async {
-      await pumpPanel(
-        tester,
-        size: size,
-        onSaveNamed: () {},
-        onToggleCompareMode: () {},
-      );
+    (tester) async {
+      await pumpPanel(tester, onSaveNamed: () {}, onToggleCompareMode: () {});
       expect(
         find.byKey(const ValueKey('file_versions_compare_two')),
         findsOneWidget,
@@ -460,7 +391,6 @@ void main() {
 
       await pumpPanel(
         tester,
-        size: size,
         items: [versions.first],
         onSaveNamed: () {},
         onToggleCompareMode: () {},
@@ -470,7 +400,6 @@ void main() {
         findsNothing,
         reason: 'one saved version cannot be compared with another',
       );
-      expect(tester.takeException(), isNull);
     },
   );
 

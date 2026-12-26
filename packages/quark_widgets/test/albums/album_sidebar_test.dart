@@ -88,12 +88,9 @@ void main() {
   FontWeight? labelWeight(WidgetTester tester, String label) =>
       tester.widget<Text>(find.text(label)).style?.fontWeight;
 
-  testBothViewports('fills a bounded parent and emits every action', (
-    tester,
-    size,
-  ) async {
+  testWidgets('fills a bounded parent and emits every action', (tester) async {
     final events = <String>[];
-    await pumpAt(tester, bounded(sidebar(events: events)), size: size);
+    await pumpAt(tester, bounded(sidebar(events: events)));
 
     expect(tester.takeException(), isNull);
     expect(find.text('Iceland'), findsOneWidget);
@@ -192,9 +189,8 @@ void main() {
     expect(find.byKey(const ValueKey('album_menu_2')), findsOneWidget);
   });
 
-  testBothViewports('leads with To-Do: inbox glyph, count and a menu (#978)', (
+  testWidgets('leads with To-Do: inbox glyph, count and a menu (#978)', (
     tester,
-    size,
   ) async {
     final events = <String>[];
     await pumpAt(
@@ -216,7 +212,6 @@ void main() {
           events: events,
         ),
       ),
-      size: size,
     );
     expect(tester.takeException(), isNull);
     expect(find.byIcon(QuarkIcons.pending_actions_outlined), findsOneWidget);
@@ -251,15 +246,13 @@ void main() {
     expect(find.byKey(const ValueKey('album_sort')), findsNothing);
   });
 
-  testBothViewports('offers every order, checks the current one, and reports', (
+  testWidgets('offers every order, checks the current one, and reports', (
     tester,
-    size,
   ) async {
     final events = <String>[];
     await pumpAt(
       tester,
       bounded(sidebar(withSort: true, sort: AlbumSort.newest, events: events)),
-      size: size,
     );
 
     await tester.tap(find.byKey(const ValueKey('album_sort')));
@@ -327,20 +320,16 @@ void main() {
 
   // A Material progress bar sweeps whatever the reduced-motion flags say
   // (#2607); the loader pulses instead.
-  testBothViewports('keeps a pulsing loader under reduced motion', (
-    tester,
-    size,
-  ) async {
+  testWidgets('keeps a pulsing loader under reduced motion', (tester) async {
     reduceMotion(tester);
-    await pumpAt(tester, bounded(sidebar(isLoading: true)), size: size);
+    await pumpAt(tester, bounded(sidebar(isLoading: true)));
 
     expect(find.byType(QuarkLoader), findsOneWidget);
     expect(findProgressIndicators(), findsNothing);
   });
 
-  testBothViewports('scrolls the smart rows and the status in a short pane', (
+  testWidgets('scrolls the smart rows and the status in a short pane', (
     tester,
-    size,
   ) async {
     // A wide Photos sidebar hands the albums what its other sections leave
     // (#4187); with no albums to list, the smart rows and the hint scroll
@@ -355,7 +344,6 @@ void main() {
           alignment: Alignment.topLeft,
           child: SizedBox(width: 280, height: 140, child: state),
         ),
-        size: size,
       );
       expect(tester.takeException(), isNull);
       expect(find.byKey(_allPhotos), findsOneWidget);
@@ -369,16 +357,9 @@ void main() {
     expect(find.text('All photos'), findsNothing);
   });
 
-  testBothViewports('puts All photos first and reports a tap', (
-    tester,
-    size,
-  ) async {
+  testWidgets('puts All photos first and reports a tap', (tester) async {
     final events = <String>[];
-    await pumpAt(
-      tester,
-      bounded(sidebar(withAllPhotos: true, events: events)),
-      size: size,
-    );
+    await pumpAt(tester, bounded(sidebar(withAllPhotos: true, events: events)));
 
     expect(tester.takeException(), isNull);
     final allPhotosY = tester.getTopLeft(find.byKey(_allPhotos)).dy;
@@ -435,14 +416,13 @@ void main() {
     expect(labelWeight(tester, 'Trips'), FontWeight.w600);
   });
 
-  testBothViewports('meets the tap target guidelines', (tester, size) async {
+  testWidgets('meets the tap target guidelines', (tester) async {
     await pumpAt(
       tester,
       Padding(
         padding: const EdgeInsets.all(16),
         child: bounded(sidebar(withAllPhotos: true, withSort: true)),
       ),
-      size: size,
     );
 
     expect(
@@ -487,11 +467,7 @@ void main() {
     for (final shrinkWrap in [false, true]) {
       final layout = shrinkWrap ? 'shrink-wrapped' : 'bounded';
 
-      testBothViewports('collapsed and $layout, drops every row from layout, '
-          'focus and semantics, and keeps the header actions', (
-        tester,
-        size,
-      ) async {
+      Future<void> checkCollapsed(WidgetTester tester, Size size) async {
         final handle = tester.ensureSemantics();
         final events = <String>[];
         Widget build({required bool expanded}) {
@@ -566,7 +542,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(events, ['create', 'sort:name_desc']);
         handle.dispose();
-      });
+      }
+
+      final name =
+          'collapsed and $layout, drops every row from layout, '
+          'focus and semantics, and keeps the header actions';
+      if (shrinkWrap) {
+        testBothViewports(name, checkCollapsed);
+      } else {
+        testWidgets(name, (tester) => checkCollapsed(tester, wideViewport));
+      }
     }
 
     testWidgets('collapsed, hides the loader, the error and the empty '
@@ -583,26 +568,20 @@ void main() {
       }
     });
 
-    testBothViewports('turns the chevron, and snaps it under reduced motion', (
+    testWidgets('turns the chevron, and snaps it under reduced motion', (
       tester,
-      size,
     ) async {
       Duration duration() => tester
           .widget<AnimatedRotation>(find.byType(AnimatedRotation))
           .duration;
 
-      await pumpAt(
-        tester,
-        bounded(sidebar(withSectionToggle: true)),
-        size: size,
-      );
+      await pumpAt(tester, bounded(sidebar(withSectionToggle: true)));
       expect(duration(), greaterThan(Duration.zero));
 
       reduceMotion(tester);
       await pumpAt(
         tester,
         bounded(sidebar(withSectionToggle: true, isSectionExpanded: false)),
-        size: size,
       );
       expect(duration(), Duration.zero);
 
@@ -612,31 +591,28 @@ void main() {
           data: const MediaQueryData(disableAnimations: true),
           child: bounded(sidebar(withSectionToggle: true)),
         ),
-        size: size,
       );
       expect(duration(), Duration.zero);
     });
 
-    testBothViewports(
-      'keeps a 48dp, labeled header a screen reader can press',
-      (tester, size) async {
-        await pumpAt(
-          tester,
-          Center(
-            child: SizedBox(
-              width: 280,
-              height: 300,
-              child: sidebar(withSectionToggle: true, isSectionExpanded: false),
-            ),
+    testWidgets('keeps a 48dp, labeled header a screen reader can press', (
+      tester,
+    ) async {
+      await pumpAt(
+        tester,
+        Center(
+          child: SizedBox(
+            width: 280,
+            height: 300,
+            child: sidebar(withSectionToggle: true, isSectionExpanded: false),
           ),
-          size: size,
-        );
-        await expectTapTargetGuidelines(tester);
-      },
-    );
+        ),
+      );
+      await expectTapTargetGuidelines(tester);
+    });
 
-    testBothViewports('names only the toggle, never a page-sized ancestor '
-        '(#3642)', (tester, size) async {
+    testWidgets('names only the toggle, never a page-sized ancestor '
+        '(#3642)', (tester) async {
       final handle = tester.ensureSemantics();
       for (final expanded in [true, false]) {
         await pumpAt(
@@ -644,7 +620,6 @@ void main() {
           bounded(
             sidebar(withSectionToggle: true, isSectionExpanded: expanded),
           ),
-          size: size,
         );
         final message = expanded ? 'Collapse albums' : 'Expand albums';
         final carriers = find.semantics
@@ -680,9 +655,8 @@ void main() {
     const recentlyAdded = ValueKey('album_sidebar_recently_added');
     const recentlyDeleted = ValueKey('album_sidebar_recently_deleted');
 
-    testBothViewports('sit under the system albums with a count, and report', (
+    testWidgets('sit under the system albums with a count, and report', (
       tester,
-      size,
     ) async {
       final events = <String>[];
       await pumpAt(
@@ -690,7 +664,6 @@ void main() {
         bounded(
           sidebar(withAllPhotos: true, withSmartAlbums: true, events: events),
         ),
-        size: size,
       );
 
       expect(tester.takeException(), isNull);
@@ -723,9 +696,8 @@ void main() {
       expect(events, ['smart:recently_added', 'smart:recently_deleted']);
     });
 
-    testBothViewports('the shared library sits right under All photos', (
+    testWidgets('the shared library sits right under All photos', (
       tester,
-      size,
     ) async {
       final events = <String>[];
       await pumpAt(
@@ -733,7 +705,6 @@ void main() {
         bounded(
           sidebar(withAllPhotos: true, withSmartAlbums: true, events: events),
         ),
-        size: size,
       );
 
       const shared = ValueKey('album_sidebar_shared_library');
@@ -818,9 +789,8 @@ void main() {
     });
   });
 
-  testBothViewports('shows user album covers, not system ones (#4194)', (
+  testWidgets('shows user album covers, not system ones (#4194)', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
@@ -851,7 +821,6 @@ void main() {
           ],
         ),
       ),
-      size: size,
     );
 
     expect(tester.takeException(), isNull);

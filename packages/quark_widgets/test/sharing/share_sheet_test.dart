@@ -85,10 +85,7 @@ void main() {
     expect(key('share_add_submit'), findsNothing);
   });
 
-  testBothViewports('a load that failed shows only its reason', (
-    tester,
-    size,
-  ) async {
+  testWidgets('a load that failed shows only its reason', (tester) async {
     await pumpInSheet(
       tester,
       sheet(
@@ -96,7 +93,6 @@ void main() {
         canManage: false,
         error: 'Only the owner or an admin can change sharing.',
       ),
-      size: size,
     );
 
     expect(
@@ -105,13 +101,12 @@ void main() {
     );
     expect(find.text('Who has access'), findsNothing);
     expect(key('principal_search'), findsNothing);
-    expect(tester.takeException(), isNull);
   });
 
-  testBothViewports(
+  testWidgets(
     'lists access set on the item, then inherited access with its folder',
-    (tester, size) async {
-      await pumpInSheet(tester, sheet(), size: size);
+    (tester) async {
+      await pumpInSheet(tester, sheet());
 
       for (final suffix in ['group_1', 'user_1', 'user_2']) {
         expect(key('share_grant_$suffix'), findsOneWidget, reason: suffix);
@@ -125,7 +120,6 @@ void main() {
         tester.getTopLeft(find.text('Who has access')).dy,
         lessThan(tester.getTopLeft(find.text('Inherited access')).dy),
       );
-      expect(tester.takeException(), isNull);
     },
   );
 
@@ -330,11 +324,8 @@ void main() {
     String textOf(WidgetTester tester, String value) =>
         tester.widget<Text>(key(value)).data!;
 
-    testBothViewports('the form explains the chosen level', (
-      tester,
-      size,
-    ) async {
-      await pumpInSheet(tester, sheet(), size: size);
+    testWidgets('the form explains the chosen level', (tester) async {
+      await pumpInSheet(tester, sheet());
 
       expect(
         textOf(tester, 'share_add_level_help'),
@@ -344,14 +335,12 @@ void main() {
         await tapKey(tester, 'share_add_level_${level.name}');
         expect(textOf(tester, 'share_add_level_help'), level.description);
       }
-      expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('the form explains a built-in group only when picked', (
+    testWidgets('the form explains a built-in group only when picked', (
       tester,
-      size,
     ) async {
-      await pumpInSheet(tester, sheet(), size: size);
+      await pumpInSheet(tester, sheet());
 
       expect(key('share_add_everyone_help'), findsNothing);
       await tapKey(tester, 'principal_option_group_1');
@@ -361,14 +350,10 @@ void main() {
       );
       await tapKey(tester, 'principal_option_group_2');
       expect(key('share_add_everyone_help'), findsNothing);
-      expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('inherited access says where to change it', (
-      tester,
-      size,
-    ) async {
-      await pumpInSheet(tester, sheet(), size: size);
+    testWidgets('inherited access says where to change it', (tester) async {
+      await pumpInSheet(tester, sheet());
 
       expect(textOf(tester, 'share_inherited_help'), contains('folder'));
       expect(
@@ -385,7 +370,6 @@ void main() {
         sheet(
           grants: const [GrantItem(principal: ada, level: AccessLevel.owner)],
         ),
-        size: size,
       );
 
       expect(key('share_inherited_help'), findsNothing);

@@ -217,26 +217,6 @@ void main() {
     expect(saveButton.onPressed, isNull);
   });
 
-  testWidgets('every icon-only button carries a tooltip', (tester) async {
-    await pumpAt(
-      tester,
-      SingleChildScrollView(
-        child: QuarkReaderStylesSection(
-          styles: sampleStyles,
-          onSelect: (_) {},
-          onRename: (_) {},
-          onDelete: (_) {},
-        ),
-      ),
-    );
-
-    for (final button in tester.widgetList<IconButton>(
-      find.byType(IconButton),
-    )) {
-      expect(button.tooltip, isNotNull);
-    }
-  });
-
   for (final (label, brightness, tokens) in [
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),

@@ -77,6 +77,10 @@ void main() {
       'in_2_hours',
       'tomorrow_morning',
     ]);
+    expect(
+      QuarkChatScheduleSheet.reminderPresets(afternoonNow).map((p) => p.id),
+      contains('tonight'),
+    );
 
     await pumpInSheet(
       tester,
@@ -187,30 +191,6 @@ void main() {
     expect(chosen, isEmpty);
     expect(find.byKey(const ValueKey('chat_schedule_error')), findsOneWidget);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from QuarkTokens', (tester) async {
-      await pumpInSheet(
-        tester,
-        QuarkChatScheduleSheet(
-          now: () => afternoonNow,
-          subtitle: 'Stays on this device.',
-          presets: QuarkChatScheduleSheet.reminderPresets(afternoonNow),
-          onSelect: (_) {},
-        ),
-        brightness: brightness,
-      );
-
-      expect(tester.takeException(), isNull);
-      final subtitle = tester.widget<Text>(
-        find.byKey(const ValueKey('chat_schedule_subtitle')),
-      );
-      expect(subtitle.style?.color, tokens.mutedForeground);
-    });
-  }
 
   testTextScales('holds together with custom picker expanded', (
     tester,

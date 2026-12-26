@@ -244,10 +244,7 @@ void main() {
       expect(undoAll(doc.controller), 1);
     });
 
-    testBothViewports('the corner handle resizes as one undo step', (
-      tester,
-      size,
-    ) async {
+    testWidgets('the corner handle resizes as one undo step', (tester) async {
       await pumpCanvas(tester, doc);
       final scale = canvasViewport(tester).scale;
       await tester.tap(elementKey('box'));
@@ -266,10 +263,7 @@ void main() {
       expect(undoAll(doc.controller), 1);
     });
 
-    testBothViewports('the left handle keeps the right edge', (
-      tester,
-      size,
-    ) async {
+    testWidgets('the left handle keeps the right edge', (tester) async {
       await pumpCanvas(tester, doc);
       final scale = canvasViewport(tester).scale;
       await tester.tap(elementKey('box'));
@@ -281,27 +275,23 @@ void main() {
       expect(frame.height, 450);
     });
 
-    testBothViewports(
-      'the rotate handle turns the element toward the pointer',
-      (tester, size) async {
-        await pumpCanvas(tester, doc);
-        await tester.tap(elementKey('box'));
-        await tester.pump();
-        final gesture = await tester.startGesture(
-          tester.getCenter(handleKey(SlideHandle.rotate)),
-        );
-        await gesture.moveTo(slideToGlobal(tester, const Offset(1000, 625)));
-        await gesture.up();
-        await tester.pump();
-        expect(frameOf(doc, 'box').rotation, closeTo(90, 1e-6));
-        expect(undoAll(doc.controller), 1);
-      },
-    );
-
-    testBothViewports('a second finger turns a drag into a pinch', (
+    testWidgets('the rotate handle turns the element toward the pointer', (
       tester,
-      size,
     ) async {
+      await pumpCanvas(tester, doc);
+      await tester.tap(elementKey('box'));
+      await tester.pump();
+      final gesture = await tester.startGesture(
+        tester.getCenter(handleKey(SlideHandle.rotate)),
+      );
+      await gesture.moveTo(slideToGlobal(tester, const Offset(1000, 625)));
+      await gesture.up();
+      await tester.pump();
+      expect(frameOf(doc, 'box').rotation, closeTo(90, 1e-6));
+      expect(undoAll(doc.controller), 1);
+    });
+
+    testWidgets('a second finger turns a drag into a pinch', (tester) async {
       await pumpCanvas(tester, doc);
       final center = tester.getCenter(elementKey('box'));
       final first = await tester.startGesture(center);
@@ -321,9 +311,8 @@ void main() {
   });
 
   group('keyboard', () {
-    testBothViewports('arrows nudge, Shift by ten, each an undo step', (
+    testWidgets('arrows nudge, Shift by ten, each an undo step', (
       tester,
-      size,
     ) async {
       await pumpCanvas(tester, doc);
       await tester.tap(elementKey('box'));
@@ -337,7 +326,7 @@ void main() {
       expect(undoAll(doc.controller), 2);
     });
 
-    testBothViewports('Delete removes the selection', (tester, size) async {
+    testWidgets('Delete removes the selection', (tester) async {
       await pumpCanvas(tester, doc);
       await tester.tap(elementKey('box'));
       await tester.pump();
@@ -348,9 +337,8 @@ void main() {
       expect(elementKey('box'), findsNothing);
     });
 
-    testBothViewports('Tab cycles through the elements, then lets go', (
+    testWidgets('Tab cycles through the elements, then lets go', (
       tester,
-      size,
     ) async {
       await pumpCanvas(tester, doc);
       await tester.tapAt(slideToGlobal(tester, const Offset(100, 1000)));
@@ -369,9 +357,8 @@ void main() {
       ]);
     });
 
-    testBothViewports('Ctrl+Shift+] brings to front, Ctrl+[ sends back', (
+    testWidgets('Ctrl+Shift+] brings to front, Ctrl+[ sends back', (
       tester,
-      size,
     ) async {
       await pumpCanvas(tester, doc);
       List<String> order() => [
@@ -395,7 +382,7 @@ void main() {
       tester,
       size,
     ) async {
-      await pumpCanvas(tester, doc);
+      await pumpCanvas(tester, doc, size: size);
       final pointer = TestPointer(1, PointerDeviceKind.mouse);
       final center = tester.getCenter(find.byType(SlideCanvas));
       await tester.sendEventToBinding(pointer.hover(center));

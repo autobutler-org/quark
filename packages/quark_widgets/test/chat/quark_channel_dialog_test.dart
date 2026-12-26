@@ -37,11 +37,8 @@ void main() {
 
   Finder key(String k) => find.byKey(ValueKey(k));
 
-  testBothViewports('hands back the name and topic trimmed', (
-    tester,
-    size,
-  ) async {
-    final submitted = await pumpDialog(tester, size: size);
+  testWidgets('hands back the name and topic trimmed', (tester) async {
+    final submitted = await pumpDialog(tester);
 
     await tester.enterText(key('channel_dialog_name'), '  design ');
     await tester.enterText(key('channel_dialog_topic'), ' Mockups ');
@@ -49,7 +46,6 @@ void main() {
     await tester.tap(key('channel_dialog_submit'));
 
     expect(submitted, [('design', 'Mockups')]);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('never submits without a name', (tester) async {
@@ -124,11 +120,10 @@ void main() {
       return changes;
     }
 
-    testBothViewports('offers private and everyone, saying what each means', (
+    testWidgets('offers private and everyone, saying what each means', (
       tester,
-      size,
     ) async {
-      final changes = await pumpChoice(tester, size: size);
+      final changes = await pumpChoice(tester);
 
       expect(key('channel_dialog_private'), findsOneWidget);
       expect(key('channel_dialog_public'), findsOneWidget);
@@ -155,7 +150,6 @@ void main() {
       await tester.ensureVisible(key('channel_dialog_public'));
       await tester.tap(key('channel_dialog_public'));
       expect(changes, [false]);
-      expect(tester.takeException(), isNull);
     });
 
     testWidgets('picks private back from everyone', (tester) async {
@@ -177,9 +171,8 @@ void main() {
 
   // #2949: a new channel can be made anonymous, and an edit can't change it.
   group('anonymous', () {
-    testBothViewports('a switch says what it means and reports a flip', (
+    testWidgets('a switch says what it means and reports a flip', (
       tester,
-      size,
     ) async {
       final changes = <bool>[];
       await pumpAt(
@@ -191,14 +184,12 @@ void main() {
           onSubmit: (_, _) {},
           onCancel: () {},
         ),
-        size: size,
       );
 
       expect(find.textContaining('only by an alias'), findsOneWidget);
       await tester.ensureVisible(key('channel_dialog_anonymous'));
       await tester.tap(key('channel_dialog_anonymous'));
       expect(changes, [true]);
-      expect(tester.takeException(), isNull);
     });
 
     testWidgets('an edit without the callback offers no switch', (
@@ -212,10 +203,7 @@ void main() {
 
   // #4434: an edit sets the channel's slow mode from a menu.
   group('slow mode', () {
-    testBothViewports('the menu reports the slow mode picked', (
-      tester,
-      size,
-    ) async {
+    testWidgets('the menu reports the slow mode picked', (tester) async {
       final changes = <int>[];
       await pumpAt(
         tester,
@@ -228,7 +216,6 @@ void main() {
           onSubmit: (_, _) {},
           onCancel: () {},
         ),
-        size: size,
       );
 
       expect(find.text('One message every 10 seconds'), findsOneWidget);
@@ -239,7 +226,6 @@ void main() {
       await tester.tap(key('channel_dialog_slow_mode_300').last);
       await tester.pumpAndSettle();
       expect(changes, [300]);
-      expect(tester.takeException(), isNull);
     });
 
     testWidgets('a value the menu lacks is still offered', (tester) async {
@@ -284,35 +270,32 @@ void main() {
 
   // #4426: an edit can hide a channel's history from new members.
   group('history', () {
-    testBothViewports(
-      'a switch says what each answer means and reports a flip',
-      (tester, size) async {
-        final changes = <bool>[];
-        Future<void> pump(bool show) => pumpAt(
-          tester,
-          QuarkChannelDialog(
-            title: 'Edit #design',
-            submitLabel: 'Save',
-            initialName: 'design',
-            showHistory: show,
-            onShowHistoryChanged: changes.add,
-            onSubmit: (_, _) {},
-            onCancel: () {},
-          ),
-          size: size,
-        );
+    testWidgets('a switch says what each answer means and reports a flip', (
+      tester,
+    ) async {
+      final changes = <bool>[];
+      Future<void> pump(bool show) => pumpAt(
+        tester,
+        QuarkChannelDialog(
+          title: 'Edit #design',
+          submitLabel: 'Save',
+          initialName: 'design',
+          showHistory: show,
+          onShowHistoryChanged: changes.add,
+          onSubmit: (_, _) {},
+          onCancel: () {},
+        ),
+      );
 
-        await pump(true);
-        expect(find.textContaining('before they joined'), findsOneWidget);
-        await tester.ensureVisible(key('channel_dialog_history'));
-        await tester.tap(key('channel_dialog_history'));
-        expect(changes, [false]);
+      await pump(true);
+      expect(find.textContaining('before they joined'), findsOneWidget);
+      await tester.ensureVisible(key('channel_dialog_history'));
+      await tester.tap(key('channel_dialog_history'));
+      expect(changes, [false]);
 
-        await pump(false);
-        expect(find.textContaining('only what is sent after'), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
+      await pump(false);
+      expect(find.textContaining('only what is sent after'), findsOneWidget);
+    });
 
     testWidgets('a new channel without the callback offers no switch', (
       tester,

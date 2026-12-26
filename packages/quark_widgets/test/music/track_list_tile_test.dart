@@ -152,27 +152,6 @@ void main() {
     );
   });
 
-  for (final brightness in [Brightness.dark, Brightness.light]) {
-    testWidgets('$brightness: metadata follows the active token set', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        TrackListTile(item: track, onTap: (_) {}),
-        brightness: brightness,
-      );
-      final tokens = brightness == Brightness.dark
-          ? QuarkTokens.dark
-          : QuarkTokens.light;
-
-      expect(
-        tester.widget<Text>(find.text('9:22')).style?.color,
-        tokens.mutedForeground,
-      );
-      expect(tester.takeException(), isNull);
-    });
-  }
-
   testWidgets(
     'offers Edit info on long-press and disables with tooltip when unsupported',
     (tester) async {

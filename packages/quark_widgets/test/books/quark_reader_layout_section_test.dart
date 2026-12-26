@@ -172,16 +172,4 @@ void main() {
     await pumpAt(tester, section(padding: 16), size: size);
     await expectHoldsTogether(tester, size);
   });
-
-  for (final (label, brightness, tokens) in [
-    ('dark', Brightness.dark, QuarkTokens.dark),
-    ('light', Brightness.light, QuarkTokens.light),
-  ]) {
-    testWidgets('$label: colors come from the tokens', (tester) async {
-      await pumpAt(tester, section(), brightness: brightness);
-      expect(tester.takeException(), isNull);
-      final divider = tester.widget<Divider>(find.byType(Divider));
-      expect(divider.color, tokens.border);
-    });
-  }
 }

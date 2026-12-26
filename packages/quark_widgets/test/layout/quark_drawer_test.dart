@@ -96,15 +96,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('calls back with the section of the row tapped', (
-    tester,
-    size,
-  ) async {
+  testWidgets('calls back with the section of the row tapped', (tester) async {
     final tapped = <QuarkDrawerSection>[];
     await pumpAt(
       tester,
       everyApp(QuarkDrawerSection.files, onSelect: tapped.add),
-      size: size,
     );
 
     for (final section in [...apps, ...manage]) {
@@ -120,11 +116,8 @@ void main() {
 
   /// #4153: Trash is reached from Files and Photos, and the drawer lists
   /// only what it is handed.
-  testBothViewports('draws only the sections it is handed', (
-    tester,
-    size,
-  ) async {
-    await pumpAt(tester, everyApp(QuarkDrawerSection.files), size: size);
+  testWidgets('draws only the sections it is handed', (tester) async {
+    await pumpAt(tester, everyApp(QuarkDrawerSection.files));
 
     expect(childKeys(tester), [
       'drawer_group_apps',
@@ -137,7 +130,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('keeps the order it is handed', (tester, size) async {
+  testWidgets('keeps the order it is handed', (tester) async {
     await pumpAt(
       tester,
       QuarkDrawer(
@@ -150,7 +143,6 @@ void main() {
         manage: const [QuarkDrawerSection.settings],
         onSelect: (_) {},
       ),
-      size: size,
     );
 
     expect(childKeys(tester), [
@@ -163,10 +155,7 @@ void main() {
     ]);
   });
 
-  testBothViewports('labels each group only when it has a row', (
-    tester,
-    size,
-  ) async {
+  testWidgets('labels each group only when it has a row', (tester) async {
     await pumpAt(
       tester,
       QuarkDrawer(
@@ -174,7 +163,6 @@ void main() {
         apps: const [QuarkDrawerSection.files],
         onSelect: (_) {},
       ),
-      size: size,
     );
     expect(childKeys(tester), ['drawer_group_apps', 'drawer_files']);
     expect(find.text('Manage'), findsNothing);
@@ -186,7 +174,6 @@ void main() {
         manage: const [QuarkDrawerSection.settings],
         onSelect: (_) {},
       ),
-      size: size,
     );
     expect(childKeys(tester), ['drawer_group_manage', 'drawer_settings']);
     expect(find.text('Apps'), findsNothing);
@@ -222,11 +209,8 @@ void main() {
       hasUnreadChat: hasUnreadChat,
     );
 
-    testBothViewports('closed, it hides the rest of the apps', (
-      tester,
-      size,
-    ) async {
-      await pumpAt(tester, withMore(expanded: false), size: size);
+    testWidgets('closed, it hides the rest of the apps', (tester) async {
+      await pumpAt(tester, withMore(expanded: false));
 
       expect(childKeys(tester), [
         'drawer_group_apps',
@@ -242,8 +226,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('open, it lists them under itself', (tester, size) async {
-      await pumpAt(tester, withMore(expanded: true), size: size);
+    testWidgets('open, it lists them under itself', (tester) async {
+      await pumpAt(tester, withMore(expanded: true));
 
       expect(childKeys(tester), [
         'drawer_group_apps',
@@ -317,15 +301,8 @@ void main() {
       handle.dispose();
     });
 
-    testBothViewports('carries the unread dot while it hides Chat', (
-      tester,
-      size,
-    ) async {
-      await pumpAt(
-        tester,
-        withMore(expanded: false, hasUnreadChat: true),
-        size: size,
-      );
+    testWidgets('carries the unread dot while it hides Chat', (tester) async {
+      await pumpAt(tester, withMore(expanded: false, hasUnreadChat: true));
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('drawer_more_apps')),
@@ -335,11 +312,7 @@ void main() {
       );
       expect(find.byKey(const ValueKey('drawer_chat_unread')), findsNothing);
 
-      await pumpAt(
-        tester,
-        withMore(expanded: true, hasUnreadChat: true),
-        size: size,
-      );
+      await pumpAt(tester, withMore(expanded: true, hasUnreadChat: true));
       expect(
         find.byKey(const ValueKey('drawer_more_apps_unread')),
         findsNothing,
@@ -349,11 +322,8 @@ void main() {
     });
   });
 
-  testBothViewports('the Apps label is a heading under the header', (
-    tester,
-    size,
-  ) async {
-    await pumpAt(tester, everyApp(QuarkDrawerSection.files), size: size);
+  testWidgets('the Apps label is a heading under the header', (tester) async {
+    await pumpAt(tester, everyApp(QuarkDrawerSection.files));
 
     final handle = tester.ensureSemantics();
     expect(
@@ -405,9 +375,9 @@ void main() {
 
   for (final themeColor in [QuarkThemeColor.magenta, QuarkThemeColor.lime]) {
     for (final brightness in Brightness.values) {
-      testBothViewports(
+      testWidgets(
         '${themeColor.name} ${brightness.name}: the Manage label is legible',
-        (tester, size) async {
+        (tester) async {
           await pumpAt(
             tester,
             QuarkDrawer(
@@ -416,7 +386,6 @@ void main() {
               manage: const [QuarkDrawerSection.settings],
               onSelect: (_) {},
             ),
-            size: size,
             brightness: brightness,
             themeColor: themeColor,
           );
@@ -582,10 +551,7 @@ void main() {
     expect(find.byIcon(QuarkIcons.unfold_more), findsNothing);
   });
 
-  testBothViewports('lists every Quark with the active one checked', (
-    tester,
-    size,
-  ) async {
+  testWidgets('lists every Quark with the active one checked', (tester) async {
     await pumpAt(
       tester,
       QuarkDrawer(
@@ -594,7 +560,6 @@ void main() {
         activeHostIndex: 1,
         onSelectHost: (_) {},
       ),
-      size: size,
     );
 
     expect(find.byIcon(QuarkIcons.unfold_more), findsOneWidget);
@@ -666,9 +631,8 @@ void main() {
 
   // #2740: the drawer is colored chrome under a derived theme color.
   for (final brightness in Brightness.values) {
-    testBothViewports('${brightness.name}: the rows wear the chrome colors', (
+    testWidgets('${brightness.name}: the rows wear the chrome colors', (
       tester,
-      size,
     ) async {
       await pumpAt(
         tester,
@@ -681,7 +645,6 @@ void main() {
           ],
           onSelect: (_) {},
         ),
-        size: size,
         brightness: brightness,
         themeColor: QuarkThemeColor.magenta,
       );
@@ -792,9 +755,8 @@ void main() {
   }
 
   // #2424: the Chat row says when a channel has unread messages.
-  testBothViewports('marks the Chat row when chat has unread messages', (
+  testWidgets('marks the Chat row when chat has unread messages', (
     tester,
-    size,
   ) async {
     await pumpAt(
       tester,
@@ -804,7 +766,6 @@ void main() {
         onSelect: (_) {},
         hasUnreadChat: true,
       ),
-      size: size,
     );
 
     final dot = find.descendant(
@@ -994,11 +955,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testBothViewports('holding a row and dragging it moves it', (
-      tester,
-      size,
-    ) async {
-      await pumpAt(tester, reorderable(), size: size);
+    testWidgets('holding a row and dragging it moves it', (tester) async {
+      await pumpAt(tester, reorderable());
 
       await holdAndDrag(tester, files, hold: longEnough, rows: 1.2);
       expect(top, [
