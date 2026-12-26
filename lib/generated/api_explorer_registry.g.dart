@@ -13386,7 +13386,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Open a resumable upload session',
-    description: 'Reserve a session for one file; the bytes follow as chunks on PUT. Needs write access on the directory the file lands in. The session belongs to the caller: it is not found for anyone else. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. An optional sha256, 64 lowercase hex characters, makes the last chunk verify the file before it lands. With it, a name taken by a file with the same bytes (with keepBoth, any of its numbered names) answers existing with that file\'s path and opens no session: there is nothing to send. Every file name is cleaned first: : * ? " < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, sessions sharing a group id land under one number: the first reserves the lowest number free for every name in groupNames, and the reservation lasts as long as a session would.',
+    description: 'Reserve a session for one file; the bytes follow as chunks on PUT. Needs write access on the directory the file lands in. The session belongs to the caller: it is not found for anyone else. A name already in use is a 409 unless overwrite or keepBoth says what to do about it. An optional sha256, 64 lowercase hex characters, makes the last chunk verify the file before it lands. With it, a name taken by a file with the same bytes (with keepBoth, any of its numbered names) answers existing with that file\'s path and opens no session: there is nothing to send. With overwrite, an optional baseSha256, 64 hex characters, names the copy the upload replaces, for a backup sending a changed file: a file that no longer holds that content, or no longer exists, is a 412 and opens no session, unless it already holds sha256, which answers existing. The replaced copy is kept in the file\'s version history whatever its type. Where the Quark keeps no versions, on a drive named by serial or when that copy is over 256 MiB, nothing is replaced or compared: the session is opened as keepBoth, and the file lands under a free numbered name. Every file name is cleaned first: : * ? " < > | \\ and control characters become _, trailing dots and spaces go, and a name over 255 bytes loses the end of its stem. Names are compared without case and in Unicode NFC, so IMG_0001.heic is taken by IMG_0001.HEIC. With keepBoth, sessions sharing a group id land under one number: the first reserves the lowest number free for every name in groupNames, and the reservation lasts as long as a session would.',
     parameters: [
       ApiParameter(
         name: 'body',
@@ -13396,7 +13396,7 @@ const List<ApiEndpoint> apiEndpoints = [
         description: 'File the session will carry',
       ),
     ],
-    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_CreateUploadSessionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"fileName":{"type":"string"},"group":{"type":"string"},"groupNames":{"items":{"type":"string"},"type":["array","null"]},"keepBoth":{"type":"boolean"},"overwrite":{"type":"boolean"},"rootDir":{"type":"string"},"serial":{"type":"string"},"sha256":{"type":"string"},"totalSize":{"format":"int64","type":"integer"}},"required":["rootDir","fileName","totalSize","serial","overwrite","keepBoth","sha256"],"type":"object"}',
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/files_CreateUploadSessionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"baseSha256":{"type":"string"},"fileName":{"type":"string"},"group":{"type":"string"},"groupNames":{"items":{"type":"string"},"type":["array","null"]},"keepBoth":{"type":"boolean"},"overwrite":{"type":"boolean"},"rootDir":{"type":"string"},"serial":{"type":"string"},"sha256":{"type":"string"},"totalSize":{"format":"int64","type":"integer"}},"required":["rootDir","fileName","totalSize","serial","overwrite","keepBoth","sha256"],"type":"object"}',
     responses: [
       ApiResponse(
         status: '200',
@@ -13421,6 +13421,11 @@ const List<ApiEndpoint> apiEndpoints = [
       ApiResponse(
         status: '409',
         description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '412',
+        description: 'Precondition Failed',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
@@ -13472,7 +13477,7 @@ const List<ApiEndpoint> apiEndpoints = [
     inSwagger: true,
     tags: ['files'],
     summary: 'Send one chunk of a resumable upload',
-    description: 'Append the chunk named by Content-Range; the last one commits the file, and the caller owns it if it is new. A commit that replaces a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. A session opened by someone else is not found. A 409 carrying X-Upload-Offset is a chunk out of step; one without it is a name already in use. A session opened with a sha256 hashes the staged file on the last chunk: a match completes and returns the hash, and a mismatch is a 422 that ends the session and writes nothing. A name taken by a file with the same bytes completes as existing, with that file\'s path, and writes nothing. A photo or video\'s client-rendered thumbnail goes to PUT /thumbnails/{filePath} once the last chunk answers with where the file landed.',
+    description: 'Append the chunk named by Content-Range; the last one commits the file, and the caller owns it if it is new. A commit that replaces a .qslide, .qsheet or .qdoc on the internal device first snapshots its old content into its version history. A session opened with a baseSha256 does so for any file, however recent the last version, and replaces nothing otherwise: a file that changed or went away since is a 412 that ends the session, and a version that could not be kept is a 500 that leaves it open, so the last chunk can be sent again. A session opened by someone else is not found. A 409 carrying X-Upload-Offset is a chunk out of step; one without it is a name already in use. A session opened with a sha256 hashes the staged file on the last chunk: a match completes and returns the hash, and a mismatch is a 422 that ends the session and writes nothing. A name taken by a file with the same bytes completes as existing, with that file\'s path, and writes nothing. A photo or video\'s client-rendered thumbnail goes to PUT /thumbnails/{filePath} once the last chunk answers with where the file landed.',
     parameters: [
       ApiParameter(
         name: 'sessionId',
@@ -13511,8 +13516,18 @@ const List<ApiEndpoint> apiEndpoints = [
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
       ApiResponse(
+        status: '412',
+        description: 'Precondition Failed',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
         status: '422',
         description: 'Unprocessable Entity',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
         schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
       ),
     ],

@@ -123,6 +123,28 @@ save wrote. The lock is held while the save's bytes stream in from the client. O
 take it, and they are small. A slow save delays a restore of that file, and the saves and restores of the
 few other files whose paths share its stripe (one in 64).
 
+### A backup replacing a changed file
+
+Folder backup (#5576, [design](../design/computer-backup.md)) replaces files of any type, so it asks for more than an
+editor's save does. It opens an upload session with `overwrite` and `baseSha256`, the SHA-256 of the copy it sent
+last. Only a session with that field behaves this way; every other upload is as described above.
+
+- **The old copy is kept, whatever the file type.** The last chunk runs `Store.KeepReplaced` in place of the save
+  hook. It skips the 10-minute limit, so no change is lost to it. Dedupe and the folder's retention still apply.
+- **A failed snapshot refuses the replacement** with a `500`, and the old file stays. The session stays open, so
+  sending the last chunk again tries both steps again.
+- **A file that is no longer the base is refused** with a `412`, when the session is opened and again at the last
+  chunk, which ends the session. Nothing is written or snapshotted. The client then sends the file with `keepBoth`.
+  If the file already holds the upload's own `sha256`, a replacement whose answer was lost, opening the session
+  answers `existing` instead.
+- **Where no version can be kept, both copies stay.** On a USB drive, or when the copy being replaced is over
+  `MaxStoreBytes`, the session is opened as `keepBoth`: nothing is compared or replaced, and the new file lands under
+  a free numbered name. Limiting how often such a file is sent is the client's job.
+
+`upload_sessions.base_sha256` holds the base, and the row's `overwrite` is false. During a rolling upgrade the previous
+release may take the last chunk; it then refuses the taken name with a `409` rather than replacing the file without
+keeping it.
+
 ### A save from a known copy
 
 `POST /files/upload` with `overwrite=true` takes an optional `baseSha256`, the SHA-256 of the copy an edit started
@@ -173,6 +195,7 @@ chooses. The sheet and slide editors do not send `baseSha256` yet, so there the 
 | Crash between index write and stale `.snap` delete | Stray `.snap`, removed by the next prune                             |
 | Crash mid-restore                                | The atomic write leaves the old file; the pre-restore snapshot exists  |
 | Snapshot fails during a save                     | Logged; the save goes through without a history entry                  |
+| Snapshot fails while a backup replaces a file    | The replacement is refused and the old file stays                      |
 | A save lands while a restore is running          | Cannot happen: the save holds the file's lock from its snapshot to its write, so the restore waits and backs the save up |
 | `index.json` corrupt or hand-edited              | Read as empty or filtered to valid entries; the next snapshot rewrites it |
 | Events missed (subscriber overflow, restart)     | A store can be left behind at an old path. Moves are not replayed; a store orphaned by a missed event lingers until a later delete in that folder, or the folder's next retention job, sweeps it |

@@ -124,7 +124,7 @@ const getActiveUploadSessionForUpdate = `-- name: GetActiveUploadSessionForUpdat
 SELECT
     id, user_id, serial, root_dir, file_name, staged_name,
     total_size, committed_offset, overwrite, keep_both, min_number, sha256,
-    state, error_text, created_at, updated_at, expires_at, last_progress_at
+    base_sha256, state, error_text, created_at, updated_at, expires_at, last_progress_at
 FROM upload_sessions
 WHERE
     id = $1
@@ -151,6 +151,7 @@ type GetActiveUploadSessionForUpdateRow struct {
 	KeepBoth        bool
 	MinNumber       int64
 	Sha256          string
+	BaseSha256      string
 	State           string
 	ErrorText       string
 	CreatedAt       time.Time
@@ -177,6 +178,7 @@ func (q *Queries) GetActiveUploadSessionForUpdate(ctx context.Context, arg GetAc
 		&i.KeepBoth,
 		&i.MinNumber,
 		&i.Sha256,
+		&i.BaseSha256,
 		&i.State,
 		&i.ErrorText,
 		&i.CreatedAt,
@@ -232,14 +234,14 @@ const insertUploadSession = `-- name: InsertUploadSession :exec
 INSERT INTO upload_sessions (
     id, user_id, serial, root_dir, file_name, staged_name,
     total_size, committed_offset, overwrite, keep_both, min_number, sha256,
-    state, error_text, created_at, updated_at, expires_at, last_progress_at
+    base_sha256, state, error_text, created_at, updated_at, expires_at, last_progress_at
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7,
     $8, $9, $10,
-    $11, $12, 'uploading', '',
-    $13, $14, $15,
-    $16
+    $11, $12, $13, 'uploading', '',
+    $14, $15, $16,
+    $17
 )
 `
 
@@ -256,6 +258,7 @@ type InsertUploadSessionParams struct {
 	KeepBoth        bool
 	MinNumber       int64
 	Sha256          string
+	BaseSha256      string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	ExpiresAt       time.Time
@@ -277,6 +280,7 @@ func (q *Queries) InsertUploadSession(ctx context.Context, arg InsertUploadSessi
 		arg.KeepBoth,
 		arg.MinNumber,
 		arg.Sha256,
+		arg.BaseSha256,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 		arg.ExpiresAt,
