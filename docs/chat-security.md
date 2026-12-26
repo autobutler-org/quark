@@ -797,6 +797,37 @@ ciphertext exactly as the channel holds it, and each member's device opens it un
   per-channel pseudonym and alias, never their account id or username.
 - **What the Quark learns:** which messages in a channel are pinned, who pinned them, and when. Never the text.
 
+### Channel resources (#5537, #5538)
+
+Each channel can also hold up to 25 standing resources (`chat_channel_resources`) pointing at items the household
+keeps on the Quark — docs, sheets, folders, files, or shared photo albums — so recurring links stay at the top
+of the channel without pasting file paths into chat.
+
+- **Zero plaintext in chat.** A resource's reference (`{"v":1,"kind":…,"path":…,"albumId":…,"label":…}`) is
+  encrypted on the client with XChaCha20-Poly1305 under the channel's current `keyVersion` (24-byte random
+  `nonce`, up to 8 KiB `ciphertext`), bound to additional data
+  `"quark-chat-resource-v1" 0x00 || be64(channelId) || be64(keyVersion)`, and optionally signed with the
+  attacher's Ed25519 signing key over
+  `"quark-chat-resource-v1" 0x00 || be64(channelId) || be64(keyVersion) || nonce || BLAKE2b-256(ciphertext)`.
+  The Quark stores zero plaintext paths, album ids, or titles.
+- **Who reads and who manages.** Listing resources needs `read_messages` on the channel (`404` otherwise,
+  delegated managers and non-member admins included). Attaching (`POST`) and removing (`DELETE`) a resource need
+  `read_messages` together with `manage_channel` (or an admin who already reads a non-DM channel); a `Viewer`,
+  ordinary `Member`, or `Moderator` without `manage_channel` receives `403`. Removing a resource deletes only
+  the `chat_channel_resources` row and never modifies or deletes the underlying file, folder, or album.
+- **Access enforced at open time.** Attaching an item to a channel never grants access to that file or album.
+  When a reader opens a resource, Files (`path_access`) or Photos (`photo_album_shares`) checks the reader's own
+  account permissions independently; an item the reader cannot read or that was moved shows a calm unavailable
+  notice without leaking file contents.
+- **Key versions, late joiners, and anonymous channels.** Every current reader of the channel receives the
+  channel's sealed resource rows. Newcomers open resources sealed under key versions they hold and show a
+  key-waiting state for any older version they lack (on a `hideHistory` channel, managers can re-attach a
+  standing resource under the current key version so newcomers open it). In an anonymous channel (#2949),
+  `addedBy` and `addedByName` carry the attacher's pseudonym and alias, and any signature must verify against
+  their per-channel anonymous signing key rather than their account key.
+- **What the Quark learns:** how many standing resources a channel holds (up to 25), who attached each one and
+  when, its `keyVersion`, and its ciphertext length. Never which file, folder, or album it points to.
+
 ### Routes
 
 All need `read_messages`: anyone else gets 404, delegated managers and admins included.
@@ -818,6 +849,12 @@ All need `read_messages`: anyone else gets 404, delegated managers and admins in
   (`409` at 25 pins), and `DELETE /api/v0/chat/channels/:id/pins/:messageId` unpins it; both writes need
   `send_messages`, `delete_messages` or `manage_channel` alongside `read_messages` (`403` for a read-only
   `Viewer`).
+- `GET /api/v0/chat/channels/:id/resources` lists the channel's standing resources, most recently attached
+  first, capped at 25. `POST /api/v0/chat/channels/:id/resources` with
+  `{keyVersion, ciphertext, nonce, signature?, signingPubKey?}` attaches a sealed resource (`409` at 25
+  resources), and `DELETE /api/v0/chat/channels/:id/resources/:resourceId` removes the link from the channel
+  without touching the underlying file or album; both writes need `manage_channel` alongside `read_messages`
+  (or an admin reading a non-DM channel; `403` for readers without `manage_channel`).
 
 ## Attachments
 

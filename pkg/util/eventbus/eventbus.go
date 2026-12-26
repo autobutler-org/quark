@@ -190,6 +190,9 @@ const (
 	// channel (#5497), or when a pinned message is deleted for everyone.
 	// Data is a ChatPinsChanged.
 	EventChatPinsChanged EventKind = "chat_pins_changed"
+	// EventChatResourcesChanged fires when a standing resource is attached to
+	// or removed from a channel (#5537). Data is a ChatResourcesChanged.
+	EventChatResourcesChanged EventKind = "chat_resources_changed"
 	// EventChatEmojiChanged fires when a household emoji is added or removed
 	// (#5366). Path and Data are empty: it never says which, only "fetch GET
 	// /chat/emoji again".
@@ -428,6 +431,18 @@ type ChatPinsChanged struct {
 	ChannelID int64 `json:"channelId"`
 	MessageID int64 `json:"messageId,omitempty"`
 	Pinned    bool  `json:"pinned"`
+	// Audience is the channel's readers, the accounts holding read_messages.
+	// It is never sent.
+	Audience []int64 `json:"-"`
+}
+
+// ChatResourcesChanged is the data of a chat_resources_changed event (#5537).
+// Like a message or pin event it reaches only the channel's readers, admins
+// included.
+type ChatResourcesChanged struct {
+	ChannelID  int64 `json:"channelId"`
+	ResourceID int64 `json:"resourceId,omitempty"`
+	Added      bool  `json:"added"`
 	// Audience is the channel's readers, the accounts holding read_messages.
 	// It is never sent.
 	Audience []int64 `json:"-"`

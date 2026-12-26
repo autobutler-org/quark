@@ -275,6 +275,18 @@ type ChatChannelPseudonym struct {
 	KemPublicKey  []byte
 }
 
+type ChatChannelResource struct {
+	ID            int64
+	ChannelID     int64
+	AddedBy       sql.NullInt64
+	KeyVersion    int64
+	Ciphertext    []byte
+	Nonce         []byte
+	Signature     []byte
+	SigningPubKey []byte
+	CreatedAt     time.Time
+}
+
 type ChatKeyGrant struct {
 	ID             int64
 	ChannelID      int64

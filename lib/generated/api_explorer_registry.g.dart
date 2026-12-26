@@ -9041,6 +9041,172 @@ const List<ApiEndpoint> apiEndpoints = [
     callers: ['ChatChannelsService.markRead'],
   ),
   ApiEndpoint(
+    method: 'GET',
+    path: '/api/v0/chat/channels/{id}/resources',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'List a chat channel\'s standing resources',
+    description: 'Returns the channel\'s standing resources (#5537), most recently attached first, capped at 25: each with id, channelId, addedBy, addedByName, keyVersion, ciphertext, nonce, optional signature and signingPubKey, and createdAt, plus maxResources. Each resource\'s reference and title stay encrypted on the client under keyVersion, so the Quark stores zero plaintext paths or titles, and Files or Photos checks the reader\'s access independently when opened. Needs read_messages; anyone else gets 404, delegated managers and non-member admins included. In an anonymous channel (#2949), addedBy and addedByName are the attacher\'s pseudonym and alias.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'OK',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ListResourcesResult.json"],"format":"uri","readOnly":true,"type":"string"},"maxResources":{"format":"int64","type":"integer"},"resources":{"items":{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelResource.json"],"format":"uri","readOnly":true,"type":"string"},"addedBy":{"format":"int64","type":"integer"},"addedByName":{"type":"string"},"channelId":{"format":"int64","type":"integer"},"ciphertext":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"keyVersion":{"format":"int64","type":"integer"},"nonce":{"contentEncoding":"base64","type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signingPubKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","keyVersion","ciphertext","nonce","createdAt"],"type":"object"},"type":["array","null"]}},"required":["resources","maxResources"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'POST',
+    path: '/api/v0/chat/channels/{id}/resources',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Attach a sealed standing resource to a chat channel',
+    description: 'Stores a client-encrypted resource reference (base64 ciphertext of at most 8 KiB, 24-byte nonce, keyVersion, and optional 64-byte Ed25519 signature and signingPubKey) in the channel\'s standing resource list (#5537), up to 25 resources per channel, and returns the stored entry. The Quark stores zero plaintext paths or titles, and attaching an item never grants access to the underlying file or album. At 25 resources, attaching another is refused with 409. Needs read_messages and manage_channel (or an admin reading a non-DM channel); readers without manage_channel get 403, and anyone without read_messages 404, non-member admins and delegated managers included. Publishes chat_resources_changed to the channel\'s readers.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+      ApiParameter(
+        name: 'body',
+        location: ApiParameterLocation.body,
+        required: true,
+        type: 'object',
+        description: 'The encrypted resource reference',
+      ),
+    ],
+    requestSchema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_AddResourceBody.json"],"format":"uri","readOnly":true,"type":"string"},"ciphertext":{"contentEncoding":"base64","type":"string"},"keyVersion":{"format":"int64","type":"integer"},"nonce":{"contentEncoding":"base64","type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signingPubKey":{"contentEncoding":"base64","type":"string"}},"required":["keyVersion","ciphertext","nonce"],"type":"object"}',
+    responses: [
+      ApiResponse(
+        status: '201',
+        description: 'Created',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/chat_ChannelResource.json"],"format":"uri","readOnly":true,"type":"string"},"addedBy":{"format":"int64","type":"integer"},"addedByName":{"type":"string"},"channelId":{"format":"int64","type":"integer"},"ciphertext":{"contentEncoding":"base64","type":"string"},"createdAt":{"format":"date-time","type":"string"},"id":{"format":"int64","type":"integer"},"keyVersion":{"format":"int64","type":"integer"},"nonce":{"contentEncoding":"base64","type":"string"},"signature":{"contentEncoding":"base64","type":"string"},"signingPubKey":{"contentEncoding":"base64","type":"string"}},"required":["id","channelId","keyVersion","ciphertext","nonce","createdAt"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '409',
+        description: 'Conflict',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '413',
+        description: 'Request Entity Too Large',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
+    method: 'DELETE',
+    path: '/api/v0/chat/channels/{id}/resources/{resourceId}',
+    inSwagger: true,
+    tags: ['chat'],
+    summary: 'Remove a standing resource from a chat channel',
+    description: 'Removes resourceId from the channel\'s standing resource list (#5537), freeing a slot toward the 25-resource cap without modifying or deleting any underlying file, folder, or album. Needs read_messages and manage_channel (or an admin reading a non-DM channel); readers without manage_channel get 403, and anyone without read_messages 404, non-member admins and delegated managers included. Publishes chat_resources_changed to the channel\'s readers.',
+    parameters: [
+      ApiParameter(
+        name: 'id',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Channel id',
+      ),
+      ApiParameter(
+        name: 'resourceId',
+        location: ApiParameterLocation.path,
+        required: true,
+        type: 'integer',
+        description: 'Resource id',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '204',
+        description: 'No Content',
+      ),
+      ApiResponse(
+        status: '401',
+        description: 'Unauthorized',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '403',
+        description: 'Forbidden',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '429',
+        description: 'Too Many Requests',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+  ),
+  ApiEndpoint(
     method: 'PUT',
     path: '/api/v0/chat/channels/{id}/retention',
     inSwagger: true,
